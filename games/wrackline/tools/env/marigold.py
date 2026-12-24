@@ -9,6 +9,7 @@ from place import Site
 from kit import MATERIALS, unit
 import dress as D
 import fittings as F
+import halls_kit as W_
 import hulks as K
 from props import put
 from causeway import DRIFT, chains, cover, foot, lean, lengthwise, pipe_piles, settle, shelter, shelters, track
@@ -69,6 +70,37 @@ POOL, PIT = (7, -5), (-6, 20, -19.5, 9.5)                   # the scour pool's m
 def pool_rim(a): return (1 + .10 * math.sin(2 * a + .6) + .07 * math.sin(3 * a + 2) + .03 * math.sin(5 * a)) / math.hypot(math.cos(a) / 10, math.sin(a) / 11)
 def pool(x, z):
     d = math.hypot(x - POOL[0], z - POOL[1]); return 0.0 if d < 1e-6 and False else -1.6 * ease((1 - d / pool_rim(math.atan2(z - POOL[1], x - POOL[0]))) / .7)
+def scour(m):
+    """The skin of the pool as the ebb leaves it: a lip that slumps in lobes, small steps where the sand slid, rills that run down to the wet
+    middle, a line of wrack and stones. It keeps to pool() within 7 cm, for that is what you walk on."""
+    g = np.random.default_rng(11); ph = g.uniform(0, 6.28, 24); cx, cz = POOL; x0, x1, z0, z1 = PIT; n = 168; an = [i * math.tau / n for i in range(n)]
+    wave = lambda a, ks, o: sum(math.sin(k * a + ph[o + i]) / (i + 1.5) for i, k in enumerate(ks))
+    rill = [(g.uniform(0, math.tau), g.uniform(.05, .10), g.uniform(.6, 1)) for _ in range(17)]
+    def y(a, f):
+        r = f * pool_rim(a); x, z = cx + r * math.cos(a), cz + r * math.sin(a); h = pool(x, z)
+        if f >= 1.0: return x, 0.0, z
+        lip = math.exp(-((f - .93) / .045) ** 2); step = math.exp(-((f - .80 - .03 * wave(a, (5, 9, 14), 0)) / .022) ** 2); e = .055 * lip * wave(a, (7, 12, 19, 31), 4) - .045 * step + .022 * math.sin(38 * f + 4 * wave(a, (3, 6), 9)) * ease((f - .3) / .3) * ease((1 - f) / .2)
+        for b, w, d in rill:
+            q = (a - b - .10 * math.sin(9 * f + b * 7) + math.pi) % math.tau - math.pi; e -= .065 * d * math.exp(-(q / (w * (.45 + .4 * f))) ** 2) * ease((f - .38) / .2) * ease((.97 - f) / .12)
+        return x, min(h + float(np.clip(e, -.07, .06)), 0.0), z
+    band = {"deep": lambda a: 0.0, "silt": lambda a: .45 + .035 * wave(a, (3, 7, 13, 22), 12) + .02 * math.sin(41 * a), "sand": lambda a: .80 + .05 * wave(a, (4, 9, 15, 27), 16)}; names = list(band)
+    for i, k in enumerate(names):
+        lo = band[k]; hi = band[names[i + 1]] if i < 2 else (lambda a: 1.0); rows = (5, 8, 8)[i]; dip = (-.006, 0, 0)[i]
+        patch(m, [[(lambda q: (q[0], q[1] + dip, q[2]))(y(a, lo(a) + (hi(a) + (.02 if i < 2 else 0) - lo(a)) * t)) for a in [*an, math.tau]] for t in np.linspace(0, 1, rows)], k)
+    edge = lambda a: min((x1 - cx if math.cos(a) > 0 else x0 - cx) / math.cos(a) if abs(math.cos(a)) > 1e-6 else 1e9, (z1 - cz if math.sin(a) > 0 else z0 - cz) / math.sin(a) if abs(math.sin(a)) > 1e-6 else 1e9)
+    al = sorted([*an, *[math.atan2(z - cz, x - cx) % math.tau for x in (x0, x1) for z in (z0, z1)]]); al.append(al[0] + math.tau)
+    patch(m, [[(cx + d * math.cos(a), 0, cz + d * math.sin(a)) for a in al for d in [pool_rim(a) if k == 0 else edge(a)]] for k in (0, 1)], "sand")
+    st = []                                                  # stones washed out on the lip and at the wet edge, in knots
+    for k in ph[:9]:
+        for _ in range(14): a = k + g.normal(0, .13); f = (.9 if _ % 3 else .5) + g.normal(0, .045); x, h, z = y(a, f); st.append((x, h, z, .07 + .30 * g.random() ** 3))
+    W_.cobbles(m, st)
+    spots = []
+    for _ in range(420):                                     # the line of wrack that the last tide left half way up
+        a = g.uniform(0, math.tau); f = .70 + .03 * wave(a, (3, 5, 8), 20) + g.normal(0, .012)
+        if .5 + .5 * math.sin(3 * a + ph[3]) + .3 * math.sin(11 * a) > .45: x, h, z = y(a, f); spots.append(((x, h + .035, z), (.35 * math.cos(a) * -1 + g.normal(0, .3), 1, .35 * math.sin(a) * -1 + g.normal(0, .3)), g.uniform(.2, .9)))
+    W_.tress(m, spots, (.12, .36), (.02, .05), 4)
+
+
 def drift(x, z):
     """The sand piled up against her side, high enough to climb aboard from."""
     return 2.3 * ease((x + 24) / 9) * ease((-6.7 - x) / 5) * ease((18 - z) / 12.5) ** .85 * (ease((z + 2.5) / 3) if x < -20.2 else 1)
@@ -181,7 +213,7 @@ def layout():
     s.at("plate_rack", "hull", -37.4, 0, 1.1, 4, 2.5); put(s, "prop_sinker_b", -30, 3.8, 0); chains(s, -29.4, 3.6, 24, 2); shelter(s, "boat", -33, 12, 6, 5, "z"); put(s, "prop_wreck_keel", -23.4, 17.2, 24); put(s, "prop_net_heap", -27.0, 20.6, 50, solid=False); cover(s, "low_heap", -31.4, 21, "z", 2.6, 1.2); cover(s, "high_torn", -38, 24.4, "x", 4)
     # behind her
     s.box("keel_boat", "hull", -1.2, 5.2, 13, 15.2, 0, 1.2); box(-14, 24); s.at("plate_rack", "hull", 0, 26, 4, 1.1, 2.5); put(s, "prop_sinker_a", -6.2, 19, 80); s.at("plate_stack", "hull", 7, 21, 1.6, 3, 1.2); s.canopy(-24, 32, 6, 5); shelter(s, "culvert", -6, 32.5, 6, 5); cover(s, "low_stack", 6, 33.4, "x", 3, .9)
-    put(s, "prop_container_open", 33.2, 6, 84, 1.0); cover(s, "high_basket", 29.8, 1.4, "x", 2, 1.1); put(s, "prop_propeller", 25.4, -.4, -48); s.box("ship_crate", "hull", 24.0, 25.6, 9.4, 10.7, 0, 1.2); put(s, "prop_barrel_b", 27.4, 10.8, -30); cover(s, "high_posts", 33, 20, "z", 4, 1.1); cover(s, "low_heap", 36, 29, "x", 2.6, 1.2); cover(s, "high_torn", 20, 34, "x", 4); cover(s, "low_basket", 14, 13, "z", 2, .9); put(s, "prop_pots", 38.2, -3.4, 70); cover(s, "low_sunk", 38.4, -6, "z", 2)
+    put(s, "prop_container_open", 33.2, 6, 84, 1.0); s.at("plate_rack", "hull", 30.4, 1.4, 1.1, 3, 2.5); put(s, "prop_propeller", 25.4, -.4, -48); s.box("ship_crate", "hull", 24.0, 25.6, 9.4, 10.7, 0, 1.2); put(s, "prop_barrel_b", 27.4, 10.8, -30); cover(s, "high_posts", 33, 20, "z", 4, 1.1); cover(s, "low_heap", 36, 29, "x", 2.6, 1.2); cover(s, "high_torn", 20, 34, "x", 4); cover(s, "low_torn", 14.6, 13.6, "z", 2.4, .7); put(s, "prop_pots", 38.2, -3.4, 70); cover(s, "low_sunk", 38.4, -6, "z", 2)
     put(s, "prop_post_b", 10.4, 29.4, 0); put(s, "prop_rudder", -17.6, 34.6, 30); put(s, "trace_plate_tally", 26.2, 27.6, 20); put(s, "prop_chain_pile", 4.4, 23.2, 0, solid=False); put(s, "trace_cairn", 6.6, 37.4, 0)
     # the salvage shed
     s.wall("shed_wall", 13, 25, 17.5, 17.5, 3.2, [(22, 2.0, 2.4)], t=.4); s.wall("shed_wall", 13, 25, 26, 26, 3.2, [(16.5, 1.2, 2.2)], t=.4)
@@ -489,7 +521,9 @@ def keel_boat(m, lo, hi, q):
 @D.look("engine", "engine_foot")
 def engine(m, lo, hi, q):
     c = [(a + b) / 2 for a, b in zip(lo, hi)]; L = hi[0] - lo[0]
-    if q["name"] == "engine_foot": m.box(lo, hi, .1, "steel"); m.lathe((c[0], hi[1] - .02, c[2]), "y", [(0, .32), (.04, .32), (.04, 0)], 12, "steel"); return
+    if q["name"] == "engine_foot":                               # a pump that fell through the floor: its bed, the casing on its side, two flanges
+        m.box((lo[0], lo[1], lo[2]), (hi[0], lo[1] + .22, hi[2]), .05, "steel"); m.lathe((lo[0], lo[1] + .52, c[2] + .05), "x", [(.02, 0), (.02, .30), (.08, .36), (.12, .36), (.14, .27), (.42, .30), (.46, .37), (.94, .37), (.98, .30), (1.2, .26), (1.22, .33), (1.30, .33), (1.32, .16), (1.40, .14), (1.40, 0)], 18, "steel")
+        m.lathe((lo[0] + .7, lo[1] + .8, c[2] + .05), "y", [(0, .15), (.08, .15), (.09, .24), (.14, .24), (.14, .13), (.02, .12)], 14, "steel"); [m.prism([(lo[2] + .1, lo[1] + .2), (hi[2] - .1, lo[1] + .2), (c[2] + .3, lo[1] + .5), (c[2] - .2, lo[1] + .5)], "x", lo[0] + x, lo[0] + x + .06, "steel") for x in (.3, 1.05)]; return
     y = lo[1]; m.box((lo[0], y, lo[2]), (hi[0], y + .3, hi[2]), .05, "steel"); m.box((lo[0] + .15, y + .28, lo[2] + .25), (hi[0] - .5, y + 1.15, hi[2] - .25), .14, "steel")
     n = 5; w = (L - .8) / n
     for i in range(n):
@@ -529,7 +563,7 @@ def shell(m):
         c = [(x0, y0), (x1, y0), (x1, y1b), (x0, y1)] if slope is None else [(X(slope[0], y0), y0), (X(slope[1], y0), y0), (X(slope[1], y1b), y1b), (X(slope[0], y1), y1)]; pos = np.array([P(x, y, sg, o) for x, y in c]); nrm = np.array([N(x, y, sg) for x, y in c]) * (-1 if inn else 1); w, h = MATERIALS[mat]
         want = nrm.sum(0); idx = [0, 1, 2, 0, 2, 3]
         if np.cross(pos[1] - pos[0], pos[2] - pos[0]) @ want + np.cross(pos[2] - pos[0], pos[3] - pos[0]) @ want < 0: idx = idx[::-1]
-        m.raw(pos, nrm, [(sg * x / w, np.clip(y / h, .004, .996)) for x, y in c], idx, mat)
+        m.raw(pos, nrm, [(sg * x / w, np.clip(y / h, .004, .996) if mat == "hull" else y / h) for x, y in c], idx, mat)
     for sg in (-1, 1):
         cuts = [c for c in CUTS if c[0] == sg]; xs = sorted({*xs0, *[v for c in cuts for v in c[1:3]], *[t for t in (-14, -13.3, -12.6)]})
         for x0, x1 in zip(xs, xs[1:]):
@@ -617,54 +651,97 @@ def bow_decks(m):
     for z in np.arange(-3.2, 3.3, .8): m.box((-13.86, DECK + .1, z - .03), (-13.8, FORE - .12, z + .03), .01, "steel", near=True)
 
 
+def dune(m, x, z, rx, rz, h, yaw=0.0, seed=None):
+    """Sand that gathered on the ground round the pool: it follows pool(), so nothing hangs over the edge."""
+    g = np.random.default_rng(int(abs(x * 71 + z * 37) * 10)); ph = g.uniform(0, 6.28, 4); ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); n = 40
+    def at(a, f):
+        e = f * (1 + .15 * math.sin(2 * a + ph[0]) + .10 * math.sin(3 * a + ph[1]) + .05 * f * math.sin(7 * a + ph[2]) + .03 * f * math.sin(13 * a + ph[3])); u, v = rx * e * math.cos(a), rz * e * math.sin(a); X, Z = x + u * ca - v * sa, z + u * sa + v * ca
+        return X, min(pool(X, Z), 0) + h * (1 - f * f) ** 1.6 * (1 + .2 * math.sin(3 * a + ph[1]) * f) - .012 * f, Z
+    patch(m, [[at(i * math.tau / n, f) for i in range(n + 1)] for f in (0, .2, .4, .6, .78, .92, 1.0)], "sand")
+
+
 def wreck(m):
-    """Where the stern broke off: her frames with their reverse bars, plates that still hang on them in strakes with torn lips, stringers, the
-    ring of her counter, the shaft, the stern frame with the rudder. What is solid (ship()) is drawn as thick as it is; the rest hangs high or lies flat."""
+    """Where the stern broke off, open like a cut model: her frames with their reverse bars, what is left of the skin low down and at the
+    sheer, half beams with knees, a piece of the main deck that sagged from its last beams, the steering flat in the counter with its cant
+    frames, the pipes that ran aft. What is solid (ship()) is drawn as thick as it is; the rest hangs above 2.5 m or lies flat."""
     r = m.rng; rows = np.array([-.9, 0, .8, 1.65, 2.5, 3.35, 4.2, 5.05]); aft = lambda x: half(x, 0) if x < 18 else half(18, 0) * math.sqrt(max(0, 1 - ((x - 18) / 4.1) ** 2)) + .06
     sag = lambda x, y: .16 * max(0, y - 2.6) * ease((x - BREAK) / 6)      # her sides have fallen in a little at the top
     for sg in (-1, 1):
-        # her skin aft of the break: whole at first, then what the solid pieces keep, then rags high up
+        # the skin: whole at the break, torn off in a long slant, then only what the solid pieces keep and the thick strake at the sheer
         xs = np.r_[np.arange(BREAK, 21.0, .55), 21.0]; ni, nj = len(xs) - 1, len(rows) - 1; P = np.array([[(x, y, sg * (aft(x) - sag(x, y) + .01)) for y in rows] for x in xs]); on = np.zeros((ni, nj), bool); mid = xs[:-1] + .27
-        reach = np.array([10.55, 10.2, 10.6, 10.0, 10.9, 11.6, 10.6]) + r.uniform(-.3, .3, 7); on |= mid[:, None] < reach[None]
+        reach = np.array([10.55, 10.2, 10.6, 10.0, 9.6, 10.2, 11.0]) + r.uniform(-.2, .2, 7) + (.5 if sg > 0 else 0) * np.array([0, 0, 0, 1, 1, 0, 0]); on |= mid[:, None] < reach[None]
         for x0, x1, s_ in ((10.6, 12.8, 1), (12.8, 15.0, 1), (15.0, 17.2, -1)):
             if s_ == sg: on[(mid > x0) & (mid < x1), :4] = True
-        high = {-1: ((10.0, 13.2, 5, 7), (13.2, 15.4, 5, 6), (15.0, 17.2, 4, 6), (18.6, 21, 5, 7)), 1: ((10.6, 14.6, 4, 5), (12.6, 17.4, 5, 6), (15.6, 18.4, 6, 7), (18.0, 21, 5, 7))}[sg]
-        for x0, x1, a, b in high: on[(mid > x0) & (mid < x1), a:b] = True
-        for _ in range(6): i = int(r.integers(4, ni)); on[i, int(r.integers(4, nj))] = False
-        uv = np.stack([P[..., 0] + 5 * (sg > 0), np.clip(P[..., 1] + .35, .05, 7.9)], -1); K.plating(m, P, on, uv, np.array([(x, 1.6, 0) for x in xs]), None, r, .05, .05, clear=lambda p: p[1] - min(pool(p[0], p[2]), 0), torn=.42)
-        spots = [(p + (0, 0, sg * .02), (0, 0, sg), .6) for i in range(ni) for j in range(4) if on[i, j] for _ in range(4) for p in [P[i, j] + (P[i + 1, j + 1] - P[i, j]) * (r.uniform(), r.uniform(), .5)] if .1 < p[1] < 1.5 + .4 * math.sin(p[0] * 1.7)]; K.skirt(m, spots, (.3, .8), .8)
+        for x0, x1, a, b in {-1: ((10.0, 12.2, 6, 7), (15.4, 16.6, 5, 6)), 1: ((10.6, 15.6, 6, 7), (12.6, 13.8, 4, 5))}[sg]: on[(mid > x0) & (mid < x1), a:b] = True
+        uv = np.stack([P[..., 0] + 5 * (sg > 0), np.clip(P[..., 1] + .35, .05, 7.9)], -1); K.plating(m, P, on, uv, np.array([(x, 1.6, 0) for x in xs]), None, r, .022, .05, clear=lambda p: p[1] - min(pool(p[0], p[2]), 0), torn=.34)
+        for x0, x1, s_ in ((9.1, 10.3, sg), (10.7, 12.7, 1), (12.9, 14.9, 1), (15.2, 17.0, -1)):
+            if s_ == sg:
+                for a, b in D.segments(x0, x1, .7): m.weed((a, sg * (aft(a) + .02)), (b, sg * (aft(b) + .02)), (0, sg), min(pool((a + b) / 2, sg * aft(a)), 0) + .02, .55, 3)
     solid = {(-1, x): a for x, a, b in RIBS if a} | {(1, x): b for x, a, b in RIBS if b}
     for sg in (-1, 1):
         for k, x in enumerate(np.arange(9.5, 20.6, .55)):
-            c = aft(x); g = min(pool(x, sg * (c - .2)), 0) - .4; h = min((v for (s_, q), v in solid.items() if s_ == sg and abs(q - x) < .29), default=0)
-            y = np.array([g, .6, 1.5, 2.5, 3.1, 3.7, 4.3, 4.9]); lean_ = r.uniform(-.12, .12)
-            if h:                                                    # a frame that stands, as high as its solid
-                ys = np.r_[g, .5, 1.4, 2.4, np.linspace(2.4, h, 5)[1:]]; k_ = r.uniform(.25, .7); f = np.clip((ys - 2.4) / max(h - 2.4, .1), 0, 1); q = np.stack([x + lean_ * f, ys, sg * (c - .03 - sag(x, 2.5) - np.array([sag(x, v) for v in ys]) - k_ * f ** 2.2)], -1); K.frame_bar(m, q, np.repeat([[0, 0, -sg]], len(q), 0), .30, .07, .16); K.flat_bar(m, q + (0, 0, -sg * .03), (1, 0, 0), .15, .05)
-            else:                                                    # one that broke: a stub in the sand, and its head hanging from the stringers
-                q = np.array([(x, g, sg * (c - .05)), (x + lean_, .10, sg * (c - .05)), (x + lean_ * 2, .30, sg * (c - .10))]); K.frame_bar(m, q, np.repeat([[0, 0, -sg]], 3, 0), .22, .05, .12)
-                if x < 18 and r.uniform() < .75: a, b = r.uniform(2.75, 3.1), r.uniform(3.9, 5.0); ys = np.linspace(a, b, 5); q = np.stack([np.full(5, x), ys, [sg * (c - .03 - sag(x, v)) for v in ys]], -1); K.frame_bar(m, q, np.repeat([[0, 0, -sg]], 5, 0), .2, .05, .12)
+            c = aft(x); g = min(pool(x, sg * (c - .2)), 0) - .4; h = min((v for (s_, q), v in solid.items() if s_ == sg and abs(q - x) < .29), default=0); lean_ = r.uniform(-.10, .10); In = lambda n: np.repeat([[0, 0, -sg]], n, 0)
+            if h:                                                    # a frame that stands, as high as its solid, falling in at the head
+                ys = np.r_[g, .5, 1.4, 2.4, np.linspace(2.4, h, 6)[1:]]; k_ = r.uniform(.25, .6); f = np.clip((ys - 2.4) / max(h - 2.4, .1), 0, 1); q = np.stack([x + lean_ * f, ys, sg * (c - .03 - sag(x, 2.5) - np.array([sag(x, v) for v in ys]) - k_ * f ** 2.2)], -1); K.frame_bar(m, q, In(len(q)), .30, .07, .16); K.flat_bar(m, q + (0, 0, -sg * .03), (1, 0, 0), .15, .05)
+                for y in np.arange(.5, 2.4, .45): rivets(m, [(x + d, y, sg * (c + .02)) for d in (-.05, .05)], (0, 0, sg), .022)
+            else:                                                    # one that broke: a stub in the sand, and its head hanging between the stringers
+                q = np.array([(x, g, sg * (c - .05)), (x + lean_, .10, sg * (c - .05)), (x + lean_ * 2, .30, sg * (c - .10))]); K.frame_bar(m, q, In(3), .22, .05, .12)
+                if x < 17.4 and r.uniform() < .85: a, b = r.uniform(2.6, 2.95), r.uniform(4.3, 5.02); ys = np.linspace(a, b, 6); bend = r.uniform(.0, .45) * np.array([1, .35, 0, 0, 0, 0]); q = np.stack([x + lean_ * np.array([2, .8, 0, 0, 0, 0]), ys, [sg * (c - .03 - sag(x, v) - e) for v, e in zip(ys, bend)]], -1); K.frame_bar(m, q, In(6), .2, .05, .12)
+            if x < 17.5 and (sg < 0 or x > 12.7) and (h > 3.7 or (not h and r.uniform() < .55)):      # half a deck beam on its knee, broken off
+                l = r.uniform(.7, 1.3) if not h else r.uniform(1.2, 2.5); z0 = c - .1 - sag(x, 3.7) - (.12 if h else 0); d = r.uniform(.05, .5) * l / 2; q = np.array([(x, 3.62, sg * z0), (x, 3.64, sg * (z0 - l * .55)), (x + r.uniform(-.12, .12), 3.64 - d, sg * (z0 - l))]); K.frame_bar(m, q, np.repeat([[0, -1.0, 0]], 3, 0), .20, .05, .13)
+                for s_ in (-1, 1): m.face([(x + s_ * .02, 3.62, sg * z0), (x + s_ * .02, 3.62, sg * (z0 - .55)), (x + s_ * .02, 2.95, sg * z0)], (s_, 0, 0), "steel")
             if k % 2 == 0:                                            # floors across her bottom, worn down into the sand
-                a, b = (.15, c - .3) if x > 13 else (c - 1.2, c - .3); K.flat_bar(m, [(x, max(.10, .12 + min(pool(x, sg * v), 0) * 0) if pool(x, sg * v) > -.05 else pool(x, sg * v) + .1, sg * v) for v in np.linspace(a, b, 4)], (0, 1, 0), .26, .05)
-        for y, x1, off in ((2.85, 19.4 if sg > 0 else 17.2, .0), (4.25, 17.6 if sg > 0 else 15.2, .1)):      # stringers: shelves along the frames that end in the air
-            xs = np.arange(BREAK - .2, x1 + .1, .7); q = np.array([(x, y + .04 * math.sin(2 * x), sg * (aft(x) - sag(x, y) - .22)) for x in xs]); q[-1] += (0, -.35, -sg * .25); K.flat_bar(m, q, (0, 0, 1), .34, .05); K.flat_bar(m, q - (0, .08, sg * .16), (0, 1, 0), .16, .04)
-        ring = [(x, 5.02 + .03 * (x - 17), sg * (aft(x) - sag(17.5, 5.0) * (1 - ease((x - 18) / 3)))) for x in np.r_[np.arange(16.4 if sg > 0 else 17.0, 21.9, .45), 21.95, 22.08]]; K.flat_bar(m, ring, (0, 1, 0), .30, .07)      # the rail of the counter
-        for x in (18.3, 19.4, 20.5): K.frame_bar(m, [(x, y_, sg * (aft(x) * f)) for y_, f in ((3.3, .62), (3.9, .82), (4.5, .95), (5.0, .99))], np.repeat([[0, .3, -sg]], 4, 0), .16, .05, .10)
-        q = np.array([[(x, y_, sg * aft(x) * f) for y_, f in ((3.25, .55), (3.85, .80), (4.45, .94), (5.02, 1.0))] for x in (20.4, 20.95, 21.4, 21.8, 22.05)]); on = np.ones((4, 3), bool); on[0, 0] = on[3, 0] = sg < 0; K.plating(m, q, on, np.stack([q[..., 2], q[..., 1] + .5], -1), np.array([(19, 4, 0)] * 5), None, r, .02, .03, torn=.3)
-    for y, d in ((FLOOR, .5), (DECK, 1.5)):                  # torn edges of floor and deck
+                a, b = (.15, c - .3) if x > 13 else (c - 1.2, c - .3); K.flat_bar(m, [(x, .10 if pool(x, sg * v) > -.05 else pool(x, sg * v) + .1, sg * v) for v in np.linspace(a, b, 4)], (0, 1, 0), .26, .05)
+        for y, x1 in ((2.85, 19.4 if sg > 0 else 17.2), (4.25, 17.6 if sg > 0 else 15.2)):      # stringers: shelves along the frames that end in the air
+            xs = np.arange(BREAK - .2, x1 + .1, .7); q = np.array([(x, y + .03 * math.sin(2 * x), sg * (aft(x) - sag(x, y) - .20)) for x in xs]); q[-1] += (0, -.35, -sg * .25); K.flat_bar(m, q, (0, 0, 1), .30, .04); K.flat_bar(m, q - (0, .08, sg * .14), (0, 1, 0), .14, .035)
+        # the counter: its rail, the cant frames that fan out under it, a few plates
+        ring = [(x, 5.02 + .03 * (x - 17), sg * (aft(x) - sag(17.5, 5.0) * (1 - ease((x - 18) / 3)))) for x in np.r_[np.arange(15.6 if sg > 0 else 17.0, 21.9, .45), 21.95, 22.08]]; K.flat_bar(m, ring, (0, 1, 0), .24, .06); K.flat_bar(m, np.add(ring, (0, .13, -sg * .06)), (0, 0, 1), .26, .04)
+        C = ((3.28, .55), (3.85, .80), (4.45, .94), (5.02, 1.0))
+        for x in np.r_[np.arange(17.7, 21.3, .52), 21.62]: K.frame_bar(m, [(x, y_, sg * (aft(x) * f - .03)) for y_, f in C], np.repeat([[0, .3, -sg]], 4, 0), .15, .045, .10)
+        xq = np.array([18.2, 19.0, 19.8, 20.5, 21.1, 21.6, 22.0]); q = np.array([[(x, y_, sg * aft(x) * f) for y_, f in C] for x in xq]); on = np.zeros((6, 3), bool)
+        if sg < 0: on[3:5, 2] = on[1, 2] = on[4, 1] = True
+        else: on[1:6, 2] = on[2:5, 1] = on[4, 0] = True
+        K.plating(m, q, on, np.stack([q[..., 0], q[..., 1] + .5], -1), np.array([(x, 4, 0) for x in xq]), None, r, .012, .03, torn=.26)
+    # the steering flat in the counter: plate on beams, the rudder's head with its quadrant and the ends of the chains
+    xs = np.linspace(18.0, 21.75, 9); w = lambda x: aft(x) * .57; tear = r.uniform(-.35, .3, 11)
+    for i in range(8):
+        for j in range(10):
+            p = [(xs[a] + (tear[b] if a == 0 else 0), 3.30, w(xs[a]) * (b / 5 - 1)) for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))]
+            if (i, j) in ((1, 3), (1, 4), (2, 4), (0, 3), (0, 4), (0, 7)): continue
+            m.face(p, (0, 1, 0), "steel"); m.face([np.subtract(v, (0, .04, 0)) for v in p], (0, -1, 0), "steel")
+    for x in (18.25, 19.1, 19.95, 20.8): K.frame_bar(m, [(x, 3.26, z) for z in np.linspace(-w(x), w(x), 4)], np.repeat([[0, -1.0, 0]], 4, 0), .18, .045, .12)
+    m.lathe((21.05, 3.32, 0), "y", [(0, .34), (.08, .34), (.10, .22), (.34, .2), (.36, 0)], 14, "steel"); arc = [(21.05 - 1.0 * math.cos(t), 3.86, 1.0 * math.sin(t)) for t in np.linspace(-1.25, 1.25, 13)]; K.flat_bar(m, arc, (0, 1, 0), .14, .05); m.lathe((21.05, 3.6, 0), "y", [(0, .1), (.42, .1), (.44, 0)], 10, "steel"); [K.flat_bar(m, [(21.05, 3.86, 0), arc[i]], (0, 1, 0), .09, .04) for i in (0, 4, 8, 12)]
+    chain(m, [(20.72, 3.9, .96), (19.6, 3.48, 1.3), (18.2, 3.36, 1.5), (17.7, 3.05, 1.55), (17.6, 2.55, 1.5)], .22, .022); chain(m, [(20.72, 3.9, -.96), (19.5, 3.36, -1.2), (18.7, 3.36, -1.3)], .22, .022)
+    # the main deck on one side, sagging from its last beams; you see it from below and on edge
+    zs = np.linspace(1.35, 4.42, 8); xs = np.linspace(BREAK - .02, 12.7, 8); down = lambda x, z: DECK - .09 * max(0, x - BREAK) ** 1.9 * (1 - .28 * (z - 1.35) / 3.1) - .02; end = r.uniform(-1.4, .12, 8); end[-2:] = (-.1, .1); side = np.r_[0, r.uniform(-.1, .5, 7)]
+    G = [[(BREAK + (x - BREAK) * (1 + end[j] / 3.7), z + (side[i] if j == 0 else 0)) for j, z in enumerate(zs)] for i, x in enumerate(xs)]
+    for i in range(7):
+        for j in range(7):
+            p = [(u, down(u, v), v) for u, v in (G[i][j], G[i + 1][j], G[i + 1][j + 1], G[i][j + 1])]; m.face(p[:3], (.3, 1, 0), "steel"); m.face([p[0], p[2], p[3]], (.3, 1, 0), "steel"); q = [np.subtract(v, (0, .035, 0)) for v in p]; m.face(q[:3], (-.3, -1, 0), "steel"); m.face([q[0], q[2], q[3]], (-.3, -1, 0), "steel")
+            if i == 6: m.face([p[1], p[2], q[2], q[1]], (1, 0, 0), "steel")
+            if j == 0: m.face([p[0], p[1], q[1], q[0]], (0, 0, -1), "steel")
+    for x, z0 in ((9.75, .7), (10.6, 1.6), (11.45, 1.2), (12.2, 2.3)): z = np.linspace(z0, 4.4, 5); K.frame_bar(m, [(x, down(x, max(v, 1.35)) - .04 - (.18 if v == z0 else 0), v) for v in z], np.repeat([[0, -1.0, 0]], 5, 0), .20, .05, .14)
+    for z in (2.35, 3.4): K.flat_bar(m, [(x, down(x, z) - .13, z) for x in np.linspace(9, 11.9, 6)], (0, 1, 0), .17, .035)
+    for y, d in ((FLOOR, .5), (DECK, 1.1)):                  # torn edges of floor and deck
         zs = np.linspace(-BEAM + .1, BEAM - .1, 19); t = r.uniform(.05, 1, 19) ** 1.5 * d; dr = r.uniform(0, .45, 19) * t
         for i in range(18):
+            if y > 1 and zs[i] > 1.2: continue
             p = [(BREAK, y, zs[i]), (BREAK + t[i], y - dr[i], zs[i]), (BREAK + t[i + 1], y - dr[i + 1], zs[i + 1]), (BREAK, y, zs[i + 1])]; m.face(p, (0, 1, 0), "steel"); m.face([np.subtract(v, (0, .03, 0)) for v in p], (0, -1, 0), "steel"); m.face([p[1], p[2], np.subtract(p[2], (0, .03, 0)), np.subtract(p[1], (0, .03, 0))], (1, 0, 0), "steel")
-        lo = 0 if y < 1 else DECK - .3; m.face([(BREAK, lo, -BEAM), (BREAK, lo, BEAM), (BREAK, y, BEAM), (BREAK, y, -BEAM)], (1, 0, 0), "seal")
-    for z, l in ((-3.4, 2.4), (-1.5, 1.2), (1.5, 2.9), (3.3, 1.6)): e = r.uniform(.2, .7); K.frame_bar(m, [(BREAK - .1, 3.55, z), (BREAK + l * .5, 3.5, z), (BREAK + l, 3.5 - e, z + r.uniform(-.3, .3))], np.repeat([[0, -1.0, 0]], 3, 0), .22, .05, .16)
-    for z, l, y in ((-2.7, 1.9, 3.1), (-2.5, 1.1, 3.1), (2.9, 1.5, 3.15)): F.pipe(m, [(BREAK - .3, y, z), (BREAK + l * .6, y - .05, z), (BREAK + l, y - .5, z + .15)], .045, 9)      # pipes and lines that were torn off with her
-    for z, l in ((-.8, 1.7), (.3, 2.3), (2.2, 1.4)): m.tube([(BREAK - .1, 3.4, z), (BREAK + .35, 3.2, z), (BREAK + .5, 3.4 - l * .7, z + .05), (BREAK + .45, 3.4 - l, z + .1)], .018, 5, "cable")
+        lo = 0 if y < 1 else DECK - .3; m.face([(BREAK, lo, -BEAM), (BREAK, lo, BEAM), (BREAK, y, BEAM), (BREAK, y, -BEAM)], (1, 0, 0), "steel")
+    for z in np.arange(-4.2, 4.3, .7): m.box((BREAK - .02, .03, z - .02), (BREAK + r.uniform(.05, .35), FLOOR - .03, z + .02), 0, "steel", skip="w")      # the floors of her double bottom, cut through
+    for z, l in ((-3.4, 2.4), (-1.5, 1.2), (.1, 1.7)): e = r.uniform(.2, .6); K.frame_bar(m, [(BREAK - .1, 3.55, z), (BREAK + l * .5, 3.5, z), (BREAK + l, 3.5 - e, z + r.uniform(-.3, .3))], np.repeat([[0, -1.0, 0]], 3, 0), .22, .05, .16)
+    # what ran aft along her sides: pipes in their hangers, the exhaust, conduits; torn off at different lengths, some with the flange still on
+    for sg, y, x1, q, off, d in ((1, 2.62, 13.6, .085, .42, .02), (1, 3.02, 12.2, .06, .40, .25), (1, 3.18, 15.3, .045, .36, .5), (-1, 3.06, 12.6, .075, .42, .3), (-1, 3.22, 14.6, .045, .38, .45), (-1, 2.66, 10.9, .06, .40, .0)):
+        X = np.r_[BREAK - .4, np.arange(BREAK + .6, x1 - .5, 1.1), x1 - .45, x1]; Q = [(x, y + .015 * math.sin(3 * x + y), sg * (aft(x) - sag(x, y) - off)) for x in X]; Q[-1] = tuple(np.add(Q[-1], (0, -d * .4, -sg * d))); F.pipe(m, Q, q, 1.6); n_ = unit(np.subtract(Q[-1], Q[-2])); m.tube([np.subtract(Q[-1], n_ * .03), np.add(Q[-1], n_ * .02)], q * 1.8, 10, "steel"); m.tube([np.add(Q[-1], n_ * .015), np.add(Q[-1], n_ * .026)], q * .8, 9, "seal")
+    F.pipe(m, [(BREAK - .3, 3.02, -.9), (BREAK + 1.5, 2.98, -.9), (BREAK + 2.1, 2.9, -1.0)], .15, 1.2); m.tube([(BREAK + 2.09, 2.9, -1.0), (BREAK + 2.12, 2.9, -1.005)], .125, 12, "seal"); [m.tube([(x, 3.0, -.9), (x, 3.45, -.9)], .016, 4, "steel") for x in (BREAK + .5, BREAK + 1.2)]
+    for z, l in ((-2.8, 1.5), (-.3, 1.9), (.6, 2.3), (1.9, 1.2), (3.0, 1.7)): m.tube([(BREAK - .1, 3.4, z), (BREAK + .35, 3.2, z), (BREAK + .5, 3.4 - l * .7, z + .05), (BREAK + .45, 3.4 - l, z + .1)], .016, 5, "cable")
     # keel, the shaft in its bearings, the stern frame, the rudder with its arms
     bar(m, [(BREAK + 4.5, -.02, 0), (17, .1, 0), (21.3, .16, 0)], .34, .26, side=(0, 0, 1)); m.tube([(14.2, .02, .62), (17.6, .20, .5), (20.6, .26, .35)], .13, 10, "steel"); [m.lathe((x, .0 + .06 * (x - 14) / 2, .62 - .03 * (x - 14)), "x", [(-.06, .13), (-.06, .24), (.06, .24), (.06, .13)], 12, "steel") for x in (15.2, 18.6)]
     m.box((21.2, -.3, -.2), (21.65, 5.0, .2), .06, "hull", base=0, style="clean"); m.tube([(21.72, .2, 0), (21.72, 5.2, 0)], .13, 10, "steel"); m.lathe((21.72, 5.2, 0), "y", [(-.05, .2), (.1, .2), (.14, .1), (.14, 0)], 10, "steel")
     bar(m, [(21.4, 3.2, 0), (20.9, 3.35, 0), (20.0, 3.1, 0), (19.2, 2.7, 0)], .3, .24, side=(0, 0, 1)); m.lathe((20.55, 1.35, 0), "x", [(-.35, 0), (-.35, .2), (.0, .3), (.55, .3), (.65, .2)], 14, "steel"); bar(m, [(21.4, 1.35, 0), (20.9, 1.35, 0)], .5, .34, side=(0, 0, 1))
     m.box((21.80, .35, -.07), (23.5, 3.55, .07), .05, "hull", base=0, style="clean", skip=""); bar(m, [(21.8, .4, 0), (23.42, .5, 0), (23.55, 1.4, 0), (23.55, 3.2, 0), (23.2, 3.5, 0), (21.8, 3.55, 0)], .2, .08, side=(0, 0, 1))
     for y in (.8, 1.55, 2.3, 3.05): m.box((21.6, y - .07, -.14), (23.3, y + .07, .14), .03, "steel", skip=""); rivets(m, [(x, y, z) for x in np.arange(21.9, 23.2, .22) for z in (-.145,)], (0, 0, -1), .024); rivets(m, [(x, y, .145) for x in np.arange(21.9, 23.2, .22)], (0, 0, 1), .024)
-    K.skirt(m, [((r.uniform(21.8, 23.5), r.uniform(.5, 1.5), sg * .08), (0, 0, sg), .6) for sg in (-1, 1) for _ in range(16)], (.3, .8))
+    W_.tress(m, [((r.uniform(21.85, 23.45), r.uniform(.45, 1.25), sg * .08), (0, 0, sg), .7) for sg in (-1, 1) for _ in range(34)], (.15, .4), (.018, .045), 7); W_.barnacles(m, (21.9, .4, -.075), (23.4, 2.0, -.075), (0, 0, -1), 160); W_.barnacles(m, (21.9, .4, .075), (23.4, 2.0, .075), (0, 0, 1), 160)
     m.push(25.6, .16, 6.5, 30); m.lathe((0, 0, 0), "y", [(-.1, .2), (.12, .2), (.2, .12), (.2, 0)], 12, "steel")     # the screw, fallen flat
     for k in range(4):
         a = k * math.pi / 2; q = lambda u, v, y: (u * math.cos(a) - v * math.sin(a), y, u * math.sin(a) + v * math.cos(a)); o = [(.15, -.08), (.5, -.3), (.9, -.36), (1.12, -.1), (1.12, .14), (.9, .34), (.5, .26), (.15, .08)]
@@ -672,7 +749,9 @@ def wreck(m):
         for i in range(8): m.face([up[i], up[(i + 1) % 8], np.subtract(up[(i + 1) % 8], (0, .05, 0)), np.subtract(up[i], (0, .05, 0))], np.subtract(up[i], (0, .1, 0)), "steel", near=True)
     m.pop(); m.heap(25.2, 6.9, 1.6, 1.1, .12, 0, "sand", 30)
     for x, z, w, d, a in ((13.8, -1.8, 1.5, .8, 30), (16.6, 1.9, 1.7, .9, -25), (18.4, -1.2, 1.1, .7, 70), (12.2, 3.1, 1.2, .7, 10)): lean(m, x, min(pool(x, z), 0) + .06, z, a, r.uniform(-5, 5), r.uniform(-5, 5)); n = 8; e = [(w * math.cos(t) * r.uniform(.7, 1.1), r.uniform(-.03, .12), d * math.sin(t) * r.uniform(.7, 1.1)) for t in np.arange(n) * math.tau / n]; [m.face([(0, .07, 0), e[i], e[(i + 1) % n]], (0, 1, 0), "steel") for i in range(n)]; m.pop()      # plates of her, flat in the sand
-    m.heap(16.5, .4, 4.6, 2.6, .16, 0, "sand", 4); m.heap(12.4, 4.4, 2.6, .8, .3, 0, "sand"); m.heap(16.0, -3.9, 2.4, .8, .3, 0, "sand", -6)
+    for x, z, a, l, c in ((18.6, -5.6, 25, 3.4, .5), (15.2, 6.4, -14, 2.8, -.4), (19.6, 3.6, 70, 2.2, .3)):      # frames that fell, half sunk
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a)); t = np.linspace(-.5, .5, 9); u, v = t * l, c * (1 - 4 * t * t); X, Z = x + u * ca - v * sa, z + u * sa + v * ca; Y = [min(pool(a_, b_), 0) + .07 + .10 * e for a_, b_, e in zip(X, Z, t)]; N_ = np.array([(-sa, 0, ca)] * 9) * np.sign(c) * -1; K.frame_bar(m, np.stack([X, Y, Z], -1), N_, .22, .05, .13)
+    for x, z, rx, rz, h, a in ((16.8, .6, 3.6, 2.0, .15, 4), (12.4, 4.7, 2.4, .7, .26, 0), (18.4, -4.6, 2.4, 1.2, .2, 20), (21.8, .9, 1.7, 1.3, .22, 0), (10.6, -4.9, 1.2, .5, .16, 0)): dune(m, x, z, rx, rz, h, a)
 
 
 def aboard(m):
@@ -747,7 +826,7 @@ def lantern_mast(m):
 def extras(s, m):
     settle(m, s, "sand"); shelters(m, s); sheerlegs(m, *s.legs)
     track(m, [(-4.6, -8), (-6.6, -13), (-3.4, -19), (.6, -23.6)], 0, .8, .06, "sand"); track(m, [(-5.0, -22.6), (-13.6, -29.4), (-20.6, -36), (-22, -39.6)], .75, .13, .025, "sand"); track(m, [(29, 39), (28.6, 30), (29.2, 14), (24, -6), (12, -20), (4.6, -23.4)], 1.7, .26, .03, "sand"); track(m, [(-13, 39), (-11.6, 28), (-14, 18.6), (-22, 11), (-29.6, 9)], .75, .13, .025, "sand")
-    bowl(m, pool, *POOL, pool_rim, PIT, [(.42, "deep"), (.76, "silt"), (1.0, "sand")])
+    scour(m)
     xs = np.r_[np.linspace(-24, -12, 16), np.linspace(-11.3, -6.7, 9)]; g = [[(x, max(drift(x, z), 0) - .012 * (t == 1), z) for t in np.linspace(0, 1, 15) for a in [half(x, 1.5) - .12 if x > -20.3 else -2.6] for z in [a + (18.2 - a) * t]] for x in xs]; patch(m, g, "sand")
     shell(m); bow_decks(m); wreck(m); lantern_mast(m); aboard(m); on_deck(m)
     for w in s.steel:
@@ -775,9 +854,8 @@ def extras(s, m):
     m_ = [w for w in s.walls if w["name"] == "shed_wall"]; [D.coping(m, w, .08, .3) for w in m_]
     D.conduit(m, [(13.25, 2.7, 25.7), (24.75, 2.7, 25.7)], .04); D.junction(m, 20.4, 1.5, 17.3, 0); D.conduit(m, [(20.4, 1.85, 17.25), (20.4, 3.1, 17.25)], .03); D.junction(m, 24.78, 1.6, 23.4, 90)
     for sg, z in ((-1, -3.9), (1, 3.8)): m.heap(-4.6 if sg < 0 else -5.2, z, 1.7, 1.1, .12, FLOOR, "sand")
-    for x, z, rx, rz, a in ((-13, -22, 11, 6, 10), (18, -10, 8, 4, -20), (20, 15, 8, 4, 5), (-30, 5, 8, 5, 30), (0, 21, 9, 4, 0), (36, 24, 6, 8, 0), (-2, -34, 12, 4, 4)): m.heap(x, z, rx, rz, .05, 0, "silt", a, sides=28)
+    for x, z, rx, rz, a in ((-13, -22, 11, 6, 10), (28, -10, 5, 3, -20), (20, 15, 8, 4, 5), (-30, 5, 8, 5, 30), (0, 21, 9, 4, 0), (36, 24, 6, 8, 0), (-2, -34, 12, 4, 4)): m.heap(x, z, rx, rz, .05, 0, "silt", a, sides=28)
     # drifts, walked over
     for x, z, rx, rz, h, a in ((-6, -5.6, 9, 1.4, .24, 0), (-21.6, -3.6, 4, 2.2, .3, 40), (22.4, 1.6, 3.4, 2, .3, 0), (16.6, 3.8, 3, 1.6, .28, 10), (-30, -31, 9, 3, .3, 15), (10, -30, 7, 2.6, .28, -10), (33, -32, 6, 4, .3, 20), (-36, 32, 6, 4, .3, 0), (12, 32, 7, 2.4, .26, 12), (36, 14, 4, 5, .28, 0), (30, 35, 6, 2.5, .3, 0), (-38, -14, 3, 6, .3, 10),
                               (-18, 31, 5, 2, .24, 0), (12.0, 22, 1.2, 4, .22, 0), (19, 27.2, 6, 1.4, .24, 0), (-9, -28.4, 5, 1.6, .25, 0), (-27.6, -13, 1.2, 4, .24, 0), (17, -21.8, 4, 1.0, .22, 0), (-15.6, 25.8, 4, 1.1, .24, 0), (21, 9, 6, 3, .2, 30), (-26, 7, 5, 3, .26, 0)): m.heap(x, z, rx, rz, h, 0, "sand", a)
-    for x, z, r in ((6, -9, 4), (12, -3, 3), (3, -13, 4), (15, 2, 4)): m.rubble(x, z, r, 14, min(pool(x, z), 0) + .02, (.06, .22))
     for x0, z0, x1, z1, o in ((-13, -4.8, -7, -4.8, (0, -1)), (-2.4, -4.72, 8.6, -4.72, (0, -1)), (-3.8, 4.72, 8.6, 4.72, (0, 1)), (-20.6, -2.2, -13, -4.6, (-.4, -1))): m.weed((x0, z0), (x1, z1), o, 0, .55, 3)

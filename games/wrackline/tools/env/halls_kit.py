@@ -153,6 +153,35 @@ def hanging(m, a, b, out, y, long=.45, density=9, near=True):
     if pos: m.raw(pos, nrm, uv, idx, "frond", near)
 
 
+_g = (1 + 5 ** .5) / 2
+_V = np.array([(-1, _g, 0), (1, _g, 0), (-1, -_g, 0), (1, -_g, 0), (0, -1, _g), (0, 1, _g), (0, -1, -_g), (0, 1, -_g), (_g, 0, -1), (_g, 0, 1), (-_g, 0, -1), (-_g, 0, 1)]) / math.hypot(1, _g)
+_T = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+
+
+def cobbles(m, at, mat="cast_low", near=True):
+    """Stones the sea has rounded, half sunk. at: (x, y, z, size)."""
+    r = m.rng; pos, nrm, uv, idx = [], [], [], []
+    for x, y, z, d in at:
+        a = r.uniform(0, math.tau); w = d / 2 * r.uniform(.7, 1.15, 3) * (1.15, .62, .9); R = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]); V = _V * r.uniform(.82, 1.12, (12, 1)) * w @ R.T; c = len(pos); o = r.uniform(0, 1, 2)
+        pos += list(V + (x, y + w[1] * r.uniform(.05, .5), z)); nrm += [unit(v / (w * w).mean() ** .5 * (1, 1.4, 1)) for v in V]; uv += [(o[0] + v[0] / 4 + v[1] / 7, o[1] + v[2] / 4 + v[1] / 7) for v in V]; idx += [c + i for t in _T for i in t]
+    if pos: P = np.array(pos); I = np.array(idx).reshape(-1, 3); N = np.array(nrm); e = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = (e * N[I].sum(1)).sum(1) < 0; I[bad] = I[bad][:, ::-1]; m.raw(P, N, uv, I, mat, near)
+
+
+def tress(m, spots, long=(.14, .42), wide=(.018, .05), per=6, near=True):
+    """Wrack that holds on to plates and frames: narrow blades that hang close over each other. spots: (point, outward, how thick 0..1)."""
+    r = m.rng; pos, nrm, uv, idx = [], [], [], []; F = (0, .3, .68, 1.0); W_ = (.55, 1.0, .72, 0)
+    for p, n, k in spots:
+        p, n = np.asarray(p, float), unit(n); down = np.array([0, -1.0, 0]); down = unit(down - n * (down @ n)); side = unit(np.cross(n, down)); hue = r.uniform(0, 1, 2)
+        for j in range(max(1, int(round(per * (.35 + k) * r.uniform(.6, 1.3))))):
+            l = r.uniform(*long) * (.55 + .6 * k); w = r.uniform(*wide); a = p + side * r.normal(0, .07) + down * r.normal(0, .05); lean, bow, off = r.normal(0, .13), r.uniform(-.03, .03), r.uniform(.006, .03); c = len(pos)
+            for f, ww in zip(F, W_):
+                q = a + down * l * f + side * (lean * l * f + bow * math.sin(3 * f)) + n * (off * (.4 + f) + .004)
+                for sg in ((-1, 1) if ww else (0,)): pos.append(q + side * sg * w * ww / 2); nrm.append(unit(n + side * sg * .45 + (0, .08, 0))); uv.append((hue[0] + .1 * j + sg * w * ww / 2, hue[1] + l * f))
+            idx += [q for a_, b_, c_ in ((0, 1, 3), (0, 3, 2), (2, 3, 5), (2, 5, 4), (4, 5, 6)) for q in (c + a_, c + b_, c + c_)]
+    if not pos: return
+    I = np.array(idx).reshape(-1, 3); P = np.array(pos); N = np.array(nrm); e = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = (e * N[I[:, 0]]).sum(1) < 0; I[bad] = I[bad][:, ::-1]; m.raw(P, N, uv, I, "weed", near)
+
+
 def barnacles(m, a, b, out, n, size=(.012, .035), clump=.16, near=True):
     """Clusters of shells on the piece of wall between corners a and b (x, y, z), mostly low down on it."""
     a, b = np.asarray(a, float), np.asarray(b, float); o = unit(out); r = m.rng; along = np.array([b[0] - a[0], 0, b[2] - a[2]]); L = np.linalg.norm(along); along = along / max(L, 1e-6); up = np.cross(o, along); up = up * (np.sign(up[1]) or 1); H = (b[1] - a[1]) / max(up[1], .2)
