@@ -146,8 +146,35 @@ void HudInk::stretched(const TextureRef& t, vec2 at, vec2 extent, vec4 tint, vec
 void HudInk::turned(const TextureRef& t, vec2 centre, vec2 extent, float angle, vec4 tint) {
     if (t) l->imageTurned(t.get(), centre * k, extent * k, angle, fade(tint, alpha));
 }
+// Not UiDrawList::nineSlice: small plates are lower than two of its corners. There the corners would be squeezed out of shape,
+// and the strip between them, a few pixels for half the picture, would come from a far smaller copy of it in which the edges
+// have run into the face. Here a corner is cut short instead, and all is taken from the picture at one scale.
 void HudInk::sliced(const char* file, float border, float scale, vec2 at, vec2 extent, vec4 tint, vec4 plain) {
-    drawSlice(*l, file, border, scale * k, {at * k, extent * k}, fade(tint, alpha), fade(plain, alpha));
+    const TextureRef t = art(file);
+    if (!t) return drawSlice(*l, file, border, scale * k, {at * k, extent * k}, fade(tint, alpha), fade(plain, alpha));
+    const vec2 pos = glm::round(at * k), full = glm::round(extent * k), tex(static_cast<float>(t->width()), static_cast<float>(t->height()));
+    if (full.x < 1.0f || full.y < 1.0f) return;
+    const float least = 0.55f * border; // of a corner: its chamfer
+    const float px = std::min(scale * k, 0.5f * std::min(full.x, full.y) / least); // pixels for one of the picture's
+    float cut[2][4], uv[2][4], inner[2][2] = {};
+    for (int d = 0; d < 2; ++d) {
+        const float corner = std::min(std::round(border * px), std::floor(0.5f * full[d])), taken = corner / px; // pixels, the picture's
+        const float between = full[d] - 2.0f * corner, share = std::min(between / px, tex[d] - 2.0f * taken);
+        const float places[] = {0.0f, corner, full[d] - corner, full[d]};
+        for (int i = 0; i < 4; ++i) cut[d][i] = pos[d] + places[i];
+        uv[d][0] = 0.0f, uv[d][1] = taken / tex[d], uv[d][2] = 1.0f - taken / tex[d], uv[d][3] = 1.0f;
+        if (between <= 0.0f) continue;
+        for (int i = 0; i < 2; ++i) inner[d][i] = (0.5f * tex[d] + (i ? 0.5f : -0.5f) * share) / tex[d];
+    }
+    const vec4 c = fade(tint, alpha);
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 3; ++x) {
+            const vec2 a(cut[0][x], cut[1][y]), b(cut[0][x + 1], cut[1][y + 1]);
+            if (b.x - a.x < 0.5f || b.y - a.y < 0.5f) continue;
+            const auto from = [&](int d, int i) { return i == 1 ? inner[d][0] : uv[d][i]; };
+            const auto to = [&](int d, int i) { return i == 1 ? inner[d][1] : uv[d][i + 1]; };
+            l->image(t.get(), a, b - a, c, {from(0, x), from(1, y)}, {to(0, x), to(1, y)});
+        }
 }
 
 void HudInk::plate(vec2 at, vec2 extent, float strength) {
@@ -155,6 +182,19 @@ void HudInk::plate(vec2 at, vec2 extent, float strength) {
     sliced("hud/plate.png", 30.0f, 0.5f, at, extent, vec4(1.0f, 1.0f, 1.0f, strength), fade(kGraphite, 0.92f * strength));
 }
 void HudInk::ceramic(vec2 at, vec2 extent, vec4 tint) { sliced("hud/ceramic.png", 30.0f, 0.5f, at, extent, tint, vec4(vec3(kCeramic) * vec3(tint), tint.a)); }
+void HudInk::shell(vec2 at, vec2 extent, Side edge, vec4 tint) {
+    const float x = edge == Right ? at.x + extent.x - kShell : at.x;
+    glow({x, at.y + 2.0f}, {kShell, extent.y - 2.0f}, vec4(0.0f, 0.0f, 0.0f, 0.55f * tint.a), 3.0f, 5.0f); // it stands over the tray
+    sliced(edge == Right ? "hud/shell_r.png" : "hud/shell_l.png", 30.0f, 0.5f, {x, at.y}, {kShell, extent.y}, tint, vec4(vec3(kCeramic) * vec3(tint), tint.a));
+    if (extent.y < 56.0f) return;
+    stretched(art("hud/shell_slot.png"), {x + 0.5f * kShell - 4.5f, at.y + extent.y - 41.0f}, {9.0f, 29.0f}, tint);
+    stretched(art("hud/shell_screw.png"), {x + 0.5f * kShell - 5.0f, at.y + 11.0f}, vec2(10.0f), tint);
+}
+void HudInk::block(vec2 at, vec2 extent, Side edge, vec4 tint) {
+    const float in = kShell - 5.0f; // the tray goes under the shell
+    plate({at.x + (edge == Right ? 0.0f : in), at.y}, {extent.x - in, extent.y});
+    shell(at, extent, edge, tint);
+}
 void HudInk::bed(vec2 at, vec2 extent, float strength) {
     if (const TextureRef t = art("hud/bed.png")) stretched(t, at, extent, vec4(1.0f, 1.0f, 1.0f, strength));
     else box(at, extent, fade(kGraphite, 0.8f * strength));

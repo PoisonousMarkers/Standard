@@ -12,6 +12,7 @@ from PIL import Image
 from fittings import Part, S, cut_box, disc, hexagon, inside, ramp, round_box, CERAMIC, GRAPHITE, BLACK
 
 INKS = (15, 19, 21)      # the face under figures
+STEP = (39, 46, 50)      # the ledge round it
 DEEP = (9, 11, 12)       # what lies in a gap
 
 
@@ -63,18 +64,38 @@ def fastener(p, cx, cy, r=5.0):                    # a black screw with a hexago
     p.z -= 1.2 * ramp(hole, .8)
 
 
-def plate():                                       # border 30: a graphite frame, a gap, the dark face
+def plate():                                       # border 30: a graphite tray, its rim, a gap, a step of lighter graphite, the dark floor
     p = Part(128, 128)
     box = lambda i: cut_box(p.x, p.y, i, i, 128 - i, 128 - i, 15 - i * .586)
-    p.paint(inside(box(0)), (13, 16, 18), .97)
-    p.paint(inside(box(1.2)), (66, 73, 77), .97)
-    p.z += 2.2 * ramp(box(1.2), 2.4)
-    p.paint(inside(box(4.4)), (6, 8, 9), .97)
-    p.paint(inside(box(6.2)), INKS, .945)
-    return p.lit(.8, .04)
+    p.paint(inside(box(0)), (11, 14, 15), .97)
+    p.paint(inside(box(1.2)), (72, 80, 84), .97)
+    p.z += 2.4 * ramp(box(1.2), 2.2)
+    p.paint(inside(box(4.0)), (5, 7, 8), .97)
+    p.paint(inside(box(5.6)), STEP, .96)
+    p.paint(inside(box(10.6)), INKS, .945)
+    p.z -= 1.5 * ramp(box(10.0), 1.8)
+    return p.lit(.8, .03)
 def ceramic():                                     # border 30: a shell plate of the guns
     p = Part(128, 128)
     slab(p, cut_box(p.x, p.y, 0, 0, 128, 128, 15), CERAMIC, facet=3.4, high=2.1)
+    return p.lit(.62, .03)
+def shell(right):                                  # border 30, stretched along: the shell at the screen's edge, 17 units wide
+    w, h = 34, 128
+    p = Part(w, h)
+    d = panel(p, 0, 0, w, h, (4, 15, 15, 4) if right else (15, 4, 4, 15))
+    slab(p, d, CERAMIC, facet=4.2, high=3.4)
+    x = 5.6 if right else w - 5.6                  # a lower lip towards the tray
+    lip = (p.x - x) if right else (x - p.x)
+    p.z -= 1.5 * inside(lip) * (d < -1)
+    p.shade *= 1 - .20 * inside(lip) * (d < -2)
+    return p.lit(.66, .03)
+def shell_slot():                                  # cooling slots let into it, on their own so that they keep their size
+    p = Part(18, 58)
+    for i in range(4): slot(p, 1.5, 3 + 14 * i, 16.5, 10 + 14 * i, 2)
+    return p.lit(.7, .03)
+def shell_screw():
+    p = Part(20, 20)
+    fastener(p, 10, 10, 7.6)
     return p.lit(.62, .03)
 def key():                                         # border 24: a cap with a skirt, seen from above
     p = Part(96, 96)
@@ -109,7 +130,8 @@ def wedge():                                       # white, for a tint: an arrow
     return Image.fromarray(np.dstack([np.full((n, n, 3), 255, np.uint8), (a * 255).round().astype(np.uint8)]), "RGBA")
 
 
-SHARED = dict(plate=plate, ceramic=ceramic, key=key, bed=bed, wedge=wedge)
+SHARED = dict(plate=plate, ceramic=ceramic, key=key, bed=bed, wedge=wedge,
+              shell_l=lambda: shell(False), shell_r=lambda: shell(True), shell_slot=shell_slot, shell_screw=shell_screw)
 
 
 def make(parts, about):

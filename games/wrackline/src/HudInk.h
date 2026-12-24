@@ -15,6 +15,7 @@ inline const vec4 kFaint = vec4(vec3(kSoft), 0.28f);       // the part of a scal
 inline const vec4 kGraphite = color::hex(0x15191b, 1.0f);
 inline const vec4 kSea = color::hex(0x6f9fa3, 1.0f);
 inline const vec4 kBreath = color::hex(0x9fd3c7, 1.0f);    // stamina, and what brings it back
+inline const vec4 kDarkShell(0.34f, 0.375f, 0.395f, 1.0f); // turns ceramic into the guns' dark lower half: what is not in your hand
 inline constexpr float kSideMargin = 56.0f, kTopMargin = 40.0f; // units from the edges
 inline constexpr float kSmall = 19.0f, kText = 22.0f;      // no words are smaller than kSmall
 inline constexpr float kTurn = 6.28318531f;
@@ -62,6 +63,12 @@ struct HudInk {
 
     void plate(vec2 at, vec2 extent, float strength = 1.0f);  // graphite, for everything that has to be read
     void ceramic(vec2 at, vec2 extent, vec4 tint = vec4(1.0f)); // print on it is kInk and kInkSoft
+    // One way to build all blocks. What stays on the screen: a graphite tray and one piece of shell that lies over it on the
+    // side of the screen's edge, with cooling slots and one screw. What comes and goes (rows, cards, lines): the tray alone.
+    // The shell takes kShell units from the inside of `extent`; the guns' dark lower half is the tint kDarkShell.
+    static constexpr float kShell = 17.0f;
+    void shell(vec2 at, vec2 extent, Side edge = Right, vec4 tint = vec4(1.0f));
+    void block(vec2 at, vec2 extent, Side edge = Right, vec4 tint = vec4(1.0f)); // both
     void bed(vec2 at, vec2 extent, float strength = 1.0f);    // graphite without an edge: it thins out to both sides
     void low(vec2 at, vec2 extent, float urgent = 0.0f);      // the plate behind a number that is low; urgent: it pulses three times, then stays
     float key(const std::string& name, vec2 at, float high = 30.0f, float held = 0.0f); // a key cap; the width. held: a rim that fills

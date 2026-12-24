@@ -147,6 +147,7 @@ public:
         bool nothing = false; // out to there: the sky
         bool weak = false;    // a shot now would hit a weak point, with no plate before it, also with what a bullet falls on the way
         vec3 blockedAt{0.0f};
+        int robot = -1, part = -1; // what the dot itself is on: the machine's id, and which of its parts; -1: none
     };
     Aim aim(float alpha = 1.0f) const;
 

@@ -18,7 +18,7 @@ from hud import grain, make
 K = 2                     # pixels for a unit
 R = 76                    # half the shell's size, units: as kReach in HudBody.cpp
 CLAY = (222, 218, 209)
-LANE, THICK = 55.0, 8.0   # the middle of the track, its width: as kLane, kLaneWide
+LANE, THICK = 53.5, 8.0   # the middle of the track, its width: as kLane, kLaneWide
 CELL = LANE / (2 + 3 / math.sqrt(2))
 OFF = 2 * LANE - 3 * CELL / math.sqrt(2) - LANE * math.sqrt(2)  # |x| + |y| on a slanted side, less what a regular one has
 
@@ -75,8 +75,8 @@ def body_shell():
     # Under it all: a graphite frame that shows in the gaps, and the dark face.
     p.paint(inside((q - R + 1.0) * K), (27, 31, 33))
     p.z += 2.2 * ramp((q - R + 1.0) * K, 2)
-    p.z -= 1.4 * ramp((q - 64.2) * K, 2.4)
-    face = (q - 61.6) * K
+    p.z -= 1.4 * ramp((q - 65.6) * K, 2.4)
+    face = (q - 63.2) * K
     p.paint(inside(face), (17, 21, 23), .97)
     p.shade *= 1 - .5 * np.clip(1 + face / (5 * K), 0, 1) ** 2 * (face < 0) * np.clip(.7 - (x * .5 + y * .8) / 60, 0, 1)
     cut = 2 * CELL + 2 * FOOT - LANE                # y - |x| where the track ends and the chin begins
@@ -87,7 +87,7 @@ def body_shell():
     for i in range(20): p.paint(inside(cell_shape(x, y, i) * K) * .9, (43, 49, 52), .98)
 
     # The armour: two sides, a coupling at the top, a chin.
-    body = np.maximum(q - R + .3, 66.2 - q)
+    body = np.maximum(q - R + .3, 67.6 - q)
     left = np.maximum.reduce([body, x + 1, (y + x - cut) * .7071 + .9, (x + 13.5 - (y + R) * .55) * .876])
     right = np.maximum.reduce([body, -x + 1, (y - x - cut) * .7071 + .9, (-x + 13.5 - (y + R) * .55) * .876])
     chin = np.maximum.reduce([q - R + .3, 48.0 - q, (abs(x) - y + cut) * .7071 + .9])
@@ -102,7 +102,7 @@ def body_shell():
     p.z = np.where(key < 0, 2.6 * ramp(key, 2.4), p.z)
     # A step along the inside of the side plates, as if they were two layers thick.
     side = np.minimum(left, right) * K
-    step = np.maximum(side, (q - 68.6) * K)
+    step = np.maximum(side, (q - 70.2) * K)
     p.shade *= 1 - .10 * inside(step)
     p.z -= 1.2 * ramp(step, 1.2) * (step < 0)
     # What is cut into them.
@@ -135,15 +135,14 @@ def body_cells():
     return p.lit(.35, 0)
 
 
-def body_low():                                    # the plate that comes up behind a number that is low
-    n = 76 * K
-    p = Part(n, n)
-    x, y = (p.x - n / 2) / K, (p.y - n / 2) / K
-    d = (level(x, y) - 37.6) * K
-    p.paint(inside(d), CLAY)
-    p.raise_(d, 3.0, 4.0)
-    p.groove(d + 3.2 * K, .8, .6)
-    return p.lit(.55, .04)
+def body_you():                                    # you, in a helmet: white, for a tint
+    p = Part(24 * K, 24 * K)
+    x, y = p.x / K - 12, p.y / K
+    ax = abs(x)
+    head = np.maximum.reduce([ax - 5, 1 - y, y - 11.2, (ax - y - 1.6) * .7071, (ax + y - 13.6) * .7071])
+    body = np.maximum.reduce([ax - 10.2, 13 - y, y - 23, (ax - y + 6.8) * .7071])
+    p.paint(inside(np.minimum(head, body) * K), (255, 255, 255))
+    return p.lit(0, 0)
 
 
 # --- The vest: plates that lean and lie one behind the other ---
@@ -171,7 +170,7 @@ def body_vest(VW):                                   # one plate: 25 points
     return p.lit(.62, .10)
 def body_vest_bed(VW):                               # where one sits
     p, x, y, d = slab(VW)
-    p.paint(inside(d), (70, 77, 80), .95)
+    p.paint(inside(d), (150, 156, 156), .95)
     g = d + 1.0 * K
     p.paint(inside(g), (8, 10, 11), .96)
     p.z -= 2.4 * ramp(g, 2.5)
@@ -180,6 +179,12 @@ def body_vest_rim(VW):                               # white, for a tint: round 
     p, x, y, d = slab(VW)
     p.paint(inside(abs(d + .7 * K) - .7 * K), (255, 255, 255))
     p.a *= p.a > 0
+    return p.lit(0, 0)
+
+
+def body_vest_flash(VW):                             # white all over, for a tint: it was hit
+    p, x, y, d = slab(VW)
+    p.paint(inside(d), (255, 255, 255))
     return p.lit(0, 0)
 
 
@@ -227,13 +232,13 @@ def cracks(seed, w, h, at, arms):                  # lines that run out from whe
             step = r.uniform(4, 8)
             u, v = x + math.cos(a) * step, y + math.sin(a) * step
             d.line([(x * s, y * s), (u * s, v * s)], fill=255, width=max(1, round(wide * s)))
-            if r.random() < .30 and wide > 1.0: run(u, v, a + r.choice((-1, 1)) * r.uniform(.5, 1.0), left * .5, wide * .62)
+            if r.random() < .16 and wide > 1.0: run(u, v, a + r.choice((-1, 1)) * r.uniform(.5, 1.0), left * .5, wide * .62)
             x, y, a, left, wide = u, v, a + r.normal(0, .34), left - step, max(wide * .90, .8)
-    for a in arms: run(*at, a + r.normal(0, .1), r.uniform(40, 80), 2.1)
+    for a in arms: run(*at, a + r.normal(0, .1), r.uniform(44, 80), 3.4)
     return np.asarray(im, np.float32).reshape(h, s, w, s).mean(axis=(1, 3)) / 255
 def body_vest_crack(VW):                             # over a plate that has taken a good part of what it can
     w, h = VW * K, VH * K
-    a = cracks(11, w, h, (w * .46, h * .40), (.2, 1.3, 2.8, 4.3, 5.7))
+    a = cracks(11, w, h, (w * .46, h * .40), (.35, 1.9, 3.3, 5.0))
     p, x, y, d = slab(VW)
     s = p.x.shape[0] // h
     edge = np.clip(-d, 0, 1).reshape(h, s, w, s).mean(axis=(1, 3))
@@ -243,9 +248,9 @@ def body_vest_crack(VW):                             # over a plate that has tak
     return Image.fromarray(np.dstack([rgb, al * 255]).round().astype(np.uint8), "RGBA")
 
 
-PARTS = {f.__name__: f for f in (body_shell, body_cells, body_low)}
+PARTS = {f.__name__: f for f in (body_shell, body_cells, body_you)}
 for size, wide in WIDTHS.items():
-    for f in (body_vest, body_vest_bed, body_vest_rim, body_vest_gone, body_vest_crack, body_vest_shards): PARTS[f.__name__.replace("vest", size)] = partial(f, wide)
+    for f in (body_vest, body_vest_bed, body_vest_rim, body_vest_flash, body_vest_gone, body_vest_crack, body_vest_shards): PARTS[f.__name__.replace("vest", size)] = partial(f, wide)
 
 if __name__ == "__main__":
     make(PARTS, __doc__)

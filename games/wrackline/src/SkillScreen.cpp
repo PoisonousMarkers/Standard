@@ -1,4 +1,5 @@
 #include "SkillScreen.h"
+#include "HudInk.h"
 #include "Ears.h"
 #include "Fittings.h"
 #include <algorithm>
@@ -123,6 +124,9 @@ struct EarSample : UiNode {
         const float s = std::max(p.scale, 1e-3f);
         const vec2 at = p.rect.pos / s, size = p.rect.size / s, middle = at + size * 0.5f - vec2(0.0f, 8.0f), reach(0.5f * size.x - 92.0f, 0.5f * size.y - 48.0f);
         if (reach.y < 20.0f) return;
+        HudInk ink;
+        ink.begin(ctx, list, p, 0.0f);
+        ink.k = s; // this picture has a scale of its own
         // You, seen from above, facing up.
         drawPicture(list, sign("you"), {(middle - vec2(17.0f)) * s, vec2(34.0f) * s}, kPlayer, p.opacity);
         struct Thing { HeardMark::Kind kind; RobotKind machine; float metres; int way; vec2 place; };
@@ -140,7 +144,7 @@ struct EarSample : UiNode {
                 m.name = can.tellsName > 0.0f ? robotName(t.machine) : "";
                 m.way = can.tellsWay > 0.0f ? t.way : 0;
             }
-            drawHeard(ctx, list, m, middle + t.place * reach, glm::normalize(t.place * reach), s, p.opacity);
+            drawHeard(ink, m, middle + t.place * reach, glm::normalize(t.place * reach), 1.0f);
         }
     }
 };

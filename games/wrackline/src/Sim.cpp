@@ -443,6 +443,7 @@ Sim::Aim Sim::aim(float alpha) const {
     a.nothing = !hit;
     const HitShape* shape = hit ? m_world.tryGet<HitShape>(hit.entity) : nullptr;
     a.onRobot = shape != nullptr;
+    if (shape) a.robot = shape->robot, a.part = shape->part;
     // Is something in front of the gun that is not what the dot is on?
     if (const RayHit inside = m_physics.raycast(Ray{g.grip, g.direction}, glm::length(g.muzzle - g.grip), kLayerWorld)) {
         a.blocked = glm::length(inside.point - a.point) > 0.35f;

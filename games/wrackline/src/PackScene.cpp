@@ -160,6 +160,7 @@ void PackScene::fillHud(HudState& s) {
     if (Ahead a = lootAhead(*m_loot, useKey(tapOpens())); !a.prompt.empty()) {
         s.prompt = std::move(a.prompt);
         s.prompt.at = inFront(a.at);
+        if (const ItemDef* d = s.prompt.item.empty() ? nullptr : m_loot->data().find(s.prompt.item)) s.prompt.rare = rareOf(*d, prices().worthOf(d->id));
     }
 }
 

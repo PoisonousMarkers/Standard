@@ -181,18 +181,23 @@ def keep_off(now):  # a triangle: what is told of is dangerous to stand near; fu
 
 
 # --- From where you were hurt -------------------------------------------------------------------
-# A piece of a ring of radius 250, thicker in the middle, and a point under it that looks inward. 420 x 120, the middle of the
-# ring is 290 under the upper edge. The game draws it at about .8.
-def hurt(half, what):
+# A blade that lies on a ring of radius 250: thick in the middle, running out to nothing at both ends, in armour plates, and a
+# spike on its inside that says which way it came. 420 x 120, the middle of the ring is 290 under the upper edge. The game draws it
+# at about .8.
+def hurt(half, thick, what):
     s = 4
     w, h = 420, 120
     y, x = np.mgrid[0:h * s, 0:w * s].astype(np.float32)
     x, y = (x + .5) / s - w / 2, 290 - (y + .5) / s
     r, a = np.hypot(x, y), np.degrees(np.arctan2(np.abs(x), y))
-    inner = 250 - 10 - .35 * half * np.clip(1 - (a / half) ** 2, 0, 1)
-    band = (r < 250) & (r > inner) & (a < half)
-    tip = (np.abs(x) < 15 * (y - 210) / 17) & (y < 227)  # apart from it: which way it came
-    cut = np.abs(np.abs(x) - .42 * 250 * math.sin(math.radians(half)) - .5 * (y - 236)) < (1.5 if half > 12 else 0)  # its armour is in three pieces
+    t = np.clip(a / half, 0, 1)
+    band = (r < 262 - 12 * t) & (r > 262 - 12 * t - thick * np.sqrt(1 - t ** 1.6)) & (a < half)
+    foot = 262 - thick
+    tip = (np.abs(x) < (.13 * thick + 6.5) * (y - (foot - 9 - .45 * thick)) / (.45 * thick + 9)) & (y < foot + 1)  # grows out of it
+    cut = np.zeros_like(band)
+    for at in ((.40, .74) if half > 25 else (.52,)):  # the gaps between its plates lean like those of the vest
+        c = half * at
+        cut |= np.abs((a - c) * r * math.pi / 180 - .45 * (r - 250)) < 1.7
     shape = (band & ~cut) | tip
     if what == "fill": m = shape.astype(np.float32)
     else:
@@ -208,6 +213,16 @@ def hurt(half, what):
         else: m = np.clip(np.asarray(im.filter(ImageFilter.GaussianBlur(3.4 * s)), np.float32)[40 * s:-40 * s, 40 * s:-40 * s] / 255 * 2.1, 0, 1)
     m = m.reshape(h, s, w, s).mean(axis=(1, 3))
     return Image.fromarray(np.dstack([np.full((h, w, 3), 255, np.uint8), (m * 255).round().astype(np.uint8)]), "RGBA")
+
+
+def pointer():  # grows out of a plate: a blade three times as long as wide, one of its two faces in the shade; its foot is hidden
+    s, w, h = 8, 32, 96
+    y, x = np.mgrid[0:h * s, 0:w * s].astype(np.float32)
+    side, y = (x + .5) / s - w / 2, (y + .5) / s
+    m = (np.abs(side) < 1.2 + (y - 1) / (h - 2) * (w / 2 - 2.2)) & (y > 1) & (y < h - 1)
+    small = lambda v: v.astype(np.float32).reshape(h, s, w, s).mean(axis=(1, 3))
+    tone = small(np.where(side > 0, .66, 1.0))
+    return Image.fromarray(np.dstack([np.repeat((tone * 255).round()[..., None], 3, 2), (small(m) * 255).round()]).astype(np.uint8), "RGBA")
 
 
 # --- What a machine that knows of you is named with: a small armour plate, cut at two corners, border 40 ---
@@ -261,9 +276,9 @@ def edge():     # over the whole picture: clear in the middle, full in the corne
 
 PARTS = {f"signs/robot_{f.__name__}": f for f in (drover, bulwark, lark, picker, locker, gantry, skua, rookery, lurcher, mantlet, bailiff, heron, gannet, urchin, conger)}
 PARTS |= {"signs/keep_off": lambda: keep_off(False), "signs/keep_off_now": lambda: keep_off(True)}
-for name, half in dict(small=9, medium=15, large=23).items():
-    for what in ("fill", "rim", "dark"): PARTS[f"hud/aim_hurt_{name}_{what}"] = lambda h=half, k=what: hurt(h, k)
-PARTS |= {"hud/aim_dart": dart, "hud/aim_edge": edge, "hud/aim_tag": tag, "hud/aim_dial": dial, "hud/aim_tag_line": tag_line, "hud/aim_tag_full": tag_full}
+for name, (half, thick) in dict(small=(18, 13), medium=(29, 20), large=(40, 28)).items():
+    for what in ("fill", "rim", "dark"): PARTS[f"hud/aim_hurt_{name}_{what}"] = lambda h=half, t=thick, k=what: hurt(h, t, k)
+PARTS |= {"hud/aim_pointer": pointer, "hud/aim_dart": dart, "hud/aim_edge": edge, "hud/aim_tag": tag, "hud/aim_dial": dial, "hud/aim_tag_line": tag_line, "hud/aim_tag_full": tag_full}
 
 if __name__ == "__main__":
     make(PARTS, __doc__)

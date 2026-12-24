@@ -11,7 +11,8 @@ struct Ahead {
     HudPrompt prompt; // empty: nothing there; its `at` is for the scene
     vec3 at{0.0f};    // the thing, a little over it
 };
-// `key`: what is to be pressed, "E" or "Hold X". It is left out where it would do nothing.
+// `key`: what is to be pressed, "E" or "Hold X". It is left out where it would do nothing. A weight is only said when it
+// is more than you can carry without getting slower, or can carry at all: what you took is listed with it anyway.
 Ahead lootAhead(const Loot& loot, const std::string& key);
 Ahead raidAhead(const Raid& raid, const RaidPlayer& player, const std::string& key, bool hatchKey);
 

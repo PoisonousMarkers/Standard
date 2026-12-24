@@ -10,7 +10,7 @@ class HudTide : public HudHazard {
 public:
     struct State {
         std::vector<float> curve;               // the water's height at even steps over the raid, 0 lowest to 1 highest
-        std::string phase;                      // "Slack water"
+        std::string phase;                      // "Low tide"
         bool last = false;                      // the last water
         float water = 0.0f, ground = 0.0f;      // m, over the chart's zero
         double floods = 0.0;                    // seconds until it is wet here; 0: it is; kNever: it stays dry

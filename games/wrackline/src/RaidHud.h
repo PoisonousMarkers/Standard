@@ -13,6 +13,7 @@ class HudHazard;
 struct HudState;
 
 struct RaidHudState {
+    vec2 screen{1920.0f, 1080.0f};       // pixels
     double seconds = 0.0, length = 0.0;  // of this raid: how much is over, and all of it
     std::shared_ptr<const HudHazard> hazard; // the map's own, with its words and its instrument; none: only the time runs
     float heading = 0.0f;                // where you look, radians clockwise from north
@@ -27,12 +28,19 @@ struct RaidHudState {
         std::optional<vec2> at;          // pixels; none: behind you
     };
     struct Task {                        // what a teaching raid, or a contract, asks of you now
-        std::string title, line, key;    // "Way out", "Ring the bell at the buoy", "E"
+        std::string title, line, key;    // "First raid", "Ring the bell at the buoy", "E": only while it can be pressed
         int count = 0, of = 0;           // of 0: it is not counted
         std::optional<Spot> where;
         bool done = false;               // it shows so for a moment
+        bool compass = true;             // the angle of its place is known
     };
     std::optional<Task> task;
+    // The same for a teaching raid, which knows its place only in the picture. It counts when there is no `task`.
+    std::string goalOf, goal;            // its name, and the line; empty: none
+    bool mark = false, markAhead = true; // it has a place; no: that is behind you, and markAt says only on which side
+    vec2 markAt{0.0f};                   // of the screen, 0 to 1 from the top left; may lie outside it
+    float markDistance = 0.0f;
+    std::optional<float> markAngle;      // radians clockwise from ahead, for the compass; none: it is not on it
     std::string place; // where you stand
     struct Exit {
         std::string name, status;
@@ -63,14 +71,20 @@ struct RaidHudState {
     bool packOpen = false; // its page covers the ways out
     // What the marks in the world stay out of
     float aim = 0.0f; // 0 to 1: you look along the gun
+    float body = -1.0f;      // points of health and vest together; below 0: not told. When it drops there is a fight
+    bool healthLow = false;  // the pale plate is there: none up here beside it
     struct Busy { vec2 from{0.0f}, to{0.0f}; }; // pixels
     std::vector<Busy> busy;
+    std::string hint;    // one short sentence with its keys in [ ]: "[Ctrl] to crouch. Low, you are harder to notice."
     std::string error;   // shown as long as it is there
     std::string ending;  // "You went down"; everything else is hidden then
 };
 
 // Where the rest of the display has something in the middle of the picture: the use key's card, those who watch you.
 std::vector<RaidHudState::Busy> busyWith(const HudState& s);
+void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, healthLow, busy
+
+std::string wayName(const std::string& name); // as it is shown in a raid: "Skip, lightship" is "Skip at the lightship"
 
 // Those worth showing when only two are, by their places in the list: first what is on its way or here, then what is
 // open, the nearest first. With nothing open: what opens next. `before` is what the last call said; one of those

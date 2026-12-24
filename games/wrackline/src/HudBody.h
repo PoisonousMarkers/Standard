@@ -1,6 +1,6 @@
 #pragma once
 // Lower left: the shell with your health and your breath, the plates of your vest, what mends you, and how far
-// away you can be heard.
+// your noise carries.
 #include "Hud.h"
 #include "HudInk.h"
 
@@ -17,7 +17,7 @@ private:
     void gauge(HudInk& ink, vec2 centre) const;
     void vest(HudInk& ink, vec2 at, float wide) const;
     void aid(HudInk& ink, vec2 at, const char* item, int left, bool helps, const std::string& key, bool inHand) const;
-    void heard(HudInk& ink, vec2 at) const;
+    void noise(HudInk& ink, vec2 at) const;
     int vestPlates() const;
 
     HudState m;
@@ -25,9 +25,9 @@ private:
     float m_health = 100.0f;    // as the track says it
     float m_ghost = 100.0f;     // to where the track is hatched: what you just lost
     float m_ghostWaits = 0.0f;  // seconds until it runs off
-    float m_low = 0.0f;         // how much of the pale plate is behind the number
+    float m_low = 0.0f;         // how red the number and the track are
     bool m_isLow = false;
-    float m_critical = 1.0e3f;  // seconds since it became so; large: it is not
+    float m_critical = 0.0f, m_beat = 0.0f; // how strongly it beats, and where in the beat it is, 0 to 1
     float m_vest = 0.0f, m_vestGhost = 0.0f, m_vestWaits = 0.0f;
     float m_knock = 0.0f, m_vestKnock = 0.0f; // 1 at a hit, then falling
     std::array<float, 8> m_gone{}; // seconds since each plate broke; below 0: it is there

@@ -597,7 +597,10 @@ TEST_CASE("ground: the display hears of what comes to you, and not of what you m
     CHECK(a.prompt.verb == "Take");
     CHECK(a.prompt.thing == "Bolts");
     CHECK(a.prompt.item == "bolts");
-    CHECK(a.prompt.more == "6.0 kg");
+    CHECK(a.prompt.more.empty()); // light enough not to matter
+    r.loot->pack.bag.add(r.data, "bolts", 10);
+    CHECK(lootAhead(*r.loot, "E").prompt.more == "6.0 kg"); // now it would slow you
+    r.loot->pack.bag.slots[0] = {};
     CHECK(a.prompt.count == 6);
     CHECK(flat(a.at, kField) < 1.5f);
     CHECK(r.loot->came.empty());

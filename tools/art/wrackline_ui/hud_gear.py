@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 from fittings import CERAMIC, Part
-from hud import fastener, make, panel, slab, slot, vents
+from hud import fastener, make, panel, ramp, slab, slot, vents
 
 GUNS = Path(__file__).resolve().parents[3] / "games/wrackline/tools/guns"
 WIDE, HIGH = 480, 184  # the box a gun has to fit in; its picture is cut to the gun
@@ -126,20 +126,41 @@ def rounds(kind, spent):
     return Image.fromarray(np.dstack([g, g, g, (a * 255).round().astype(np.uint8)]), "RGBA")
 
 
-# --- The gun card's head: two plates of the guns' shell with a gap between, 352 by 32 units ---
-def head():
-    p = Part(704, 64)
-    slab(p, panel(p, 0, 0, 527, 64, (15, 4, 4, 4)), CERAMIC, facet=3.2, high=2.0)
-    slab(p, panel(p, 530, 0, 704, 64, (4, 15, 4, 4)), CERAMIC, facet=3.2, high=2.0)
+# --- The gun card's shell, 352 by 138 units: over the name, and round the corner down the side of the screen's edge ---
+def card():
+    p = Part(704, 276)
+    slab(p, panel(p, 0, 0, 521, 64, (15, 4, 4, 4)), CERAMIC, facet=4.0, high=3.0)
+    turn = np.minimum(panel(p, 524, 0, 704, 64, (4, 15, 4, 4)), panel(p, 672, 0, 704, 276, (4, 15, 15, 4)))
+    turn = np.minimum(turn, np.maximum.reduce([(p.y - 64) + (672 - p.x) - 14, 50 - p.y, p.x - 690]) * .7071)  # the inner corner, cut
+    slab(p, turn, CERAMIC, facet=4.0, high=3.0)
+    lip = np.maximum(p.x - 682, 84 - p.y)          # a lower step towards the tray
+    p.z -= 1.4 * ramp(lip, 2.0) * (turn < -2)
     slot(p, 24, 10, 70, 54, 5)       # the key
-    slot(p, 550, 15, 652, 49, 5)     # the level
-    fastener(p, 678, 32, 7.5)
-    vents(p, 478, 17, 512, 47, 4, 4.4, 7)
-    return p.lit(.62, .03)
+    slot(p, 552, 12, 648, 52, 5)     # what the trigger gives
+    fastener(p, 678, 30, 7.5)
+    for i in range(4): slot(p, 683, 172 + 14 * i, 698, 179 + 14 * i, 2)  # cooling slots
+    vents(p, 472, 17, 506, 47, 4, 4.4, 7)
+    return p.lit(.66, .03)
+
+
+# --- Gadgets: the pictures of the pack, with their orange taken out. In play that colour belongs to weak points alone ---
+def tool(name):
+    im = Image.open(Path(__file__).resolve().parents[3] / f"games/wrackline/assets/ui/items/icon_{name}.png").convert("RGBA")
+    a = np.asarray(im, np.float32)
+    rgb = a[..., :3]
+    warm = np.clip((rgb[..., 0] - rgb[..., 2]) / 60 - .35, 0, 1)[..., None]
+    grey = (rgb @ np.array([.3, .59, .11], np.float32))[..., None] * np.array([.66, .69, .70], np.float32)
+    rgb = rgb * (1 - warm) + grey * warm
+    if name == "line_gun": rgb = 255 * (rgb.clip(0, 255) / 255) ** .72  # nearly all of it is dark
+    a = np.dstack([rgb, a[..., 3]])
+    im = Image.fromarray(a.clip(0, 255).round().astype(np.uint8), "RGBA")
+    if name == "line_gun": im = im.crop(im.getchannel("A").getbbox())
+    return im.convert("RGBa").resize((128, round(128 * im.height / im.width)), Image.LANCZOS).convert("RGBA")
 
 
 PARTS = {f"gear_{k}{'_spent' if off else ''}": (lambda k=k, off=off: rounds(k, off)) for k in ("long", "shell", "short") for off in (False, True)}
-PARTS["gear_head"] = head
+PARTS["gear_card"] = card
+PARTS |= {f"gear_tool_{n}": (lambda n=n: tool(n)) for n in ("decoy_bell", "fog_pot", "limpet_charge", "line_gun")}
 
 if __name__ == "__main__":
     if "--guns" in sys.argv:

@@ -11,9 +11,10 @@ namespace wl {
 struct HudPrompt {
     std::string key;            // "E", "Hold X"; "" when the key does nothing
     std::string verb, thing;    // "Take", "Copper cable"
-    std::string more;           // "2.0 kg", "Opens in 4:10"
+    std::string more;           // "Opens in 4:10", or its weight when that would slow you
+    std::string need;           // "3 more for Deck repairs", as in HudFind
     std::string item, sign;     // its picture (items.json) or a sign; may both be empty
-    int count = 1;
+    int count = 1, rare = 0;    // rare: 0 to 3, as in HudFind
     float held = 0.0f;          // how far holding the key, or the work itself, is: 0 to 1
     std::optional<vec2> at;     // pixels: the thing itself, when it is in the picture
     bool empty() const { return verb.empty() && thing.empty(); }
@@ -24,6 +25,7 @@ struct HudFind {
     int count = 1;
     float kg = 0.0f;            // of all of them
     int rare = 0;               // 0 to 3 pips
+    std::string need;           // "3 more for Deck repairs"; empty: nothing wants it
 };
 
 // What to press, as the player has it in the hand now. On a pad "Down" and "Right" are the cross's.
@@ -46,9 +48,24 @@ struct HudState {
     bool onWeak = false;                 // a shot would hit a weak point: the only time the aim is amber
     float aimMetres = -1.0f;             // to what you aim at; below 0: too far to say
     vec2 blockedAt{0.0f};                // pixels
+    // The machine you aim at: only what can be seen on it, which plates and parts it still has. How much more it can take nobody says.
+    struct Target {
+        int id = -1;
+        std::string name;                // "Drover"
+        float metres = 0.0f;
+        struct Piece {
+            float left = 1.0f;           // 0: it is off
+            bool plate = true, aimed = false; // no: a wheel, a fan, its gun; and the aim is on it
+        };
+        std::vector<Piece> pieces;       // the plates first
+        bool weak = false;               // it has a weak point somewhere
+    };
+    std::optional<Target> target;
     // Gun
     int weapon = 0, ammo = 0, magazine = 0;
+    bool bare = false; // you hold none
     int level = 1; // of the gun, shown from II on
+    bool automatic = false; // it goes on firing while you hold
     int reserve = -1; // rounds you carry besides; below 0: endless
     float reload = 1.0f, swap = 1.0f;
     int gunKey = 1;                      // the key of the gun in your hands
@@ -75,6 +92,12 @@ struct HudState {
     std::array<int, kGadgetCount> gadgetCounts{};
     int gadget = 0;                      // the chosen one
     bool gadgetAimed = false, gadgetDot = false; // one is in the hand; and it goes where a dot shows
+    // The line gun
+    bool lineGun = false, lineAimed = false; // you have one; it is in the hand
+    float lineReady = 1.0f, linePulls = 0.0f; // wound in again; the winch at work, 0 = not
+    int linesUp = 0;                     // that hang
+    std::string atDot;                   // what it would do there; empty: not aiming it
+    bool dotWorks = false;
     std::string doing;                   // what your hands could do, or are about to
     // Robots that are noticing or fighting you
     struct Watcher {
@@ -86,6 +109,7 @@ struct HudState {
         float metres = 0.0f;
         bool inView = false;             // it is in the picture, with nothing before it
         std::optional<vec2> at;          // pixels: a little over it, then
+        int id = -1;                     // of the machine; below 0: not said
     };
     std::vector<Watcher> watchers;
     vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; the marks around the aim keep off it
@@ -111,6 +135,8 @@ struct HudState {
 vec2 onRing(float angle, float high = 1080.0f);
 // The angle nearest to this one at which a mark is clear of the box; the same angle if all of the ring is covered.
 float besideFigure(float angle, vec2 boxFrom, vec2 boxTo, float high = 1080.0f);
+// The same for more than one box: from and to of each.
+float besideBoxes(float angle, const std::vector<std::pair<vec2, vec2>>& boxes, float high = 1080.0f);
 
 // Barlow and the cream accent. `fonts` is a folder inside the assets ("fonts"). Once, before
 // anything is built: setting a theme restyles every widget that is already there.

@@ -1,6 +1,7 @@
 #include "RaidHud.h"
 #include "Fittings.h"
 #include "Hud.h"
+#include "HudHint.h"
 #include "HudTop.h"
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,21 @@ std::vector<RaidHudState::Busy> busyWith(const HudState& s) {
         add(middle + (glm::min(at, at + away) - vec2(52.0f, 34.0f)) * k, middle + (glm::max(at, at + away) + vec2(52.0f, 34.0f)) * k);
     }
     return out;
+}
+
+void tellBody(RaidHudState& r, const HudState& s) {
+    r.aim = s.aimBlend;
+    r.body = s.health + s.vest;
+    r.healthLow = s.alive && s.health < 0.35f * s.maxHealth; // as in HudBody.cpp
+    r.busy = busyWith(s);
+}
+
+std::string wayName(const std::string& name) {
+    const size_t comma = name.find(", ");
+    if (comma == std::string::npos) return name;
+    const std::string place = name.substr(comma + 2);
+    const bool plain = place.starts_with("the ") || place.starts_with("Pumphouse") || place.find('\'') != std::string::npos;
+    return name.substr(0, comma) + (plain ? " at " : " at the ") + place;
 }
 
 std::vector<size_t> nearestExits(const std::vector<RaidHudState::Exit>& exits, const std::vector<size_t>& before) {
@@ -92,6 +108,7 @@ struct RaidHud::Impl {
     struct Canvas;
     RaidHudState s;
     HudTop top;
+    HudHint hint;
     Canvas* canvas = nullptr;
     RaidSays says;
     std::vector<size_t> near; // the ways out that show
@@ -127,6 +144,7 @@ struct RaidHud::Impl::Canvas : UiNode {
             ink.plate({middle.x - 0.5f * e.x - 22.0f, top - 10.0f}, e + vec2(44.0f, 20.0f));
             ink.text(h->s.error, {middle.x, top}, 23.0f, kWhite, HudInk::Middle, HudInk::Plain, 860.0f);
         }
+        h->hint.draw(ink);
         if (h->s.packOpen || !h->tests) return;
         ink.text("Only for trying things out:  T  one minute ahead,  K  hurts you by 50", {middle.x, ink.size.y - 28.0f}, kSmall, kSoft, HudInk::Middle, HudInk::Plain, 0.0f, true);
     }
@@ -145,17 +163,27 @@ void RaidHud::say(const std::string& line, const std::string& subject, bool now)
 void RaidHud::clear() {
     m->says.clear();
     m->near.clear();
+    m->hint.clear();
     m->started = false;
 }
 
-void RaidHud::update(const RaidHudState& s, float dt) {
+void RaidHud::update(const RaidHudState& told, float dt) {
     if (!m) return;
+    RaidHudState s = told;
+    if (!s.task && !s.goal.empty()) {
+        RaidHudState::Spot where{s.markAngle ? *s.markAngle : (s.markAt.x < 0.5f ? -1.0f : 1.0f) * (s.markAhead ? 0.9f : 2.0f), s.markDistance, 0.0f, {}};
+        if (s.markAhead) where.at = s.markAt * told.screen;
+        s.task = RaidHudState::Task{s.goalOf.empty() ? "To do" : s.goalOf, s.goal, "", 0, 0, s.mark ? std::optional(where) : std::nullopt, false, s.markAngle.has_value()};
+    }
     m->says.update(dt);
     m->near = nearestExits(s.exits, m->near);
     if (!m->started) m->top.start(s);
     m->top.update(s, m->near, dt);
+    std::vector<HudHint::Box> busy;
+    for (const RaidHudState::Busy& b : s.busy) busy.push_back({b.from, b.to});
+    m->hint.update(s.hint, s.packOpen, busy, dt);
     m->time += dt;
-    m->s = s;
+    m->s = std::move(s);
     m->started = true;
 }
 

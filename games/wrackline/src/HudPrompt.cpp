@@ -1,4 +1,5 @@
 #include "HudPrompt.h"
+#include "HudHint.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -10,32 +11,21 @@ namespace {
 
 using namespace hud;
 
-constexpr float kHigh = 62.0f, kCap = 34.0f, kPicture = 50.0f, kInside = 13.0f;
+constexpr float kHigh = 62.0f, kNeed = 25.0f, kCap = 34.0f, kPicture = 50.0f, kInside = 13.0f;
 
-// A line that runs round a box with round corners, from the middle of its upper edge, as far as `share`.
-void rim(HudInk& ink, vec2 at, vec2 extent, float radius, float share, vec4 colour, float thick) {
-    const vec2 c = at + 0.5f * extent, half = 0.5f * extent - vec2(radius);
-    const float corner = 0.25f * kTurn * radius;
-    float left = share * (4.0f * (half.x + half.y) + 4.0f * corner);
-    const auto run = [&](vec2 a, vec2 b) {
-        const float whole = glm::length(b - a), part = std::min(left, whole);
-        if (part > 0.05f && whole > 0.05f) ink.stroke(a, a + (b - a) * (part / whole), colour, thick);
+// A line that runs round a box with cut corners, from the middle of its upper edge, as far as `share`.
+void rim(HudInk& ink, vec2 at, vec2 extent, float cut, float share, vec4 colour, float thick) {
+    const vec2 a = at, b = at + extent;
+    const vec2 way[] = {{0.5f * (a.x + b.x), a.y}, {b.x - cut, a.y}, {b.x, a.y + cut}, {b.x, b.y - cut}, {b.x - cut, b.y}, {a.x + cut, b.y}, {a.x, b.y - cut}, {a.x, a.y + cut}, {a.x + cut, a.y}, {0.5f * (a.x + b.x), a.y}};
+    float all = 0.0f;
+    for (size_t i = 1; i < std::size(way); ++i) all += glm::length(way[i] - way[i - 1]);
+    float left = share * all;
+    for (size_t i = 1; i < std::size(way) && left > 0.05f; ++i) {
+        const vec2 d = way[i] - way[i - 1];
+        const float whole = glm::length(d), part = std::min(left, whole);
+        ink.stroke(way[i - 1], way[i - 1] + d * (part / whole), colour, thick);
         left -= whole;
-    };
-    const auto turn = [&](vec2 m, float from) {
-        if (left > 0.05f) ink.arc(m, radius, from, from + 0.25f * kTurn * std::min(left / corner, 1.0f), colour, thick);
-        left -= corner;
-    };
-    const float r = radius;
-    run(c + vec2(0.0f, -half.y - r), c + vec2(half.x, -half.y - r));
-    turn(c + vec2(half.x, -half.y), 0.0f);
-    run(c + vec2(half.x + r, -half.y), c + vec2(half.x + r, half.y));
-    turn(c + half, 0.25f * kTurn);
-    run(c + vec2(half.x, half.y + r), c + vec2(-half.x, half.y + r));
-    turn(c + vec2(-half.x, half.y), 0.5f * kTurn);
-    run(c + vec2(-half.x - r, half.y), c + vec2(-half.x - r, -half.y));
-    turn(c - half, 0.75f * kTurn);
-    run(c + vec2(-half.x, -half.y - r), c + vec2(0.0f, -half.y - r));
+    }
 }
 
 } // namespace
@@ -77,11 +67,12 @@ void HudPromptCard::draw(HudInk& ink) const {
     const std::string many = m.count > 1 ? "x" + std::to_string(m.count) : "";
     constexpr float kHead = 24.0f, kOver = 19.0f;
     const float room = std::max(0.30f * ink.size.x, 320.0f);
-    const float headWide = std::min(ink.measure(head, kHead, HudInk::Bold).x, room), manyWide = many.empty() ? 0.0f : ink.measure(many, 22.0f, HudInk::Bold).x + 9.0f;
-    const float overWide = over.empty() ? 0.0f : ink.measure(over, kOver).x, moreWide = m.more.empty() ? 0.0f : ink.measure(m.more, kOver, HudInk::Engraved).x;
-    const float words = std::max(headWide + manyWide, overWide + (moreWide > 0.0f && overWide > 0.0f ? 16.0f : 0.0f) + moreWide);
-    const float capWide = can ? std::max(ink.measure(cap, 0.66f * kCap, HudInk::Bold).x + 0.55f * kCap, kCap) + 14.0f : 0.0f;
-    const vec2 extent(kInside + capWide + (pictured ? kPicture + 11.0f : 0.0f) + words + kInside + 5.0f, kHigh);
+    const float headWide = std::min(ink.measure(head, kHead, HudInk::Bold).x, room), manyWide = many.empty() ? 0.0f : ink.measure(many, 22.0f, HudInk::Bold).x + 9.0f, rareWide = m.rare > 0 ? 31.0f : 0.0f;
+    const float overWide = over.empty() ? 0.0f : ink.measure(over, kOver).x, moreWide = m.more.empty() ? 0.0f : ink.measure(m.more, kOver).x;
+    const float needWide = m.need.empty() ? 0.0f : ink.measure("Needed: " + m.need, kOver).x;
+    const float words = std::max({headWide + manyWide + rareWide, needWide, overWide + (moreWide > 0.0f && overWide > 0.0f ? 16.0f : 0.0f) + moreWide});
+    const float capWide = can ? keyCapWide(ink, cap, kCap) + 14.0f : 0.0f;
+    const vec2 extent(kInside + capWide + (pictured ? kPicture + 11.0f : 0.0f) + words + kInside + 5.0f, kHigh + (needWide > 0.0f ? kNeed : 0.0f));
 
     // Where it is: beside the thing, clear of the aim and inside the picture; or low in the middle.
     vec2 at(0.5f * (ink.size.x - extent.x), 0.735f * ink.size.y);
@@ -117,22 +108,22 @@ void HudPromptCard::draw(HudInk& ink) const {
     // The card.
     ink.plate(at, extent);
     float x = at.x + kInside;
-    const float mid = at.y + 0.5f * extent.y;
+    const float mid = at.y + 0.5f * kHigh; // of its two upper lines
     if (can) {
         const vec2 k(x, mid - 0.5f * kCap), e(capWide - 14.0f, kCap);
         const bool busy = m_held > 0.004f;
-        ink.key(cap, k + vec2(0.0f, busy ? 1.0f : 0.0f), kCap);
+        keyCap(ink, cap, k + vec2(0.0f, busy ? 1.0f : 0.0f), kCap);
         if (busy || hold) {
-            rim(ink, k - vec2(4.5f), e + vec2(9.0f), 9.0f, 1.0f, fade(kWhite, 0.22f), 3.0f);
-            if (busy) rim(ink, k - vec2(4.5f), e + vec2(9.0f), 9.0f, math::saturate(m_held), kWhite, 3.0f);
+            rim(ink, k - vec2(4.5f), e + vec2(9.0f), 8.0f, 1.0f, fade(kWhite, 0.22f), 3.0f);
+            if (busy) rim(ink, k - vec2(4.5f), e + vec2(9.0f), 8.0f, math::saturate(m_held), kWhite, 3.0f);
         }
-        if (m_done < 0.25f) ink.box(k - vec2(4.5f + 24.0f * m_done), e + vec2(9.0f + 48.0f * m_done), vec4(0.0f), 9.0f, 2.0f, fade(kWhite, 1.0f - m_done / 0.25f));
+        if (m_done < 0.25f) rim(ink, k - vec2(4.5f + 24.0f * m_done), e + vec2(9.0f + 48.0f * m_done), 8.0f + 14.0f * m_done, 1.0f, fade(kWhite, 1.0f - m_done / 0.25f), 2.0f);
         x += capWide;
     }
     ink.alpha *= 0.3f + 0.7f * ease(m_fresh / 0.12f); // another thing: its name comes in
     if (pictured) {
         const vec2 p(x, mid - 0.5f * kPicture);
-        ink.box(p, vec2(kPicture), vec4(1.0f, 1.0f, 1.0f, 0.07f), 5.0f, 1.0f, vec4(1.0f, 1.0f, 1.0f, 0.10f));
+        ink.box(p, vec2(kPicture), vec4(1.0f, 1.0f, 1.0f, 0.07f), 1.5f, 1.0f, vec4(1.0f, 1.0f, 1.0f, 0.10f));
         const vec2 in2(m.item.empty() ? 11.0f : 2.0f);
         ink.picture(image, p + in2, vec2(kPicture) - 2.0f * in2, can ? vec4(1.0f) : vec4(0.75f, 0.75f, 0.75f, 0.8f));
         x += kPicture + 11.0f;
@@ -141,9 +132,18 @@ void HudPromptCard::draw(HudInk& ink) const {
     const bool two = overWide > 0.0f || moreWide > 0.0f;
     const float low = two ? mid + 11.5f : mid, high = mid - 14.0f;
     if (overWide > 0.0f) ink.line(over, {x, high}, kOver, kSoft);
-    if (moreWide > 0.0f) ink.line(m.more, {overWide > 0.0f ? x + words : x, high}, kOver, can ? kSoft : kWhite, overWide > 0.0f ? HudInk::Right : HudInk::Left, HudInk::Engraved);
+    if (moreWide > 0.0f) ink.line(m.more, {overWide > 0.0f ? x + words : x, high}, kOver, can ? kSoft : kWhite, overWide > 0.0f ? HudInk::Right : HudInk::Left);
     ink.line(head, {x, low}, kHead, strong, HudInk::Left, HudInk::Bold);
     if (!many.empty()) ink.line(many, {x + headWide + 9.0f, low}, 22.0f, kSoft, HudInk::Left, HudInk::Bold);
+    for (int i = 0; i < 3 && m.rare > 0; ++i) { // how rare, of three, as in the list of what you took
+        const vec2 q(x + headWide + manyWide + 11.0f + 7.5f * static_cast<float>(i), low);
+        ink.stroke(q + vec2(0.0f, 6.0f), q + vec2(5.0f, -6.0f), i < m.rare ? kCeramic : fade(kSoft, 0.25f), 3.0f);
+    }
+    if (needWide > 0.0f) { // what you still want it for
+        const float y = at.y + kHigh + 0.5f * kNeed - 6.0f;
+        ink.crisp({x, at.y + kHigh - 6.0f}, {words, 1.0f}, fade(kSoft, 0.22f));
+        ink.line("Needed: " + m.need, {x, y + 1.0f}, kOver, kWhite);
+    }
     ink.alpha = before;
 }
 

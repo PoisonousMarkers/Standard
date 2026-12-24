@@ -699,11 +699,22 @@ void YardScene::updateHud(float dt) {
     if (!aim.nothing) s.aimMetres = glm::length(aim.point - m_view.feet - vec3(0.0f, 1.4f, 0.0f)); // from your shoulder
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
+    for (const auto& r : m_sim->robots()) {
+        if (!s.showAim || r->id() != aim.robot || r->dead() || r->kind() == RobotKind::Board || r->kind() == RobotKind::RackPlate) continue;
+        HudState::Target t{.id = r->id(), .name = robotName(r->kind()), .metres = metresTo(r->position())};
+        const std::vector<BodyPart>& parts = r->body().parts;
+        for (const PartKind kind : {PartKind::Plate, PartKind::Part})
+            for (size_t i = 0; i < parts.size(); ++i)
+                if (parts[i].kind == kind) t.pieces.push_back({parts[i].broken ? 0.0f : math::saturate(parts[i].health / std::max(parts[i].maxHealth, 1.0f)), kind == PartKind::Plate, static_cast<int>(i) == aim.part});
+                else if (parts[i].kind == PartKind::Weak) t.weak = t.weak || !parts[i].broken;
+        s.target = std::move(t);
+    }
     s.weapon = guns.current();
     s.level = m_sim->loadout().level(guns.current());
     s.ammo = guns.ammo();
     s.magazine = guns.weapon().magazine;
     s.reserve = guns.reserve(guns.current());
+    s.automatic = guns.weapon(guns.current()).automatic;
     // The guns by their keys. In the yard you have all there are: the first three keys will do.
     std::vector<int> keys;
     for (int k = 0; k < kWeaponCount; ++k)
@@ -736,6 +747,7 @@ void YardScene::updateHud(float dt) {
         if (r->notice() < 0.05f && r->mood() == Mood::Working) continue;
         const vec3 eye = r->eye();
         s.watchers.push_back({bearing(eye), r->notice(), r->mood(), r->warning(), r->kind(), metresTo(r->position()), inSight(r->id(), eye)});
+        s.watchers.back().id = r->id();
         if (HudState::Watcher& w = s.watchers.back(); w.inView) // where it is drawn, between two steps of the game
             w.at = inFront(vec3(0.0f, 0.7f, 0.0f) + (r->lamp() != kNullEntity && world().valid(r->lamp()) ? vec3(world().interpolatedWorldMatrix(r->lamp(), m_view.alpha)[3]) : eye));
         if (r->id() >= m_lookFrom) last = false;
@@ -789,7 +801,7 @@ void YardScene::updateHud(float dt) {
         if (g.aiming()) {
             s.gadgetDot = g.chosen() == Gadget::LimpetCharge;
             const bool there = !s.gadgetDot || g.spot(m_sim->hands()).found;
-            s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, " : ": let go to throw, ") + (there ? s.keys.reload + " to put it away" : "");
+            s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, " : ": let go to throw, ") + (there ? "[" + s.keys.reload + "] to put it away" : "");
         } else if (m_sim->hands().free && !useTaken()) {
             if (const auto thing = m_sim->distractions().ahead(motor.feet(), yawForward(m_sim->yaw()))) {
                 const bool cable = thing->kind == BreakKind::Cable;

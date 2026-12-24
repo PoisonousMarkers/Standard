@@ -11,15 +11,13 @@ using namespace hud;
 
 namespace {
 
-constexpr float kCardWide = 352.0f, kHead = 32.0f, kBody = 98.0f, kStrip = 32.0f, kStripGap = 5.0f; // units
+constexpr float kCardWide = 352.0f, kHead = 32.0f, kBody = 106.0f, kStrip = 32.0f, kStripGap = 5.0f; // units
 constexpr vec2 kTile(66.0f, 76.0f);
-constexpr float kTileGap = 7.0f, kTilesWide = 3.0f * kTile.x + 2.0f * kTileGap, kApart = 12.0f;
-constexpr float kRow = 40.0f, kRowGap = 5.0f;
+constexpr float kTileGap = 7.0f, kToolGap = 14.0f, kTilesWide = 3.0f * kTile.x + 2.0f * kTileGap, kApart = 12.0f;
+constexpr float kRow = 38.0f, kNeeds = 16.0f, kRowGap = 4.0f; // kNeeds: more, for one that says what it is wanted for
 constexpr int kMostMarks = 40, kShares = 20; // a round each up to the first; the second for a belt
-constexpr size_t kMostFinds = 5;
-constexpr float kLoadHigh = 88.0f;
-constexpr int kMostSpare = 5; // magazines drawn for the rounds you have besides
-const vec4 kDarkShell(0.34f, 0.375f, 0.395f, 1.0f); // turns the ceramic plate into the guns' dark lower half
+constexpr size_t kMostFinds = 4;
+constexpr float kLoadHigh = 88.0f, kSlowFrom = 15.0f; // kg: PlayerMotor::loadFactor
 constexpr float kShotTime = 0.16f, kSwapTime = 0.18f;
 
 struct RoundLook {
@@ -55,7 +53,7 @@ void HudGear::start(const HudState& s) {
     m_used.fill(100.0f);
     m_swapped = m_filled = m_lowFor = m_emptyFor = m_chosen = m_loadFor = 100.0f;
     m_load = m_loadWas = std::max(s.load, 0.0f);
-    m_loadShown = 0.0f, m_open = s.packOpen ? 1.0f : 0.0f;
+    m_loadShown = 0.0f, m_open = s.packOpen ? 1.0f : 0.0f, m_away = s.gadgetAimed || s.lineAimed ? 1.0f : 0.0f;
 }
 
 void HudGear::update(const HudState& s, float dt) {
@@ -88,6 +86,7 @@ void HudGear::update(const HudState& s, float dt) {
     const bool shows = s.load >= 0.0f && s.loadMost > 0.0f && (m_loadFor < 4.0f || s.loadFactor < 0.90f || s.load > s.loadMost + 0.005f);
     m_loadShown = math::saturate(m_loadShown + (shows ? dt / 0.15f : -dt / 0.40f));
     m_open = math::saturate(m_open + (s.packOpen ? dt / 0.12f : -dt / 0.20f));
+    m_away = math::saturate(m_away + (s.gadgetAimed || s.lineAimed ? dt : -dt) / 0.12f);
     m = s;
 }
 
@@ -97,6 +96,7 @@ void HudGear::took(const HudFind& find) {
             f.what.count += find.count;
             f.what.kg += find.kg;
             f.what.rare = std::max(f.what.rare, find.rare);
+            f.what.need = find.need;
             f.age = 0.0f;
             return;
         }
@@ -108,58 +108,46 @@ void HudGear::took(const HudFind& find) {
 
 void HudGear::card(HudInk& ink, vec2 at) const {
     const float in = ease(m_swapped / kSwapTime), before = ink.alpha;
-    ink.plate(at, {kCardWide, kHead + kBody}); // plate and head stay: only what is on them changes, or the corner would blink
+    // Plate and shell stay: only what is on them changes, or the corner would blink. With something else in your hands the
+    // shell goes dark, as that of the guns on your back.
+    const float hand = 1.0f - ease(m_away);
+    ink.plate(at, {kCardWide - 8.0f, kHead + kBody});
     const vec2 slide((1.0f - in) * 22.0f, 0.0f);
-
-    // The head, two plates of the gun's shell: its key, its name and round; its level.
-    const vec2 head = at + slide;
-    if (const TextureRef t = art("hud/gear_head.png")) {
-        ink.stretched(t, at, {kCardWide, kHead});
-        tiled(*ink.l, art("wear.png"), {(at + vec2(40.0f, 3.0f)) * ink.k, vec2(196.0f, kHead - 6.0f) * ink.k}, 0.45f * ink.k, vec4(1.0f, 1.0f, 1.0f, 0.5f * ink.alpha), {0.11f * static_cast<float>(m.weapon), 0.37f});
-    } else ink.ceramic(at, {kCardWide, kHead});
+    const vec4 shell = glm::mix(kDarkShell, vec4(1.0f), hand), print = glm::mix(kWhite, kInk, hand), quiet = glm::mix(kSoft, kInkSoft, hand);
+    if (const TextureRef t = art("hud/gear_card.png")) {
+        ink.stretched(t, at, {kCardWide, kHead + kBody}, shell);
+        tiled(*ink.l, art("wear.png"), {(at + vec2(40.0f, 3.0f)) * ink.k, vec2(180.0f, kHead - 6.0f) * ink.k}, 0.45f * ink.k, vec4(1.0f, 1.0f, 1.0f, 0.5f * hand * ink.alpha), {0.11f * static_cast<float>(m.weapon), 0.37f});
+    } else ink.ceramic(at, {kCardWide, kHead}, shell);
     ink.alpha = before * (0.15f + 0.85f * in);
     ink.line(std::to_string(m.gunKey), at + vec2(23.5f, 0.5f * kHead), 18.0f, kWhite, HudInk::Middle, HudInk::Bold);
-    const float named = ink.line(weaponName(m.weapon), head + vec2(46.0f, 0.5f * kHead), 22.0f, kInk, HudInk::Left, HudInk::Bold).x;
-    ink.line(boreOf(m.weapon), head + vec2(56.0f + named, 0.5f * kHead + 1.0f), 17.0f, kInkSoft, HudInk::Left, HudInk::Narrow);
-    for (int i = 0; i < kMostLevel; ++i) ink.crisp(at + vec2(281.0f + 11.0f * static_cast<float>(i), 11.0f), {7.0f, 10.0f}, i < m.level ? kWhite : fade(kSoft, 0.22f));
+    const std::string name = std::string(weaponName(m.weapon)) + (m.level > 1 ? std::string(" ") + levelName(m.level) : "");
+    const float named = ink.line(name, at + slide + vec2(46.0f, 0.5f * kHead), 22.0f, print, HudInk::Left, HudInk::Bold).x;
+    if (named + ink.measure(boreOf(m.weapon), 17.0f, HudInk::Narrow).x < 172.0f) // clear of the vents
+        ink.line(boreOf(m.weapon), at + slide + vec2(56.0f + named, 0.5f * kHead + 1.0f), 17.0f, quiet, HudInk::Left, HudInk::Narrow);
+    // In the recess: what one pull of the trigger gives, one round or a row of them.
+    const RoundLook& look = roundOf(m.weapon);
+    const vec2 small = look.size * (15.0f / look.size.y);
+    for (int i = 0; i < 3; ++i)
+        if (const TextureRef t = art(look.full)) ink.stretched(t, at + vec2(300.0f + 13.0f * static_cast<float>(i - 1) - 0.5f * small.x, 0.5f * kHead - 7.5f), small, m.automatic || i == 1 ? kWhite : fade(kSoft, 0.16f));
 
     const float body = at.y + kHead;
-    const RoundLook& look = roundOf(m.weapon);
-    // The magazine. Low, its figures stand on ceramic; empty, that plate pulses and then stays.
     const std::string left = padded(m.ammo, m.magazine);
-    const float wide = ink.figuresWidth(left, 54.0f);
-    const vec2 middle(at.x + 20.0f, body + 35.0f);
-    const bool reloading = m.reload < 1.0f;
-    if (low() && !reloading) {
-        const float come = ease(m_lowFor / 0.12f), dip = m.ammo == 0 ? 0.72f + 0.28f * HudInk::pulses(m_emptyFor) : 1.0f;
-        const float held = std::exchange(ink.alpha, ink.alpha * come);
-        ink.low({middle.x - 10.0f, body + 10.0f}, {wide + 20.0f, 50.0f}, dip);
-        ink.alpha = held;
-    }
-    const bool turned = low() && !reloading;
-    ink.figures(left, middle, 54.0f, turned ? kInk : reloading ? fade(kWhite, 0.45f) : kWhite, HudInk::Left, HudInk::Bold, true);
+    const float wide = ink.figuresWidth(left, 70.0f);
+    const vec2 middle(at.x + 17.0f, body + 39.0f);
+    const bool reloading = m.reload < 1.0f, empty = m.ammo == 0 && !reloading;
+    ink.figures(left, middle, 70.0f, reloading ? fade(kWhite, 0.45f) : low() ? fade(kWhite, 0.35f + 0.65f * HudInk::pulses(empty ? m_emptyFor : m_lowFor)) : kWhite, HudInk::Left, HudInk::Bold, !empty);
     // What you have besides.
-    const float x = middle.x + wide + 20.0f;
-    ink.crisp({x - 3.0f, body + 14.0f}, {1.0f, 42.0f}, kFaint);
-    const std::string besides = m.reserve < 0 ? "-" : std::to_string(m.reserve);
-    ink.figures(besides, {x + 7.0f, body + 23.0f}, 24.0f, m.reserve == 0 ? fade(kSoft, 0.45f) : kSoft);
-    if (m.reserve >= 0) { // how many times you can change it: the last one is not full
-        const float spare = static_cast<float>(m.reserve) / static_cast<float>(std::max(m.magazine, 1));
-        for (int i = 0; i < kMostSpare; ++i) {
-            // A box magazine from its side: its lips stand on it when it is full.
-            const vec2 p(x + 8.0f + 9.0f * static_cast<float>(i), body + 42.0f);
-            const float share = math::saturate(spare - static_cast<float>(i)), high = share > 0.0f ? std::max(12.0f * share, 2.0f) : 0.0f;
-            const vec4 empty = fade(kSoft, 0.20f), full = fade(kSoft, 0.90f);
-            ink.crisp(p + vec2(1.0f, -3.0f), {4.0f, 2.0f}, share >= 1.0f ? full : empty);
-            ink.crisp(p, {6.0f, 12.0f}, empty);
-            if (high > 0.0f) ink.crisp(p + vec2(0.0f, 12.0f - high), {6.0f, high}, full);
-        }
+    const float x = middle.x + wide + 13.0f;
+    ink.crisp({x - 5.0f, body + 16.0f}, {1.0f, 46.0f}, kFaint);
+    if (m.reserve >= 0) {
+        ink.figures(std::to_string(m.reserve), {x + 5.0f, body + 27.0f}, 27.0f, m.reserve == 0 ? fade(kSoft, 0.45f) : kWhite);
+        ink.line("spare", {x + 5.0f, body + 50.0f}, kSmall, m.reserve == 0 ? fade(kSoft, 0.45f) : kSoft);
     }
 
     // The gun, flat from its side, muzzle to the middle of the screen.
-    ink.picture(gunSide(m.weapon), at + slide + vec2(158.0f, kHead + 6.0f), {178.0f, 60.0f});
+    ink.picture(gunSide(m.weapon), at + slide + vec2(182.0f, kHead + 13.0f), {146.0f, 50.0f}, vec4(1.0f, 1.0f, 1.0f, 0.55f + 0.45f * hand));
 
-    rounds(ink, {at.x + 20.0f, body + kBody - 32.0f}, {kCardWide - 40.0f, 24.0f});
+    rounds(ink, {at.x + 17.0f, body + kBody - 32.0f}, {kCardWide - 17.0f - 27.0f, 22.0f});
     ink.alpha = before;
 }
 
@@ -179,6 +167,7 @@ void HudGear::rounds(HudInk& ink, vec2 at, vec2 extent) const {
         return;
     }
     const float flash = 1.0f - math::saturate(m_filled / 0.25f);
+    const float gone = low() && !reloading ? 0.75f : 0.40f; // those that are missing, plainer when few are left
     const RoundLook& look = roundOf(m.weapon);
     if (const TextureRef on = art(look.full), off = art(look.spent); most > kMostMarks && on) { // a belt: each mark is a share of it
         const float pitch = extent.x / static_cast<float>(marks), foot = at.y + extent.y;
@@ -189,7 +178,7 @@ void HudGear::rounds(HudInk& ink, vec2 at, vec2 extent) const {
         for (int i = 0; i < marks; ++i) {
             const vec2 p(std::round((at.x + pitch * static_cast<float>(i)) * ink.k) / ink.k, foot - e.y);
             const float share = math::saturate(full - static_cast<float>(i));
-            if (share < 1.0f) ink.stretched(off, p, e, fade(kSoft, 0.42f * (1.0f - share)));
+            if (share < 1.0f) ink.stretched(off, p, e, fade(kSoft, gone * (1.0f - share)));
             if (share > 0.0f) ink.stretched(on, p, e, fade(reloading ? kCeramic : glm::mix(kWhite, vec4(1.0f), flash), 0.25f + 0.75f * share));
         }
         return;
@@ -198,7 +187,7 @@ void HudGear::rounds(HudInk& ink, vec2 at, vec2 extent) const {
     // can be counted and a long row still ends at the edge.
     const int groups = marks > 10 ? (marks - 1) / 5 : 0;
     const float room = std::round(extent.x * ink.k), least = groups > 0 ? std::max(std::round(3.0f * ink.k), 2.0f) : 0.0f;
-    const float pitch = std::floor(std::min((room - least * static_cast<float>(groups)) / static_cast<float>(marks), look.size.x * 1.25f * ink.k)) / ink.k;
+    const float pitch = std::floor(std::min((room - least * static_cast<float>(groups)) / static_cast<float>(marks), look.size.x * (marks <= 12 ? 1.8f : 1.25f) * ink.k)) / ink.k;
     const float over = groups > 0 ? std::clamp((room - pitch * ink.k * static_cast<float>(marks)) / static_cast<float>(groups), least, 9.0f * ink.k) : 0.0f; // pixels
     const float scale = std::min(1.0f, pitch / (look.size.x * 0.94f));
     const vec2 e(look.size.x * scale, look.size.y * std::max(scale, 0.82f));
@@ -208,7 +197,7 @@ void HudGear::rounds(HudInk& ink, vec2 at, vec2 extent) const {
         const bool in = static_cast<float>(i) < full - 0.001f;
         if (!on) ink.crisp(place(i), {e.x * 0.8f, e.y}, in ? kWhite : kFaint);
         else if (in) ink.stretched(on, place(i), e, reloading ? kCeramic : glm::mix(kWhite, vec4(1.0f), flash));
-        else ink.stretched(off, place(i), e, fade(kSoft, 0.42f));
+        else ink.stretched(off, place(i), e, fade(kSoft, gone));
     }
     for (const Shot& shot : m_shots) { // up and out to the right, turning
         if (shot.place >= marks || !on) continue;
@@ -223,7 +212,7 @@ void HudGear::strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const {
     const float y = at.y + 0.5f * kStrip;
     ink.ceramic(at, {36.0f, kStrip}, kDarkShell);
     ink.line(std::to_string(gun.key), {at.x + 18.0f, y}, 18.0f, kWhite, HudInk::Middle, HudInk::Bold);
-    ink.line(weaponName(gun.weapon), {at.x + 46.0f, y}, 19.0f, kSoft, HudInk::Left, HudInk::Bold);
+    ink.line(std::string(weaponName(gun.weapon)) + (gun.level > 1 ? std::string(" ") + levelName(gun.level) : ""), {at.x + 46.0f, y}, 19.0f, kSoft, HudInk::Left, HudInk::Bold);
     ink.picture(gunSide(gun.weapon), at + vec2(160.0f, 3.0f), {80.0f, kStrip - 6.0f}, vec4(1.0f, 1.0f, 1.0f, 0.85f));
     float right = at.x + kCardWide - 16.0f;
     if (gun.reserve >= 0) {
@@ -235,26 +224,42 @@ void HudGear::strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const {
 
 // --- Beside it ----------------------------------------------------------------------------------
 
+// One thing for your hands. Only the one that is in them has the shell's white; the one that comes next, a white line.
+void HudGear::tile(HudInk& ink, vec2 p, const Tool& t) const {
+    constexpr float kTab = 22.0f;
+    ink.plate(p, kTile);
+    ink.ceramic(p, {kTile.x, kTab}, t.hand ? vec4(1.0f) : kDarkShell);
+    ink.line(t.key, p + vec2(0.5f * kTile.x, 0.5f * kTab + 0.5f), 17.0f, t.hand ? kInk : t.none ? fade(kSoft, 0.45f) : t.next > 0.0f ? kWhite : kSoft, HudInk::Middle, HudInk::Bold);
+    const TextureRef own = art(std::string("hud/gear_tool_") + t.item + ".png");
+    const vec2 size = t.count.empty() ? vec2(54.0f, 34.0f) : vec2(44.0f, 44.0f);
+    ink.picture(own ? own : pictureOf(t.item), p + vec2(6.0f, kTab + 1.0f - 6.0f * t.bump), size, vec4(1.0f, 1.0f, 1.0f, t.none ? 0.28f : 1.0f));
+    if (!t.count.empty()) ink.line(t.count, p + vec2(kTile.x - 8.0f, kTile.y - 14.0f), 22.0f, t.none ? fade(kSoft, 0.55f) : kWhite, HudInk::Right, HudInk::Bold);
+    if (t.ready < 1.0f) {
+        ink.crisp(p + vec2(8.0f, kTile.y - 9.0f), {kTile.x - 16.0f, 3.0f}, fade(kSoft, 0.25f));
+        ink.crisp(p + vec2(8.0f, kTile.y - 9.0f), {(kTile.x - 16.0f) * t.ready, 3.0f}, kWhite);
+    }
+    if (t.hand) ink.box(p + vec2(8.0f, kTile.y - 5.0f), {kTile.x - 16.0f, 2.0f}, kCeramic);
+    else if (t.next > 0.0f) ink.crisp(p + vec2(0.5f * kTile.x - 15.0f * t.next, kTab + 1.0f), {30.0f * t.next, 2.0f}, kWhite);
+}
+
 void HudGear::tiles(HudInk& ink, vec2 at) const {
     static constexpr const char* kItems[] = {"decoy_bell", "fog_pot", "limpet_charge"}; // by Gadget
     static_assert(std::size(kItems) == kGadgetCount);
-    constexpr float kTab = 22.0f;
     for (int i = 0; i < kGadgetCount; ++i) {
-        const vec2 p = at + vec2((kTile.x + kTileGap) * static_cast<float>(i), 0.0f);
-        const int left = m.gadgetCounts[static_cast<size_t>(i)];
-        const bool chosen = i == m.gadget, hand = chosen && m.gadgetAimed, none = left <= 0;
-        const float come = chosen ? ease(m_chosen / 0.14f) : 0.0f;
-        ink.plate(p, kTile);
-        if (hand) ink.ceramic(p, kTile);
-        else {
-            ink.ceramic(p, {kTile.x, kTab}, kDarkShell);
-            if (chosen) ink.ceramic(p, {kTile.x, kTab}, vec4(1.0f, 1.0f, 1.0f, come));
-        }
-        const vec4 print = hand || chosen ? kInk : none ? fade(kSoft, 0.45f) : kSoft;
-        ink.line(m.keys.gadgets[static_cast<size_t>(i)], p + vec2(0.5f * kTile.x, 0.5f * kTab + 0.5f), 17.0f, print, HudInk::Middle, HudInk::Bold);
-        const float bump = 1.0f - math::saturate(m_used[static_cast<size_t>(i)] / 0.25f);
-        ink.picture(pictureOf(kItems[i]), p + vec2(6.0f, kTab + 1.0f - 6.0f * bump), {42.0f, 42.0f}, vec4(1.0f, 1.0f, 1.0f, none ? 0.28f : 1.0f));
-        ink.line(std::to_string(left), p + vec2(kTile.x - 9.0f, kTile.y - 15.0f), 22.0f, hand ? kInk : none ? fade(kSoft, 0.55f) : kWhite, HudInk::Right, HudInk::Bold);
+        const size_t n = static_cast<size_t>(i);
+        const bool chosen = i == m.gadget;
+        tile(ink, at + vec2((kTile.x + kTileGap) * static_cast<float>(i), 0.0f),
+             {kItems[i], m.keys.gadgets[n], std::to_string(m.gadgetCounts[n]), m.gadgetCounts[n] <= 0, chosen && m.gadgetAimed, chosen ? ease(m_chosen / 0.14f) : 0.0f, 1.0f - math::saturate(m_used[n] / 0.25f)});
+    }
+}
+
+// The line gun has no number to run out of: how far it is wound in again, and how many lines hang.
+void HudGear::line(HudInk& ink, vec2 at) const {
+    const bool wound = m.lineReady >= 1.0f;
+    tile(ink, at, {.item = "line_gun", .key = m.keys.pad ? "R3" : "F", .hand = m.lineAimed, .ready = m.lineReady});
+    for (int i = 0; i < std::min(m.linesUp, 5); ++i) { // a line from post to post each
+        const vec2 p = at + vec2(kTile.x - 11.0f, kTile.y - (wound ? 12.0f : 17.0f) - 7.0f * static_cast<float>(i));
+        ink.stroke(p - vec2(9.0f, -2.0f), p + vec2(2.0f, -2.0f), kWhite, 2.0f);
     }
 }
 
@@ -269,17 +274,17 @@ void HudGear::load(HudInk& ink, vec2 at) const {
     const bool over = m.load > m.loadMost + 0.005f;
     const std::string kg = number("%.1f", m_load);
     const float figures = ink.figuresWidth(kg, 27.0f);
-    if (over) ink.low({x - 6.0f, at.y + 8.0f}, {figures + 12.0f, 28.0f});
-    ink.figures(kg, {x, at.y + 22.0f}, 27.0f, over ? kInk : kWhite);
-    ink.line("kg", {x + figures + (over ? 11.0f : 5.0f), at.y + 24.0f}, kSmall, kSoft);
+    ink.figures(kg, {x, at.y + 22.0f}, 27.0f, kWhite);
+    ink.line("kg", {x + figures + 5.0f, at.y + 24.0f}, kSmall, kSoft);
     const int slower = static_cast<int>(std::lround(100.0f * (1.0f - m.loadFactor)));
-    if (over || slower > 0) ink.line(over ? "Too much" : std::to_string(slower) + "% slower", {x + wide, at.y + 24.0f}, kSmall, kWhite, HudInk::Right);
+    ink.line(over ? "Too much" : slower > 0 ? std::to_string(slower) + "% slower" : "Slow over " + number("%.0f", kSlowFrom), {x + wide, at.y + 24.0f}, kSmall, over || slower > 0 ? kWhite : kSoft, HudInk::Right);
 
     ink.crisp({x, bar}, {wide, high}, fade(kSoft, 0.16f));
     const float was = along(std::min(m_loadWas, m_load)), now = along(m_load);
     ink.crisp({x, bar}, {was, high}, fade(kSoft, 0.72f));
     ink.crisp({x + was, bar}, {std::max(now - was, 0.0f), high}, kWhite);
     if (m_loadWas > m_load) ink.crisp({x + now, bar}, {along(m_loadWas) - now, high}, fade(kSoft, 0.34f)); // what you took out
+    if (kSlowFrom < m.loadMost) ink.crisp({x + along(kSlowFrom) - 1.0f, bar - 5.0f}, {2.0f, high + 10.0f}, kWhite); // from here on you are slower
     // A tick each 5 kg, a value at none, a third, two thirds and all of it.
     const float step = m.loadMost > 24.0f ? 5.0f : 2.5f, big = std::max(std::round(m.loadMost / 3.0f / step), 1.0f);
     const int ticks = static_cast<int>(m.loadMost / step + 0.01f);
@@ -303,11 +308,13 @@ void HudGear::list(HudInk& ink, vec2 foot) const {
         // The rows above make room first, then it comes in from the right; when it goes, they close up again.
         const float left = f.stays() - f.age, room = std::min(ease(f.came / 0.09f), math::saturate(left / 0.12f));
         const float in = ease((f.came - 0.05f) / 0.14f), out = math::saturate((left - 0.10f) / 0.25f);
-        const vec2 at(foot.x - kCardWide + 16.0f * (1.0f - in), y - kRow);
-        y -= (kRow + kRowGap) * room;
+        const float high = kRow + (f.what.need.empty() ? 0.0f : kNeeds);
+        const vec2 at(foot.x - kCardWide + 16.0f * (1.0f - in), y - high);
+        y -= (high + kRowGap) * room;
         const float before = std::exchange(ink.alpha, ink.alpha * in * out * (1.0f - m_open));
-        ink.plate(at, {kCardWide, kRow}, 0.96f);
-        ink.picture(pictureOf(f.what.item), at + vec2(10.0f, 3.0f), {40.0f, 34.0f});
+        ink.plate(at, {kCardWide, high}, 0.96f);
+        ink.picture(pictureOf(f.what.item), at + vec2(10.0f, 0.5f * (high - 34.0f)), {40.0f, 34.0f});
+        if (!f.what.need.empty()) ink.line("Needed: " + f.what.need, {at.x + 60.0f, at.y + high - 14.0f}, kSmall, kSoft);
         const float mid = at.y + 0.5f * kRow;
         const std::string kg = kilos(f.what.kg);
         const float right = at.x + kCardWide - 16.0f;
@@ -318,7 +325,10 @@ void HudGear::list(HudInk& ink, vec2 foot) const {
             const float fresh = 1.0f - math::saturate(f.age / 0.25f);
             x += ink.line("x" + std::to_string(f.what.count), {x, mid}, 21.0f, glm::mix(kSoft, kWhite, fresh), HudInk::Left, HudInk::Bold).x + 10.0f;
         }
-        for (int r = 0; r < f.what.rare; ++r) ink.box({x + 9.0f * static_cast<float>(r), mid - 6.0f}, {5.0f, 12.0f}, kCeramic, 1.0f);
+        for (int r = 0; r < 3 && f.what.rare > 0; ++r) { // how rare, of three
+            const vec2 p(x + 7.0f * static_cast<float>(r), mid);
+            ink.stroke(p + vec2(0.0f, 5.5f), p + vec2(5.0f, -5.5f), r < f.what.rare ? kCeramic : fade(kSoft, 0.25f), 3.0f);
+        }
         ink.alpha = before;
     }
 }
@@ -327,11 +337,12 @@ void HudGear::draw(HudInk& ink) const {
     if (!m.alive) return;
     const vec2 corner = ink.size - vec2(kSideMargin, kTopMargin);
     const float strips = (kStrip + kStripGap) * static_cast<float>(m.others.size()), left = corner.x - kCardWide;
-    const float top = corner.y - strips - kHead - kBody;
-    card(ink, {left, top});
-    for (size_t i = 0; i < m.others.size(); ++i) strip(ink, {left, top + kHead + kBody + kStripGap + (kStrip + kStripGap) * static_cast<float>(i)}, m.others[i]);
+    const float high = m.bare && m.swap >= 1.0f ? -kStripGap : kHead + kBody, top = corner.y - strips - high;
+    if (high > 0.0f) card(ink, {left, top});
+    for (size_t i = 0; i < m.others.size(); ++i) strip(ink, {left, top + high + kStripGap + (kStrip + kStripGap) * static_cast<float>(i)}, m.others[i]);
     const vec2 beside(left - kApart - kTilesWide, corner.y - kTile.y);
     if (m.gadgets) tiles(ink, beside);
+    if (m.lineGun) line(ink, {(m.gadgets ? beside.x - kToolGap : left - kApart) - kTile.x, beside.y});
     load(ink, {beside.x, (m.gadgets ? beside.y - 10.0f : corner.y) - kLoadHigh});
     list(ink, {corner.x, top - 12.0f});
 }

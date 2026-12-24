@@ -1,5 +1,5 @@
 #pragma once
-// Lower right: the gun in your hands with its magazine, the guns you carry besides, the gadgets, the weight of the
+// Lower right: the gun in your hands with its magazine, the guns you carry besides, the gadgets and the line gun, the weight of the
 // pack, and over them what you just picked up.
 #include "Hud.h"
 #include "HudInk.h"
@@ -30,7 +30,15 @@ private:
     void card(HudInk& ink, vec2 at) const;
     void rounds(HudInk& ink, vec2 at, vec2 extent) const;
     void strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const;
+    struct Tool {
+        const char* item;
+        std::string key, count = "";
+        bool none = false, hand = false; // you have none; it is in your hands
+        float next = 0.0f, bump = 0.0f, ready = 1.0f; // it comes next; one just left the hand; how far it is ready again
+    };
+    void tile(HudInk& ink, vec2 at, const Tool& t) const;
     void tiles(HudInk& ink, vec2 at) const;
+    void line(HudInk& ink, vec2 at) const;
     void load(HudInk& ink, vec2 at) const;
     void list(HudInk& ink, vec2 foot) const;
 
@@ -41,6 +49,7 @@ private:
     float m_swapped = 100.0f, m_filled = 100.0f, m_lowFor = 100.0f, m_emptyFor = 100.0f, m_chosen = 100.0f; // seconds since
     float m_load = 0.0f, m_loadWas = 0.0f;   // kg: as it is drawn; before the last changes
     float m_loadFor = 100.0f, m_loadShown = 0.0f, m_open = 0.0f; // seconds since it changed; opacity; the pack's page is open
+    float m_away = 0.0f;                     // 1: something else than the gun is in your hands
 };
 
 } // namespace wl

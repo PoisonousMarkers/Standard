@@ -19,8 +19,8 @@ public:
     virtual void read(const Raid&, const RaidLand&, const vec3& /*feet*/, float /*dt*/) {}
 
     // Its words
-    virtual std::string phase() const = 0;                // what it does now: "Slack water", under the time that is left
-    virtual bool urgent() const = 0;                      // it is time to get out: the clock turns round
+    virtual std::string phase() const = 0;                // what it does now: "Low tide", under the time that is left
+    virtual bool urgent() const = 0;                      // it is time to get out: its words are white, and the clock turns round in the end
     struct Here {
         std::string words, time;                          // "Floods here in", "15:39"; no time: only the words
         bool soon = false;                                // you can't stay here: the line turns round

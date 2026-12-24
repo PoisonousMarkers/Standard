@@ -4,6 +4,8 @@
 
 namespace wl {
 
+static constexpr float kFreeLoad = 15.0f; // kg: up to there you are as fast as without, see PlayerMotor::loadFactor
+
 Ahead lootAhead(const Loot& loot, const std::string& key) {
     const LootData& data = loot.data();
     const Loot::Target t = loot.target();
@@ -12,12 +14,13 @@ Ahead lootAhead(const Loot& loot, const std::string& key) {
         const ItemDef* d = data.find(i.stack.item);
         char kg[24];
         std::snprintf(kg, sizeof(kg), "%.1f kg", static_cast<double>(data.kg(i.stack.item) * static_cast<float>(i.stack.count)));
-        HudPrompt p{.key = key, .verb = "Take", .thing = d ? d->name : i.stack.item, .more = kg, .item = i.stack.item, .count = i.stack.count};
+        const bool slows = loot.carried() + data.kg(i.stack.item) * static_cast<float>(i.stack.count) > kFreeLoad;
+        HudPrompt p{.key = key, .verb = "Take", .thing = d ? d->name : i.stack.item, .more = slows ? kg : "", .item = i.stack.item, .count = i.stack.count};
         Store bag = loot.pack.bag; // would it take one of them?
         if (Stack one{i.stack.item, 1}; d && bag.add(data, one) == 0) {
             const bool slot = std::any_of(bag.slots.begin(), bag.slots.end(), [](const Stack& s) { return s.empty(); });
             p.key.clear();
-            p.more = slot ? "Too heavy, " + p.more : "No free slot";
+            p.more = slot ? std::string("Too heavy, ") + kg : "No free slot";
         }
         return {p, loot.position(i) + vec3(0.0f, 0.15f, 0.0f)};
     }

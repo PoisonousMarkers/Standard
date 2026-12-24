@@ -102,12 +102,12 @@ TEST_CASE("the tide says how long a place stays dry") {
     HudTide tide;
     HudTide::State s;
     s.curve = {1.0f, 0.0f, 0.5f};
-    s.phase = "Slack water", s.water = -9.0f, s.ground = 5.0f, s.floods = 939.0;
+    s.phase = "Low tide", s.water = -9.0f, s.ground = 5.0f, s.floods = 939.0;
     tide.set(s, 0.0f);
     CHECK(tide.here().words == "Floods here in");
     CHECK(tide.here().time == "15:39");
     CHECK_FALSE(tide.here().soon);
-    CHECK(tide.more() == "Water -9.0 m, at its lowest; ground 5.0 m");
+    CHECK(tide.more() == "Water is 14 m below you");
     CHECK(tide.level(0.0f) == 1.0f);
     CHECK(tide.level(0.75f) == doctest::Approx(0.25f));
     CHECK(tide.level(7.0f) == 0.5f);
@@ -116,7 +116,8 @@ TEST_CASE("the tide says how long a place stays dry") {
     CHECK(tide.here().soon);
     s.floods = 0.0, s.water = 5.8f;
     tide.set(s, 0.1f);
-    CHECK(tide.here().words == "Under water here, 0.8 m deep");
+    CHECK(tide.here().words == "The sea is 0.8 m deep here");
+    CHECK(tide.more() == "The water is at its lowest");
     CHECK(tide.here().time.empty());
     s.floods = kNever;
     tide.set(s, 0.1f);
@@ -144,4 +145,27 @@ TEST_CASE("the marks in the world know what else is in the middle of the picture
     s.watchers.push_back({0.0f, 1.0f, Mood::Hostile, false});
     REQUIRE(busyWith(s).size() == 2);
     CHECK(busyWith(s)[1].to.y < 540.0f); // straight ahead is above the middle
+}
+
+TEST_CASE("ways out are named as one would say it") {
+    CHECK(wayName("Skip, lightship") == "Skip at the lightship");
+    CHECK(wayName("Boat, Pumphouse Nine") == "Boat at Pumphouse Nine");
+    CHECK(wayName("Boat, Cable Halls") == "Boat at the Cable Halls");
+    CHECK(wayName("Bell buoy B") == "Bell buoy B");
+}
+
+TEST_CASE("the top knows when the body is worse off than the clock") {
+    HudState s;
+    s.health = 60.0f, s.vest = 20.0f, s.aimBlend = 0.4f;
+    RaidHudState r;
+    tellBody(r, s);
+    CHECK(r.body == 80.0f);
+    CHECK(r.aim == 0.4f);
+    CHECK_FALSE(r.healthLow);
+    s.health = 30.0f;
+    tellBody(r, s);
+    CHECK(r.healthLow);
+    s.alive = false;
+    tellBody(r, s);
+    CHECK_FALSE(r.healthLow);
 }

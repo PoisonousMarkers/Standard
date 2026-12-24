@@ -20,6 +20,16 @@ std::string tenths(float v) {
     return text;
 }
 
+// The words of the radio and the chart ("Slack water") say little to who hears them for the first time. Here stands what it does.
+const char* seaNow(Phase p) {
+    switch (p) {
+    case Phase::Ebb: return "Tide going out";
+    case Phase::Slack: return "Low tide";
+    case Phase::Flood: return "Tide rising";
+    default: return "Sea coming in";
+    }
+}
+
 } // namespace
 
 void HudTide::set(State s, float dt) {
@@ -32,7 +42,7 @@ void HudTide::set(State s, float dt) {
 void HudTide::read(const Raid& raid, const RaidLand& land, const vec3& feet, float dt) {
     State s;
     s.curve = m.curve.empty() ? tideCurve(raid) : std::move(m.curve); // the same all raid long
-    s.phase = phaseName(raid.phase());
+    s.phase = seaNow(raid.phase());
     s.last = raid.phase() == Phase::LastWater;
     s.water = raid.water();
     s.ground = land.height(feet.x, feet.z);
@@ -42,14 +52,16 @@ void HudTide::read(const Raid& raid, const RaidLand& land, const vec3& feet, flo
 }
 
 HudHazard::Here HudTide::here() const {
-    if (m.floods <= 0.0) return {"Under water here, " + tenths(m.water - m.ground) + " deep", "", true};
+    if (m.floods <= 0.0) return {"The sea is " + tenths(std::max(m.water - m.ground, 0.0f)) + " deep here", "", true};
     if (m.floods >= kNever) return {"Stays dry here to the end", "", false};
     return {"Floods here in", clock(m.floods), m.floods < 60.0};
 }
 
 std::string HudTide::more() const {
-    constexpr const char* kWays[] = {", falling", ", at its lowest", ", rising"};
-    return "Water " + tenths(m.water) + kWays[m.way + 1] + "; ground " + tenths(m.ground);
+    constexpr const char* kWays[] = {" and falling", "", " and rising"};
+    const float under = m.ground - m.water;
+    if (under <= 0.0f) return std::string("The water is ") + (m.way < 0 ? "falling" : m.way > 0 ? "rising" : "at its lowest");
+    return "Water is " + (under < 10.0f ? tenths(under) : std::to_string(std::lround(under)) + " m") + " below you" + kWays[m.way + 1];
 }
 
 float HudTide::level(float share) const {

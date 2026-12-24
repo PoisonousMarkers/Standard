@@ -502,8 +502,8 @@ void RaidScene::takeEvents() {
         std::string line = e.text;
         if (e.type == RaidFx::Horn) line = "The Barrage horn sounds";
         if (e.type == RaidFx::PhaseBegins) {
-            const auto is = [&](Phase p) { return e.text == phaseName(p); };
-            line += is(Phase::Slack) ? ": the sea is at its lowest" : is(Phase::Flood) ? ": the water is rising" : is(Phase::LastWater) ? ": time to get out" : "";
+            const auto is = [&](Phase p) { return e.text == phaseName(p); }; // what is new with it: the clock has its name
+            line = is(Phase::Slack) ? "The sea is out: the lowest ground is dry now" : is(Phase::Flood) ? "The tide has turned: low ground floods first" : is(Phase::LastWater) ? "Get out now: the sea takes the rest" : e.text;
         }
         m_raidHud.say(line, e.type == RaidFx::PhaseBegins ? "tide" : "", e.type == RaidFx::News);
     }
@@ -772,7 +772,7 @@ void RaidScene::updateHud(float dt) {
         where.metres = metresTo(at);
         where.rise = at.y - feet.y;
         if (!ride && m_hud.state().prompt.at && raid.reach({m_sim->motor().feet(), m_sim->alive(), false}).exit == i) where.at.reset(); // the use key's card stands there already
-        s.exits.push_back({place.name, status, place.kind, where.metres, now, open, waits ? opens : kNever, now ? raid.exit(i).goes - raid.seconds() : open && w.to < kNever ? closes : kNever, where});
+        s.exits.push_back({wayName(place.name), status, place.kind, where.metres, now, open, waits ? opens : kNever, now ? raid.exit(i).goes - raid.seconds() : open && w.to < kNever ? closes : kNever, where});
     }
     m_exits = s.exits;
     for (const Happenings::News& n : m_game->happenings().news(*m_sim, raid.seconds())) {
@@ -796,8 +796,8 @@ void RaidScene::updateHud(float dt) {
         s.packAngle = s.packSpot.angle;
     }
     s.packOpen = m_screen.visible();
-    s.aim = m_hud.state().aimBlend;
-    s.busy = busyWith(m_hud.state());
+    s.screen = m_hud.state().screen;
+    tellBody(s, m_hud.state());
     m_raidHud.update(s, dt);
 }
 

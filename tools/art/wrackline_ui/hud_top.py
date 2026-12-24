@@ -8,7 +8,7 @@ HudTide.cpp), which also have the sizes and the scale of the board: a change her
 """
 from pathlib import Path
 import numpy as np
-from PIL import ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 from fittings import Part, cut_box, inside, ramp, CERAMIC
 from hud import DEEP, INKS, fastener, gap, make, recess, slab, slot, vents
 
@@ -31,28 +31,37 @@ def shell(p, d, facet=3.4, high=2.8):                     # a ceramic plate on w
     slab(p, d, CERAMIC, 1.0, facet, high)
 
 
-def clock():                                             # 352 x 108 units: a window between two shells
-    w, h = 704, 216
+def clock():                                             # 320 x 96 units: a window between two shells
+    w, h = 640, 192
     p = Part(w, h)
-    core = cuts(p, 26, 0, w - 26, h, 8, 8, 40, 40)       # graphite, seen above and below the window
+    core = cuts(p, 24, 0, w - 24, h, 8, 8, 36, 36)       # graphite, seen above and below the window
     slab(p, core, (58, 65, 69), .98, 3.0, 2.2)
-    g = cuts(p, 60, 8, w - 60, h - 9, 9, 9, 30, 30)
+    g = cuts(p, 54, 7, w - 54, h - 8, 8, 8, 27, 27)
     p.paint(inside(g - 2.2), DEEP, .98)
     p.z -= 3.0 * ramp(g - 2.2, 2.2)
-    p.paint(inside(g), INKS, .96)
+    p.paint(inside(g), INKS, .94)
     p.shade *= 1 - .40 * np.clip(1 + g / 12, 0, 1) * (g < 0) * np.clip(1.6 - p.y / 40, 0, 1)
     for m in (0, 1):                                     # the shells, one the other's mirror
         x = p.x
         if m: p.x = w - x
-        s = cuts(p, 0, 0, 58, h, 24, 5, 9, 36)
+        s = cuts(p, 0, 0, 52, h, 22, 5, 8, 32)
         shell(p, s, 3.6, 3.0)
-        step = np.maximum(np.maximum(abs(p.y - 142) - .8, p.x - 60), -p.x)   # two plates, one over the other
+        step = np.maximum(np.maximum(abs(p.y - 126) - .8, p.x - 54), -p.x)   # two plates, one over the other
         gap(p, np.where(s < 0, step, 99), 2.4)
-        vents(p, 14, 74, 44, 112, 3, 5.6)
-        fastener(p, 34, 28, 6.4)
-        fastener(p, 34, 170, 6.4)
+        vents(p, 13, 60, 40, 96, 3, 5.2)
+        fastener(p, 31, 150, 6.0)
         p.x = x
     return p.lit(.64, .05)
+
+
+def octagon(rim=0.0):                                    # 40 x 40 units, white: the game gives it its colour. A sign lies on it
+    n, s = 80, 4
+    y, x = (np.mgrid[0:n * s, 0:n * s] + .5) / s - n / 2
+    d = np.maximum(np.maximum(abs(x), abs(y)), (abs(x) + abs(y)) * .7071) - 37.5
+    a = np.clip(.5 - d * s, 0, 1)
+    if rim: a *= np.clip(.5 + (d + rim) * s, 0, 1)
+    a = a.reshape(n, s, n, s).mean(axis=(1, 3))
+    return Image.fromarray(np.dstack([np.full((n, n, 3), 255, np.uint8), (a * 255).round().astype(np.uint8)]), "RGBA")
 
 
 def tab():                                               # 84 x 27 units: the plate the bearing is on
@@ -64,8 +73,8 @@ def tab():                                               # 84 x 27 units: the pl
     return p.lit(.6, .04)
 
 
-def tape():                                              # 100 x 46 units: ends of 44, between them it is stretched
-    w, h = 200, 92
+def tape():                                              # 100 x 50 units: ends of 44, between them it is stretched
+    w, h = 200, 100
     p = Part(w, h)
     d = cuts(p, 22, 0, w - 22, h, 0, 0, 0, 0)
     p.paint(inside(d), (58, 65, 69), .97)
@@ -134,7 +143,8 @@ def board():                                             # 40 x 116 units; the s
     return im
 
 
-PARTS = dict(top_clock=clock, top_tab=tab, top_tape=tape, top_spine_l=lambda: spine(False), top_spine_r=lambda: spine(True), top_mount=mount, top_board=board)
+PARTS = dict(top_clock=clock, top_tab=tab, top_tape=tape, top_spine_l=lambda: spine(False), top_spine_r=lambda: spine(True), top_mount=mount, top_board=board,
+             top_badge=octagon, top_badge_rim=lambda: octagon(5.0))
 
 if __name__ == "__main__":
     make(PARTS, __doc__)

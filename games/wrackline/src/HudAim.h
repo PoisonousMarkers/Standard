@@ -37,9 +37,12 @@ private:
         bool there = true;
     };
     void watch(float dt);
+    float freePlace(float angle, float k, vec2 middle, float high) const; // on the ring: clear of your figure and of the use key's card
     static vec2 over(const Watched& o, vec2 size); // where the mark of one that you see stands
     void aim(HudInk& ink, vec2 middle) const;
-    void beside(HudInk& ink, vec2 middle, float out) const; // the magazine, the range
+    void beside(HudInk& ink, vec2 middle, float out) const; // few rounds left, the range
+    void target(HudInk& ink, vec2 middle) const;            // the machine you aim at
+    void lineGun(HudInk& ink, vec2 middle) const;
     void busy(HudInk& ink, vec2 middle, float out) const;   // reloading or changing guns
     void did(HudInk& ink, vec2 middle) const;
     void hurts(HudInk& ink, vec2 middle) const;
@@ -49,14 +52,14 @@ private:
     void edges(HudInk& ink) const;
 
     HudState m;
+    HudState::Target m_target;                 // it stays for a moment when the aim slips off
+    float m_targetOn = 0.0f, m_targetOff = 10.0f, m_targetShown = 0.0f; // seconds on it, off it; opacity
     Shown m_did;
     std::vector<Hurt> m_hurts;
     std::vector<Watched> m_watched;
     float m_spread = 20.0f, m_aimed = 0.0f, m_on = 0.0f, m_weak = 0.0f, m_blocked = 0.0f, m_there = 0.0f; // eased, 0 to 1 but for the first, pixels
-    float m_metres = -1.0f, m_empty = 0.0f, m_low = 10.0f, m_done = 10.0f, m_tended = 0.0f; // seconds: empty for, low since, reloaded since
+    float m_metres = -1.0f, m_empty = 0.0f, m_low = 10.0f, m_tended = 0.0f; // seconds: empty for, low since
     float m_flash = 0.0f, m_near = 0.0f, m_nearAge = 0.0f; // the edge: health just lost; near death, and since when
-    float m_shot = 10.0f;  // seconds since the last round went
-    int m_ammo = 0;
 };
 
 } // namespace wl
