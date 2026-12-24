@@ -2,6 +2,7 @@
 // Who in the town has a word for you as you walk about, and for how long. Without a screen: HomeScene shows it, the
 // words are Story's. Come near somebody and they say one line. It stays while you are with them and a little after;
 // another one comes when you have been away and are back, or have stood there for a good while.
+// Of several, the one you stand close to and face speaks; then whoever works at the place you could open; then the nearest.
 #include "Staithe.h"
 #include <functional>
 #include <optional>
@@ -16,6 +17,8 @@ struct Neighbour {
     float far = 0.0f;   // m; in front of their stall or workshop you are near, however far inside they are
     float ahead = 1.0f; // cosine: 1 is the middle of the picture
     bool clear = true;  // no wall between you
+    float facing = 0.0f; // cosine again, but from where you stand: 1, you face them
+    bool works = false; // at the place that you could open from here
 };
 // `at`: where they are now. `eye`: the camera's, behind you.
 Neighbour neighbour(const StaitheFile& file, size_t who, const vec3& at, const StaitheNow& now, const vec3& feet, const vec3& eye, float yaw);
@@ -26,6 +29,8 @@ public:
     static constexpr float kNear = 2.5f, kLeave = 3.5f; // they begin; you are still with them
     static constexpr float kCloser = 0.6f;              // so much nearer has another to be to take over
     static constexpr float kFacing = 0.7f, kBeside = 0.2f; // the same two for where you look
+    static constexpr float kClose = 2.0f, kFaced = 0.85f; // you have turned to them
+    static constexpr float kTurn = 1.5f;                // m: somebody quite at your side counts as so much further away
     static constexpr float kRead = 3.0f;                // nobody takes over before that
     static constexpr float kLinger = 3.0f;              // it stays that long after you have left
     static constexpr float kAway = 4.0f;                // gone that long, you have come anew
@@ -52,8 +57,13 @@ private:
     float m_shown = 0.0f, m_left = 0.0f;
 };
 
-// Where the words stand, in units of the screen: over the head, or beside it where there is no room above. Never off the
-// screen, and clear of the strip at the top and of what stands at the bottom.
-vec2 captionAt(vec2 head, vec2 size, vec2 screen);
+// A head on the screen: the middle of its top, and how tall it is there. In units of the screen.
+struct Head {
+    vec2 top{0.0f};
+    float high = 0.0f;
+};
+// Where the words stand: over the head of who speaks, or beside it where there is no room above. Never off the screen, and
+// clear of the strip at the top and of what stands at the bottom. If it can be, neither over their face nor over your head.
+vec2 captionAt(const Head& of, vec2 size, vec2 screen, const Head& you = {vec2(-1.0e6f), 0.0f});
 
 } // namespace wl

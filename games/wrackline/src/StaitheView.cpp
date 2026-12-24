@@ -19,10 +19,8 @@ constexpr float kFarGlide = 5.0f;     // m: further apart than this and the view
 constexpr float kSmallCell = 0.008f;    // m: how coarse the goods on the shelves are
 constexpr float kBlink = 0.28f;       // s
 constexpr float kPageFov = 50.0f;     // degrees up and down, beside a page
+constexpr float kYouHigh = 1.86f;     // m, to the top of your helmet
 constexpr float kLampPower = 1.25f;    // times the file's
-constexpr float kPassBy = 1.3f;       // m: somebody who walks waits for you this far off
-constexpr float kStops = 6.0f;        // s: and so long at most to talk to you
-constexpr float kStroll = 1.05f;      // m/s; the clip "walk" is made for it
 const vec3 kLampWhite{1.0f, 0.93f, 0.83f}, kFire{1.0f, 0.56f, 0.27f};
 
 float smooth(float x) { return x * x * (3.0f - 2.0f * x); }
@@ -78,15 +76,13 @@ struct StaitheView::Impl {
         Entity entity = kNullEntity, solid = kNullEntity;
         ModelRef model;
         std::string clip;
-        size_t next = 0;               // of its route
-        bool back = false;             // on the way back along it
+        Stroller on;                   // its route, if it has one
         bool here = false;             // the model has come in
-        float yaw = 0.0f, waits = 0.0f;
+        vec3 crown{0.0f};              // the top of its head, in its own space; it does not nod along
     };
     std::vector<Person> folk;
     std::vector<bool> about;           // of file.folk
     std::optional<size_t> talks;       // of file.folk: who has a word for you
-    float talksLeft = 0.0f;            // s that somebody on their way stands still for it
 
     // The view.
     std::string page;                  // "": you walk
@@ -141,7 +137,7 @@ struct StaitheView::Impl {
             about[i] = true;
             Person q{.of = i};
             q.model = r.loadModelAsync(model);
-            q.yaw = p.yaw;
+            q.on.at = p.at, q.on.yaw = p.yaw;
             q.clip = p.does;
             q.entity = scene.world().create(Transform{p.at, glm::angleAxis(p.yaw, math::kUp)}, p.who);
             scene.world().add<ModelRenderer>(q.entity, ModelRenderer{q.model});
@@ -181,9 +177,10 @@ struct StaitheView::Impl {
     }
 
     // --- People ---
+    static vec3 crown(const Person& p, const Animator& a) { return crownOf(p.model->skeleton, p.model->bounds, a.jointMatrix("head")); }
     void live(float dt) {
         const vec3 feet = walk->motor().feet();
-        talksLeft -= dt;
+        const StaitheNow n = staitheNow(town);
         for (Person& p : folk) {
             const StaitheFile::Person& is = file.folk[p.of];
             if (p.model->loading) continue;
@@ -192,36 +189,18 @@ struct StaitheView::Impl {
                 Animator a(p.model, p.clip);
                 a.setTime(std::fmod(1.7f * static_cast<float>(p.of), std::max(a.duration(), 0.1f))); // or they would all breathe as one
                 a.speed = is.route.empty() ? 0.94f + 0.03f * static_cast<float>(p.of % 5) : 1.0f;
+                a.evaluate();
+                p.crown = crown(p, a);
                 scene.world().add<Animator>(p.entity, std::move(a));
             }
+            p.crown = math::lerp(p.crown, crown(p, scene.world().get<Animator>(p.entity)), 1.0f - std::exp(-3.0f * dt));
             if (is.route.size() < 2) continue;
-            Transform& t = scene.world().get<Transform>(p.entity);
-            const vec3 to = (is.route[p.next] - t.position) * vec3(1, 0, 1);
-            const float far = glm::length(to);
-            const vec3 way = far > 0.01f ? to / far : vec3(0, 0, 1);
-            const vec3 gap = (feet - t.position) * vec3(1, 0, 1);
-            const bool blocked = glm::length(gap) < kPassBy && glm::dot(gap, way) > 0.0f && !at;
-            if (blocked) p.waits = std::max(p.waits, 0.5f);
-            const bool talking = talks == p.of && talksLeft > 0.0f;
-            if (talking) p.waits = std::max(p.waits, 0.3f);
-            p.waits -= dt;
-            const bool goes = p.waits <= 0.0f;
+            const bool goes = p.on.step(file, p.of, n, at ? std::nullopt : std::optional<vec3>(feet), talks == p.of, dt);
             const std::string clip = goes ? is.does : "stand";
             if (clip != p.clip) scene.world().get<Animator>(p.entity).play(p.clip = clip, 0.35f);
-            if (talking) {
-                p.yaw += math::clamp(std::remainder(std::atan2(gap.x, gap.z) - p.yaw, math::kTau), -2.6f * dt, 2.6f * dt);
-                t.rotation = glm::angleAxis(p.yaw, math::kUp);
-            }
-            if (!goes) continue;
-            const float want = std::atan2(way.x, way.z), turn = std::remainder(want - p.yaw, math::kTau);
-            p.yaw += math::clamp(turn, -2.6f * dt, 2.6f * dt);
-            t.position += vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * (kStroll * dt * std::max(std::cos(turn), 0.15f));
-            t.rotation = glm::angleAxis(p.yaw, math::kUp);
-            if (far > 0.25f) continue;
-            if (p.next == 0) p.back = false;
-            else if (p.next + 1 >= is.route.size()) p.back = true;
-            p.next = p.back ? p.next - 1 : p.next + 1;
-            p.waits = p.next == 0 || p.next + 1 == is.route.size() ? 0.0f : 3.5f;
+            Transform& t = scene.world().get<Transform>(p.entity);
+            t.position = p.on.at;
+            t.rotation = glm::angleAxis(p.on.yaw, math::kUp);
         }
     }
 
@@ -381,18 +360,18 @@ std::vector<Neighbour> StaitheView::neighbours() const {
 }
 
 void StaitheView::hears(std::optional<size_t> person) {
-    if (!m || m->talks == person) return;
-    m->talks = person;
-    m->talksLeft = kStops;
+    if (m) m->talks = person;
 }
 
 vec3 StaitheView::overHead(size_t person) const {
-    const std::string& does = m->file.folk[person].does;
-    const float high = does == "sit" || does == "sit_work" ? 1.45f : 1.85f;
     for (const Impl::Person& p : m->folk)
-        if (p.of == person) return m->scene.world().get<Transform>(p.entity).position + vec3(0.0f, high, 0.0f);
-    return m->file.folk[person].at + vec3(0.0f, high, 0.0f);
+        if (p.of == person && p.here) {
+            const Transform& t = m->scene.world().get<Transform>(p.entity);
+            return t.position + t.rotation * p.crown;
+        }
+    return m->file.folk[person].at + vec3(0.0f, 1.75f, 0.0f);
 }
+vec3 StaitheView::overYou() const { return m->walk->motor().feet() + vec3(0.0f, kYouHigh, 0.0f); }
 
 StaitheWalk& StaitheView::body() { return *m->walk; }
 const StaitheFile& StaitheView::file() const { return m->file; }

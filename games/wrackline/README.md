@@ -296,7 +296,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step; 200 and on each of the people of the town from 2 m, 230 and on from behind, 260 and on you in front of them and what they say |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step; 200 and on each of the people of the town from 2 m, 230 and on from behind, 260 and on you in front of them and what they say; who comes in a later act is there too |
 | `--skills L,H,E` | with `--raid` or `--flats`: these steps of legs, hands and ears |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
@@ -499,7 +499,12 @@ place stays in view beside it. **Tab** opens the pages from anywhere, so nobody 
 you build is there afterwards, and with the town's morale come more people, flags and lamps.
 
 Come near somebody, or up to their stall or workshop, and they say a line, which stands over their head. It stays while you are with
-them and a little after. When you have been away and come back, or stood there for a good while, they say another.
+them and a little after. When you have been away and come back, or stood there for a good while, they say another. Of several, the
+one you stand close to and face speaks; then whoever works at the place that **E** would open; then the nearest. Two are always on
+their way through the hall: they stop to talk, wait when you are in their way, and go round you when you stay there.
+
+Twenty people live here when all have come. Cass Tully, the chandler's grandchild, is by the counter from the start; Mr Ames sits by
+the stove from act 3.
 
 The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
 In the test town (`--home`, or "Test town" among the test areas) **Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
@@ -614,7 +619,8 @@ on in the yard, a raid's test and `--fit`.
 - `Staithe`: the town you walk in, without a screen: what stands where, what is solid, and which page is in front of you.
   `StaitheView` shows it, with its lamps and people. `assets/town/staithe.json` and the models in `assets/models/town` are
   written by `tools/town/staithe.py`, the pictures on them by `textures.py`; the people are made by `folk.py` and checked for holes in their clothes by `folk_look.py`, from
-  MakeHuman's bodies (CC0; `HUMAN_DATA` says where its data is). A place whose page the game does not have is scenery only.
+  MakeHuman's bodies (CC0; `HUMAN_DATA` says where its data is). `folk.py` can make a child too (`age="child"`, as Cass). New figures go at
+  the end of its `FOLK`: each face hangs on its place in that list, so nobody else changes. A place whose page the game does not have is scenery only.
 - `StaitheTalk`: who in the town has a word for you, for how long, and where on the screen it stands, without a screen. The words are
   `Story`'s, and `HomeScene` shows them. In `staithe.json`, `"since"` is a workshop's level, `"morale 10"` or `"act 3"`.
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.

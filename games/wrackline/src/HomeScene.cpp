@@ -616,10 +616,17 @@ void HomeScene::hear(float dt) {
     if (s.saidShare <= 0.0f) return;
 
     const vec2 size(static_cast<float>(app().window().width()), static_cast<float>(app().window().height()));
-    const vec4 c = camera.projection(size.x / std::max(size.y, 1.0f)) * camera.view() * vec4(m_staithe.overHead(s.of), 1.0f);
-    if (c.w <= 0.05f) return; // behind you by now: it stays where it was
-    const vec2 head = vec2(c.x / c.w * 0.5f + 0.5f, 0.5f - c.y / c.w * 0.5f) * ui().size();
-    const vec2 to = captionAt(head, s.said->rect().size, ui().size());
+    const mat4 seen = camera.projection(size.x / std::max(size.y, 1.0f)) * camera.view();
+    const auto onScreen = [&](const vec3& top) -> std::optional<Head> {
+        constexpr float kHead = 0.27f; // m
+        const vec4 a = seen * vec4(top, 1.0f), b = seen * vec4(top - vec3(0.0f, kHead, 0.0f), 1.0f);
+        if (a.w <= 0.05f || b.w <= 0.05f) return std::nullopt;
+        const auto at = [&](const vec4& c) { return vec2(c.x / c.w * 0.5f + 0.5f, 0.5f - c.y / c.w * 0.5f) * ui().size(); };
+        return Head{at(a), std::abs(at(b).y - at(a).y)};
+    };
+    const std::optional<Head> head = onScreen(m_staithe.overHead(s.of)), you = onScreen(m_staithe.overYou());
+    if (!head) return; // behind you by now: it stays where it was
+    const vec2 to = you ? captionAt(*head, s.said->rect().size, ui().size(), *you) : captionAt(*head, s.said->rect().size, ui().size());
     s.saidAt = s.saidShare < 1.0f ? to : math::lerp(s.saidAt, to, 1.0f - std::exp(-14.0f * dt)); // no hop when it changes sides
     s.said->layout.offset = s.saidAt;
 }
@@ -815,6 +822,8 @@ void HomeScene::stageTown() {
             }
         Json grown = m_town->save();
         grown["morale"] = 60;
+        const auto& folk = m_staithe.file().folk;
+        if (n >= kPeopleShots && !folk.empty()) folk[static_cast<size_t>(n - kPeopleShots) % 30 % folk.size()].since.grow(grown, *m_market);
         m_town->load(grown);
         m_town->news.clear();
     }

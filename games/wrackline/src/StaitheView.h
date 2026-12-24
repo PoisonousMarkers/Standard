@@ -38,7 +38,8 @@ public:
     std::vector<Neighbour> neighbours() const;
     bool settled() const;                      // you walk, and the view is behind you
     void hears(std::optional<size_t> person);  // who has a word for you: somebody on their way stops for it, and turns to you
-    vec3 overHead(size_t person) const;        // of the file's folk
+    vec3 overHead(size_t person) const;        // the top of it; of the file's folk
+    vec3 overYou() const;
 
     // What you see on yourself. vest: points, 0 for none. Another look is there when you walk again: it takes a moment to load.
     void wear(PlayerPose::Pack pack, float vest, bool quietBoots, const Dress& dress);
