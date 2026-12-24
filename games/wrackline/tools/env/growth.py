@@ -162,15 +162,14 @@ def layout(s):
 
 
 def views(s):
-    """Pictures from where somebody stands, at the thickest of each kind."""
+    """Pictures from where somebody stands, at the thickest of some kinds, and by the boulders."""
     H = habitats(); L = fields()
-    for k in ("cordgrass", "marram", "reeds", "glasswort", "purslane", "lavender", "eelgrass", "mussels", "cobbles"):
+    for k, back in dict(cordgrass=30, marram=30, reeds=9, purslane=5, eelgrass=5, cobbles=5).items():
         a = gaussian_filter(H[k], 6) * (L["away"] > 9); j, i = np.unravel_index(int(a.argmax()), a.shape); x, z = F.W(i * F.STEP, j * F.STEP); y = F.G(x, z)
-        for name, back, up in (("near", 2.2, 1.55), ("far", 45, 1.7)):
-            for t in np.arange(0, 6.3, .5):                          # from a side with nothing in the way
-                p = x + back * math.sin(t), z + back * math.cos(t)
-                if abs(p[0]) < 430 and -430 < p[1] < 420 and F.field("away", *p) > 2 and F.G(*p) + 1.7 > y + .6: break
-            s.shot(f"growth {k} {name}", (p[0], F.G(*p) + up, p[1]), (x, y + (.2 if back < 9 else .5), z), 60 if back < 9 else 50, 9)
+        for t in np.arange(2.0, 8.3, .5):                            # from a side with nothing in the way
+            p = x + back * math.sin(t), z + back * math.cos(t)
+            if abs(p[0]) < 430 and -430 < p[1] < 420 and F.field("away", *p) > 2 and F.G(*p) + 1.7 > y + .6: break
+        s.shot(f"growth {k}", (p[0], F.G(*p) + 1.65, p[1]), (x, y + (1.3 if k == "reeds" else .3), z), 60, 9)
     for n, (x, z, r, big, _) in enumerate([q for q in s.boulders if q[3]][:9:4]): s.shot(f"growth boulder {n}", (x + 6, F.G(x + 6, z + 5) + 1.7, z + 5), (x, F.G(x, z) + .8, z), 60, 9)
 
 

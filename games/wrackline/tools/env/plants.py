@@ -19,10 +19,10 @@ unit = lambda v: np.asarray(v, float) / max(np.linalg.norm(v), 1e-9)
 W, H, FW, FH = 1024, 1024, 128, 256
 hexa = lambda s: np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], float) / 255
 # field: (column, row), then colours from the root to the tip, how much its streaks differ, roughness
-FIELDS = dict(straw=((0, 0), ("29251d", "544a36", "7c7052", "938566"), .22, .85), olive=((1, 0), ("24231b", "40402d", "5b5a40", "7a7152"), .20, .80), reed=((2, 0), ("453d30", "766a50", "948569", "9c8d70"), .20, .80), plume=((3, 0), ("4d3f34", "655347", "7d6858", "94806c"), .30, .95),
-              marram=((4, 0), ("302b20", "615b45", "7c795e", "968a6c"), .20, .80), glass=((5, 0), ("39322a", "4b3a33", "573d3b", "67504a"), .24, .60), leaf=((6, 0), ("2f3227", "4e5442", "6f735f", "80806a"), .20, .70), lavender=((7, 0), ("4a3d2e", "6d5b48", "857365", "948078"), .26, .92),
-              eel=((0, 1), ("1c1d14", "28291a", "333420", "3c3823"), .30, .38), wrack=((1, 1), ("1a1910", "2a2717", "3a341f", "4c4229"), .24, .40), litter=((2, 1), ("3a3123", "5d4f38", "7d6c4c", "8a7854"), .30, .90), twig=((3, 1), ("1f1b14", "332c21", "453c2d", "4d4433"), .30, .95),
-              shell=((4, 1), ("6b655d", "827b70", "938c80", "9a9385"), .16, .60), pebble=((5, 1), ("33322f", "403f3b", "4b4945", "54514b"), .20, .70), pale=((6, 1), ("3f3c36", "4c4841", "57534b", "605b51"), .18, .75), warm=((7, 1), ("3a342e", "49423b", "565048", "605950"), .20, .70))
+FIELDS = dict(straw=((0, 0), ("29251d", "544a36", "7c7052", "938566"), .22, .85), olive=((1, 0), ("24231b", "40402d", "5b5a40", "7a7152"), .20, .80), reed=((2, 0), ("3b3730", "605a4f", "77715f", "807a6a"), .20, .80), plume=((3, 0), ("463d36", "5d514a", "72665c", "877b6e"), .30, .95),
+              marram=((4, 0), ("302b20", "615b45", "7c795e", "968a6c"), .20, .80), glass=((5, 0), ("39322a", "4b3a33", "573d3b", "67504a"), .24, .60), leaf=((6, 0), ("2e2f28", "494b40", "67675a", "797565"), .20, .70), lavender=((7, 0), ("4a3d2e", "6d5b48", "857365", "948078"), .26, .92),
+              eel=((0, 1), ("1c1b14", "29271a", "343020", "3e3725"), .30, .38), wrack=((1, 1), ("1a1910", "2a2717", "3a341f", "4c4229"), .24, .40), litter=((2, 1), ("3a3123", "5d4f38", "7d6c4c", "8a7854"), .30, .90), twig=((3, 1), ("1f1b14", "332c21", "453c2d", "4d4433"), .30, .95),
+              shell=((4, 1), ("6b655d", "827b70", "938c80", "9a9385"), .16, .60), pebble=((5, 1), ("33322f", "403f3b", "4b4945", "54514b"), .20, .70), pale=((6, 1), ("3d3c39", "494744", "54524d", "5d5b55"), .18, .75), warm=((7, 1), ("363330", "44413c", "514e48", "5b5751"), .20, .70))
 CARPET = (0, 512, 512, 512)                                           # x, y, w, h: mussels side by side, 1.5 m across
 
 
@@ -45,7 +45,7 @@ def picture():
     x0, y0, w, h = CARPET; c = np.array((.225, .208, .178)) * (1 + .25 * noise(g, h, w, 3))[..., None]; yy, xx = np.mgrid[:h, :w]
     for n in range(2600):
         x, y, a, L = g.uniform(0, w), g.uniform(0, h), g.uniform(0, 6.28), g.uniform(8, 14); B = L * g.uniform(.42, .54); dx, dy = (xx[:28, :28] - 14), (yy[:28, :28] - 14); u, v = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
-        d = np.hypot(u / L, v / (B * np.clip(.75 + .45 * u / L, .3, 1.2))); k = np.clip((1 - d) * 5, 0, 1)[..., None]; tone = g.uniform(.7, 1.25); base = np.array((.195, .205, .245)) if g.random() < .72 else np.array((.27, .225, .175)); s = base * tone * (.55 + .75 * np.clip(1 - d, 0, 1) + .25 * np.sin(d * 14) * .3)[..., None]
+        d = np.hypot(u / L, v / (B * np.clip(.75 + .45 * u / L, .3, 1.2))); k = np.clip((1 - d) * 5, 0, 1)[..., None]; tone = g.uniform(.7, 1.25); base = np.array((.195, .205, .245)) if g.random() < .72 else np.array((.235, .215, .19)); s = base * tone * (.55 + .75 * np.clip(1 - d, 0, 1) + .25 * np.sin(d * 14) * .3)[..., None]
         s = s + np.clip(-u / L - .55, 0, 1)[..., None] * .8 * np.array((.42, .40, .37)); s = s * (1 - .45 * np.clip(v / B, 0, 1))[..., None]; X, Y = (np.arange(28) - 14 + int(x)) % w, (np.arange(28) - 14 + int(y)) % h; ii = np.ix_(Y, X); c[ii] = c[ii] * (1 - k) + s * k
     for n in range(260): x, y, r = g.uniform(3, w - 4), g.uniform(3, h - 4), g.uniform(1, 2.4); m = np.hypot(xx - x, yy - y) < r; c[m] = np.array((.44, .42, .37)) * g.uniform(.7, 1.1)
     C[y0:y0 + h, x0:x0 + w] = c; R[y0:y0 + h, x0:x0 + w] = .42
@@ -247,7 +247,7 @@ def cobbles(q, v, l):
     g = q.g; R = (.95, .75, 1.15)[v]
     for i in range((44, 20, 9, 4)[l]):
         a, p = spot(g, R, .62); big = g.uniform(0, 1) ** 2.6; r = (.018 + .090 * big) * (1, 1.2, 1.6, 2.2)[l]
-        q.stone(p[0], p[2], r, ("pebble", "pale", "warm", "pebble")[int(g.integers(0, 4))], g.uniform(.45, .75), ((6 if big > .15 else 5), 5, 4, 3)[l])
+        q.stone(p[0], p[2], r, ("pebble", "pale", "warm", "pebble")[int(g.integers(0, 4))], g.uniform(.45, .75), ((8 if big > .15 else 5), 5, 4, 3)[l])
 
 
 def shells(q, v, l):
@@ -279,10 +279,11 @@ BOULDERS = dict(a=(3.2, 2.3, 2.5), b=(2.4, 1.9, 1.2), c=(3.4, 1.9, 1.2), d=(1.8,
 
 def boulder(seed, w, d, h, sub=3):
     """A block that ice carried here and the sea has worn: planes with rounded edges, split along a joint, bedded in the sand."""
-    g = np.random.default_rng(seed); D, I = sphere(sub if h > .5 else 2); big = h > .5; k = 11 if big else 13; n = [unit((math.cos(a), g.uniform(-.15, .30), math.sin(a))) for a in np.arange(7) * math.tau / 7 + g.uniform(-.35, .35, 7)] + [unit((g.normal(0, .22), 1, g.normal(0, .22))), np.array((0, -1.0, 0))] + [unit((math.cos(a), g.uniform(.6, 1.0), math.sin(a))) for a in g.uniform(0, 6.28, 3)]; c = np.r_[g.uniform(.84, 1.02, 7), .86, 1, g.uniform(.92, 1.08, 3)]
+    g = np.random.default_rng(seed); D, I = sphere(sub if h > .5 else 2); big = h > .5; k = 15 if big else 13; n = [unit((math.cos(a), g.uniform(-.15, .30), math.sin(a))) for a in np.arange(7) * math.tau / 7 + g.uniform(-.35, .35, 7)] + [unit((g.normal(0, .22), 1, g.normal(0, .22))), np.array((0, -1.0, 0))] + [unit((math.cos(a), g.uniform(.6, 1.0), math.sin(a))) for a in g.uniform(0, 6.28, 3)]; c = np.r_[g.uniform(.84, 1.02, 7), .86, 1, g.uniform(.92, 1.08, 3)]
     q = np.maximum(D @ np.array(n).T, 0) / c; r = (q ** k).sum(1) ** (-1 / k)                            # a soft minimum: the planes meet in worn edges
     ph = g.uniform(0, 6.28, (6, 1)); F = g.normal(0, 1, (6, 3)) * np.array([1.6, 1.6, 3.2, 3.2, 6, 6])[:, None]; bump = (np.sin(F @ D.T + ph) * np.array([.035, .035, .022, .022, .012, .012])[:, None]).sum(0); P = D * (r * (1 + bump))[:, None]
     P -= (P.max(0) + P.min(0)) / 2; ext = np.ptp(P, axis=0); deep = .45 if big else .22; P = P * (np.array([w, h + deep, d]) / ext); P[:, 1] += (h - deep) / 2
+    if h > 1.5: t = np.clip(P[:, 1] / h, 0, 1); a = g.uniform(0, 6.28); P[:, 0] = P[:, 0] * (1.04 - .24 * t) + .09 * w * t * math.cos(a); P[:, 2] = P[:, 2] * (1.04 - .24 * t) + .09 * d * t * math.sin(a)   # a high one stands on its broad end, not quite upright
     if big and g.random() < .6: u = unit((g.normal(), .1, g.normal())); t = P @ u - g.uniform(-.2, .2); P = P - (np.exp(-(t / .07) ** 2) * .10)[:, None] * D * (1, .6, 1)      # the joint
     N = np.zeros_like(P); f = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]])
     for j in range(3): np.add.at(N, I[:, j], f)
