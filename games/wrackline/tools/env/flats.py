@@ -132,8 +132,8 @@ def land():
         lee = np.exp(-((u - b * 1.15) / (b * .55)) ** 2 - (v / (L * .36)) ** 2); h += .7 * lee * smooth(away / 10) * (1 - onroad) * (1 - c)
     h -= .5 * scour * (1 - .7 * c)
     x, z, a, L, b = HULK; ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a)); u, v = (X - x) * ca + (Z - z) * sa, -(X - x) * sa + (Z - z) * ca; ragged = .7 * noise(43, 7) + .35 * noise(44, 3)
-    d = np.hypot(np.maximum(np.abs(u) - b * .40, 0), np.maximum(np.abs(v) - L * .44, 0)) + ragged; moat = np.exp(-((np.maximum(d, 1.2) - 1.2) / 1.9) ** 2) * smooth(away / 6) * (1 - onroad); lee = np.exp(-((u - b * 1.05) / 3.6) ** 2 - ((v - 3) / (L * .42)) ** 2) * (1 - c)
-    h += .40 * lee * (1 - moat) - .13 * moat * (1 - .7 * c); scour = np.maximum(scour, moat)
+    d = np.hypot(np.maximum(np.abs(u) - b * .40, 0), np.maximum(np.abs(v) - L * .44, 0)) + ragged; moat = np.exp(-((np.maximum(d, 1.2) - 1.2) / 1.9) ** 2) * smooth(away / 6) * (1 - onroad); lee = np.exp(-((u - b * .78) / 3.4) ** 2 - ((v - 3) / (L * .42)) ** 2) * (1 - c)
+    h += .95 * lee * (1 - .15 * moat) * (.75 + .6 * noise(83, 9)) - .13 * moat * (1 - .7 * c); scour = np.maximum(scour, moat)
 
     for key, (x, z, y) in SITES.items():
         w = smooth(1 - outside(X, Z, key, 4) / 28); ok = 1 - smooth(c * 1.2) * (outside(X, Z, key, 4) > 0) * .85
@@ -185,7 +185,7 @@ def land():
     tides = (h + .10 * noise(33, 9)) / .62                          # each tide left a band of mud along its line
     silt = np.maximum(silt, .8 * smooth(np.sin(tides * math.tau) * 1.6 - .5) * smooth(noise(34, 60) + .5))
     silt = np.maximum(silt, .85 * smooth(1 - (away + 5 * noise(29, 16)) / 12)); silt = np.maximum(silt, .9 * smooth((noise(46, 80) + .2 * noise(47, 14) - .28) / .22))      # and reaches of smooth mud, whole
-    ebb = smooth(1.2 - creek / 9); silt = silt * (1 - stage) + stage * np.maximum(.9 * ebb, .55 * smooth(noise(80, 26) * 1.5 - .35)); deep = deep * (1 - stage) + stage * np.maximum(stream, deep * smooth(moat * 2) * smooth(noise(81, 6) * 1.6 + .3))      # one water to follow, and firm sand on both sides of it
+    ebb = smooth(1.2 - creek / 9); silt = silt * (1 - stage) + stage * np.maximum(.9 * ebb, .55 * smooth(noise(80, 26) * 1.5 - .35)) * (1 - .9 * smooth(lee * 2)); deep = deep * (1 - stage) + stage * np.maximum(stream, deep * smooth(moat * 2) * smooth(noise(81, 6) * 1.6 + .3) * (1 - smooth(lee * 2.4)))      # one water to follow, and firm sand on both sides of it
     # what dries first: the backs of the banks, pale and full of broken shell. The road's ground, thin enough to stay soft underfoot
     dry = smooth((bars / .28 - .35) / .5) * (1 - soaked) + .8 * smooth((noise(48, 95) + .3 * noise(49, 20) - .45) / .3) * (1 - soaked); dry = np.clip(dry, 0, 1) * smooth((creek - 9) / 8) * (1 - scour) * smooth(away / 10); dry = np.maximum(dry, smooth((bar - .42) / .35) * (.45 + .55 * smooth(noise(70, 30) + .5)) * (1 - ledge)); silt = silt * (1 - .8 * dry) * (1 - .75 * smooth(bar * 2.2) * (1 - ledge))
     # the road: two wheel tracks in packed ground, with water in long stretches of them, and shoulders that the tide has frayed
@@ -746,10 +746,10 @@ def wrecks():
     # a small collier on the creek's bank, thirty paces from the works' road: her bow still stands, the rest is frames that sink into the sand
     x, z, a, L, b = HULK; w = Wreck(6, (x, z), a, Hull(L, b, 7.8, sheer=2.3, rake=4.2, bow=.40), -10, -5.2, 1.7); w.tide, w.weedy = 1.2, 1.3
     w.skin(0, 1, [(0, .30, -1, -.30), (0, .22, .46, 1), (0, .10, -1, 1), (.22, .46, .56, 1), (.46, .62, .72, 1), (.30, .50, -1, -.42), (.50, .66, -1, -.60), (.62, .68, .86, 1), (.66, .70, -1, -.82)], .03, girth=18)
-    w.ribs(.05, .72, 1.5, (.88, 1.0), .16, True, lost=.04); w.extra = [e for e in w.extra if e[0] != "transom"]; w.rail(.40, .70, 1, .985); w.rail(.30, .66, -1, .985); w.rail(.12, .66, 1, .74); w.rail(.2, .66, -1, .72)
+    w.ribs(.05, .72, 1.5, (1.0, 1.0), .16, True); w.extra = [e for e in w.extra if e[0] != "transom"]; w.rail(.40, .70, 1, .985); w.rail(.30, .66, -1, .985); w.rail(.12, .66, 1, .74); w.rail(.2, .66, -1, .72)
     w.bar([(0, .25 + w.hull.keel(t), (t - .5) * L) for t in np.linspace(.04, .72, 8)], .26); w.deck(.74, .97, .8)
-    for i, t in enumerate(np.arange(.09, .72, 1.5 / L)):              # and the frames that carried her deck, bent over the hold; the sea has broken some of them
-        e = w.hull.half(t) - .1; y = w.hull.top(t) - .05; u = np.linspace(-1, 1, 11); arch = np.stack([u * e, y + 1.9 * np.cos(u * math.pi / 2) ** .8 - .15 * u, np.full(11, (t - .5) * L)], 1)
+    for i, t in enumerate(np.arange(.05, .72, 1.5 / L)):              # and the frames that carried her deck, bent over the hold; the sea has broken some of them
+        e = w.hull.half(t) - .16; y = w.hull.top(t) - .02; u = np.linspace(-1, 1, 11); arch = np.stack([u * e, y + 1.9 * np.cos(u * math.pi / 2) ** .8 - .15 * u, np.full(11, (t - .5) * L)], 1)
         if i % 5 == 3: arch = arch[:4]
         elif i % 7 == 5: arch = arch[6:]
         w.bar(arch, .14, True)
@@ -1051,8 +1051,8 @@ def stories(s):
     # 7. What the big wreck lost on its last few hundred metres: rudder, propeller, engine, boiler, one after the other
     for q in (("prop_rudder", 717, 340, 40, .1), ("prop_propeller", 707, 326, 130), ("prop_ship_engine", 721, 328, 65, .1), ("prop_boiler", 700, 344, 20, .25), ("site_keel_shaft", 712, 350, 62, .06), ("prop_boiler", 729, 308, 100, .1), ): stand(s, *q)
     # 8. Moorings between the Ponds and the Keelyard: a double row of sinkers, what still hangs on them, and one boat that sank at its place
-    for i, (a, b) in enumerate((("prop_sinker_a", "prop_channel_buoy"), ("prop_sinker_b", None), ("prop_sinker_c", None), ("prop_sinker_a", None), ("prop_sinker_b", "prop_channel_buoy"))):
-        x, z = 496 + i * 10, 458 + i * 18; stand(s, a, x, z, 40 * i, .06)
+    for i, (a, b) in enumerate((("prop_sinker_a", "prop_channel_buoy"), ("prop_sinker_b", None), ("prop_sinker_c", None), ("prop_sinker_a", None), ("prop_sinker_b", None))):
+        x, z = 505 + i * 7.5, 480 + i * 13.5; stand(s, a, x, z, 40 * i, .06)
         if b: chain(s, (x + 1.2, z), (x + 13.6, z - 4.4)); stand(s, b, x + 16, z - 5.4, 150 + 20 * i, .08)
     for q in (("prop_anchor", 500, 522, 100), ): stand(s, *q)
     # 9. A row of old mooring posts for ships at the eastern edge, with a boat that broke loose
@@ -1241,7 +1241,7 @@ def layout():
             L = math.hypot(bx - ax, bz - az); d = left; yaw = -math.degrees(math.atan2(bz - az, bx - ax))
             while d < L:
                 k += 1; sg = 1 if k % 2 else -1; ux, uz = (bx - ax) / L, (bz - az) / L; px, pz = ax + ux * d - sg * uz * 6.4, az + uz * d + sg * ux * 6.4; x, z = W(px, pz)
-                if field("away", x, z) > 4 and not staged(px, pz):
+                if field("away", x, z) > 4 and not staged(px, pz) and convoy_way(x, z) > 5.5:
                     if not taken(s, x, z, 7):
                         name = own[turn % len(own)]; turn += 1
                         if name == "block": s.turn("clump", "concrete", x, z, 2.5, 2.2, 2.5, yaw + rng.uniform(-9, 9), foot(x, z, 2.5, 2.2, yaw), rise=1, seed=int(rng.integers(1, 1 << 30)))

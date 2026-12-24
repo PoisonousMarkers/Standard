@@ -162,9 +162,9 @@ void SiteView::place(const Loading& l) {
             if (material == "lamp") r.material.emissive = l.tint;
         }
         // Nothing just stands on the sand. What lies there flat stays to be seen.
-        static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "lamp", "glass"};
+        static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "drift", "wet", "weed", "frond", "lamp", "glass"};
         if (std::none_of(std::begin(kGround), std::end(kGround), [&](const char* g) { return material == g; }))
-            r.material.silts = l.site ? 0.34f : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
+            r.material.silts = l.site ? (material == "hull" ? 0.75f : 0.34f) : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
         if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;
         r.visible = false; // until update() has seen where you are
         m_world.add<NoInterpolation>(e);
