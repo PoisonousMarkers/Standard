@@ -523,6 +523,7 @@ void Renderer::createPipelines() {
     m_lumDownPipeline = makeFullscreenPipeline("lum_down", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_exposurePipeline = makeFullscreenPipeline("exposure", 2, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
     m_compositePipeline = makeFullscreenPipeline("composite", 5, m_ldrFormat);
+    m_stylizePipeline = makeFullscreenPipeline("stylize", 3, m_ldrFormat);
     createLinePipeline();
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
@@ -575,7 +576,7 @@ void Renderer::releasePipelines() {
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_fogOverPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline, &m_skyMapPipeline, &m_skyLightPipeline,
                                        &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_paintGuidePipeline, &m_paintFlatPipeline, &m_paintDabsPipeline, &m_painterlyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
-                                       &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
+                                       &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline, &m_stylizePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
                                        &m_gbufferPipeline, &m_skinnedGbufferPipeline,
                                        &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
@@ -837,7 +838,7 @@ void Renderer::releaseTarget(Target& t) {
 
 void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
         releaseTarget(*t);
     if (m_fluid) m_fluid->releaseTargets();
     for (Target& t : m_bloom) releaseTarget(t);
@@ -864,7 +865,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         t = {};
     };
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
     for (Target& t : m_lumChain) retire(t);
@@ -934,6 +935,7 @@ void Renderer::ensureEffectTargets() {
         m_paintDabs = makeTarget(m_paintTensor.width, m_paintTensor.height, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, rt);
         m_painted = makeTarget(w, h, m_hdrFormat, rt);
     }
+    if (m_env.post.style != PictureStyle::None && !m_plain.texture) m_plain = makeTarget(m_ldr.width, m_ldr.height, m_ldrFormat, rt);
     if (m_settings.depthOfField && !m_dofCoc[1].texture) { // at once, not when the first focus blur begins: that would be a hitch
         for (Target& t : m_dof) t = makeTarget((m_post.width + 1) / 2, (m_post.height + 1) / 2, m_hdrFormat, rt);
         for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
@@ -1081,6 +1083,7 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_inFrame = true;
     m_camera = camera;
     m_env = env;
+    if (m_postFilter) m_postFilter(m_env.post);
     m_instances.clear();
     m_instanceBounds.clear();
     m_joints.clear();
@@ -1827,6 +1830,10 @@ void Renderer::renderFrame() {
     passDone("Exposure");
     passComposite(pc);
     passDone("Tonemap");
+    if (styled()) {
+        passStylize(pc);
+        passDone("Style");
+    }
     passLines(pc);
     passOverlay(pc, static_cast<u32>(overlayVerts.size()), static_cast<u32>(m_overlay.fadeStart()));
     if (timed) { // the passes so far go before the frame's own buffer

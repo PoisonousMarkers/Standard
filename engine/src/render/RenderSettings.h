@@ -34,6 +34,29 @@ enum class DlssMode : u8 {
     UltraPerformance, // 33%
 };
 
+// Another way to show the finished picture (PostProcess::style): drawn, printed, or seen through some machine.
+// shaders/stylize.frag.hlsl; one more pass after the tonemapping, and nothing while it is None. The HUD stays as it is.
+enum class PictureStyle : u8 {
+    None,
+    OldFilm,     // coarse grain, dust, scratches, light that breathes
+    Comic,       // flat colours in steps, dots in the shade, black lines
+    Cartoon,     // flat colours in soft steps, thin dark lines
+    Pencil,      // hatching on paper: styleInk on stylePaper
+    Engraving,   // lines that swell with the shade, as on a banknote: styleInk on stylePaper
+    Pixels,      // large pixels of a few dozen colours
+    OneBit,      // styleInk and stylePaper, nothing between
+    Tape,        // a video tape: smeared colours, noise, a band that wanders
+    Tube,        // a television tube: lines, coloured dots, glow
+    NightVision, // brightened, in shades of stylePaper
+    Heat,        // from cold blue to white; metal is the warmest
+    Survey,      // lines of equal height and outlines: stylePaper on styleInk
+    Letters,     // written in characters: stylePaper on styleInk
+    Miniature,   // sharp in a band across the middle, soft above and below
+    WarmOnly,    // everything grey but what is red, orange or yellow
+    TwoTone,     // dark parts in styleInk, light ones in stylePaper
+    Count,
+};
+
 struct RenderSettings {
     Quality quality = Quality::High;
 
@@ -236,6 +259,12 @@ struct PostProcess {
     float paperGrain = 0.3f;        // paper texture showing through the paint
     float wobble = 1.5f;            // hand-drawn wobble of every edge, in pixels at 1080p
     float boil = 0.0f;              // times a second the wobble is redrawn (0 = still)
+
+    // --- Another way to show it all ---
+    PictureStyle style = PictureStyle::None;
+    float styleAmount = 1.0f;       // 0 the picture as it was .. 1 all of the style
+    vec3 styleInk{0.08f, 0.08f, 0.10f};  // sRGB: the dark one of the styles with two colours
+    vec3 stylePaper{0.93f, 0.90f, 0.82f}; // sRGB: the light one
 };
 
 // How much of the light `edgeShade` takes at a point of the picture (0..1 across and down): what
