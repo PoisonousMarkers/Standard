@@ -14,12 +14,16 @@ void scorched(Material& m, float scorch, float seed, float tone);
 float burntBy(float since);
 float heatAt(float since);
 
+// The bone that moves most of a part, and its box in the pose of the file. -1 without a mesh.
+int boneOf(const ModelPart& p, AABB& box);
+
 // A place where a part was, on the bone that is left.
 struct Torn {
     Entity node = kNullEntity;
     vec3 at{0.0f}, out{0.0f, 1.0f, 0.0f}; // on that node, without its scale
     vec2 size{0.2f};                      // of the hole, metres, across `out`
     int part = -1;                        // the first one of the model that was there
+    bool made = false;                    // the robot has a model of it (RobotModel::damage)
     mat4 on(const World& world, float alpha) const; // out is +Y there; no scale
 };
 inline constexpr size_t kMostTorn = 10; // of one robot

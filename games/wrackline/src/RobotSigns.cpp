@@ -152,6 +152,7 @@ void RobotSigns::skin(const Robot& robot, Record& r, World& world, float dt) {
         r.hidden = hidden;
     }
     for (float& t : r.tornFor) t += dt;
+    for (Torn& t : r.torn) t.made = model->scarred(t.part);
 
     const float burnt = r.dead ? burntBy(r.deadFor) : 0.0f;
     const Body& body = robot.body();
@@ -398,7 +399,7 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
         for (size_t i = 0; i < rec.torn.size(); ++i) {
             const Torn& t = rec.torn[i];
             const MeshRef& mesh = m_tornMesh[static_cast<size_t>(t.part) % m_tornMesh.size()];
-            if (!mesh || !world.valid(t.node)) continue;
+            if (t.made || !mesh || !world.valid(t.node)) continue;
             const mat4 on = t.on(world, alpha);
             const float away = glm::length(vec3(on[3]) - eye);
             if (away > 80.0f) continue;
