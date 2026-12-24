@@ -44,6 +44,18 @@ struct Deal {
     std::string why; // the reason for not all of them; empty when it is all of them
     explicit operator bool() const { return count > 0; }
 };
+// What lies on the counter: any number of things from either side, by item.
+struct Counter {
+    std::map<std::string, int> take, give; // what you get from the trader, and what they get from you
+    bool empty() const { return take.empty() && give.empty(); }
+};
+// Both ways at once. What you give pays for what you take, so an empty purse is enough for a fair exchange.
+struct Exchange {
+    i64 worth = 0, price = 0; // what the trader gives for yours, and wants for theirs
+    std::string why;          // the one reason it can't be done; empty: it can
+    i64 balance() const { return worth - price; } // chits you get; less than 0: you pay
+    explicit operator bool() const { return why.empty(); }
+};
 // Whether something can be done. `why` is one line for the screen, empty when it can.
 struct Can {
     std::string why;
@@ -85,6 +97,10 @@ public:
     // As many as the quote says.
     Deal buy(const std::string& trader, const std::string& item, int count);
     Deal sell(const std::string& trader, const std::string& item, int count);
+
+    // All that is on the counter, or nothing of it.
+    Exchange quote(const std::string& trader, const Counter& on) const;
+    Exchange exchange(const std::string& trader, const Counter& on);
 
     // --- Contracts and morale ---
     const std::vector<std::string>& contracts() const { return m_contracts; } // the ids of those that are up

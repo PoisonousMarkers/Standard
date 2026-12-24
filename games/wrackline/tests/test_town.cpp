@@ -501,6 +501,56 @@ TEST_CASE("trade: a quote says what the trade then does") {
     }
 }
 
+TEST_CASE("trade: an exchange over the table costs what its parts do, and is made whole or not at all") {
+    for (u64 seed = 1; seed <= 4; ++seed) {
+        Place h(shippedTown(), 12, seed);
+        Dice dice(seed, "table");
+        int made = 0, no = 0;
+        for (int i = 0; i < 600; ++i) {
+            if (dice.between(0, 20) == 0) h.town.raidOver(), h.town.earn(150);
+            if (dice.between(0, 3) == 0)
+                for (Stack& s : h.store.slots) s = {}; // or it is full of what nobody wants
+            const Trader& t = h.data.traders[static_cast<size_t>(dice.between(0, 2))];
+            Counter on;
+            for (int k = dice.between(0, 2); k > 0; --k) on.take[t.sells[static_cast<size_t>(dice.between(0, static_cast<int>(t.sells.size()) - 1))].item] = dice.between(1, 4);
+            for (int k = dice.between(0, 2); k > 0; --k) {
+                const std::string item = h.items.items[static_cast<size_t>(dice.between(0, static_cast<int>(h.items.items.size()) - 1))].id;
+                if (on.take.count(item) || (dice.between(0, 5) > 0 && h.town.payPrice(t.id, item) <= 0)) continue;
+                on.give[item] = dice.between(1, 6);
+                if (dice.between(0, 3) > 0) h.home.add(item, on.give[item]);
+            }
+            i64 worth = 0, price = 0;
+            for (const auto& [item, n] : on.give) worth += h.town.quoteSell(t.id, item, n).money;
+            for (const auto& [item, n] : on.take) price += static_cast<i64>(h.town.askPrice(t.id, item)) * n;
+            const Json before = stateOf(h.town);
+            const i64 money = h.town.money();
+            std::map<std::string, int> had, stock;
+            for (const ItemDef& d : h.items.items) had[d.id] = h.has(d.id), stock[d.id] = h.town.stock(t.id, d.id);
+            const Exchange said = h.town.quote(t.id, on), e = h.town.exchange(t.id, on);
+            if (!said) REQUIRE(e.why == said.why);
+            if (!e) {
+                REQUIRE_FALSE(e.why.empty());
+                REQUIRE(stateOf(h.town) == before);
+                for (const auto& [item, n] : had) REQUIRE(h.has(item) == n);
+                ++no;
+                continue;
+            }
+            REQUIRE(e.worth == worth);
+            REQUIRE(e.price == price);
+            REQUIRE(h.town.money() == money + worth - price);
+            REQUIRE(h.town.money() >= 0);
+            for (const auto& [item, n] : had) {
+                const int in = on.take.count(item) ? on.take.at(item) : 0, out = on.give.count(item) ? on.give.at(item) : 0;
+                REQUIRE(h.has(item) == n + in - out);
+                REQUIRE(h.town.stock(t.id, item) == stock[item] - in);
+            }
+            ++made;
+        }
+        CHECK(made > 40);
+        CHECK(no > 40);
+    }
+}
+
 TEST_CASE("trade: as many as there are, as you can pay and as fit") {
     Place h(smallTown(), 1);
     CHECK(h.town.quoteBuy("smith", "nail", INT_MAX).count == 6); // 100 beads
