@@ -137,9 +137,7 @@ def card():
     p.z -= 1.4 * ramp(lip, 2.0) * (turn < -2)
     slot(p, 24, 10, 70, 54, 5)       # the key
     slot(p, 552, 12, 648, 52, 5)     # what the trigger gives
-    fastener(p, 678, 30, 7.5)
-    for i in range(4): slot(p, 683, 172 + 14 * i, 698, 179 + 14 * i, 2)  # cooling slots
-    vents(p, 472, 17, 506, 47, 4, 4.4, 7)
+    for i in range(4): slot(p, 683, 172 + 14 * i, 698, 179 + 14 * i, 2)  # the rail's one accent: cooling slots
     return p.lit(.66, .03)
 
 

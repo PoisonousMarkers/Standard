@@ -11,7 +11,7 @@ namespace {
 
 using namespace hud;
 
-constexpr float kHigh = 62.0f, kNeed = 25.0f, kCap = 34.0f, kPicture = 50.0f, kInside = 13.0f;
+constexpr float kHigh = 62.0f, kNeed = 28.0f, kCap = 34.0f, kPicture = 50.0f, kInside = 13.0f;
 
 // A line that runs round a box with cut corners, from the middle of its upper edge, as far as `share`.
 void rim(HudInk& ink, vec2 at, vec2 extent, float cut, float share, vec4 colour, float thick) {
@@ -140,7 +140,7 @@ void HudPromptCard::draw(HudInk& ink) const {
         ink.stroke(q + vec2(0.0f, 6.0f), q + vec2(5.0f, -6.0f), i < m.rare ? kCeramic : fade(kSoft, 0.25f), 3.0f);
     }
     if (needWide > 0.0f) { // what you still want it for
-        const float y = at.y + kHigh + 0.5f * kNeed - 6.0f;
+        const float y = at.y + kHigh + 0.5f * 25.0f - 6.0f;
         ink.crisp({x, at.y + kHigh - 6.0f}, {words, 1.0f}, fade(kSoft, 0.22f));
         ink.line("Needed: " + m.need, {x, y + 1.0f}, kOver, kWhite);
     }

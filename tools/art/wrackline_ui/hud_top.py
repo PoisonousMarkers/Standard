@@ -64,12 +64,12 @@ def octagon(rim=0.0):                                    # 40 x 40 units, white:
     return Image.fromarray(np.dstack([np.full((n, n, 3), 255, np.uint8), (a * 255).round().astype(np.uint8)]), "RGBA")
 
 
-def tab():                                               # 84 x 27 units: the plate the bearing is on
-    w, h = 168, 54
+def tab():                                               # 106 x 24 units: the plate the bearing is on, "SE 132"
+    w, h = 212, 48
     p = Part(w, h)
-    d = cuts(p, 0, 0, w, h, 0, 0, 17, 17)
+    d = cuts(p, 0, 0, w, h, 6, 6, 15, 15)
     p.paint(inside(d), DEEP, 1.0)
-    slab(p, cuts(p, 4, -6, w - 4, h - 4, 0, 0, 15, 15), CERAMIC, 1.0, 3.2, 2.4)
+    slab(p, cuts(p, 4, 4, w - 4, h - 4, 4, 4, 13, 13), CERAMIC, 1.0, 3.2, 2.4)
     return p.lit(.6, .04)
 
 

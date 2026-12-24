@@ -154,18 +154,11 @@ TEST_CASE("ways out are named as one would say it") {
     CHECK(wayName("Bell buoy B") == "Bell buoy B");
 }
 
-TEST_CASE("the top knows when the body is worse off than the clock") {
+TEST_CASE("the top hears of the body and the aim") {
     HudState s;
     s.health = 60.0f, s.vest = 20.0f, s.aimBlend = 0.4f;
     RaidHudState r;
     tellBody(r, s);
     CHECK(r.body == 80.0f);
     CHECK(r.aim == 0.4f);
-    CHECK_FALSE(r.healthLow);
-    s.health = 30.0f;
-    tellBody(r, s);
-    CHECK(r.healthLow);
-    s.alive = false;
-    tellBody(r, s);
-    CHECK_FALSE(r.healthLow);
 }

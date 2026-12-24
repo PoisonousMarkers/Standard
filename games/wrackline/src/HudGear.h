@@ -27,6 +27,7 @@ private:
         float stays() const { return what.rare > 0 ? 4.5f : 3.0f; }
     };
     bool low() const { return m.ammo * 4 <= m.magazine; }
+    int inRow() const; // rounds, as the row shows them
     void card(HudInk& ink, vec2 at) const;
     void rounds(HudInk& ink, vec2 at, vec2 extent) const;
     void strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const;

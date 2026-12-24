@@ -725,6 +725,7 @@ void YardScene::updateHud(float dt) {
     for (const auto& r : m_sim->robots()) {
         if (!s.showAim || r->id() != aim.robot || r->dead() || r->kind() == RobotKind::Board || r->kind() == RobotKind::RackPlate) continue;
         HudState::Target t{.id = r->id(), .name = robotName(r->kind()), .metres = metresTo(r->position())};
+        t.core = math::saturate(r->body().core / std::max(r->body().maxCore, 1.0f));
         const std::vector<BodyPart>& parts = r->body().parts;
         for (const PartKind kind : {PartKind::Plate, PartKind::Part})
             for (size_t i = 0; i < parts.size(); ++i)

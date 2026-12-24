@@ -39,7 +39,7 @@ private:
     };
     void watch(float dt);
     float freePlace(float angle, float k, vec2 middle, float high) const; // on the ring: clear of your figure and of the use key's card
-    static vec2 over(const Watched& o, vec2 size); // where the mark of one that you see stands
+    static vec2 over(const Watched& o, vec2 size, vec2 boxFrom, vec2 boxTo); // units; the box: your figure, which it keeps off // where the mark of one that you see stands
     void aim(HudInk& ink, vec2 middle) const;
     void beside(HudInk& ink, vec2 middle, float out) const; // few rounds left, the range
     void target(HudInk& ink, vec2 middle) const;            // the machine you aim at

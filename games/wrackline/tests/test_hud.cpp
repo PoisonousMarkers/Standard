@@ -240,3 +240,28 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
     CHECK(draw([](RaidHudState& r) { r.packOpen = true, r.error = "Not saved: no room"; }) > 0);
     CHECK(draw([](RaidHudState& r) { r.ending = "You went down"; }) > 0);
 }
+
+TEST_CASE("display: the bar of the machine you aim at is its core, not its wheels and guns") {
+    HudState::Target t{.id = 3, .name = "Drover", .metres = 30.0f};
+    for (int i = 0; i < 6; ++i) t.pieces.push_back({1.0f, i < 2, false}); // every plate and part whole
+    CHECK(conditionOf(t) == doctest::Approx(1.0f));
+    t.core = 0.08f; // nearly dead all the same
+    CHECK(conditionOf(t) == doctest::Approx(0.08f));
+    for (auto& p : t.pieces) p.left = 0.0f;
+    t.core = 0.9f; // stripped, and still far from dead
+    CHECK(conditionOf(t) == doctest::Approx(0.9f));
+    t.core = -4.0f;
+    CHECK(conditionOf(t) == 0.0f);
+    t.core = std::numeric_limits<float>::infinity();
+    CHECK(conditionOf(t) == 1.0f);
+    Screen screen; // and it draws, dying, with nothing else on it
+    HudState s;
+    s.aimBlend = 1.0f, s.onRobot = true;
+    for (const float core : {1.0f, 0.5f, 0.0f, -1.0f}) {
+        s.target = HudState::Target{.id = 3, .name = "Lark", .metres = 12.0f, .core = core};
+        CHECK(screen.draw(s, nullptr, 30) > 0);
+        CHECK(screen.hud.state().target->core == core);
+    }
+    CHECK(HudKeys::of(true).line == "R3");
+    CHECK(HudKeys::of(false).line == "F");
+}
