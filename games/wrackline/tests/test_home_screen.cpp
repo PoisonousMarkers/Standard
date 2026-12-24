@@ -28,6 +28,7 @@ struct HomeBench {
     std::unique_ptr<Home> home;
     std::unique_ptr<HomeHoldings> holdings;
     std::unique_ptr<Town> town;
+    Goals goals;
     HomeScreen screen;
     Input in;
     vec2 size{1920.0f, 1080.0f};
@@ -53,7 +54,9 @@ struct HomeBench {
         if (build) finish();
     }
     void finish() {
-        screen.build(scene, *town, {[this] { ++out; }, [this] { ++closed; }, [this] { ++changed; }});
+        HomeScreen::Actions actions{[this] { ++out; }, [this] { ++closed; }, [this] { ++changed; }};
+        actions.goals = &goals;
+        screen.build(scene, *town, actions);
         frame();
     }
     UiContext& ui() { return scene.ui(); }
@@ -448,6 +451,7 @@ TEST_CASE("home screen: selling, with prices that fall") {
     HomeBench b;
     b.give("power_cell", 5);
     b.give("battery", 1);
+    b.contracts({}); // one that needs a battery would ask first
     b.open();
     const Deal three = b.town->quoteSell("breaker", "power_cell", 3);
     const i64 first = b.town->quoteSell("breaker", "power_cell", 1).money, last = three.money - b.town->quoteSell("breaker", "power_cell", 2).money;
@@ -569,6 +573,119 @@ TEST_CASE("home screen: a core says where it comes from and which levels want it
     b.levels(3);
     b.frame();
     CHECK_FALSE(b.reads("Winch room level"));
+}
+
+TEST_CASE("home screen: selling asks when a contract, the goal or a level that wants a core still needs it") {
+    HomeBench b;
+    b.contracts({"deck_repairs"});
+    b.give("bolts", 12);
+    b.open();
+    b.click(b.rowOf(1, "Bolts"));
+    const i64 money = b.town->money();
+    b.key(SDL_SCANCODE_RETURN); // the levels want 15 more, and that alone is no reason to ask
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.have("bolts") == 10);
+    CHECK(b.reads("Needed for Deck repairs"));
+    CHECK_FALSE(b.ui().find("home_dialog")->visible());
+
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.ui().find("home_dialog")->visible());
+    CHECK(b.reads("Deck repairs needs 10 Bolts. You would have 9 left."));
+    CHECK(b.have("bolts") == 10);
+    CHECK(b.ui().focused() == b.ui().find("home_no")); // the same key twice keeps them
+    SUBCASE("kept") {
+        b.key(SDL_SCANCODE_RETURN);
+        CHECK(b.have("bolts") == 10);
+        CHECK_FALSE(b.ui().find("home_dialog")->visible());
+        CHECK(b.ui().focused() == b.ui().find("home_deal"));
+    }
+    SUBCASE("sold with the mouse") {
+        b.click(b.ui().find("home_yes"));
+        CHECK(b.have("bolts") == 9);
+        CHECK(b.town->money() > money);
+        CHECK(b.reads("Sold Bolts for"));
+    }
+    SUBCASE("sold with the pad") {
+        b.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        b.button(kA);
+        CHECK(b.have("bolts") == 9);
+    }
+    // A core for a level far off, and one there are two of.
+    b.contracts({});
+    b.give("drover_core", 2);
+    b.open("Trade");
+    b.click(b.rowOf(1, "Drover core"));
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.have("drover_core") == 1);
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.have("drover_core") == 1);
+    CHECK(b.reads("Winch room level 3 needs 1 Drover core. You would have none left."));
+}
+
+TEST_CASE("home screen: a goal is pinned, seen, and gone once it is reached") {
+    HomeBench b;
+    b.contracts({"infirmary", "school"});
+    b.open("Contracts");
+    SUBCASE("a contract with the key, and off again") {
+        CHECK(b.reads("P  pin"));
+        b.key(SDL_SCANCODE_P);
+        CHECK(b.goals.goal() == Goal{Goal::Kind::Contract, "infirmary", 0});
+        CHECK(b.changed == 1); // so it is saved
+        CHECK(b.reads("Your goal: Fill the infirmary"));
+        CHECK(b.node("Pinned"));
+        b.key(SDL_SCANCODE_RIGHT);
+        b.key(SDL_SCANCODE_P); // another one takes its place
+        CHECK(b.goals.goal().id == "school");
+        b.key(SDL_SCANCODE_P);
+        CHECK_FALSE(b.goals.goal());
+        CHECK_FALSE(b.node("Pinned"));
+        CHECK(b.reads("No goal now"));
+    }
+    SUBCASE("with the mouse, and delivered") {
+        b.click("Pin");
+        CHECK(b.goals.goal().id == "infirmary");
+        b.give("medicine", 5);
+        b.click("Deliver");
+        CHECK_FALSE(b.goals.goal());
+        CHECK(b.reads("Goal reached: Fill the infirmary"));
+    }
+    SUBCASE("a workshop with the pad") {
+        b.open("Workshops");
+        b.button(SDL_GAMEPAD_BUTTON_WEST);
+        CHECK(b.goals.goal() == Goal{Goal::Kind::Level, "gun_bench", b.town->level("gun_bench") + 1});
+        CHECK(b.reads("X  pin"));
+        b.give("bolts", 20);
+        b.open("Trade");
+        b.focus(b.rowOf(1, "Bolts"));
+        CHECK(b.reads("Your goal, Gun bench level 2, needs 10"));
+        b.key(SDL_SCANCODE_RETURN);
+        for (int i = 0; i < 10; ++i) b.key(SDL_SCANCODE_RIGHT);
+        b.key(SDL_SCANCODE_RETURN);
+        CHECK(b.reads("Gun bench level 2, your goal, needs 10 Bolts."));
+        CHECK(b.have("bolts") == 20);
+        b.key(SDL_SCANCODE_ESCAPE);
+        // At the top there is nothing to pin.
+        b.goals.toggle(b.goals.goal());
+        b.levels(3);
+        b.open("Workshops");
+        b.key(SDL_SCANCODE_P);
+        CHECK_FALSE(b.goals.goal());
+        CHECK_FALSE(b.node("Pin"));
+    }
+    SUBCASE("something to build, reached also when it is not the first one") {
+        b.rich();
+        b.open("Build");
+        b.focus(b.rowOf(0, "Pistol rounds"));
+        b.key(SDL_SCANCODE_RETURN);
+        b.key(SDL_SCANCODE_RETURN);
+        const int had = b.have("bodkin_round");
+        b.key(SDL_SCANCODE_P);
+        CHECK(b.goals.goal() == Goal{Goal::Kind::Recipe, "bodkin_round", 0});
+        b.key(SDL_SCANCODE_RETURN);
+        CHECK(b.have("bodkin_round") > had);
+        CHECK_FALSE(b.goals.goal());
+        CHECK(b.reads("Goal reached: Pistol rounds"));
+    }
 }
 
 TEST_CASE("home screen: contracts") {

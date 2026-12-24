@@ -1,6 +1,7 @@
 #include "HomeScreen.h"
 #include "Fittings.h"
 #include "TownSounds.h"
+#include "Uses.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -426,29 +427,8 @@ struct HomeScreen::Impl {
         return 0;
     }
     // Everything that still asks for it, so you don't part with what you need.
-    std::string wantedFor(const std::string& item) const {
-        std::string out, builds;
-        const auto add = [&](const std::string& line) { out += (out.empty() ? "" : "\n") + line; };
-        for (const std::string& id : town->contracts())
-            if (const Contract* c = town->data().contract(id))
-                if (const int n = in(c->wants, item)) add("Contract \"" + c->name + "\" needs " + std::to_string(n));
-        const size_t ahead = isCore(thing(item)) ? 99 : 1; // a core is rare enough to keep for a level further on
-        for (const Workshop& w : town->data().workshops) {
-            const size_t now = static_cast<size_t>(town->level(w.id));
-            for (size_t i = now; i < std::min(w.levels.size(), now + ahead); ++i)
-                if (const int n = in(w.levels[i].cost, item)) add(w.name + " level " + std::to_string(i + 1) + " needs " + std::to_string(n));
-        }
-        int fewest = 0, most = 0; // for a gun part: there are too many to name them all
-        for (const Recipe& r : town->data().recipes) {
-            const int n = town->knows(r) ? in(r.cost, item) : 0;
-            if (n == 0) continue;
-            if (familyOf(r).empty()) builds += (builds.empty() ? "" : "; ") + itemName(r.makes.item) + " " + std::to_string(n);
-            else fewest = fewest == 0 ? n : std::min(fewest, n), most = std::max(most, n);
-        }
-        if (most > 0) builds += (builds.empty() ? "Gun parts " : "; gun parts ") + std::to_string(fewest) + (most > fewest ? " to " + std::to_string(most) : "");
-        if (!builds.empty()) add("To build: " + builds);
-        return out;
-    }
+    ItemUses usesFor(const std::string& item) const { return usesOf(item, *town, 0, actions.goals); }
+    std::string wantedFor(const std::string& item) const { return wantedText(usesFor(item)); }
     bool forLevels(const std::string& item) const { // of any level still to come
         for (const Workshop& w : town->data().workshops)
             for (size_t i = static_cast<size_t>(town->level(w.id)); i < w.levels.size(); ++i)
@@ -478,7 +458,40 @@ struct HomeScreen::Impl {
     }
     void acted() {
         collect();
+        fitGoal();
         if (const auto f = actions.changed) f();
+    }
+    // --- The goal ---
+    void fitGoal() {
+        if (!actions.goals) return;
+        const std::string line = actions.goals->fit(*town);
+        if (!line.empty()) say(messageLeft > 0.0f && !message.empty() ? message + ". " + line : line);
+    }
+    void pin(const Goal& g) {
+        if (!actions.goals || !g) return;
+        actions.goals->toggle(g);
+        uiCue("ui_click");
+        if (!actions.goals->goal()) say("No goal now");
+        else say("Your goal: " + actions.goals->name(*town) + ". What it needs has a mark on it");
+        if (const auto f = actions.changed) f();
+    }
+    bool pinned(const Goal& g) const { return actions.goals && g && actions.goals->goal() == g; }
+    Goal goalMade() const { return recipe() ? Goal{Goal::Kind::Recipe, recipe()->id, 0} : Goal{}; }
+    // The button that does the thing, and beside it the one that pins it, for the mouse; keys have P and X.
+    Button& withPin(UiNode& parent, float size, std::function<void()> run, std::function<void()> pins, Button*& pinButton) {
+        UiNode& row = parent.add<UiNode>();
+        row.row().setGap(8.0f).setAlign(UiAlign::Center);
+        Button& b = button(row, "", std::move(run), size);
+        b.setWidth(fill());
+        pinButton = &mouseButton(row, "Pin", std::move(pins), 18.0f);
+        pinButton->setPadding(UiEdges(8.0f, 11.0f)).setWidth(px(82.0f));
+        pinButton->setVisible(actions.goals != nullptr);
+        return b;
+    }
+    void showPin(Button& b, const Goal& g) {
+        b.setVisible(actions.goals && g);
+        setText(b, pinned(g) ? "Pinned" : "Pin");
+        b.set(false, pinned(g));
     }
     // For what gives only yes or a reason.
     void result(const Can& can, const std::string& done) {
@@ -579,7 +592,7 @@ struct HomeScreen::Impl {
         ui->setFocus(std::exchange(want, nullptr));
     }
 
-    // --- The question before a drawing is used up ---
+    // --- The question before a drawing is used up, or something that is still needed is sold ---
     UiNode* dialog = nullptr;
     UiLabel* question = nullptr;
     Button *yes = nullptr, *no = nullptr;
@@ -677,6 +690,11 @@ struct HomeScreen::Impl {
     Deal quote(int n) const { return trade.selling ? town->quoteSell(trader()->id, trade.item, n) : town->quoteBuy(trader()->id, trade.item, n); }
     void doDeal() {
         if (!trader() || trade.item.empty()) return;
+        const std::string still = trade.selling && quote(trade.amount.value) ? saleQuestion(trade.item, usesFor(trade.item), quote(trade.amount.value).count, *town) : "";
+        if (still.empty()) return makeDeal();
+        ask(still, "Sell", "Keep it", [this] { makeDeal(); });
+    }
+    void makeDeal() {
         const int n = trade.amount.value;
         const Deal d = trade.selling ? town->sell(trader()->id, trade.item, n) : town->buy(trader()->id, trade.item, n);
         if (!d) return say(d.why);
@@ -745,7 +763,8 @@ struct HomeScreen::Impl {
         const Deal d = quote(n);
         t.plate.setPicture(ui->size().y < 1000.0f ? 120.0f : 210.0f); // a very wide window is low
         t.plate.show(thing(t.item), itemName(t.item), kindLine(t.item), whatItDoes(town->items(), Stack{.item = t.item, .count = 1}));
-        const std::string wants = wantedFor(t.item);
+        const ItemUses uses = usesFor(t.item);
+        const std::string wants = wantedText(uses);
         t.wantedHead->setVisible(!wants.empty());
         setLine(*t.wanted, wants);
         const std::string verb = t.selling ? "Sell" : "Buy";
@@ -757,7 +776,10 @@ struct HomeScreen::Impl {
             price = first == last ? std::to_string(first) + " for each" : std::to_string(first) + " for the first, " + std::to_string(last) + " for the last";
         }
         setText(*t.price, price);
-        setText(*t.why, !d ? d.why : t.amount.pushed ? quote(n + 1).why : d.why);
+        std::string why = !d ? d.why : t.amount.pushed ? quote(n + 1).why : d.why;
+        if (d && why.empty() && t.selling)
+            if (const Use* u = shortOf(uses, uses.home - d.count)) why = "Needed for " + u->name; // it sells all the same, see saleQuestion
+        setText(*t.why, why);
     }
     void buildTrade(UiNode& body) {
         Trading& t = trade;
@@ -838,7 +860,7 @@ struct HomeScreen::Impl {
         std::vector<Gain> gains;
         std::vector<Mark*> marks;
         BillView bill;
-        Button* act = nullptr;
+        Button *act = nullptr, *pin = nullptr;
         Lamp* ready = nullptr; // lit when it can be done
         UiNode* emblem = nullptr;
     };
@@ -847,6 +869,10 @@ struct HomeScreen::Impl {
     UiNode* contractView = nullptr;
     UiLabel* contractNote = nullptr;
 
+    Goal goalOf(const Card& c, bool workshop) const { // none: nothing to reach there
+        if (c.id.empty() || (workshop && !town->next(c.id))) return {};
+        return workshop ? Goal{Goal::Kind::Level, c.id, town->level(c.id) + 1} : Goal{Goal::Kind::Contract, c.id, 0};
+    }
     int cardWithFocus(const std::vector<std::unique_ptr<Card>>& cards) const {
         for (size_t i = 0; i < cards.size(); ++i)
             if (cards[i]->act == ui->focused()) return static_cast<int>(i);
@@ -901,7 +927,7 @@ struct HomeScreen::Impl {
                 contractRows.back()->row().setGap(kSpace);
             }
             contracts.push_back(std::make_unique<Card>());
-            buildCard(*contracts.back(), *contractRows.back(), [this, i] { deliver(i); });
+            buildCard(*contracts.back(), *contractRows.back(), [this, i] { deliver(i); }, [this, i] { pin(goalOf(*contracts[i], false)); });
             contracts.back()->text->setVisible(false);
         }
         for (size_t i = 0; i < contracts.size(); ++i) {
@@ -934,6 +960,7 @@ struct HomeScreen::Impl {
             setText(*c.head, "You get");
             showGives(c, *k);
             const Can can = town->canDeliver(k->id);
+            showPin(*c.pin, goalOf(c, false));
             setText(*c.act, "Deliver");
             c.act->set(!can, false);
             c.ready->on = static_cast<bool>(can);
@@ -951,7 +978,7 @@ struct HomeScreen::Impl {
             want = ids.empty() ? static_cast<UiNode*>(out) : contracts[to]->act;
         }
     }
-    void buildCard(Card& c, UiNode& parent, std::function<void()> run) {
+    void buildCard(Card& c, UiNode& parent, std::function<void()> run, std::function<void()> pins) {
         c.box = &panel(parent);
         UiNode& head = c.box->add<UiNode>();
         plateLook(head, false);
@@ -984,7 +1011,7 @@ struct HomeScreen::Impl {
         c.box->add<UiNode>().setHeight(fill());
         c.why = &label(*c.box, "", 18.0f, kSoft);
         c.why->setHeight(px(46.0f)); // two lines
-        c.act = &button(*c.box, "", std::move(run));
+        c.act = &withPin(*c.box, 21.0f, std::move(run), std::move(pins), c.pin);
         c.act->be(Button::Kind::Strong);
     }
     void buildContracts(UiNode& body) {
@@ -1008,7 +1035,7 @@ struct HomeScreen::Impl {
             const size_t i = workshops.size();
             workshops.push_back(std::make_unique<Card>());
             Card& c = *workshops.back();
-            buildCard(c, *workshopRow, [this, i] { upgrade(i); });
+            buildCard(c, *workshopRow, [this, i] { upgrade(i); }, [this, i] { pin(goalOf(*workshops[i], true)); });
             c.box->setWidth(fill());
             c.tray->setVisible(false);
             c.gain->setVisible(false);
@@ -1049,6 +1076,7 @@ struct HomeScreen::Impl {
             setText(*c.text, next ? next->gives : level > 0 ? w.levels[static_cast<size_t>(level - 1)].gives : "");
             c.bill.show(*town, next ? next->cost : Bill{}, next ? next->money : 0);
             const Can can = town->canUpgrade(w.id);
+            showPin(*c.pin, goalOf(c, true));
             setText(*c.act, !next ? "Highest level" : level > 0 ? "Upgrade" : "Build it");
             c.act->set(!can, false);
             c.ready->on = static_cast<bool>(can);
@@ -1073,7 +1101,7 @@ struct HomeScreen::Impl {
         UiLabel *makes = nullptr, *lock = nullptr, *why = nullptr;
         UiLabel *teaches = nullptr, *wanted = nullptr;
         BillView bill;
-        Button *act = nullptr, *study = nullptr;
+        Button *act = nullptr, *pin = nullptr, *study = nullptr;
     } making;
 
     static bool isDrawingKey(const std::string& key) { return !key.empty() && key[0] == '?'; }
@@ -1144,6 +1172,7 @@ struct HomeScreen::Impl {
         const auto run = [this, n, id = r->id, text = "Built " + times(itemName(r->makes.item), static_cast<i64>(r->makes.count) * n)] {
             const Can can = town->build(id, n);
             if (can) making.amount.reset(), uiCue("craft_done");
+            if (can && actions.goals) actions.goals->built(id);
             result(can, text);
         };
         if (town->canBuild(r->id, n)) askIfDrawing(r->cost, n, "Build " + itemName(r->makes.item) + "?", "Build", run);
@@ -1230,6 +1259,7 @@ struct HomeScreen::Impl {
             if (levelMissing(*r)) lock += (lock.empty() ? "" : "\n") + std::string("Needs ") + workshopName(r->workshop) + " level " + std::to_string(r->level);
             setLine(*b.lock, lock);
             const Can can = town->canBuild(r->id, n);
+            showPin(*b.pin, goalMade());
             setText(*b.act, count > 1 && can ? "Build " + std::to_string(count) : "Build");
             b.act->set(!can, false);
             setText(*b.why, !lock.empty() ? "" : !can ? can.why : b.amount.pushed ? town->canBuild(r->id, n + 1).why : "");
@@ -1299,7 +1329,7 @@ struct HomeScreen::Impl {
         b.lock->setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
         b.recipe->add<UiNode>().setHeight(fill());
         b.amount.build(*b.recipe);
-        b.act = &button(*b.recipe, "", [this] { doBuild(); }, 23.0f);
+        b.act = &withPin(*b.recipe, 23.0f, [this] { doBuild(); }, [this] { pin(goalMade()); }, b.pin);
         b.act->steps = b.amount.keys();
         b.act->be(Button::Kind::Strong);
         b.act->setId("home_build");
@@ -1372,33 +1402,45 @@ struct HomeScreen::Impl {
         t = {};
         t.page.name = "Contracts";
         t.page.build = [this](UiNode& n) { buildContracts(n); };
+        const auto pinCard = [this](const std::vector<std::unique_ptr<Card>>& cards, bool workshop) {
+            return [this, &cards, workshop](Input& in, float) {
+                if (!took(in, SDL_SCANCODE_P, SDL_GAMEPAD_BUTTON_WEST)) return;
+                if (const int i = cardWithFocus(cards); i >= 0) pin(goalOf(*cards[static_cast<size_t>(i)], workshop));
+            };
+        };
+        t.page.update = pinCard(contracts, false);
         t.refresh = [this] { refreshContracts(); };
         t.start = [this]() -> UiNode* { return contracts.empty() || !contracts[0]->box->visible() ? nullptr : contracts[0]->act; };
-        t.hints = [](bool p) -> std::string { return p ? "A  deliver" : "Enter  deliver"; };
+        t.hints = [this](bool p) -> std::string { return (p ? "A  deliver" : "Enter  deliver") + pinHint(p); };
         tabs.push_back(t);
 
         t = {};
         t.page.name = "Workshops";
         t.page.build = [this](UiNode& n) { buildWorkshops(n); };
+        t.page.update = pinCard(workshops, true);
         t.refresh = [this] { refreshWorkshops(); };
         t.start = [this]() -> UiNode* { return workshops.empty() || !workshops[0]->box->visible() ? nullptr : workshops[0]->act; };
-        t.hints = [](bool p) -> std::string { return p ? "A  upgrade" : "Enter  upgrade"; };
+        t.hints = [this](bool p) -> std::string { return (p ? "A  upgrade" : "Enter  upgrade") + pinHint(p); };
         tabs.push_back(t);
 
         t = {};
         t.page.name = "Build";
         t.page.build = [this](UiNode& n) { buildBuild(n); };
-        t.page.update = [most = keys(making.amount, &Impl::canMake, making.act)](Input& in, float) { most(in); };
+        t.page.update = [this, most = keys(making.amount, &Impl::canMake, making.act)](Input& in, float) {
+            most(in);
+            if (took(in, SDL_SCANCODE_P, SDL_GAMEPAD_BUTTON_WEST)) pin(goalMade());
+        };
         t.refresh = [this] { refreshBuild(); };
         t.start = [this] { return makingStart(); };
         t.back = [this] { return !drawing().empty() ? stepBack(within(ui->focused(), making.some) ? ui->focused() : nullptr, makingStart()) : stepBack(making.act, makingStart()); };
         t.hints = [this](bool p) -> std::string {
             if (ui->focused() == making.act) return p ? "Left Right  one     Up Down  ten     Y  most     A  build     B  back" : "Left Right  one     Up Down  ten     F  most     Enter  build     Esc  back";
             if (!drawing().empty()) return within(ui->focused(), making.some) ? (p ? "A  learn     B  back" : "Enter  learn     Esc  back") : (p ? "A  study" : "Enter  study");
-            return p ? "A  how many     Y  most" : "Enter  how many     F  most";
+            return (p ? "A  how many     Y  most" : "Enter  how many     F  most") + pinHint(p);
         };
         tabs.push_back(t);
     }
+    std::string pinHint(bool p) const { return !actions.goals ? "" : p ? "     X  pin" : "     P  pin"; }
     bool canTrade() const { return !trade.item.empty(); }
     bool canMake() const { return recipe() != nullptr; }
     bool stepBack(UiNode* from, UiNode* to) {
@@ -1635,7 +1677,7 @@ void HomeScreen::update(Input& in, float dt) {
     i.pad = in.lastDevice() == InputDevice::Gamepad;
     i.messageLeft -= dt;
     if (i.wait) // the press that opened the screen is not one for it
-        i.wait = in.held(SDL_SCANCODE_Q) || in.held(SDL_SCANCODE_W) || in.held(SDL_SCANCODE_F) || in.held(SDL_SCANCODE_X) || in.held(SDL_SCANCODE_G) ||
+        i.wait = in.held(SDL_SCANCODE_Q) || in.held(SDL_SCANCODE_W) || in.held(SDL_SCANCODE_F) || in.held(SDL_SCANCODE_X) || in.held(SDL_SCANCODE_G) || in.held(SDL_SCANCODE_P) ||
                  in.leftTrigger() > kPulled || in.rightTrigger() > kPulled || in.held(SDL_GAMEPAD_BUTTON_NORTH) || in.held(SDL_GAMEPAD_BUTTON_WEST) || in.held(SDL_GAMEPAD_BUTTON_BACK) || in.held(SDL_GAMEPAD_BUTTON_START);
     const size_t n = i.tabs.size();
     // Not the shoulders and E, as one might expect: the storage needs those.

@@ -91,6 +91,7 @@ private:
         std::unique_ptr<Wardrobe> wardrobe;
         StoryData tale;
         std::unique_ptr<Story> story;
+        Goals goals;
         std::unique_ptr<HomeFile> file;
     };
     Own m_own;
@@ -104,6 +105,7 @@ private:
     Skills* m_skills = nullptr;
     StoryData* m_tale = nullptr;
     Story* m_story = nullptr;
+    Goals* m_goals = nullptr;
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;

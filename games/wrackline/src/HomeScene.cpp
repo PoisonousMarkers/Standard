@@ -3,6 +3,7 @@
 #include "RaidSea.h"
 #include "RaidScene.h"
 #include "SettingsPage.h"
+#include "Uses.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
 #include <algorithm>
@@ -58,12 +59,14 @@ std::string HomeScene::testGame() {
     m_skills = m_own.skills.get();
     m_tale = &m_own.tale;
     m_story = m_own.story.get();
+    m_goals = &m_own.goals;
     m_file = m_own.file.get();
     m_file->add(*m_home);
     m_file->add(skillSection(*m_skills));
     m_file->add(townSection(*m_town, [this] { return m_homeOptions.seed ? m_homeOptions.seed : static_cast<u64>(std::random_device{}()); }));
     m_file->add(storySection(*m_story));
     m_file->add(m_wardrobe->section());
+    m_file->add(goalsSection(*m_goals));
     if (m_homeOptions.shot > 0 || m_options.selftest) m_homeOptions.seed = 1; // the same every time
     std::string notice;
     const bool fresh = m_homeOptions.shot > 0 || (m_options.selftest && m_homeOptions.part == 0) || !m_file->exists();
@@ -102,6 +105,7 @@ void HomeScene::onEnter() {
         m_skills = &g.skills;
         m_tale = &g.data.story;
         m_story = &g.story;
+        m_goals = &g.goals;
     } else {
         notice = testGame();
     }
@@ -133,9 +137,12 @@ void HomeScene::onEnter() {
     m_ledger.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {.goOut = [this] { real() ? openOut() : goOut(); }, .closed = [this] { leave(); }, .changed = [this] { save(); }, .leave = real() ? "Main menu" : "Close",
                                     .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr,
-                                    .nameOf = [this](const std::string& id) { const Townsperson* p = m_tale->person(id); return p ? p->name : std::string(); }});
+                                    .nameOf = [this](const std::string& id) { const Townsperson* p = m_tale->person(id); return p ? p->name : std::string(); },
+                                    .goals = m_goals});
     m_staithe.keep([this](const std::string& page) { return page == "Out" || m_screen.has(page) || m_homeOptions.shot >= 30; });
     m_storage.useLevels(m_market->gunLevels);
+    m_storage.usePurposes({[this](const std::string& item) { return useLine(item, usesOf(item, *m_town, mine(m_home->pack, item), m_goals), *m_town); },
+                           [this](const std::string& item) { return m_goals->needs(*m_town, item) > 0; }});
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
     if (!real()) label(m_storage.corner(), "\"Go out\" is a raid nobody plays: the game makes up what you find. F8 starts over. F9 gives you some of everything and 500 chits, to try things.", 16.0f, kSoft);
@@ -219,6 +226,7 @@ void HomeScene::onEnter() {
             *m_tale = std::move(tale);
             m_home->fit();
             m_town->fit();
+            m_goals->fit(*m_town);
             m_story->fit();
             m_ledger.dataChanged();
             m_storage.dataChanged();
@@ -257,6 +265,7 @@ void HomeScene::papers() {
 }
 
 void HomeScene::save() {
+    m_goals->fit(*m_town);
     papers();
     m_staithe.grown(); // it is called after everything that changes the town
     dress();
@@ -292,6 +301,7 @@ void HomeScene::openOut(RaidOutFocus from) {
             return site.empty() ? std::string("the wall, between two sites") : site;
         }() + ". It is there in this raid only.";
     }
+    if (g.goals.goal()) o.goal = g.goals.name(g.town), o.goalNeeds = g.goals.missing(g.town);
     if (g.town.number("Forecast", 0.0f) > 0.0f) {
         const Forecast f = forecast(land, rules, g.profile.difficulty);
         char low[64];
@@ -393,6 +403,8 @@ void HomeScene::goOut() {
     // One seed for each raid of each game, so a raid can't be tried again by loading.
     const u64 seed = Dice(m_town->save()["seed"].get<u64>(), "raid " + std::to_string(m_home->raid())).next();
     const PretendHaul haul = pretendRaid(*m_items, out, seed, {}, worth);
+    std::map<std::string, int> had;
+    for (const ItemDef& d : m_items->items) had[d.id] = m_town->holdings().count(d.id);
     m_home->comeBack(m_home->raid(), haul.things);
     m_town->raidOver();
     m_skills->earn(pretendDeeds(haul), haul.home);
@@ -405,6 +417,9 @@ void HomeScene::goOut() {
     for (const Stack& s : haul.found) found[s.item] += s.count;
     std::vector<Stack> things;
     for (const auto& [item, n] : found) things.push_back({.item = item, .count = n});
+    std::set<std::string> kinds;
+    for (const auto& [item, n] : found) kinds.insert(item);
+    for (const std::string& line : progress(*m_town, *m_goals, had, kinds)) text += line + ".\n";
     text += haul.home ? "You brought home:" : "What you wore and carried is lost. In the dry pouch:";
     showReport(haul.home ? "You came home" : "You went down", things.empty() ? text + " nothing." : text, things);
 }
@@ -597,12 +612,14 @@ void HomeScene::stage() {
     if (n >= kTaleShots) return stageTale();
     if (n == kTownShots || n == kTownShots + 1 || n >= 30) return stageTown();
     if (n >= 2) sampleThings(300);
+    if (n == 2 || n == 4 || n == 6 || n == 12) m_goals->toggle({Goal::Kind::Level, kGunBench, m_town->level(kGunBench) + 1}); // with a goal, for its marks
+    if (n == 13) m_goals->toggle({Goal::Kind::Recipe, "kedge", 0});
     if (m_staithe.there()) m_staithe.finish(app().renderer()), m_screen.open();
     switch (n) {
     case 1: break; // a new game
-    case 2: m_screen.open("Storage"); break;
+    case 2: m_screen.open("Storage"); keys({SDL_SCANCODE_4, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT}); break; // the shelf with what is needed
     case 3: m_screen.open("Trade"); keys({SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT}); break;
-    case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_X, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN}); break;
+    case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN, SDL_SCANCODE_F, SDL_SCANCODE_RETURN}); break; // and the question about what is still needed
     case 5: m_screen.open("Contracts"); break;
     case 6: m_screen.open("Workshops"); keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break;
     case 7: m_screen.open("Build"); keys({SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_F}); break;

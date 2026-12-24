@@ -271,7 +271,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), 56 to 58 for what things are for (the pack, the ground, the end), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -528,6 +528,26 @@ parts need them. They are violet on every page, and nothing else is.
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
 goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
 `--raider slow|usual|good`, `--data DIR`. It is built with the tests.
+
+## What a thing is for, and the goal
+
+The pack in a raid, the prompt over a thing on the ground, and the storage at home say in one line what a thing is for:
+"Needed: 3 more for Deck repairs", "Enough for all that is open. 4 to spare", "For Scupper shotgun, Gaff revolver and 12 more".
+Nothing of that is written down for an item: `Uses` works it out from the contracts that are up, the next level of each
+workshop, the upgrade table, what you can build, raising guns and drawings, and counts what you have at home and on you.
+What you have not learned to build yet is not named, only the drawing that teaches it.
+
+**P** (pad **X**, or the button) on Contracts, Workshops and Build pins one of them as your **goal**, and takes it off again.
+What it needs has a round cream mark on its slot, the page before a raid says what is missing, and it goes by itself once
+it is reached. It is a section of its own in the game's file (`Goals`); what can't be read there is no goal, never a file
+that is refused. The page after a raid says in up to three lines what you came closer to, the goal first.
+
+A trader's page says when what you sell is needed. It asks first only when an open contract, the goal, or a workshop level that wants
+that core would go short; the next levels alone are no reason to ask, because early on they want nearly everything.
+
+`test_uses.cpp` fails when an item that can be found has fewer than two uses and is not listed there by name.
+`--raid --raid-shot 56` to `58` and `--home --home-shot 2`, `4`, `6`, `12` and `13` show it. `--storage`, `--loot` and a raid
+without a game have no town, so they say nothing of it.
 
 ## The story, and the ledger
 

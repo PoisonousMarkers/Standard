@@ -181,7 +181,7 @@ void LoopTest::script() {
     then("so the raid goes on", {}, [now] { return !now()->chart().visible() && now()->playing(); });
     then("out by the causeway gate, and the report", [this] {
         RaidGame& g = raid()->game();
-        g.loot().pack.bag.add(g.loot().data(), "copper_cable", 3); // as if found on the way
+        g.loot().pack.bag.add(g.loot().data(), "fan_motor", 3); // as if found on the way. No contract wants any, so selling one asks nothing
         g.loot().pack.bag.add(g.loot().data(), "scupper", 1);
         const ExitPlace& gate = g.map().exits.front();
         g.sim().motor().teleport(gate.at - yawForward(gate.yaw) * 4.0f + vec3(0.0f, 0.05f, 0.0f)); // on the land's side of it
@@ -190,7 +190,7 @@ void LoopTest::script() {
     }, reporting, [this] {
         press(SDL_SCANCODE_W, false);
         const auto d = disk();
-        check(!d->out() && !d->profile.inRaid() && d->home.count("copper_cable") == 3 && d->home.count("scupper") == 1 && d->town.raids() == 1, "what you carried is at home as soon as you are out");
+        check(!d->out() && !d->profile.inRaid() && d->home.count("fan_motor") == 3 && d->home.count("scupper") == 1 && d->town.raids() == 1, "what you carried is at home as soon as you are out");
         check(d->home.count("bodkin") == 0 && d->home.count("bandage") == 0, "and the free kit went back");
     });
     then("Enter leads back to High Staithe", key(SDL_SCANCODE_RETURN), town);
@@ -201,7 +201,7 @@ void LoopTest::script() {
     then("Right goes to what they buy", key(SDL_SCANCODE_RIGHT), [] { return true; });
     then("Enter asks how many", key(SDL_SCANCODE_RETURN), [] { return true; });
     then("Enter sells one", key(SDL_SCANCODE_RETURN), [this] { return home()->campaign()->town.money() > m_money; },
-         [this] { check(disk()->town.money() == home()->campaign()->town.money() && disk()->home.count("copper_cable") == 2, "which is saved: a copper cable less, some chits more"); });
+         [this] { check(disk()->town.money() == home()->campaign()->town.money() && disk()->home.count("fan_motor") == 2, "which is saved: a fan motor less, some chits more"); });
     then("Q turns back to the storage", key(SDL_SCANCODE_Q), storage);
     then("2 shows the guns", key(SDL_SCANCODE_2), [] { return true; });
     then("E packs the Scupper", key(SDL_SCANCODE_E), [this] { return home()->campaign()->home.pack.count("scupper") == 1; });

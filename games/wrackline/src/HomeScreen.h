@@ -2,7 +2,7 @@
 // High Staithe on the screen, between raids: trading, contracts, workshops, and building with drawings.
 // The rules are in Town; this shows them and passes on what you choose. Mouse, keyboard and gamepad each do
 // everything alone.
-#include "Town.h"
+#include "Goals.h"
 #include <functional>
 #include <memory>
 
@@ -19,6 +19,7 @@ public:
         // shuts them, which this hears. The button `leave` still leaves.
         std::function<void()> back = {};
         std::function<std::string(const std::string& id)> nameOf = {}; // of who asks for a contract; without it nobody is named
+        Goals* goals = nullptr; // what you work towards, pinned with P or X; without it nothing can be. Must outlive the screen
     };
     // A page that somebody else fills, such as the storage. `parent` is a column as large as the page.
     // Q, W, LT and RT change the page and are not for `update`; it is asked before G and View (the way to
