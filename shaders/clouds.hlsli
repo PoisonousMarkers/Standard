@@ -165,6 +165,8 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     float3 milk = CloudColor.rgb * (1.30 + 0.5 * veil) + sunLight * (0.10 + 0.22 * pow(towards, 14.0)) * veil;
     sky *= float3(1.02, 0.93, 1.0);  // one bounce of light makes a low sun's blue too green
     float3 behind = lerp(sky, milk, saturate(0.25 + 0.65 * veil) * saturate(CloudParams.x * 1.4));
+    // Round the sun the thin cloud is what shines, in streaks, and not one white hole.
+    behind *= lerp(1.0, 0.34 + 0.42 * veil, pow(towards, 9.0) * saturate(CloudParams.x * 1.4));
     float3 open = viewT * lerp(1.0, 0.35, veil * saturate(CloudParams.x * 1.4));
 
     // Through the layer.

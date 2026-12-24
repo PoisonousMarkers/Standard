@@ -34,7 +34,7 @@ struct SkyLook {
     float sun = 3.4f, sunSize = 1.6f;          // strength; degrees across, which makes shadows soft
     vec3 sunColor{1.0f, 0.985f, 0.97f};
     float cover = 0.84f, heavy = 1.0f, cloudShadow = 0.72f;
-    vec3 cloud{0.36f, 0.43f, 0.55f};
+    vec3 cloud{0.37f, 0.425f, 0.52f};
     vec2 wind{6.0f, 2.5f}; // m/s, of the clouds; rain leans with it
     float bounce = 2.5f, haze = 2.2f;                    // bounce: how much of the sky's light walls and ground throw to and fro
     vec3 fog{0.36f, 0.41f, 0.48f}, fogSun{0.50f, 0.52f, 0.54f}; // the horizon away from the sun, and under it
