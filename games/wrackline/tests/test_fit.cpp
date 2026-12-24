@@ -301,8 +301,13 @@ TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount s
         return on;
     };
     struct Row { RobotKind kind; std::string name, part, blows; };
-    for (const Row& row : {Row{RobotKind::Drover, "drover", "part_gun", "body_turret"}, Row{RobotKind::Lark, "lark", "part_fan_L", ""},
-                           Row{RobotKind::Picker, "picker", "part_emitter_R", "weak_battery"}, Row{RobotKind::Gantry, "gantry", "part_leg_FR", "weak_core"}}) {
+    const std::vector<Row> rows{
+        Row{RobotKind::Drover, "drover", "part_gun", "body_turret"},
+        Row{RobotKind::Lark, "lark", "part_fan_L", ""},
+        Row{RobotKind::Picker, "picker", "part_emitter_R", "weak_battery"},
+        Row{RobotKind::Gantry, "gantry", "part_leg_FR", "weak_core"},
+    };
+    for (const Row& row : rows) {
         CAPTURE(row.name);
         Fitted f(row.kind, row.name);
         RobotModel& model = f.world.get<RobotModel>(f.root);
