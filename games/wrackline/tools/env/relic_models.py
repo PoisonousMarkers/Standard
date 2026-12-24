@@ -288,8 +288,8 @@ def pylon_down(k):
 def cable_end(k):
     """Where the cable parted: jacket split, the armour wires sprung out like a brush, dull cores."""
     g = k.g; k.tube([(-2.2, -.05, .1), (-1.2, .08, .02), (-.4, .16, 0), (0, .20, 0)], .15, "rubber", 12, 4); [k.turned((x, .10, .02), (1, .08, 0), [(0, .15), (.01, .175), (.09, .175), (.10, .15)], "mech", 12) for x in (-1.1, -.5)]
-    for i in range(20): t = i * math.tau / 20; d = V(0, math.sin(t), math.cos(t)); l = g.uniform(.35, .85); q = g.uniform(.15, .7); k.tube([V(-.05, .20, 0) + d * .13, V(l * .4, .21, 0) + d * (.13 + q * .15), V(l * .8, max(.03, .2 + d[1] * q * .5), d[2] * (.1 + q * .55))], .012, "steel", 4)
-    for i in range(3): t = i * math.tau / 3 + .3; d = V(0, math.sin(t), math.cos(t)) * .06; l = g.uniform(.5, .9); k.tube([V(-.1, .2, 0) + d, V(l * .5, .2, 0) + d * 1.4, V(l, .06, d[2] * 4)], .045, "mech", 8, 3); k.tube([V(l, .06, d[2] * 4), V(l + .12, .045, d[2] * 4.6)], .024, "steel", 6)
+    for i in range(20): t = i * math.tau / 20; d = V(0, math.sin(t), math.cos(t)); l = g.uniform(.35, .85); q = g.uniform(.15, .7); k.tube([V(-.05, .20, 0) + d * .13, V(l * .4, .21, 0) + d * (.13 + q * .15), V(l * .8, max(.03, .2 + d[1] * q * .5), d[2] * (.1 + q * .55))], .012, "rubber", 4)
+    for i in range(3): t = i * math.tau / 3 + .3; d = V(0, math.sin(t), math.cos(t)) * .06; l = g.uniform(.5, .9); k.tube([V(-.1, .2, 0) + d, V(l * .5, .2, 0) + d * 1.4, V(l, .06, d[2] * 4)], .045, "rubber", 8, 3); k.tube([V(l, .06, d[2] * 4), V(l + .12, .045, d[2] * 4.6)], .024, "steel", 6)
     k.col(-1.0, -.3, .02, 2.0, .62, .4)
 
 
