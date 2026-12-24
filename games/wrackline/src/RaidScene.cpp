@@ -421,9 +421,9 @@ void RaidScene::finish() {
         m_profile.finish(*m_result);
         if (m_tried) { // earned here as in the game, and forgotten with the program
             Deeds deeds = m_game->work().deeds();
-            if (m_raidShot == 54 || m_raidShot == 55) { // a raid with something to tell, and the hands were nearly there
-                deeds = {4, 2, 0, 1, 7, 2, 1, 3, 1, 1};
-                for (const Skill k : {Skill::Legs, Skill::Hands, Skill::Ears}) m_tried->set(k, m_tried->step(k), (k == Skill::Hands ? 0.95f : 0.4f) * m_tried->needed(k));
+            if (m_raidShot == 54 || m_raidShot == 55) { // a raid with something to tell, and Combat was nearly there
+                deeds = {4, 2, 0, 1, 1, 7, 1, 3, 1, 3, 2, 3, 1};
+                for (const Skill k : {Skill::Mobility, Skill::Tech, Skill::Combat}) m_tried->set(k, m_tried->step(k), (k == Skill::Combat ? 0.95f : 0.4f) * m_tried->needed(k));
             }
             if (m_raidShot == 54) { // what lay in the pack that was not fetched
                 Stack gun{"scupper", 1};

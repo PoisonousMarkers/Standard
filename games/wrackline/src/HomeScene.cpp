@@ -684,22 +684,22 @@ void HomeScene::stage() {
         m_storage.openParts(place);
         break;
     }
-    // The skills, 24 to 29: a new game, after one raid, half way, on the last step of the ears, at step 4, and all of it.
+    // The skills, 24 to 29: a new game, after one raid, half way, on step 8 of Tech, at step 4, and all of it.
     case 24: m_screen.open("Skills"); break;
     case 25:
-        m_skills->earn({3, 2, 0, 1, 6, 2, 1, 3, 1, 1}, true);
+        m_skills->earn({3, 2, 0, 1, 1, 6, 1, 3, 1, 2, 1, 2, 1}, true);
         m_screen.open("Skills");
         break;
     case 26:
     case 27:
     case 28:
-        m_skills->set(Skill::Legs, 3, 41.0f), m_skills->set(Skill::Hands, 5, 120.0f), m_skills->set(Skill::Ears, 1, 24.0f);
-        m_skills->earn({4, 1, 1, 0, 9, 3, 0, 4, 2, 2}, false);
+        m_skills->set(Skill::Mobility, 3, 41.0f), m_skills->set(Skill::Tech, 1, 20.0f), m_skills->set(Skill::Combat, 5, 112.0f);
+        m_skills->earn({4, 1, 1, 0, 2, 9, 1, 3, 1, 3, 2, 3, 0}, false);
         m_screen.open("Skills");
-        if (n != 26) m_skillPage.choose(Skill::Ears, n == 27 ? 7 : 4);
+        if (n != 26) m_skillPage.choose(Skill::Tech, n == 27 ? 8 : 4);
         break;
     case 29:
-        for (const Skill s : {Skill::Legs, Skill::Hands, Skill::Ears}) m_skills->set(s, kSkillSteps);
+        for (const Skill s : {Skill::Mobility, Skill::Tech, Skill::Combat}) m_skills->set(s, kSkillSteps);
         m_screen.open("Skills");
         break;
     default: break;

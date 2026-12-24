@@ -172,26 +172,31 @@ key 2 the second. `wrackline --raid --guns gaff,donkey:3` puts a Gaff and a leve
   `bolt`, and `handle` where the free hand cocks it. What the hands do on each is in `Arms.cpp`. For a sound of its own add `MuzzleFlash:<number>`
   to `sounds.json`; the number is the gun's place in `WeaponId`. All twelve take gun parts (`gun_mods.json`).
 
-## Your skills: Legs, Hands, Ears
+## Your skills: Mobility, Tech, Combat
 
-**A proposal of 24 December 2026 that nobody has confirmed or played.** The design names the three and their eight steps;
-every step, number and way to earn one is in `assets/data/skills.json` and can be changed there while the game runs.
-A mistake in the file is told and the numbers before it stay.
+The three are decided. **What each of their eight steps is, its number and the ways to earn one are a proposal of
+24 December 2026 that nobody has confirmed or played.** All of it is in `assets/data/skills.json` and can be changed there
+while the game runs. A mistake in the file is told and the numbers before it stay.
 
-- **Earned** in raids by what you do (`SkillWork`): new sites, high climbs and swims with a machine about, machines shaken off;
-  containers searched, reloads and bandages finished in danger; machines heard and passed unnoticed. Each deed is bound
-  to a place, a machine or a container and only so many count in a raid, so walking in circles brings nothing.
+- **Mobility**: longer sprints, a quieter jog, faster climbs and swims. **Tech**: containers opened and searched faster, bells
+  and fog that last longer, and marks for the machines, supply containers and cores you hear. **Combat**: faster reloads, aim,
+  changes of guns and bandages, and a steadier gun. No hit does more damage.
+- **Earned** in raids by what you do (`SkillWork`). Mobility: new sites, high climbs with a machine about, swims, machines
+  shaken off or left behind unnoticed. Tech: containers searched, supply containers opened unnoticed, machines heard first,
+  gadgets used near one. Combat: machines brought down, a part broken off, reloads and bandages finished in danger. Each deed
+  is bound to a place, a machine or a container and only so many count in a raid, so walking in circles brings nothing.
 - **Kept** whatever happens: going down takes neither steps nor points. Getting out brings a quarter more. One step of
   each skill a raid is the most, and points beyond it stay for the next. About 45 good raids make all eight.
 - **Used** from the next raid on. `"gives"` is what holds from that step on, in all. Most of it is put on the numbers of
-  `movement.json` and `weapons.json` when a raid begins (`SkillEffects::on`), after the difficulty; a gun's reload is made
-  shorter after its level and its parts.
-- **Ears** never change a sound. They add marks to the ring of those who watch you (`Ears`): waves open towards a machine
+  `movement.json`, `weapons.json` and `gadgets.json` when a raid begins (`SkillEffects::on`), after the difficulty; a gun's
+  reload is made shorter after its level and its parts.
+- **The marks** (`Ears`) never change a sound. They join the ring of those who watch you: waves open towards a machine
   you hear, one for a light and three for a heavy one, later with its name, how far off it is and whether it comes or
   goes. `"sound carries"` is the end of each machine's sound in `sounds.json`; nothing is marked from beyond it.
+- A file from when the three were Legs, Hands and Ears is read: Legs go on as Mobility, Ears as Tech, Hands as Combat.
 
-The page **Skills** in High Staithe shows them (`SkillScreen`). `wrackline --raid --skills 8,5,3` tries steps of legs, hands
-and ears in a test raid; those on the test pages are not saved.
+The page **Skills** in High Staithe shows them (`SkillScreen`). `wrackline --raid --skills 8,5,3` tries steps of Mobility, Tech
+and Combat in a test raid; those on the test pages are not saved.
 
 ## Changing the numbers while you play
 
@@ -272,7 +277,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what you hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -298,7 +303,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step |
-| `--skills L,H,E` | with `--raid` or `--flats`: these steps of legs, hands and ears |
+| `--skills M,T,C` | with `--raid` or `--flats`: these steps of Mobility, Tech and Combat |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loading and memory

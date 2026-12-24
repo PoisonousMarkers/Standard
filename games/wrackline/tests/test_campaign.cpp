@@ -756,7 +756,7 @@ TEST_CASE("campaign: skills grow by what you did, also when you go down, and are
     Folder d("skills");
     Start a(d);
     outfit(a.game);
-    a.game.skills.set(Skill::Legs, 3);
+    a.game.skills.set(Skill::Mobility, 3);
     Ground g(a.game);
     a.game.goOut(g.raid);
     CHECK(g.tuning.move.sprintCost == doctest::Approx(8.5f));
@@ -771,9 +771,9 @@ TEST_CASE("campaign: skills grow by what you did, also when you go down, and are
     const RaidReport report = a.game.finish(g.raid);
     CHECK(report.skills.any);
     CHECK_FALSE(report.skills.out);
-    CHECK(report.skills.line(Skill::Ears).points > 0.0f);
-    CHECK(a.game.skills.points(Skill::Ears) > 0.0f);
-    CHECK(a.game.skills.step(Skill::Legs) == 3); // going down takes nothing
+    CHECK(report.skills.line(Skill::Tech).points > 0.0f);
+    CHECK(a.game.skills.points(Skill::Tech) > 0.0f);
+    CHECK(a.game.skills.step(Skill::Mobility) == 3); // going down takes nothing
     const Json now = a.game.skills.save();
     a.game.finish(g.raid); // told twice, counted once
     CHECK(a.game.skills.save() == now);

@@ -98,6 +98,10 @@ Deeds pretendDeeds(const PretendHaul& haul) {
     set(Deed::Reload, haul.machines);
     set(Deed::Heard, 1 + haul.machines);
     set(Deed::Past, sites);
+    set(Deed::Down, haul.machines);
+    set(Deed::Part, haul.machines / 2);
+    set(Deed::Gadget, haul.machines / 2);
+    set(Deed::Bandage, haul.machines / 2);
     set(Deed::Quiet, haul.cases / 2);
     return d;
 }
