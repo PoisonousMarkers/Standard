@@ -5,9 +5,10 @@ import numpy as np
 from place import Site
 import dress as D
 from causeway import W, E, N, S, big_roof, cast_tower, cowl, flange, bend, litter, loft, octagon, rail, road, stairs
-from pieces import bars, drifts, links, ragged, shelter, stand, wall
+from pieces import bars, drifts, links, ragged, shelter, wall
 from pumphouse import tank
 import works as K
+import shells as SH
 import fittings as F
 import halls_kit as H_
 
@@ -42,7 +43,7 @@ def scraper(s, x0, x1, z, up=1):
 
 
 def layout():
-    s = Site("ponds", "Settling Ponds", -2, -70, 70, -50, 50, floor=-3.8)
+    K.NEW[0] = True; s = Site("ponds", "Settling Ponds", -2, -70, 70, -50, 50, floor=-3.8)
     H = 8
     # --- The basins, the hopper in the middle one, the drains between them, the inlet at both ends ---
     s.cut(-5.4, -1.0, -2.2, 2.2, -3.2)
@@ -55,7 +56,7 @@ def layout():
         s.ramp("ramp", x0, x1, z0, z1, -d if up else 0, 0 if up else -d, ax, base=-d - .4)
     for x, z, d in ((-21, -19.2, 1.2), (-13, -19.2, 1.6), (15, -19.2, 2.0), (-21, -10.8, 1.6), (7, 10.8, 2.0), (15, -10.8, 1.2), (-21, 40.8, 2.0), (-13, 19.2, 1.6), (35, 19.2, 1.6), (-41, 19.2, 2.0)): s.at("step", "concrete", x, z, 2, 2.4, .8 if d < 1.9 else 1.0, -d)
     s.at("step", "concrete", -4.6, 1.2, 1.6, 2, .7, -3.2)
-    s.surface(-70, 70, -50, 50, "silt"); s.surface(-47, 41, -50, 47, "floor"); s.surface(-70, -47, -34, 34, "floor"); s.surface(41, 57, -12, 20, "floor")
+    s.surface(-70, 70, -50, 50, "silt"); s.surface(-47, 41, -48.6, 47, "floor"); s.surface(-70, -47, -34, 34, "floor"); s.surface(41, 57, -12, 20, "floor")
     # --- In the basins: baffles, pillars ---
     for x, z, a, n, h in ((-36.4, -28, "z", 8, 1.2), (-31, -33, "z", 14, 1.2), (-25.6, -27, "z", 10, 1.2)): baffle(s, x, z, a, n, h, -1.2)
     for x, z, a, n, h in ((-9, -31, "z", 10, 2.6), (-3.2, -29.6, "x", 4, 1.2), (1.4, -27, "z", 8, 2.6)): baffle(s, x, z, a, n, h, -1.6)
@@ -87,19 +88,19 @@ def layout():
         for z in (-43, 43): s.at("sluice_pier", "concrete", x, z, 1.3, 1.3, 4.6)
     for z in (-43, 43): s.box("sluice_head", "concrete", -6.9, .3, z - .65, z + .65, 4.6, 5.7, axis="x")
     K.valve_pit(s, -18.9, 3.4, "z", 2.8, heads=2); K.wheel_row(s, -14.7, -6.4, "z", 3); K.valve_pit(s, 12.9, 3, "z", 2.6, heads=1); K.stoplogs(s, -15.4, 24.4, "z", 3.4, high=False); K.standpipes(s, 12.7, -4.6, "z", 2)
-    stand(s, "hall_valve_block", -17, -29, 4); wall(s, "broken", 11.2, -28, "z", 2); stand(s, "prop_pump", 11.4, 26, 86); wall(s, "rib", -16.6, 38, "x", 2); stand(s, "prop_sinker_c", -24.8, -15.6, 84); stand(s, "prop_valve", 3.4, 16.3, 20); stand(s, "hall_duct_covers", 17.8, 14.4, 80); wall(s, "sunk", 30.6, -15.4, "z", 2); stand(s, "hall_drain_pump", -10.9, -16.0, 100); wall(s, "broken", -38, 15.4, "z", 2)
+    SH.place(s, "hall_valve_block", -17, -29, 4); wall(s, "broken", 11.2, -28, "z", 2); SH.place(s, "prop_pump", 11.4, 26, 86); wall(s, "rib", -16.6, 38, "x", 2); SH.place(s, "prop_sinker_c", -24.8, -15.6, 84); SH.place(s, "prop_valve", 3.4, 16.3, 20); SH.place(s, "hall_duct_covers", 17.8, 14.4, 80); wall(s, "sunk", 30.6, -15.4, "z", 2); SH.place(s, "hall_drain_pump", -10.9, -16.0, 100); wall(s, "broken", -38, 15.4, "z", 2)
     # the dosing main: from the hoppers over the road and all the walkways into the filter hall
     for x in (-41.2, -24, -9.6, 3.4, 18, 33.2): K.trestle(s, x, -15, 4.2, "x", 2.5)
     K.trestle(s, 43.4, -15, 4.2, "x", 1.1)
     for z in (-23.6, -31.6): K.trestle(s, 43.4, z, 4.2, "z", 1.0, .6)
     # the bank side, and the side to the sea
-    wall(s, "course", -30, -46.6); stand(s, "prop_pipe_straight", -16, -46, 6, sink=.1); stand(s, "prop_slab", 8.6, -46.4, 80); shelter(s, "torn", 20, -46.4, 5, 5); stand(s, "site_causeway_barrier", 32, -47.5, 4); shelter(s, "ribbed", -44, -46.6, 5, 5)
-    stand(s, "prop_sinker_a", -28, 46, 12); wall(s, "sunk", -14, 46.4); stand(s, "prop_pipe_broken", 10, 45.4, 170); wall(s, "broken", 25, 46); shelter(s, "vault", -42.6, 46.6, 5, 5)
+    wall(s, "course", -30, -46.6); SH.place(s, "prop_pipe_straight", -16, -46, 6, sink=.1); SH.place(s, "prop_slab", 8.6, -46.4, 80); shelter(s, "torn", 20, -46.4, 5, 5); SH.place(s, "site_causeway_barrier", 32, -47.5, 4); shelter(s, "ribbed", -44, -46.6, 5, 5)
+    SH.place(s, "prop_sinker_a", -28, 46, 12); wall(s, "sunk", -14, 46.4); SH.place(s, "prop_pipe_broken", 10, 45.4, 170); wall(s, "broken", 25, 46); shelter(s, "vault", -42.6, 46.6, 5, 5)
     # What high water carried in and low water left in the basins: a boat, a container, a buoy. And the arms of the scrapers, where they broke off
-    stand(s, "prop_container_open", 27, -39.4, 6, -2.0, .12); stand(s, "prop_wreck_keel", -36.6, 21.4, 12, -2.0, .1); stand(s, "prop_channel_buoy", -35.4, -21.8, 30, -1.2, .1); stand(s, "prop_skiff", -9.6, -39.6, 160, -1.6, .1)
-    stand(s, "site_ponds_scraper", -26, -8.8, 8, -1.6, .1); stand(s, "site_ponds_scraper", 30.6, -8, -22, -1.2, .08); stand(s, "prop_tyres", 5.4, -10, 30, -2.0); stand(s, "prop_barrel_b", 17.2, 20.6, 60, -1.6); stand(s, "prop_grille", 21.6, 19.2, 176, -1.6); stand(s, "prop_sluice_plate", -6.1, 22.6, 100, -1.6)
-    for q in (("trace_waders", 3.0, 36.6, 200, -1.6), ("trace_ladder", -36.6, -39.6, 80, -1.2), ("trace_stakes", -1.8, 36, 86, -1.6), ("trace_stakes", -1.6, 24, 96, -1.6), ("prop_net_heap", 34, -21.4, 0, -2.0), ("prop_net_heap", -23.4, 24.6, 60, -2.0), ("trace_plate_arrow", -6.6, -47.2, 262), ("trace_plate_water", -.2, 46.8, 180), ("trace_plate_tally", -14.8, -12.6, 200), ("trace_meal", -18.6, -13.8, 100), ("prop_chain_pile", 11, -12.4, 0)): stand(s, *q, solid=False, drift=0)
-    stand(s, "trace_tool_cart", 38.2, 32.6, 250, drift=0); stand(s, "trace_lamp_stand", 38.6, 28.0, 90, drift=0)
+    SH.place(s, "relic_pod_open", 27, -39.4, 6, -2.0, .12); SH.place(s, "relic_hauler", -36.8, 21.8, 24, -2.0, .1); SH.place(s, "relic_sentry", -35.2, -21.8, 40, -1.2, .1); SH.place(s, "relic_pod_half", -10.2, -39.2, 160, -1.6, .1)
+    SH.place(s, "site_ponds_scraper", -26, -8.8, 8, -1.6, .1); SH.place(s, "site_ponds_scraper", 30.6, -8, -22, -1.2, .08); SH.place(s, "prop_tyres", 5.4, -10, 30, -2.0); SH.place(s, "prop_barrel_b", 17.2, 20.6, 60, -1.6); SH.place(s, "prop_grille", 21.6, 19.2, 176, -1.6); SH.place(s, "prop_sluice_plate", -6.1, 22.6, 100, -1.6)
+    for q in (("trace_waders", 3.0, 36.6, 200, -1.6), ("trace_ladder", -36.6, -39.6, 80, -1.2), ("trace_stakes", -1.8, 36, 86, -1.6), ("trace_stakes", -1.6, 24, 96, -1.6), ("prop_net_heap", 34, -21.4, 0, -2.0), ("prop_net_heap", -23.4, 24.6, 60, -2.0), ("trace_plate_arrow", -6.6, -47.2, 262), ("trace_plate_water", -.2, 46.8, 180), ("trace_plate_tally", -14.8, -12.6, 200), ("trace_meal", -18.6, -13.8, 100), ("prop_chain_pile", 11, -12.4, 0)): SH.place(s, *q, solid=False, drift=0)
+    SH.place(s, "trace_tool_cart", 38.2, 32.6, 250, drift=0); SH.place(s, "trace_lamp_stand", 38.6, 28.0, 90, drift=0)
     # --- The filter hall: beds on both sides, the backwash gallery under the middle ---
     s.cut(-59.6, -57, -29, -23.8, -2.8); s.cut(-59.6, -55.4, -23.8, -9, -2.8, True); s.cut(-55.4, -42, -11, -9.4, -1.6, True); s.at("step", "concrete", -56.2, -10.2, 1.6, 1.6, .7, -2.8)
     stairs(s, -59.6, -57, -29, -24.8, 0, -2.8, "z"); rail(s, -59.7, -59.6, -29, -23.8); rail(s, -57, -56.9, -29, -23.8); rail(s, -59.6, -57, -23.8, -23.7)
@@ -114,8 +115,8 @@ def layout():
     K.rakes(s, "z", -68.3, -1, (-28, -20, -12, -4, 4, 14, 22, 29), H - 1.2); K.rakes(s, "x", -32.3, -1, (-64, -58), H - 1.2); K.rakes(s, "x", 32.3, 1, (-65, -52), H - 1.2)
     for x0, x1, d in ((-67.7, -62.2, 1), (-52.6, -47.3, -1)): s.box("portal_stub", "roof", x0, x1, 4.8, 5.6, H - 1, H, side=d)        # the middle one broke when the hopper came through
     for z in (-1, 10.8): s.box("portal_beam", "roof", -67.7, -47.3, z - .4, z + .4, H - 1, H, leg=(.7, .7), foot=2.6)
-    I = dict(drift=0, sink=0); stand(s, "hall_valve_block", -57.4, -12.4, 0, **I); K.spare_valve(s, -56.8, 23.4, "z"); stand(s, "hall_drain_pump", -52, 29.4, 180, **I); wall(s, "rib", -50, 14.9, "x", 2)
-    stand(s, "trace_tool_cart", -48.4, 25.2, 80, **I); stand(s, "trace_ladder", -56.8, 9.8, 60, .1, solid=False, **I); stand(s, "trace_lamp_stand", -48.6, 6.6, 220, **I); stand(s, "hall_oilskins", -63.0, -31.2, 0, **I); stand(s, "prop_barrel_a", -47.9, -30.6, 0, **I)
+    I = dict(drift=0, sink=0); SH.place(s, "hall_valve_block", -57.4, -12.4, 0, **I); K.spare_valve(s, -56.8, 23.4, "z"); SH.place(s, "hall_drain_pump", -52, 29.4, 180, **I); wall(s, "rib", -50, 14.9, "x", 2)
+    SH.place(s, "trace_tool_cart", -48.4, 25.2, 80, **I); SH.place(s, "trace_ladder", -56.8, 9.8, 60, .1, solid=False, **I); SH.place(s, "trace_lamp_stand", -48.6, 6.6, 220, **I); SH.place(s, "hall_oilskins", -63.0, -31.2, 0, **I); SH.place(s, "prop_barrel_a", -47.9, -30.6, 0, **I)
     # --- The control hut and the hatch, the silos ---
     s.wall("hut_wall", 44, 56, -8, -8, 3.8, [(47.2, 1.2, 2.2)], t=.6); s.wall("hut_wall", 44, 56, 4, 4, 3.8, [(53, 2, 2.4)], t=.6); s.wall("hut_wall", 44, 44, -7.7, 3.7, 3.8, [(-1, 2, 2.4)], t=.6); s.wall("hut_wall", 56, 56, -7.7, 3.7, 3.8, t=.6); s.wall("hut_wall", 50.2, 50.2, -7.7, 3.7, 3.8, [(1.8, 1.2, 2.2)], t=.5)
     s.box("hut_roof", "roof", 42.4, 57.6, -9.6, 5.6, 3.8, 4.5); s.box("hut_head", "concrete", 46.6, 53.4, -5.4, 1.4, 4.5, 7.6)
@@ -123,15 +124,15 @@ def layout():
     s.box("court_wall", "concrete", 44, 44.6, 8.6, 17.4, 0, 2.5); s.box("court_wall", "concrete", 47.4, 56, 17.4, 18, 0, 2.5); s.box("court_wall", "concrete", 55.4, 56, 11, 17.4, 0, 2.5)
     K.hopper(s, 61.5, -36, 5, 3.4, 7.4, 19.5); K.hopper(s, 48.6, -37, 4.6, 3.4, 6.4, 15.8); K.thickener(s, 62.5, 39, 4.6, 4.2)
     # east: the dosing tanks that fed the silos, one still up, one rolled off its place; the rest of the yard
-    shelter(s, "vault", 48, -21, 6, 5); shelter(s, "torn", 53, 29, 5, 5); wall(s, "course", 63.4, -22); stand(s, "prop_junction_box", 41.8, -28, 88); stand(s, "site_ponds_tank", 53, -28.8, 20, sink=.0); stand(s, "site_ponds_tank", 55.8, -29.8, 130, sink=.08); stand(s, "prop_pipe_bend", 50.4, -30.6, 60); stand(s, "site_ponds_tank", 65.6, -28.4, 250, sink=.08)
-    stand(s, "hall_duct_covers", 41.6, 13.4, 86); wall(s, "broken", 43, 24.6, "z"); stand(s, "prop_sinker_b", 50.4, 40); wall(s, "sunk", 37.8, 12, "z", 2); stand(s, "prop_bollard", 38, -9, 90); wall(s, "rib", 56, -16)
-    stand(s, "prop_slab", 51.6, 21.6, 14); stand(s, "prop_sluice_plate", 66.4, -14.6, 100); stand(s, "prop_boiler", 47.6, 46.4, 6, sink=.2); stand(s, "prop_ship_engine", 60.8, -46, 14, sink=.1); stand(s, "prop_pump", 57.6, 41.8, 100)
-    for q in (("hall_test_desk", 45.0, .6, -90), ("hall_oilskins", 49.2, 3.2, 0)): stand(s, *q, **I)
+    shelter(s, "vault", 48, -21, 6, 5); shelter(s, "torn", 53, 29, 5, 5); wall(s, "course", 63.4, -22); SH.place(s, "prop_junction_box", 41.8, -28, 88); SH.place(s, "site_ponds_tank", 53, -28.8, 20, sink=.0); SH.place(s, "site_ponds_tank", 55.8, -29.8, 130, sink=.08); SH.place(s, "prop_pipe_bend", 50.4, -30.6, 60); SH.place(s, "site_ponds_tank", 65.6, -28.4, 250, sink=.08)
+    SH.place(s, "hall_duct_covers", 41.6, 13.4, 86); wall(s, "broken", 43, 24.6, "z"); SH.place(s, "prop_sinker_b", 50.4, 40); wall(s, "sunk", 37.8, 12, "z", 2); SH.place(s, "prop_bollard", 38, -9, 90); wall(s, "rib", 56, -16)
+    SH.place(s, "prop_slab", 51.6, 21.6, 14); SH.place(s, "prop_sluice_plate", 66.4, -14.6, 100); SH.place(s, "relic_dish", 47.6, 46.0, 30, sink=.1); SH.place(s, "relic_pylon_down", 60.8, -46, 14, sink=.05); SH.place(s, "prop_pump", 57.6, 41.8, 100)
+    for q in (("hall_test_desk", 45.0, .6, -90), ("hall_oilskins", 49.2, 3.2, 0)): SH.place(s, *q, **I)
     K.gauges(s, 45.4, -7.4)
-    for q in (("hall_switch_cabinet_a", 49.52, -3.2, 90), ("hall_switch_cabinet_a", 49.52, -1.96, 90), ("town_stool", 46.6, -5.5, 20), ("prop_barrel_a", 55.2, 3.1, 40)): stand(s, *q, **I)
-    s.box("lockers", "thin", 50.46, 50.92, -5.9, -3.8, 0, 1.9); stand(s, "town_kettle", 45.7, -4.5, 60, 1.2, solid=False, **I)
+    for q in (("hall_switch_cabinet_a", 49.52, -3.2, 90), ("hall_switch_cabinet_a", 49.52, -1.96, 90), ("town_stool", 46.6, -5.5, 20), ("prop_barrel_a", 55.2, 3.1, 40)): SH.place(s, *q, **I)
+    s.box("lockers", "thin", 50.46, 50.92, -5.9, -3.8, 0, 1.9); SH.place(s, "town_kettle", 45.7, -4.5, 60, 1.2, solid=False, **I)
     s.box("tub", "hull", 59.3, 60.9, -15.6, -13.0, 0, 1.2)
-    for q in (("trace_meal", 48.6, -3.2, 90), ("trace_plate_tally", 57.2, 3.0, 270), ("trace_waders", 52.0, 3.0, 20), ("trace_plate_arrow", 43.0, 7.4, 200), ("trace_stakes", 59.4, 20.6, 10), ("prop_chain_pile", 52.4, 13.4, 0)): stand(s, *q, solid=False, drift=0)
+    for q in (("trace_meal", 48.6, -3.2, 90), ("trace_plate_tally", 57.2, 3.0, 270), ("trace_waders", 52.0, 3.0, 20), ("trace_plate_arrow", 43.0, 7.4, 200), ("trace_stakes", 59.4, 20.6, 10), ("prop_chain_pile", 52.4, 13.4, 0)): SH.place(s, *q, solid=False, drift=0)
     road(s, [(26, -49.6), (39.6, -40), (39.8, 20), (42.6, 49.6)], seed=9, across=1, w=4.0, keep=.8, clear=[(14, 36, -42, 42)])
 
     # --- Loot, machines, the hatch ---
@@ -235,8 +236,13 @@ def hut_head(m, lo, hi, q):
 def bogie(m, lo, hi, q):
     """The end of a scraper bridge: a cast steel frame on four wheels, a rail under it."""
     c = (lo + hi) / 2; m.push(c[0], 0, c[2]); w, L, H = (hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2, hi[1]
-    m.prism([(-L, .3), (L, .3), (L, 1.1), (L - .9, 2.0), (1.35, H), (-1.35, H), (-L + .9, 2.0), (-L, 1.1)], "x", -w + .12, w - .12, "hull", base=-3)
-    m.prism([(-L + .5, .55), (L - .5, .55), (L - .5, 1.05), (L - 1.2, 1.75), (-L + 1.2, 1.75), (-L + .5, 1.05)], "x", -w, w, "hull", base=-3)
+    O = [(.3, -L), (1.1, -L), (2.0, -L + .9), (H, -1.35), (H, 1.35), (2.0, L - .9), (1.1, L), (.3, L)]; g = lambda x, e: [(x, 1.4 + (a - 1.4) * e, b * e) for a, b in O]; m.prism([(-L + .1, .3), (L - .1, .3), (L - .1, 1.05), (L - .98, 1.95), (1.28, H - .06), (-1.28, H - .06), (-L + .98, 1.95), (-L + .1, 1.05)], "x", -w + .06, w - .06, "steel", base=-3)
+    with SH.on(m, 0, 0, 0, 0, 0) as k:
+        for sg in (-1, 1):                                    # plates on both faces, five to a side, a hatch and louvres
+            f = sg * (w - .06); n = (sg, 0, 0)
+            for P, mat in (([(-L + .16, .4), (-.75, .4), (-.75, 1.9), (-L + 1.06, 1.9), (-L + .16, 1.0)], "shell"), ([(.75, .4), (L - .16, .4), (L - .16, 1.0), (L - 1.06, 1.9), (.75, 1.9)], "shell"), ([(-.72, .4), (.72, .4), (.72, 1.9), (-.72, 1.9)], "slate"), ([(-L + 1.1, 1.95), (-.02, 1.95), (-.02, H - .12), (-1.26, H - .12)], "shell"), ([(.02, 1.95), (L - 1.1, 1.95), (1.26, H - .12), (.02, H - .12)], "shell")): k.plate([(f, b, a) for a, b in P], n, .06, .02, mat, .018)
+            k.vent((f + sg * .06, 1.1, L - 1.2), n, (0, 1, 0), 1.0, .5, 6, .03, "slate"); k.hatch((f + sg * .06, 1.15, 0), n, (0, 1, 0), .8, 1.0, "shell", .02)
+        for sg in (-1, 1): k.plate([(-w + .08, .4, sg * (L - .1)), (w - .08, .4, sg * (L - .1)), (w - .08, 1.05, sg * (L - .1)), (-w + .08, 1.05, sg * (L - .1))], (0, 0, sg), .05, .015, "slate", .014); k.plate([(-w + .08, 1.1, sg * (L - .14)), (w - .08, 1.1, sg * (L - .14)), (w - .08, 1.92, sg * (L - .96)), (-w + .08, 1.92, sg * (L - .96))], (0, .7, sg), .05, .015, "shell")
     for z in (-L + .55, L - .55):
         m.lathe((0, .42, z), "x", [(-w, 0), (-w, .4), (-w + .1, .42), (w - .1, .42), (w, .4), (w, 0)], 16)
     m.box((-w + .3, -.01, -L), (w - .3, .3, L), .04, "seal"); m.box((-.5, 2.1, -.5), (.5, 2.9, .5), .06, "steel") ; m.box((-w - .02, 2.2, -.7), (w + .02, 2.9, .7), .08, "steel", skip="")
@@ -255,8 +261,8 @@ def filter_bed(m, lo, hi, q):
     """A filter bed: cast walls in bays, sand to the brim, steel gutters across it with toothed lips, a header along one side."""
     t = .36; g = m.rng; m.box(lo, (hi[0], lo[1] + .24, hi[2]), .06); p, r = lo + (.07, .2, .07), hi - (.07, .16, .07); m.box(p, r, .02, base=lo[1], skip="bt"); L = hi[2] - lo[2]; W = hi[0] - lo[0]
     for a, b in (((lo[0], lo[2]), (hi[0], lo[2] + t)), ((lo[0], hi[2] - t), (hi[0], hi[2])), ((lo[0], lo[2] + t), (lo[0] + t, hi[2] - t)), ((hi[0] - t, lo[2] + t), (hi[0], hi[2] - t))): m.box((a[0], hi[1] - .24, a[1]), (b[0], hi[1], b[1]), .05, style="clean", skip="")
-    for z in np.linspace(lo[2] + .16, hi[2] - .16, max(2, round(L / 1.7)) + 1): [m.prism([(f, .2), (f + d * .08, .2), (f + d * .08, hi[1] - .26), (f, hi[1] - .2)], "z", z - .13, z + .13, base=0, style="wall") for f, d in ((lo[0] + .07, -1), (hi[0] - .07, 1))]
-    for x in np.linspace(lo[0] + .16, hi[0] - .16, max(2, round(W / 1.7)) + 1): [m.prism([(f, .2), (f + d * .08, .2), (f + d * .08, hi[1] - .26), (f, hi[1] - .2)], "x", x - .13, x + .13, base=0, style="wall") for f, d in ((lo[2] + .07, -1), (hi[2] - .07, 1))]
+    for z in np.linspace(lo[2] + .16, hi[2] - .16, max(2, round(L / 2.6)) + 1): [m.prism([(f, .2), (f + d * .08, .2), (f + d * .08, hi[1] - .26), (f, hi[1] - .2)], "z", z - .13, z + .13, base=0, style="wall") for f, d in ((lo[0] + .07, -1), (hi[0] - .07, 1))]
+    for x in np.linspace(lo[0] + .16, hi[0] - .16, max(2, round(W / 2.6)) + 1): [m.prism([(f, .2), (f + d * .08, .2), (f + d * .08, hi[1] - .26), (f, hi[1] - .2)], "x", x - .13, x + .13, base=0, style="wall") for f, d in ((lo[2] + .07, -1), (hi[2] - .07, 1))]
     y = hi[1] - .17; x0, x1, z0, z1 = lo[0] + t, hi[0] - t, lo[2] + t, hi[2] - t; m.face([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], (0, 1, 0), "sand"); n = max(2, round(L / 1.6)); lost = g.integers(n)
     for i in range(n):
         z = z0 + (z1 - z0) * (i + .5) / n
@@ -267,21 +273,29 @@ def filter_bed(m, lo, hi, q):
         m.face([(a, yy + .05, z - .17), (b, yy + .05, z - .17), (b, yy + .05, z + .17), (a, yy + .05, z + .17)], (0, 1, 0), "seal"); m.pop()
     m.box((x0, y - .05, z0), (x0 + .3, y + .16, z1), .02, "steel"); m.face([(x0 + .04, y + .165, z0 + .05), (x0 + .26, y + .165, z0 + .05), (x0 + .26, y + .165, z1 - .05), (x0 + .04, y + .165, z1 - .05)], (0, 1, 0), "seal")
     for _ in range(3): m.heap(g.uniform(x0 + 1, x1 - .7), g.uniform(z0 + .7, z1 - .7), g.uniform(.5, .9), g.uniform(.4, .8), .1, y, "sand", g.uniform(0, 90), 12, 3)
-    for _ in range(int(L * 1.1)): sd = g.choice([-1, 1]); K.hang(m, (hi[0] if sd > 0 else lo[0]) + sd * .012, hi[1] - .03, g.uniform(lo[2] + .2, hi[2] - .2), (sd, 0), g.uniform(.1, .35), g.uniform(.15, .6))
+    for _ in range(int(L * .7)): sd = g.choice([-1, 1]); K.hang(m, (hi[0] if sd > 0 else lo[0]) + sd * .012, hi[1] - .03, g.uniform(lo[2] + .2, hi[2] - .2), (sd, 0), g.uniform(.1, .35), g.uniform(.15, .6))
     D.fringe(m, lo, hi)
+
+def modules(s, m):
+    """Service panels on the hut, in its rooms and along the filter hall; what grows on the open ground round the ponds."""
+    for i, (x, z, yaw, w, y0, y1, lit) in enumerate(((43.7, -4.6, W, 4.6, .35, 2.0, 1), (43.7, 2.1, W, 2.6, .35, 2.7, 1), (47.6, 4.3, S, 6.2, .35, 2.1, 1), (52.0, -8.3, N, 6.4, .35, 1.9, 0), (56.3, -2.0, E, 9.6, .35, 1.9, 1), (44.3, -5.2, E, 4.4, .35, 2.6, 0), (55.7, .9, W, 3.6, .35, 2.7, 1), (47.0, 3.7, N, 5.0, .35, 2.7, 0),
+            (-47.3, -26.6, W, 6.4, .35, 2.7, 1), (-47.3, 20.4, W, 5.0, .35, 2.7, 1), (-46.7, 11.6, E, 5.4, .35, 2.7, 1), (-61.6, 31.7, N, 3.6, .35, 2.7, 0))): SH.clad_wall(m, x, z, yaw, w, y0, y1, i + 40, lit=lit)
+    SH.pipe_rack(m, (-66.6, 31.7), (-48.4, 31.7), -1, 5.6, 3); SH.pipe_rack(m, (-66.6, -31.7), (-48.4, -31.7), 1, 5.6, 3)
+    SH.marsh(s, m, sand=((63, 0, 6, 12), (60, 46, 10, 4), (-62, -46, 8, 4), (-64, 46, 7, 4), (66, -44, 5, 6)), spots=((63, -8, 4, 7, 34, .55), (63.5, 10, 4, 8, 42, .6), (61, 22, 4, 5, 24, .5), (65, 33, 3, 6, 22, .5), (59, -17, 5, 3, 18, .45), (53, 24, 5, 3, 18, .45), (49, 42, 6, 5, 28, .5), (62, 47, 5, 3, 16, .5), (52, -43, 7, 4, 26, .5), (66, -42, 4, 6, 20, .5), (46, -12, 4, 3, 12, .4), (-60, -42, 7, 5, 30, .55), (-60, 42, 8, 5, 34, .55), (-52, 46, 4, 3, 12, .45)))
+
 
 def extras(s, m):
     from pumphouse import console                             # its look is there
-    H = 8; K.mud(m, lambda x, z: "deep" if x > -44 else "silt"); drifts(s, m); [K.roof_silo(s, m, x, z, H + .5, 1.75, h) for x, z, h in SILOS]
+    H = 8; K.mud(m, lambda x, z: "deep" if x > -44 else "silt"); s.drifts = [q for i, q in enumerate(getattr(s, "drifts", [])) if i % 5 < 2]; drifts(s, m); [K.roof_silo(s, m, x, z, H + .5, 1.75, h) for x, z, h in SILOS]
     # chains still hold the blade under the bridge; one hangs off the second bridge into the basin, with a hook on it
-    links(m, [(-4.2, 3.4, -2.2), (-4.3, 1.2, -2.3), (-4.8, -1.75, -2.6), (-6.4, -1.86, -3.6), (-7.6, -1.86, -3.2)], .32, .034); links(m, [(22.6, 3.4, 28.2), (22.6, .4, 28.15), (22.7, -1.35, 28.1)], .32, .034); links(m, [(12.4, .05, -11.6), (13.8, .06, -11.0), (14.3, -.5, -10.9), (14.5, -1.12, -10.6)], .32, .034)
+    links(m, [(-4.2, 3.4, -2.2), (-4.3, 1.2, -2.3), (-4.8, -1.75, -2.6), (-6.4, -1.86, -3.6), (-7.6, -1.86, -3.2)], .44, .04); links(m, [(22.6, 3.4, 28.2), (22.6, .4, 28.15), (22.7, -1.35, 28.1)], .44, .04); links(m, [(12.4, .05, -11.6), (13.8, .06, -11.0), (14.3, -.5, -10.9), (14.5, -1.12, -10.6)], .44, .04)
     for w in s.walls:
         if w["name"] == "hall_wall":
             out = (-1 if w["at"] in (-68, -32) else 1); K.crest(m, w, .2, .7, {-47: ((-9.4, -7.2), (12.4, 15.0), (21.2, 22.4)), -68: ((-3, .6), (7.6, 12)), -32: (), 32: ((-53, -50.6),)}[w["at"]])
             if w["at"] == -47: D.pilasters(m, w, 4.0, .14, 1.0, (out,), 2.0)
         if w["name"] == "hut_wall" and w["at"] != 50.2: D.pilasters(m, w, 4.0, .12, .8, (-1 if w["at"] in (44, -8) else 1,), 1.4)
     for z in (-28, -23, -17.4, -11.8, 20.4, 27): D.portal(m, "x", z, .8, -67.7, -47.3, H, .8, 1.5)
-    works(s, m); collapse(m); hall_works(m); basins(m); walks(m)
+    works(s, m); SH.machines(s, m); modules(s, m); collapse(m); hall_works(m); basins(m); walks(m)
     for z, out in ((-5.2, 1), (15.2, -1)): D.broken_edge(m, -68.1, -46.9, H, H + .5, z, out, 1.6)
     # a kerb along the edge of every basin, a groove and the water's outlet
     for k, d in DEEP.items():
@@ -296,9 +310,9 @@ def extras(s, m):
                 if k == "b2" and a == -5.4 and e == -2.2: continue
                 m.face([(a, .008 - d, e), (b, .008 - d, e), (b, .008 - d, f), (a, .008 - d, f)], (0, 1, 0), "deep")
         cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; r = np.random.default_rng(ord(k[0]) * 7 + int(k[1]))
-        for _ in range(3): sd = r.integers(0, 4); p = r.uniform(-.7, .7); m.heap(*((cx + p * 9, z0 + .6) if sd == 0 else (cx + p * 9, z1 - .6) if sd == 1 else (x0 + .6, cz + p * 10) if sd == 2 else (x1 - .6, cz + p * 10)), *((3.4, 1.4) if sd < 2 else (1.4, 3.4)), .28, -d, "silt")
-        for _ in range(3): m.heap(cx + r.uniform(-7, 7), cz + r.uniform(-8, 8), r.uniform(2.2, 4.4), r.uniform(1.4, 2.8), r.uniform(.05, .10), -d, "silt", r.uniform(0, 180), 20, 4)
-        for _ in range(3): m.rubble(cx + r.uniform(-9, 9), cz + r.uniform(-10, 10), 1.0, 5, -d)
+        for _ in range(2): sd = r.integers(0, 4); p = r.uniform(-.7, .7); m.heap(*((cx + p * 9, z0 + .6) if sd == 0 else (cx + p * 9, z1 - .6) if sd == 1 else (x0 + .6, cz + p * 10) if sd == 2 else (x1 - .6, cz + p * 10)), *((3.4, 1.4) if sd < 2 else (1.4, 3.4)), .28, -d, "silt")
+        for _ in range(2): m.heap(cx + r.uniform(-7, 7), cz + r.uniform(-8, 8), r.uniform(2.2, 4.4), r.uniform(1.4, 2.8), r.uniform(.05, .10), -d, "silt", r.uniform(0, 180), 14, 3)
+        for _ in range(2): m.rubble(cx + r.uniform(-9, 9), cz + r.uniform(-10, 10), 1.0, 5, -d)
         for x in (x0 + 5.5, x1 - 5.5):                         # overflow slots
             for z, sg in ((z0, 1), (z1, -1)): m.box((x - .6, -.62, min(z, z + sg * .03)), (x + .6, -.36, max(z, z + sg * .03)), .004, "seal", skip="")
     # pipes from the basins to the silos and along the hall
@@ -310,10 +324,10 @@ def extras(s, m):
     m.face([(-59.5, -2.785, -23.8), (-55.5, -2.785, -23.8), (-55.5, -2.785, -9.1), (-59.5, -2.785, -9.1)], (0, 1, 0), "floor")
     m.tube([(-55.7, -1.1, -23.7), (-55.7, -1.1, -11.4)], .22, 12, "steel")
     for z in (-20, -16.4, -12.8): m.box((-59.6, -.62, z - .25), (-55.4, -.29, z + .25), .06, style="clean", skip="twe"); flange(m, (-55.7, -1.1, z + 1.6), "z", .22, .1, 1.3, False)
-    for x, z, rx, rz, h, a in ((-62.6, 7, 2.6, 2.2, .16, 0), (-52, 5, 3, 1.6, .12, 20), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (63, -10, 6, 8, .22, 0), (62, 12, 7, 8, .22, 0), (58, 32, 8, 5, .25, 0), (54, 46, 10, 3, .25, 0), (57, -46, 12, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0), (-60, -40, 9, 5, .3, 0), (-60, 41, 9, 6, .3, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, *((16, 2) if abs(x) > 44 and abs(x + 57) > 10 else ()))
+    for x, z, rx, rz, h, a in ((-62.6, 7, 2.6, 2.2, .16, 0), (-52, 5, 3, 1.6, .12, 20), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (58, 32, 8, 5, .25, 0), (50, -46, 9, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, *((16, 2) if abs(x) > 44 and abs(x + 57) > 10 else ()))
     for x, z, rx, rz, a in ((63, 0, 6, 12, 0), (60, 46, 10, 4, 0), (-62, -46, 8, 4, 0), (-64, 46, 7, 4, 0), (66, -44, 5, 6, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 18, 2)
     m.rubble(-58, 6.4, 4.4, 40); m.rubble(-57, 11, 3, 10); m.rubble(-30, 32, 5, 24, -2.0)
-    K.strew(s, m, 42, 69, -49, 49, 60); K.strew(s, m, -47, 41, -49, 49, 50); K.strew(s, m, -69, -47, -49, 49, 26); K.shore(s, m); tramway(m); hut(m)
+    K.strew(s, m, 42, 69, -49, 49, 34); K.strew(s, m, -47, 41, -49, 49, 18); K.strew(s, m, -69, -47, -49, 49, 8); K.shore(s, m, step=20); tramway(m); hut(m); m.later.append(lambda: (SH.prune(m), K.NEW.__setitem__(0, False)))
 
 
 @D.look("portal_stub")
@@ -377,7 +391,9 @@ def hall_works(m):
 
 
 @D.look("lockers")
-def lockers_look(m, lo, hi, q): F.locker(m, lo[0], lo[1], (lo[2] + hi[2]) / 2, E, 5, .42, hi[1], .42, (3,))
+def lockers_look(m, lo, hi, q):
+    L = (hi[2] - lo[2]) / 2; D = hi[0] - lo[0]
+    with SH.on(m, lo[0], lo[1], (lo[2] + hi[2]) / 2, E, 2) as k: SH.cabinet(k, (-L, 0, -D), (L, hi[1], 0), 3, True)
 
 
 @D.look("tub")
@@ -404,23 +420,23 @@ def tramway(m):
     P = np.array(bend([(60.1, 0, -27), (60.1, 0, -8), (62.4, 0, 6), (62.0, 0, 21), (57.0, 0, 36.5)], 6.0, 8), float); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; at = lambda u: np.array([np.interp(u, d, P[:, k]) for k in range(3)]); g = np.random.default_rng(12); L = d[-1]
     t = lambda u: (lambda v: v / np.linalg.norm(v))(at(min(u + .2, L)) - at(max(u - .2, 0))); deep = lambda u: .085 * max(0, math.sin(u * .33 + 1.1)) + .045 * max(0, math.sin(u * .83))      # how far it lies under the mud
     for sg in (-1, 1):
-        us = np.arange(0, L, 1.5)
+        us = np.arange(0, L, 2.4)
         for a, b in zip(us, us[1:]):
             if deep((a + b) / 2) > .098: continue
             off = .16 if sg > 0 and 33 < a < 39 else 0; p, q = ((lambda c, v: c + np.array([-v[2], 0, v[0]]) * sg * (.38 + off * math.sin((u - 33) / 7.5 * math.pi) * (33 < u < 40.5)) + (0, .115 - deep(u), 0))(at(u), t(u)) for u in (a, b))
             K.bar(m, [p, q], .055, .03, side=(1, 0, 0)); K.bar(m, [p - (0, .05, 0), q - (0, .05, 0)], .022, .08, side=(1, 0, 0))
     for u in np.arange(.4, L, .82):
         if deep(u) > .075 or g.uniform() < .14: continue
-        c, v = at(u), t(u); m.push(c[0], .045 - deep(u), c[2], math.degrees(math.atan2(-v[2], v[0])) + 90 + g.uniform(-5, 5)); m.box((-.72 * g.uniform(.8, 1), -.08, -.11), (.72, .035, .11), .015, "timber", skip="b"); m.pop()
-    for u in np.arange(2, L, 3.1): c = at(u + g.uniform(-1, 1)); m.heap(c[0] + g.uniform(-1.1, 1.1), c[2], g.uniform(.7, 1.6), g.uniform(.5, 1.1), .10, 0, "silt", g.uniform(0, 180), 14, 3)
-    for u in np.arange(5, L, 6.5): c = at(u); m.litter(c[0] + g.choice([-1.3, 1.3]), c[2], 1.6, 16, 0, "tide", 1.3, .35, g.uniform(60, 120))
+        c, v = at(u), t(u); m.push(c[0], .045 - deep(u), c[2], math.degrees(math.atan2(-v[2], v[0])) + 90 + g.uniform(-5, 5)); m.box((-.72 * g.uniform(.8, 1), -.08, -.11), (.72, .035, .11), .015, "steel", skip="b"); m.pop()
+    for u in np.arange(2, L, 4.6): c = at(u + g.uniform(-1, 1)); m.heap(c[0] + g.uniform(-1.1, 1.1), c[2], g.uniform(.7, 1.6), g.uniform(.5, 1.1), .10, 0, "silt", g.uniform(0, 180), 14, 3)
+    for u in np.arange(5, L, 9.0): c = at(u); m.litter(c[0] + g.choice([-1.3, 1.3]), c[2], 1.6, 16, 0, "tide", 1.3, .35, g.uniform(60, 120))
 
 
 def hut(m):
     """The control hut inside: trays and boxes on the walls, shelves, hooks, the clock."""
     with H_.On(m, 49.95, "W") as o: H_.tray(m, *sorted((o.u(-7.4), o.u(3.5))), 3.05, 5, .45); H_.bundle(m, o.u(-4.4), .2, 2.9, 4); [H_.bundle(m, o.u(z), 2.1, 2.95, 3, .03, .09) for z in (-3.2, -1.96)]
-    F.shelf(m, 44.3, 1.3, -4.4, E, 2.2, .14, 2, .36, 3); F.dial(m, 44.3, 2.5, 1.6, E, .3, .7); F.hooks(m, 48.0, 1.75, 3.7, N, 1.0, 6, 4); H_.pipe(m, [(44.5, 3.45, -7.4), (44.5, 3.45, 3.4)], .11, 2.4)
-    F.shelf(m, 55.7, 1.1, .6, W, 2.0, .14, 3, .36, 9); F.hooks(m, 50.45, 1.75, -1.4, E, 1.5, 8, 7); F.shelf(m, 53.2, 1.45, -7.7, S, 1.4, .14, 1, .36, 11)
+    H_.pipe(m, [(44.5, 3.45, -7.4), (44.5, 3.45, 3.4)], .11, 2.4)
+    F.hooks(m, 50.45, 1.75, -1.4, E, 1.5, 8, 7)
     with H_.On(m, 55.7, "W") as o: H_.pipe(m, [(o.u(-7.4), 3.2, -.2), (o.u(3.4), 3.2, -.2)], .13, 2.2); H_.pipe(m, [(o.u(-5.2), .1, -.075), (o.u(-5.2), 3.1, -.075)], .06, 1.4); K.wheel(m, (o.u(-5.2), 1.2, -.12), "z", .11, .012); [H_.pipe(m, [(o.u(2.2 + .2 * i), .2, -.07), (o.u(2.2 + .2 * i), 3.1, -.07)], .035, 1.3) for i in range(3)]
 
 
@@ -439,7 +455,7 @@ def basins(m):
 def walks(m):
     """Along the walks: the dosing line on its saddles, a lamp post or two, blades leant on a wall that once were weirs."""
     for x, z0, z1 in ((-19.3, 19.6, 41.2), (-14.6, -11.2, 3.8), (13.5, -11.4, 1.0)):
-        F.pipe(m, [(x, .17, z0), (x, .17, z1)], .075, 3.1); F.pipe(m, [(x + .22, .13, z0), (x + .22, .13, z1)], .04, 2.3); [m.box((x - .13, 0, z - .07), (x + .34, .13, z + .07), .02, "cast", skip="b") for z in np.arange(z0 + 1.2, z1, 2.7)]
+        F.pipe(m, [(x, .17, z0), (x, .17, z1)], .075, 3.1); F.pipe(m, [(x + .22, .13, z0), (x + .22, .13, z1)], .04, 2.3); [m.box((x - .13, 0, z - .07), (x + .34, .13, z + .07), .02, "cast", skip="b") for z in np.arange(z0 + 1.2, z1, 3.9)]
         for z in np.arange(z0 + 3.4, z1 - 1, 7.0): flange(m, (x, .17, z), "z", .075, .07, 1.7, False); m.tube([(x, .2, z + .25), (x, .36, z + .25)], .02, 5, "steel"); m.tube([(x + .09 * math.cos(a), .36, z + .25 + .09 * math.sin(a)) for a in np.arange(0, 6.2, 1.05)], .012, 3, "steel", True, closed=True)
     # the court by the hut: piers, three blind outlets and what ran out of them, a tide line; stop-planks leaning
     for z in (9.2, 11.4, 13.0, 14.6, 16.8): K.rib(m, "z", z, 44.0, -1, 0, 2.05, .34, .10, 0, .36)
@@ -447,9 +463,9 @@ def walks(m):
     K.band(m, (44.0, 8.6), (44.0, 17.4), (-1, 0), 1.7, .22, "weed", .2, .6, beard=.9); K.band(m, (47.4, 18.0), (56, 18.0), (0, 1), 1.75, .22, "weed", .2, .6, beard=.8); K.band(m, (47.4, 17.4), (56, 17.4), (0, -1), 1.75, .22, "weed", .2, .9)
     for x in (48.0, 50.2, 53.2, 55.6): K.rib(m, "x", x, 18.0, 1, 0, 2.05, .34, .10, 0, .36)
     # where the walks cross and before the hut: the drain with its grids, one lifted out and left; the hose they washed the walks with; spare weir boards
-    for a, b in (((9.1, 21.6), (9.1, 12.6)), ((7.6, 14.9), (-12.6, 14.9)), ((41.3, 21.4), (41.3, 7.4))): K.grating(m, a, b, .5, .012)
+    for a, b in (((9.1, 21.6), (9.1, 12.6)), ((41.3, 21.4), (41.3, 7.4))): K.grating(m, a, b, .5, .012)
     m.push(10.2, .03, 17.3, 24, ); m.box((-.55, 0, -.25), (.55, .04, .25), .006, "steel"); [m.box((-.5, .035, z - .012), (.5, .05, z + .012), 0, "steel", near=True) for z in np.arange(-.2, .21, .08)]; m.pop()
-    for x, z, k in ((10.9, 15.7, 1), (42.6, 18.6, -1)):
+    for x, z, k in ((10.9, 15.7, 1),):
         u = np.arange(0, 13.2, .44); R_ = .36 + .022 * u + .05 * np.sin(u * 1.37 + 1); P = np.c_[x + R_ * np.cos(u), .035 + .02 * (np.sin(u * .5) > .3) + .012 * np.sin(u * 1.1), z + k * R_ * np.sin(u)]; e = P[-1]
         v = np.linspace(0, 1, 17)[1:]; Q = np.c_[e[0] - 1.4 * v - .5 * np.sin(v * 5.2), np.full(16, .035), e[2] + k * 3.8 * v]; Q[:, 0] += .5 * np.sin(5.2) * v; m.tube([*P, *Q], .03, 6, "rubber", True); e = Q[-1] + (1.4, 0, -k * 3.8)
         m.lathe((e[0] - 1.4, .05, e[2] + k * 3.8), "z", [(-.09, .0), (-.09, .05), (.09, .05), (.09, 0)], 8, "steel", True)
@@ -460,7 +476,7 @@ def walks(m):
     F.bundle(m, [[(-59.5, -.62 - .085 * k, -23.7), (-59.5, -.62 - .085 * k, -9.3)] for k in range(3)], .032, [((-59.52, -.72, z), (.07, .17, .02)) for z in np.arange(-23, -9.4, 1.7)])
     for z in (-21.6, -18.2, -14.6): m.tube([(-55.7, -1.1, z), (-55.7, -.35, z)], .07, 8, "steel"); K.wheel(m, (-55.95, -.78, z), "x", .13); m.tube([(-55.7, -.78, z), (-55.95, -.78, z)], .02, 5, "steel", True)
     for z0, z1, x, a in ((-23.4, -20.6, -57.3, 1.5), (-20.4, -17.4, -57.5, -2), (-16.9, -14.0, -57.25, 2.5), (-13.6, -11.0, -57.45, -1)):
-        m.push(x, -2.8, (z0 + z1) / 2, 90 + a); L = (z1 - z0) / 2; [m.box((-L, .06, u - .11), (L + m.rng.uniform(-.1, .1), .10, u + .11), 0, "timber", skip="b") for u in (-.24, 0, .24)]; [m.box((u - .05, 0, -.36), (u + .05, .06, .36), 0, "timber", skip="b") for u in (-L * .7, L * .7)]; m.pop()
+        SH.deck(m, x, -2.8, (z0 + z1) / 2, 90 + a, z1 - z0)
 
 
 def works(s, m):
@@ -476,7 +492,7 @@ def works(s, m):
         for k in (-1.7, 0, 1.7): K.headstock(m, x + k, 3.48, z + (1.6 if z > 0 else -1.75), 1.0 + .5 * m.rng.uniform(), .55, 0 if z < 0 else 180, .3, .9)
         m.box((x - 2.5, 2.62, z - 2.62), (x + 2.5, 2.98, z - 2.38), .03, "steel", skip="t"); m.box((x - 2.5, 2.62, z + 2.38), (x + 2.5, 2.98, z + 2.62), .03, "steel", skip="t")
         for a, b in ((-1, 1), (1, -1)): m.tube([(x + a * 2.5 - .15 * a, .02, z + b * 1.98), (x + a * 2.5 - .15 * a, 3.0, z + b * 1.98)], .06, 7, "steel")
-    for a, b in (((-16.6, -11.4), (-16.6, 11.2)), ((-16.6, 19), (-16.6, 41)), ((-16.6, -41), (-16.6, -19)), ((10.6, -11.4), (10.6, 11.4)), ((10.6, 24), (10.6, 41)), ((-38, -13.2), (-21, -13.2)), ((-9, 13.4), (6, 13.4))): K.grating(m, a, b, .7)
+    for a, b in (((-16.6, -11.4), (-16.6, 11.2)), ((-16.6, 19), (-16.6, 41)), ((10.6, -11.4), (10.6, 11.4)), ((10.6, 24), (10.6, 41)), ((-38, -13.2), (-21, -13.2))): K.grating(m, a, b, .7)
     # the hall, outside: pipes on brackets, louvres, ladders, rain pipes
     w = {q["at"]: q for q in s.walls if q["name"] == "hall_wall"}
     K.panels(m, w[-47], (-28, -8.9, 12, 20, 29.8), 1, 4.4, 7.0, 2.6, ("louvre", "blind", "louvre", "blind", "louvre")); K.panels(m, w[-68], (-24, -16, -8, 0, 18, 25.6), -1, 3.4, 6.9, 4.4, ("louvre", "blind", "blind", "blind", "louvre", "blind")); K.panels(m, w[-32], (-61, -52), -1, 3.4, 6.9, 3.6, "louvre"); K.panels(m, w[32], (-61.6, -57.5), 1, 3.6, 6.9, 2.4, "louvre")
