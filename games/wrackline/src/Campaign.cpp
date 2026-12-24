@@ -203,6 +203,8 @@ RaidReport Campaign::finish(const RaidGame& game) {
                 for (const KitItem& k : report.first->gives)
                     if (const ItemDef* d = data.items.find(k.id); d && (d->kind == ItemKind::Pack) == packs) home.packUp(k.id, k.count);
     }
+    // Home without its goal: you try again with what you had, rounds and all, unless you pack something else.
+    if (report.first && !report.first->met && !report.first->safe && r.how == RaidEnd::Left) home.sameAgain(), home.notice.clear();
     report.skills = skills.earn(game.work().deeds(), r.how == RaidEnd::Left);
     const int before = story.pages();
     story.collect();

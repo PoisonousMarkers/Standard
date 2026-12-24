@@ -250,6 +250,10 @@ void FirstTest::script() {
     then("the boat comes, and takes you home", {}, [this, mark] { return !playing() || (swim(mark(), 0.3f), false); });
     home(true, 5);
 
+    then("Tab opens the menus", key(SDL_SCANCODE_TAB), [this] {
+        auto* h = dynamic_cast<HomeScene*>(m_app->scene());
+        return h && h->screen().visible();
+    });
     then("and now G", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
     then("opens the page of a usual raid", key(SDL_SCANCODE_RETURN), [focused] { return focused("out_go"); }, [this] {
         check(m_app->scene()->ui().root().find("out_difficulty_1") != nullptr, "with a difficulty to choose");

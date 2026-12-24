@@ -146,7 +146,7 @@ struct RaidHud::Impl::Canvas : UiNode {
         if (!h->s.goal.empty()) left += goal(left) + 12.0f;
         if (h->s.lostPack) lostPack(left), left += 92.0f;
         for (const RaidHudState::News& n : h->s.news) news(n, left), left += 92.0f;
-        if (h->s.mark && !h->s.packOpen) mark();
+        if (h->s.mark && !h->s.packOpen) mark(left);
         clock();
         if (!h->s.packOpen) exits();
         middle();
@@ -272,13 +272,13 @@ struct RaidHud::Impl::Canvas : UiNode {
     }
 
     // The same sign over the place itself, or at the edge of the screen on the side where it is.
-    void mark() {
+    void mark(float panes) { // where the panes on the left end
         const RaidHudState& s = h->s;
         const float side = 60.0f, top = 250.0f, foot = 250.0f; // clear of the panes above and of what you carry below
         vec2 at = s.markAt * size;
         const bool out = !s.markAhead || at.x < side || at.x > size.x - side;
         if (out) at = {(s.markAhead ? at.x : s.markAt.x * size.x) < 0.5f * size.x ? side : size.x - side, 0.5f * size.y};
-        at.y = math::clamp(at.y, top, size.y - foot);
+        at.y = math::clamp(at.y, at.x < kMargin + kGoalWide + 50.0f ? std::max(top, panes + 14.0f) : top, size.y - foot);
         const vec2 off = at - 0.5f * size;
         if (std::abs(off.x) < 40.0f && off.y > -64.0f && off.y < 40.0f) at.y = 0.5f * size.y - 64.0f; // over what you aim at, never on it
         diamond(at, 10.5f);
@@ -808,7 +808,7 @@ void RaidPages::end(const RaidEndInfo& info) {
     } else {
         // A page of the register is worth nothing to a trader, and is still a find.
         const bool none = counts.empty();
-        label(*left, info.out ? (none ? "You found nothing this time" : "You found nothing a trader would pay for") : none ? "You lost nothing" : "You lost nothing a trader would pay for", 26.0f, kWhite, true).setWidth(fill());
+        label(*left, info.out ? (none ? "You found nothing this time" : "You found nothing to sell") : none ? "You lost nothing" : "You lost nothing of worth", 26.0f, kWhite, true).setWidth(fill());
     }
     const auto best = std::max_element(counts.begin(), counts.end(), [](const EndThing& a, const EndThing& b) { return a.worth * b.count < b.worth * a.count; }); // one of them
     // In a first raid what you went for may have no price; bolts are no best find beside it.
@@ -916,7 +916,7 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
         if (from == RaidOutFocus::Difficulty && d == info.chosen) focus = &b;
     }
     heading(*left, "kit", info.lent ? "The town lends you" : info.freeKit ? "You take the free kit" : "You take").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
-    label(*left, joined(info.take) + (info.lent ? ". What is yours stays safe at home." : info.freeKit ? ". Always there, never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
+    label(*left, joined(info.take) + (info.lent ? ". What is yours stays safe at home." : info.freeKit ? ". Never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
     pictures(*left, info.take, 11);
     if (!info.load.empty()) label(*left, info.load, 20.0f, kSoft).setWidth(fill());
     if (!info.boats.empty()) {

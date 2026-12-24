@@ -281,7 +281,7 @@ TEST_CASE("resumed with the lost pack still lying there, it can be fetched") {
     sameToTheEnd(t, 0.2f); // the first step is off the ground, so the walk begins a moment later
     CHECK_FALSE(a.sim.raid()->lostPack());
     CHECK(a.sim.pack().count("scupper") == 1);
-    CHECK(a.sim.pack().count("bandage") == 1 + 3); // and the free one
+    CHECK(a.sim.pack().count("bandage") == 2 + 3); // and the two of the free kit
 }
 
 TEST_CASE("resumed in the last water, the sea comes at the same moment") {

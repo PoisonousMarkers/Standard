@@ -332,8 +332,8 @@ LineHold lineHold(const vec3& feet, const PlayerPose::Line& on, bool trolley, fl
 }
 } // namespace
 
-static float LY(int i) { static const auto v = [] { std::array<float, 8> a{0.025f, 0, 0.46f, -0.22f}; if (const char* e = std::getenv("LY")) std::sscanf(e, "%f,%f,%f,%f,%f,%f", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5]); return a; }(); return v[static_cast<size_t>(i)]; }
 namespace { constexpr float kToolMoves = 0.76f; } // of toolAway: above it only the hand is on its way
+namespace { constexpr float kToolOut = 0.025f, kToolBesideX = 0.46f, kToolBesideZ = -0.22f; } // up it is held this far out; where it goes past the arm
 struct PlayerModel::Impl {
     struct Piece {
         Entity entity = kNullEntity;
@@ -1267,7 +1267,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         if (reached > 0.0f && !isPistol(p.weapon)) more = math::clamp(more + 25.0f * shouldered * (reached - 0.605f) * dt, 0.0f, 0.45f);
         const float low = loose * (1.0f - b.sprint) * (1.0f - std::max({b.slide, b.swim, b.climb, b.down, tuck, b.roll})); // carried low it is always the same
         if (b.toolReached > 0.0f) b.toolSideOn = math::clamp(b.toolSideOn + 25.0f * shouldered * (b.toolReached - 0.605f) * dt, 0.0f, 0.65f);
-        const float turns = math::lerp(b.toolSideOn, more, smooth(b.toolAway)) * shouldered + (isPistol(p.weapon) ? 0.0f : 0.15f) * low;
+        const float stands = b.toolAway < 1.0f ? math::lerp(b.toolSideOn, more, smooth(b.toolAway)) : more; // without it exactly the gun's own
+        const float turns = stands * shouldered + (isPistol(p.weapon) ? 0.0f : 0.15f) * low;
         if (b.fresh) b.sideTurn.put(turns);
         sideOn = b.sideTurn.to(turns, 14.0f, 1.0f, dt);
     }
@@ -1887,14 +1888,14 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         Frame ahead = fluid ? holdOf(kScupper) : inHands;
         ahead.at = ahead.point(origin);
         const float shakes = b.haul * (0.0035f * std::sin(b.clock * 71.0f) + 0.0025f * std::sin(b.clock * 43.0f + 1.0f));
-        ahead.at += ahead.turn * vec3(shakes + LY(0) * p.side, 0.6f * shakes + LY(1), -0.012f * b.haul); // the winch draws it off the shoulder
+        ahead.at += ahead.turn * vec3(shakes + kToolOut * p.side, 0.6f * shakes, -0.012f * b.haul); // the winch draws it off the shoulder
         ahead.turn = ahead.turn * rx(-0.03f * b.haul + 1.5f * shakes);
         const Frame by{passing.at + chest.turn * vec3(0.0f, 0.0f, 0.34f), passing.turn};
         const float t = toolGoes;
         if (solid) { // out past the arm; to the left hand round behind the pack
             const float right = 0.5f + 0.5f * p.side;
             const quat down = chest.turn * ry(0.17f * p.side) * rx(-1.21f) * rz(0.35f * p.side);
-            const Frame beside{chest.point({LY(2) * p.side, -0.38f, LY(3)}), down};
+            const Frame beside{chest.point({kToolBesideX * p.side, -0.38f, kToolBesideZ}), down};
             const Frame behind{chest.point(math::lerp(vec3(-0.20f, -0.34f, 0.50f), vec3(0.42f, -0.38f, 0.16f), right)), glm::slerp(down, glm::dot(down, onPack.turn) < 0.0f ? -onPack.turn : onPack.turn, 0.6f)};
             const Frame a = Frame::mix(ahead, beside, t), m = Frame::mix(beside, behind, t), c = Frame::mix(behind, onPack, t);
             tool = Frame::mix(Frame::mix(a, m, t), Frame::mix(m, c, t), t);
@@ -2246,6 +2247,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 }
                 gunsNow.push_back({&s, magazineOff ? withoutMagazine(g) : std::vector<uint8_t>{}, 0.003f});
             }
+        std::vector<Obstacle> inHand(gunsNow.empty() ? gunsNow.end() : gunsNow.end() - 1, gunsNow.end()); // none without a gun
+        if (!inHand.empty() && inHand[0].solid != &b.gunSolid[hand0]) inHand.clear();
         // The line gun gives way to all of them.
         if (b.toolSolid.shape() && p.hasTool) {
             Solid& s = b.toolSolid;
@@ -2318,13 +2321,11 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             const mat4 at = yielded(matrix(tool), about, {back * gives.move, back * gives.turn});
             tool = {vec3(at[3]), glm::normalize(glm::quat_cast(mat3(at)))};
             s.moveAll(matrix(tool));
-            gunsNow.push_back({&s, {}, 0.003f});
+            // On the pack the arms leave it alone: they go as they would without it.
+            if (b.toolEased.at < 0.99f) gunsNow.push_back({&s, {}, 0.003f - 0.06f * smooth(math::saturate(2.5f * b.toolEased.at - 1.5f))});
         }
         // What the gun still touches in the line of a shot makes room for it: the head leans away, the shoulders go back or up.
-        const bool toolInHand = b.toolSolid.shape() && p.hasTool && b.toolEased.at < 0.5f;
-        std::vector<Obstacle> inHand; // none without a gun
-        for (const Obstacle& o : gunsNow)
-            if (o.solid == (toolInHand ? &b.toolSolid : &b.gunSolid[hand0])) inHand.push_back(o);
+        if (b.toolSolid.shape() && p.hasTool && b.toolEased.at < 0.5f) inHand.assign(1, gunsNow.back()); // the line gun instead
         const auto matrixOf = [](const Frame& f) { return glm::translate(mat4(1.0f), f.at) * glm::mat4_cast(f.turn); };
         if (starting) b.headYields = {}, b.shoulderYields = {};
         if (!inHand.empty()) {

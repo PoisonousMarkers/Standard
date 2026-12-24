@@ -175,7 +175,7 @@ TEST_CASE("carried: a lost pack is fetched with the free kit on you") {
     l.step(true);
     CHECK_FALSE(l.raid->lostPack()); // all of it fits in the small pack
     CHECK(l.pack.count("halyard") == 1);
-    CHECK(l.pack.kit.slots[0].item == "bodkin"); // its place was taken
+    CHECK(l.pack.kit.slots[0].item == "gaff"); // its place was taken
     CHECK(l.pack.kit.slots[0].free == 1);
     CHECK(l.pack.count("gun_coil") == 2);
     l.walkOut();
@@ -199,7 +199,7 @@ TEST_CASE("carried: a lost pack that is too heavy comes in parts, and what is le
     l.back();
     l.home.freeKit();
     l.begin();
-    l.find("copper_cable", 8); // 16 kg, and the lost pack itself takes 45
+    l.find("copper_cable", 5); // 10 kg, and the lost pack itself takes 45
     l.stand = l.raid->lostPack()->at;
     l.step(true);
     REQUIRE(l.raid->lostPack());

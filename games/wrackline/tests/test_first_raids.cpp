@@ -408,6 +408,8 @@ TEST_CASE("first raids: the last is about what is yours, and only a boat ends it
     a.to(4);
     a.game.home.add("halyard", 1);
     REQUIRE(a.game.home.send({Where::Storage, 0}, 1) > 0);
+    a.game.home.add("halyard_round", 48);
+    REQUIRE(a.game.home.send({Where::Storage, 0}, 48) == 48);
     {
         Ground g(a.game);
         g.out();
@@ -416,11 +418,9 @@ TEST_CASE("first raids: the last is about what is yours, and only a boat ends it
         g.gate(); // home, but on foot
         CHECK_FALSE(g.report().first->met);
         CHECK(a.game.first.number() == 4);
-        CHECK(a.game.home.count("halyard") + a.game.home.pack.count("halyard") == 1);
     }
-    for (int i = 0; i < static_cast<int>(a.game.home.storage.slots.size()); ++i)
-        if (a.game.home.storage.slots[static_cast<size_t>(i)].item == "halyard") a.game.home.send({Where::Storage, i}, 1);
-    REQUIRE(a.game.home.pack.count("halyard") == 1);
+    CHECK(a.game.home.pack.count("halyard") == 1); // all of it is ready for the next try
+    CHECK(a.game.home.pack.count("halyard_round") == 48);
     {
         Ground g(a.game);
         g.out();
