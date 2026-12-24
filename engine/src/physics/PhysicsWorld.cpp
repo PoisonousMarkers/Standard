@@ -866,7 +866,7 @@ void PhysicsWorld::teleport(Entity e, const Transform& t) {
     m_world->setTransformImmediate(e, t);
     SD_PHYSICS_BODY(rec, e);
     const Transform w = bodyTransform(e, t);
-    if (rec->scale != w.scale) return; // the next step rebuilds the body at the new size
+    if (!sameScale(rec->scale, w.scale)) return; // the next step rebuilds the body at the new size
     m_impl->bodyInterface().SetPositionAndRotation(rec->id, toJolt(w.position), toJolt(w.rotation),
                                                    rec->body.type == RigidBody::Type::Static ? JPH::EActivation::DontActivate
                                                                                              : JPH::EActivation::Activate);

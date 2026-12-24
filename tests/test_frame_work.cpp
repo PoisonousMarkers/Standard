@@ -4,6 +4,7 @@
 #include "physics/PhysicsWorld.h"
 #include "scene/World.h"
 #include <atomic>
+#include <stdexcept>
 
 using namespace sd;
 
@@ -102,5 +103,12 @@ TEST_CASE("work ahead: done once, by a worker or by whoever needs it first") {
         job.start(&jobs, [&] { ++times; });
         job.finish();
         CHECK(times == 2 + i);
+    }
+    // What goes wrong in it comes out where it is needed, once, and nobody waits for ever.
+    for (JobSystem* const with : {static_cast<JobSystem*>(nullptr), &jobs}) {
+        AheadJob job;
+        job.start(with, [] { throw std::runtime_error("no room"); });
+        CHECK_THROWS_AS(job.finish(), std::runtime_error);
+        job.finish();
     }
 }

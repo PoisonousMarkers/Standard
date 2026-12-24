@@ -28,6 +28,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -126,13 +127,14 @@ private:
 class AheadJob {
 public:
     void start(JobSystem* jobs, std::function<void()> fn); // without a JobSystem finish() does it
-    void finish();                                          // it is done when this returns; nothing without start()
+    void finish();                                          // it is done when this returns; nothing without start(). What fn threw comes out here, once
     bool started() const { return m_state != nullptr; }
 
 private:
     struct State {
         std::function<void()> fn;
         std::atomic<int> stage{0}; // asked, running, done
+        std::exception_ptr error;
         void work();
     };
     std::shared_ptr<State> m_state; // the worker's too

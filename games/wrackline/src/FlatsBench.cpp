@@ -19,8 +19,9 @@
 namespace wl {
 
 namespace {
-constexpr Uint16 kOurs = 0xBE7C;   // the keys this presses itself
+constexpr Uint16 kOurs = 0xBE7C;   // the keys and the button this presses itself
 constexpr float kHitch = 2.0f;      // times the usual frame: you see it,
+constexpr float kMinute = 9.0f; // of the raid: the sea is out, and every site can be walked
 constexpr float kFightFrom = 16.0f; // m from the Locker
 constexpr float kHitchLeast = 4.0f; // and at least so many ms more
 
@@ -49,7 +50,7 @@ struct Stop {
     float yaw = 0.0f;
     int frames = 0;
     bool fight = false;
-    std::vector<float> ms, work;
+    std::vector<float> settling, ms, work;
     std::map<std::string, std::pair<double, float>> scopes; // sum, worst
     double draws = 0, shadows = 0, probes = 0, triangles = 0, instances = 0;
     u32 worstDraws = 0;
@@ -72,17 +73,18 @@ public:
     bool onEvent(SDL_Event& e) override {
         if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) m_stop = true;
         const bool key = e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP;
-        return e.type != SDL_EVENT_QUIT && e.type != SDL_EVENT_WINDOW_CLOSE_REQUESTED && !(key && e.key.raw == kOurs); // nobody plays
+        const bool button = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP;
+        const bool ours = (key && e.key.raw == kOurs) || (button && e.button.which == kOurs);
+        return e.type != SDL_EVENT_QUIT && e.type != SDL_EVENT_WINDOW_CLOSE_REQUESTED && !ours; // nobody else plays
     }
 
     void onFrame(float) override {
         const double now = msNow();
-        const float ms = static_cast<float>(now - m_last);
-        m_last = now;
+        const float ms = static_cast<float>(ProfileStats::global().lastFrameMs()); // the same frame as its scopes' times
         if (m_done) return;
         auto* scene = dynamic_cast<RaidScene*>(m_app->scene());
         if (!scene) return;
-        if (m_firstFrame <= 0.0) {
+        if (m_firstFrame <= 0.0 && m_frame == 1) { // this comes before a frame is drawn
             m_firstFrame = now;
             m_atFirstFrame = processMemory();
         }
@@ -104,6 +106,7 @@ public:
         const int at = m_frame++;
         const int plain = m_options.settle + s.frames;
         Renderer& r = m_app->renderer();
+        if (at > 0 && at <= m_options.settle) s.settling.push_back(ms);
         if (at > m_options.settle && at <= plain) take(s, ms, at - m_options.settle);
         if (at == plain && m_options.passes) r.setGpuTiming(true);
         if (at > plain + 8) {
@@ -130,6 +133,7 @@ private:
     // One stop at every site: before one of its supply cases, where there is surely room to stand. And one on the open land.
     void plan(RaidScene& scene) {
         RaidGame& g = scene.game();
+        g.skipAhead(kMinute * 60.0f - static_cast<float>(g.raid()->seconds()));
         const Spot start = g.ground().start();
         m_stops.push_back({.name = "Start", .at = start.position, .yaw = start.yaw});
         std::set<std::string> seen;
@@ -147,8 +151,8 @@ private:
         size_t most = 0;
         for (const auto& a : robots) {
             if (a->kind() != RobotKind::Locker || a->dead()) continue;
-            const size_t near = static_cast<size_t>(std::count_if(robots.begin(), robots.end(), [&](const auto& b) { return glm::distance(a->position(), b->position()) < 60.0f; }));
-            if (near > most) foe = a.get(), most = near;
+            const size_t company = static_cast<size_t>(std::count_if(robots.begin(), robots.end(), [&](const auto& b) { return glm::distance(a->position(), b->position()) < 60.0f; }));
+            if (company > most) foe = a.get(), most = company;
         }
         if (foe) {
             const vec3 to = foe->position() + glm::angleAxis(foe->yaw(), math::kUp) * math::kForward * kFightFrom;
@@ -173,6 +177,7 @@ private:
     void trigger(bool down) {
         SDL_Event e{};
         e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.which = kOurs;
         e.button.button = SDL_BUTTON_LEFT;
         e.button.down = down;
         SDL_PushEvent(&e);
@@ -209,13 +214,23 @@ private:
             const vec3 to = foe->position() + vec3(0, 1.2f, 0) - eye;
             sim.setLook(std::atan2(-to.x, -to.z), std::atan2(to.y, glm::length(vec2(to.x, to.z))));
         }
+        // Told in the table: a fight without shots would measure nothing.
+        const int rounds = sim.guns().ammo(sim.guns().current());
+        m_shots += std::max(m_rounds - rounds, 0);
         const int at = m_frame - m_options.settle;
-        if (at % 180 == 0) sim.takeGun(sim.guns().current());
+        if (at % 180 == 0) {
+            Sim::Supplies all = sim.supplies();
+            for (int& n : all.guns.rounds)
+                if (n > 0) n = 999;
+            sim.supply(all);
+            sim.takeGun(sim.guns().current());
+        }
+        m_rounds = sim.guns().ammo(sim.guns().current());
         if (at >= 0 && at % 12 == 0) trigger(at < s.frames);
         if (at % 12 == 9 || at == s.frames) trigger(false);
     }
 
-    // `ms` is the frame before this one, and so are the scopes that ended with it.
+    // The frame before this one: how long it took, and what its scopes took.
     void take(Stop& s, float ms, int frame) {
         const std::vector<ProfileStats::Entry> scopes = ProfileStats::global().top();
         float wait = 0.0f;
@@ -226,7 +241,7 @@ private:
             worst = std::max(worst, static_cast<float>(e.lastMs));
             if (waiting(e.name)) wait += static_cast<float>(e.lastMs);
         }
-        const float usual = s.ms.size() < 20 ? 0.0f : middle(s.ms);
+        const float usual = middle(s.ms.size() < 20 ? s.settling : s.ms);
         s.ms.push_back(ms);
         s.work.push_back(std::max(ms - wait, 0.0f));
         if (usual > 0.0f && ms > usual * kHitch && ms > usual + kHitchLeast) {
@@ -317,6 +332,7 @@ private:
             }
             t += "\n";
         }
+        if (m_shots > 0) t += line("\nIn the fight  %d shots\n", m_shots);
         t += "\nHitches\n";
         std::vector<const Hitch*> worst;
         for (const Hitch& h : m_hitches) worst.push_back(&h);
@@ -353,6 +369,7 @@ private:
         }
         j["work"] = Json::object();
         for (const auto& [name, mean, worst] : work()) j["work"][name] = {rounded(mean), rounded(wide(worst))};
+        j["fight"] = {{"shots", m_shots}};
         j["hitches"] = Json::array();
         for (const Hitch& h : m_hitches) {
             Json o{{"where", h.where}, {"frame", h.frame}, {"ms", rounded(wide(h.ms))}, {"scopes", Json::object()}};
@@ -366,10 +383,11 @@ private:
     Application* m_app = nullptr;
     std::vector<Stop> m_stops;
     std::vector<Hitch> m_hitches;
+    int m_shots = 0, m_rounds = 0;
     size_t m_at = 0;
     int m_frame = 0;
     u64 m_gpuFrame = 0;
-    double m_last = 0.0, m_firstFrame = 0.0, m_ready = 0.0;
+    double m_firstFrame = 0.0, m_ready = 0.0;
     float m_loadWorst = 0.0f;
     ProcessMemory m_atFirstFrame, m_atReady;
     bool m_playing = false, m_stop = false, m_done = false;

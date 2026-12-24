@@ -106,7 +106,11 @@ void SaveSystem::writeLater(const std::string& slot, SaveData data, JobSystem& j
     settle();
     m_written = std::make_shared<SaveResult>();
     m_writing.start(&jobs, [out = m_written, dir = resolveDirectory(), slot, data = std::make_shared<SaveData>(std::move(data))] {
-        *out = writeFile(dir, slot, std::move(*data));
+        try {
+            *out = writeFile(dir, slot, std::move(*data));
+        } catch (const std::exception& e) {
+            out->error = e.what();
+        }
         if (!*out) SD_ERROR("Save to slot '{}' failed: {}", slot, out->error);
     });
 }

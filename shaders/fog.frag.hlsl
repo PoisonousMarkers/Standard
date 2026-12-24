@@ -63,7 +63,7 @@ float4 main(PSInput input) : SV_Target0 {
     float roomFrom = 0.0, roomTo = 0.0;
     if (ofSky) {
         int rooms = (int)RoomParams.x;
-        float3 inv = 1.0 / (abs(dir) > 1e-5 ? dir : float3(1e-5, 1e-5, 1e-5));
+        float3 inv = 1.0 / float3(abs(dir.x) > 1e-5 ? dir.x : 1e-5, abs(dir.y) > 1e-5 ? dir.y : 1e-5, abs(dir.z) > 1e-5 ? dir.z : 1e-5);
         [loop] for (int ri = 0; ri < MAX_DARK_ROOMS; ++ri) {
             if (ri >= rooms) break;
             float3 a = (RoomMin[ri].xyz - origin) * inv, b = (RoomMax[ri].xyz - origin) * inv;

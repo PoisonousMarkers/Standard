@@ -274,7 +274,7 @@ void FluidSystem::gatherColliders() {
         const bool dynamic = rb.type == RigidBody::Type::Dynamic;
         if (rb.isSensor || (!solids && !dynamic) || world.pendingDestroy(e)) return;
         const bool moves = rb.type != RigidBody::Type::Static;
-        const vec3 velocity = moves ? m_physics->linearVelocity(e) : vec3(0.0f); // a new entity gets its body here at the latest
+        const vec3 velocity = moves ? m_physics->linearVelocity(e) : vec3(0.0f); // none yet: it was made in this very step
         const Transform pose = worldPose(world, e, t);
         const vec3 s = glm::abs(pose.scale);
         const vec3 centre = pose.position + pose.rotation * (shape.offset * pose.scale);

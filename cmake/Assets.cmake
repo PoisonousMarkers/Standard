@@ -43,15 +43,31 @@ endfunction()
 
 # sd_cook_textures(<target> [FOLDER <name>])
 #
-# After sd_add_assets(): compresses the pictures of the models in that folder for the graphics card, into
-# <exe dir>/<name>_cooked (render/CookedImage.h). A quarter of the memory, and loading has nothing to decode. Only
-# pictures that have no file yet are done; files that no model needs any more go. A game runs without the folder, too:
-# it decodes the originals then.
+# After sd_add_assets(), in the same CMakeLists: compresses the pictures of the models in that folder for the graphics
+# card, into <exe dir>/<name>_cooked (render/CookedImage.h), after every link and whenever an asset changed. A quarter of
+# the memory, and loading has nothing to decode. Only pictures that have no file yet are done; files that no model needs
+# any more go. A game runs without the folder, too: it decodes the originals then. So Debug and sanitizer builds don't
+# cook: without the optimiser it takes many minutes.
 function(sd_cook_textures target)
   cmake_parse_arguments(ARG "" "FOLDER" "" ${ARGN})
   if(NOT ARG_FOLDER)
     set(ARG_FOLDER ${target}_assets)
   endif()
-  add_dependencies(${target} sd_cook)
-  add_custom_command(TARGET ${target} POST_BUILD COMMAND sd_cook $<TARGET_FILE_DIR:${target}>/${ARG_FOLDER} VERBATIM)
+  if(SD_SANITIZE)
+    return()
+  endif()
+  set(cook "$<IF:$<CONFIG:Debug>,${CMAKE_COMMAND};-E;true,$<TARGET_FILE:sd_cook>;$<TARGET_FILE_DIR:${target}>/${ARG_FOLDER}>")
+  set(copied ${CMAKE_CURRENT_BINARY_DIR}/${target}_${ARG_FOLDER}.stamp) # sd_add_assets()'s
+  set(stamp ${CMAKE_CURRENT_BINARY_DIR}/${target}_${ARG_FOLDER}_cooked.stamp)
+  add_custom_command(OUTPUT ${stamp}
+    COMMAND "${cook}"
+    COMMAND ${CMAKE_COMMAND} -E touch ${stamp}
+    DEPENDS ${copied} sd_cook
+    COMMENT "Compressing the pictures of ${target}"
+    COMMAND_EXPAND_LISTS VERBATIM)
+  add_custom_target(${target}_cook_assets DEPENDS ${stamp})
+  add_dependencies(${target}_cook_assets ${target}_copy_assets sd_cook)
+  add_dependencies(${target} ${target}_cook_assets)
+  # A new executable, or another configuration's folder.
+  add_custom_command(TARGET ${target} POST_BUILD COMMAND "${cook}" COMMAND_EXPAND_LISTS VERBATIM)
 endfunction()

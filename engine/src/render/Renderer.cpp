@@ -638,7 +638,7 @@ TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
     if (auto it = m_textureCache.find(key); it != m_textureCache.end()) {
         if (auto tex = it->second.lock()) {
             m_async->finish("texture:" + key); // still loading asynchronously: finish it now
-            return tex;
+            if (m_textureCache.contains(key)) return tex; // else it could not be read
         }
     }
     SD_PROFILE_SCOPE("Load texture");
@@ -664,7 +664,10 @@ TextureRef Renderer::loadTextureAsync(const std::string& assetPath, bool srgb) {
         },
         [assetPath, srgb] { return decodeTextureFile(assetPath, srgb); },
         [this, assetPath, srgb](Texture& target, Image* image) {
-            if (!image) return; // keeps the placeholder
+            if (!image) { // keeps the placeholder; loadTexture() gives null, as without a placeholder
+                m_textureCache.erase(textureKey(assetPath, srgb));
+                return;
+            }
             TextureRef fresh = createTexture(*image, srgb, true);
             if (!fresh) return;
             target.swap(*fresh); // `fresh` frees the placeholder (SDL defers it past frames in flight)
@@ -759,8 +762,14 @@ Ref<Model> Renderer::loadModel(const std::string& assetPath, const ModelEdit& ed
     const std::string key = modelKey(assetPath, edit);
     if (auto it = m_modelCache.find(key); it != m_modelCache.end()) {
         if (auto model = it->second.lock()) {
-            if (model->loading) m_async->finish("model:" + key); // finish an async load now
-            return model;
+            if (m_async->inFlightCount() > 0) { // finish an async load now, and its pictures
+                if (model->loading) m_async->finish("model:" + key);
+                for (const ModelPart& part : model->parts)
+                    for (const auto& [texture, srgb] : {std::pair(part.material.albedo, true), std::pair(part.material.normalMap, false), std::pair(part.material.metallicRoughness, false),
+                                                        std::pair(part.material.occlusion, false), std::pair(part.material.emissiveMap, true)})
+                        if (texture && !texture->path().empty()) m_async->finish("texture:" + textureKey(texture->path(), srgb));
+            }
+            if (m_modelCache.contains(key)) return model; // else it could not be read
         }
     }
     SD_PROFILE_SCOPE("Load model");
@@ -788,7 +797,10 @@ Ref<Model> Renderer::loadModelAsync(const std::string& assetPath, const ModelEdi
         [file = assets::path(assetPath), edit] { return readModel(file, edit); },
         [this, assetPath, edit, key](Model& model, ModelData* data) {
             model.loading = false;
-            if (!data) return; // stays empty
+            if (!data) { // stays empty; loadModel() gives null
+                m_modelCache.erase(key);
+                return;
+            }
             buildModel(assetPath, *data, model, true);
             model.revision++;
             if (auto it = m_modelCache.find(key); it != m_modelCache.end())

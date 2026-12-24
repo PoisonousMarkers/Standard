@@ -151,7 +151,7 @@ Texture::Texture(GpuDevice& device, const CookedImage& image)
         src.transfer_buffer = staged.buffer;
         src.offset = staged.offset + levels[l].offset;
         src.pixels_per_row = levels[l].pitch / 16 * 4;
-        src.rows_per_layer = blocks ? levels[l].rows * 4 : levels[l].height;
+        src.rows_per_layer = levels[l].rows * 4;
         SDL_GPUTextureRegion dst{};
         dst.texture = m_texture;
         dst.mip_level = l;

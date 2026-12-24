@@ -47,7 +47,7 @@ void RobotModel::glow(std::string_view piece, const vec3& colour, float power) {
 }
 
 std::vector<mat4> RobotModel::pose(const World& world, Entity root, float alpha) const {
-    WorldMatrices now;
+    static thread_local WorldMatrices now; // kept: a wreck asks once for every piece
     now.begin(world, alpha);
     return pose(world, root, now);
 }

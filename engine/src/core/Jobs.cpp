@@ -1,6 +1,7 @@
 #include "core/Jobs.h"
 #include "core/Log.h"
 #include "core/Profile.h"
+#include <utility>
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -172,7 +173,11 @@ void JobSystem::waitIdle() {
 void AheadJob::State::work() {
     int asked = 0;
     if (!stage.compare_exchange_strong(asked, 1)) return;
-    fn();
+    try {
+        fn();
+    } catch (...) {
+        error = std::current_exception();
+    }
     fn = nullptr;
     stage.store(2);
     stage.notify_all();
@@ -188,6 +193,7 @@ void AheadJob::finish() {
     if (!m_state) return;
     m_state->work();
     m_state->stage.wait(1);
+    if (std::exception_ptr error = std::exchange(m_state->error, nullptr)) std::rethrow_exception(error);
 }
 
 } // namespace sd
