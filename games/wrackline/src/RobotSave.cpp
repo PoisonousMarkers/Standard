@@ -3,6 +3,7 @@
 // to be added there; tests/test_robot_save.cpp finds most that are forgotten.
 #include "Gantry.h"
 #include "Locker.h"
+#include "Machine.h"
 #include "Rockets.h"
 #include "SaveFields.h"
 #include <algorithm>
@@ -316,6 +317,7 @@ Json Robot::save() const {
     }
     if (m_locker) j["locker"] = m_locker->save();
     if (m_gantry) j["gantry"] = m_gantry->save();
+    if (m_machine) j["machine"] = m_machine->save();
     if (retreats()) j["tide"] = m_tide.save();
     return j;
 }
@@ -404,6 +406,13 @@ bool Robot::load(RobotContext& c, const Json& j) {
         if (!n || !gantry.load(*n)) return false;
     }
 
+    std::shared_ptr<Automaton> machine; // a copy: this one stays as it is until all of it is known to fit
+    if (m_machine) {
+        machine = m_machine->copy();
+        const Json* n = part(j, "machine");
+        if (!n || !machine->load(*n)) return false;
+    }
+
     // --- And now all at once ---
     FieldReader take{j, true};
     visit(*this, take);
@@ -413,6 +422,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
     if (m_chassis) *m_chassis = chassis;
     if (m_locker) *m_locker = locker;
     if (m_gantry) *m_gantry = gantry;
+    if (m_machine) m_machine = machine;
     m_tide = tide;
 
     World& w = *c.world;
@@ -451,6 +461,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
         }
     if (m_kind == RobotKind::Board && m_dead) boardPose(w);
     if (m_landed > 0.0f && m_chassis) wreckCollides(w);
+    if (m_machine) m_machine->loaded(*this, c);
     poseNow(c);
     if (m_dead) goesDark(c);
     if (m_locker) m_locker->load(*this, c, j["locker"]); // again, now that it stands there: with its marks
@@ -471,6 +482,8 @@ void Robot::poseNow(RobotContext& c) {
         m_chassis->settle = settles;
     } else if (m_gantry) {
         m_gantry->poseNow(*this, c);
+    } else if (m_machine) {
+        m_machine->poseNow(*this, c);
     } else if (m_kind == RobotKind::Lark) {
         larkPose(c, 0.0f);
     } else {

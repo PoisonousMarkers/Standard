@@ -5,6 +5,7 @@
 #include "LootFiles.h"
 #include "PlayerMotor.h"
 #include "RaidGame.h"
+#include "Roster.h"
 #include "TideGround.h"
 #include "assets/Assets.h"
 #include <chrono>
@@ -592,6 +593,70 @@ TEST_CASE("flats: a raid on the whole map, and what a step of it costs") {
     std::string error;
     REQUIRE_MESSAGE(b.game.resume(p, &error), error);
     CHECK(b.game.checkpoint() == saved);
+}
+
+TEST_CASE("flats: the second set of machines goes its rounds out there, and comes for you") {
+    for (const char* names : {"skua,rookery,lurcher,mantlet", "heron,gannet,urchin,bailiff", "conger"}) {
+        const std::vector<RobotKind> guests = guestsIn(names);
+        Play b(withGuests(flats().flats, guests));
+        RaidProfile p;
+        b.game.begin(p, RaidGame::Kit::Free, 3);
+        Sim& sim = b.game.sim();
+        b.game.skipAhead(150.0f); // while the water is up, what drives waits for the ebb
+        const auto guest = [&](const Robot& r) { return std::ranges::count(guests, r.kind()) > 0; };
+        const auto sound = [&](const std::string& when) {
+            for (const auto& r : sim.robots()) {
+                if (!guest(*r)) continue;
+                const vec3 at = r->position();
+                INFO(when, ": ", std::string(robotName(r->kind())), " at ", b.land->siteAt(at), " ", at.x, " ", at.y, " ", at.z);
+                CHECK((std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z)));
+                CHECK(at.y > b.land->height(at.x, at.z) - 1.5f);
+            }
+        };
+        std::map<int, float> went;
+        std::map<int, vec3> was;
+        for (const auto& r : sim.robots()) was[r->id()] = r->position();
+        const auto from = std::chrono::steady_clock::now();
+        for (int i = 0; i < 60; ++i) {
+            b.run(1.0f);
+            for (const auto& r : sim.robots()) went[r->id()] += glm::length(r->position() - was[r->id()]), was[r->id()] = r->position();
+        }
+        std::printf("flats: %s: %.2f ms a step\n", names, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count() / 3600.0);
+        sound("at work");
+        CHECK(sim.health() == 100.0f);
+        for (const auto& r : sim.robots())
+            if (guest(*r)) {
+                INFO(std::string(robotName(r->kind())), " ", r->id(), " at ", b.land->siteAt(r->position()));
+                CHECK(r->mood() == Mood::Working);
+                CHECK(went[r->id()] > 8.0f);
+            }
+        // You stand before one of each, where it can see you.
+        for (const RobotKind k : guests) {
+            const std::string name = robotName(k);
+            CAPTURE(name);
+            const Robot* one = nullptr;
+            std::optional<vec3> place;
+            for (const auto& r : sim.robots())
+                for (int i = 0; i < 8 && !place; ++i) {
+                    if (r->kind() != k || r->dead()) break;
+                    const vec3 off = r->position() - vec3(std::sin(r->yaw() + 0.7f * static_cast<float>(i)), 0, std::cos(r->yaw() + 0.7f * static_cast<float>(i))) * 12.0f;
+                    const std::optional<vec3> at = b.nav.nearestPoint({off.x, b.land->height(off.x, off.z), off.z}, vec3(4.0f, 6.0f, 4.0f));
+                    if (!at) continue;
+                    const vec3 eye = *at + vec3(0, 1.3f, 0), to = r->position() + vec3(0, 0.8f, 0) - eye;
+                    if (!b.physics.raycast(Ray{eye, glm::normalize(to)}, glm::length(to), kLayerWorld)) place = at, one = r.get();
+                }
+            REQUIRE(one);
+            sim.motor().teleport(*place);
+            float hostile = 0.0f;
+            for (float t = 0.0f; t < 20.0f; t += kDt) {
+                sim.setHealth(100.0f);
+                b.step();
+                hostile += one->mood() == Mood::Hostile ? kDt : 0.0f;
+            }
+            CHECK(hostile > 5.0f);
+            sound(name);
+        }
+    }
 }
 
 TEST_CASE("flats: the Gantry walks its whole round over the Keelyard, clear of everything") {

@@ -432,6 +432,15 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     out.push_back({"robots", "Robots", &robotsInfo(), &t.robots});
     out.push_back({"robots", "Locker", &lockerInfo(), &t.locker});
     out.push_back({"robots", "Gantry", &gantryInfo(), &t.gantry});
+    out.push_back({"robots", "Skua", &skuaInfo(), &t.skua});
+    out.push_back({"robots", "Rookery", &rookeryInfo(), &t.rookery});
+    out.push_back({"robots", "Lurcher", &lurcherInfo(), &t.lurcher});
+    out.push_back({"robots", "Mantlet", &mantletInfo(), &t.mantlet});
+    out.push_back({"robots", "Bailiff", &bailiffInfo(), &t.bailiff});
+    out.push_back({"robots", "Heron", &heronInfo(), &t.heron});
+    out.push_back({"robots", "Gannet", &gannetInfo(), &t.gannet});
+    out.push_back({"robots", "Urchin", &urchinInfo(), &t.urchin});
+    out.push_back({"robots", "Conger", &congerInfo(), &t.conger});
     out.push_back({"gadgets", "Hearing", &hearingInfo(), &t.hearing});
     out.push_back({"gadgets", "Gadgets", &gadgetsInfo(), &t.gadgets});
     return out;

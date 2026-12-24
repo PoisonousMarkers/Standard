@@ -35,6 +35,7 @@ struct Fight : YardWorld {
         ctx.pulse = [this](const vec3& from, const vec3& d, float damage, float height) { pulses.push_back({time, from, d, damage, height}); };
         ctx.rail = [this](const vec3& from, const vec3& d, float damage, float) { rails.push_back({time, from, d, damage}); };
         ctx.lob = [this](const vec3&, const vec3& to, float flight, float damage, float) { lobs.push_back({time, to, vec3(0, -1, 0), damage, flight}); };
+        ctx.drop = ctx.lob;
         ctx.hurtPlayer = [this](float damage, const vec3&) { hurt += damage; };
         me.feet = {0, 0, 38}; // far away, behind walls
     }

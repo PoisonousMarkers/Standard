@@ -1,4 +1,5 @@
 #include "Hearing.h"
+#include "Machine.h"
 #include "SaveFields.h"
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -12,14 +13,14 @@ constexpr float kNever = 1.0e9f;
 
 float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
 bool reaches(const Noise& n, const Robot& r) { return glm::length(n.position - r.position()) < n.radius; }
-bool heavy(const Robot& r) { return r.kind() == RobotKind::Bulwark; }
+bool heavy(const Robot& r) { return r.kind() == RobotKind::Bulwark || Automaton::heavy(r.kind()); }
 bool calm(const Robot& r) { return r.mood() == Mood::Working || r.mood() == Mood::Curious; }
 bool yours(Sound s) { return s == Sound::Body || s == Sound::Gunfire || s == Sound::Blast || s == Sound::SupplyCase; }
 bool byItself(Sound s) { return s == Sound::Body || s == Sound::Gunfire; } // the robots' own code minds these
 bool holds(const std::vector<int>& ids, int id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); }
 
 // Metres from a broken thing where it has seen enough. A Lark circles it at 10 m.
-float closeTo(RobotKind k) { return k == RobotKind::Lark ? 12.0f : k == RobotKind::Bulwark ? 5.0f : 3.0f; }
+float closeTo(RobotKind k) { return k == RobotKind::Lark || Automaton::airborne(k) ? 12.0f : k == RobotKind::Bulwark ? 5.0f : 3.0f; }
 } // namespace
 
 const char* soundName(Sound s) {
@@ -293,7 +294,7 @@ bool Hearing::goesOn(RobotContext& c, const Robots& robots, Errand& e, float dt)
     e.still += dt;
     // A Lark never stands still, so it has to get nearer. One on wheels turns first and may have to
     // drive round something, so for that one any move counts.
-    const bool gotOn = r.kind() == RobotKind::Lark ? d < e.nearest - 0.5f : flatDistance(r.position(), e.mark) > 0.5f || std::abs(std::remainder(r.yaw() - e.markYaw, math::kTau)) > 0.3f;
+    const bool gotOn = r.kind() == RobotKind::Lark || Automaton::airborne(r.kind()) ? d < e.nearest - 0.5f : flatDistance(r.position(), e.mark) > 0.5f || std::abs(std::remainder(r.yaw() - e.markYaw, math::kTau)) > 0.3f;
     if (gotOn) {
         e.mark = r.position();
         e.markYaw = r.yaw();
@@ -413,7 +414,7 @@ bool Robot::hears() const {
     case RobotKind::Bulwark: return !lost(m_mastPart) && bulwarkDrives();
     case RobotKind::Lark: return !m_crippled;
     case RobotKind::Picker: return true;
-    default: return false;
+    default: return m_machine && m_machine->hears(*this);
     }
 }
 
@@ -423,7 +424,7 @@ bool Robot::attend(RobotContext& c, const vec3& where, float unseen) {
     Mood mood = m_mood == Mood::Searching ? Mood::Searching : Mood::Curious;
     if (m_mood == Mood::Hostile) {
         const bool busy = m_warn > 0.0f || m_shotsLeft > 0 || m_ramWarn > 0.0f || m_ramming || (m_kind == RobotKind::Lark && m_pass != Pass::Circle) ||
-                          (m_kind == RobotKind::Picker && (m_rush == Rush::Warn || m_rush == Rush::Ram));
+                          (m_kind == RobotKind::Picker && (m_rush == Rush::Warn || m_rush == Rush::Ram)) || (m_machine && m_machine->busy(*this));
         if (busy || m_unseen < unseen) return false;
         // As when it loses you.
         m_warn = m_ramWarn = 0.0f;

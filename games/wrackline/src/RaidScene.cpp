@@ -1,6 +1,8 @@
 #include "RaidScene.h"
 #include "core/Profile.h"
 #include "HomeScene.h"
+#include "Machine.h"
+#include "Roster.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
@@ -88,7 +90,9 @@ Sim& RaidScene::makeSim(u32) {
         std::stable_sort(m_pictures.begin(), m_pictures.end(), [](const auto& a, const auto& b) { return a.shot->minute < b.shot->minute; });
         m_siteShot = m_pictures.front().shot;
     }
-    m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art, m_land);
+    const std::vector<RobotKind> guests = guestsIn(m_how.robots);
+    for (const RobotKind k : guests) m_art.loadMachine(app().renderer(), Automaton::fileOf(k));
+    m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art, withGuests(m_land, guests));
     if (land) {
         m_sites = std::make_unique<SiteView>(world(), app().renderer(), *land);
         m_effects.standing(land->files());

@@ -69,6 +69,7 @@ private:
         vec3 at{0.0f}, way{0, 0, -1};
         LampSign sign;
         float away = 0.0f, size = 1.0f; // of the machine
+        float shines = 1.0f; // on what is round it, of the usual
         int id = 0;
         bool low = false; // so close to the ground that a light all round would shine through the hull onto it
     };

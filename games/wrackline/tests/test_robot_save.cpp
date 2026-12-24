@@ -4,6 +4,7 @@
 #include "Gantry.h"
 #include "Hearing.h"
 #include "Locker.h"
+#include "Machine.h"
 #include "Rockets.h"
 #include "Skeletons.h"
 #include <nlohmann/json.hpp>
@@ -23,6 +24,8 @@ struct Pit : Fight {
 
     explicit Pit(RobotKind k, bool models = false) : kind(k) {
         ctx.rockets = &rockets;
+        assets::setRoot(std::string(WL_DATA_DIR) + "/../"); // the second set reads what it is made of
+        if (const char* file = Automaton::fileOf(kind); file && models) art.machines[file] = bones(file);
         if (models) {
             art.drover = bones("drover"), art.lark = bones("lark"), art.picker = bones("picker");
             art.bulwark = bones("bulwark"), art.locker = bones("locker"), art.gantry = bones("gantry");
@@ -34,9 +37,12 @@ struct Pit : Fight {
         case RobotKind::Gantry: home = yard.heavy, route = {{18, 0, -66}, {32, 0, -66}, {32, 0, -60}}; break;
         case RobotKind::Picker: home = yard.arena, route = yard.pickerSpots; break;
         case RobotKind::Lark: home = yard.arena; break;
+        case RobotKind::Mantlet:
+        case RobotKind::Bailiff: widen(), home = yard.heavy, route = yard.heavyRoute; break;
         default: home = yard.range; break;
         }
-        start = kind == RobotKind::Lark ? vec3(42, 7.5f, -10) : route.empty() ? vec3(-20, 0, -35) : route[0];
+        if (Automaton::is(kind) && route.empty()) home = yard.arena, route = yard.arenaRoute;
+        start = Automaton::airborne(kind) ? yard.arenaRoute[0] + vec3(0, 7.5f, 0) : kind == RobotKind::Lark ? vec3(42, 7.5f, -10) : route.empty() ? vec3(-20, 0, -35) : route[0];
         build();
     }
     static ModelRef bones(const std::string& name) { return bonesOf(modelFile(name), name); }
@@ -178,15 +184,24 @@ void goesOnAlike(Pit& one, Pit& two, float seconds, float every, bool walks) {
         looksAlike(one, two, 1.0e-5f);
     }
 }
-constexpr RobotKind kAll[] = {RobotKind::Drover, RobotKind::Lark, RobotKind::Picker, RobotKind::Bulwark, RobotKind::Locker, RobotKind::Gantry};
+constexpr RobotKind kAll[] = {RobotKind::Drover, RobotKind::Lark, RobotKind::Picker, RobotKind::Bulwark, RobotKind::Locker, RobotKind::Gantry,
+                              RobotKind::Skua, RobotKind::Rookery, RobotKind::Lurcher, RobotKind::Mantlet,
+                              RobotKind::Bailiff, RobotKind::Heron, RobotKind::Gannet, RobotKind::Urchin, RobotKind::Conger};
 constexpr RobotKind kOthers[] = {RobotKind::Board, RobotKind::RackPlate, RobotKind::Dummy};
 vec3 room(const Pit& p) { return vec3(p.home.centre().x, 0.0f, p.home.centre().z) + vec3(8, 0, 8); }
+// Shut, nothing hurts an Urchin: it has to see you and open first.
+void open(Pit& p) {
+    if (p.it().kind() != RobotKind::Urchin) return;
+    p.me.feet = room(p);
+    REQUIRE(p.until([&] { return std::string(p.it().machine()->doing()) == "fires"; }, 40.0f));
+}
 } // namespace
 
 TEST_CASE("robots: saved on their round, they go on with it") {
     for (const RobotKind kind : kAll) {
         CAPTURE(std::string(robotName(kind)));
         Pit one(kind), two(kind);
+        if (Automaton::is(kind)) one.me.feet = {-300, 0, 0}; // some of them see far
         goesOnAlike(one, two, 24.0f, 3.0f, false);
         CHECK(one.it().mood() == Mood::Working);
         CHECK(flat(one.it().position(), two.it().position()) == 0.0f);
@@ -215,6 +230,7 @@ TEST_CASE("robots: saved after every part that breaks, until they are gone") {
             if (one.it().dead()) break;
             CAPTURE(name);
             one.hit(one.it(), name.c_str(), 1000.0f);
+            if (Automaton::is(kind)) one.step(); // it flinches at once, but shows it with its next step
             goesOnAlike(one, two, 0.8f, 0.4f, true);
         }
         while (!one.it().dead()) one.hit(one.it(), one.it().body().parts[0].name.c_str(), 1000.0f, 1.0f);
@@ -240,6 +256,7 @@ TEST_CASE("robots: what was shot off is not there to be hit afterwards") {
         Pit one(kind), two(kind);
         const int whole = two.bodies();
         one.run(0.5f);
+        open(one);
         for (const BodyPart& p : std::vector<BodyPart>(one.it().body().parts))
             if (p.kind == PartKind::Part && !one.it().dead()) one.hit(one.it(), p.name.c_str(), 1000.0f);
         one.run(3.0f); // until nothing hangs any more
@@ -259,6 +276,7 @@ TEST_CASE("robots: a wreck lies where it lay, and stays there") {
         CAPTURE(std::string(robotName(kind)));
         Pit one(kind, true), two(kind, true);
         one.run(1.0f);
+        open(one);
         while (!one.it().dead()) one.hit(one.it(), one.it().body().parts[0].name.c_str(), 1000.0f, 1.0f);
         REQUIRE(one.until([&] { return one.it().finished(); }, 12.0f));
         REQUIRE(two.loadFrom(one));

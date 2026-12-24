@@ -8,9 +8,11 @@
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 68), with what bullets hit drawn over it (FitScene.h)
+//   --model FILE [...]         any robot file by itself, before there is code that plays it (ModelScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --fx <folder> [--part N]    every effect by itself, with pictures of it at set times saved there (FxScene.h, tools/fx_sheet.py)
 //   --reel <folder> --openings [--side] [--every N] [--part N]  cases, wrecks and a bag opened and searched (OpeningReel.h)
+//   --fight KIND[,KIND] --film <folder> [...]  films a fight with machines of the second set in the yard's arena (MachineScene.h)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --gantry N [--steps N]      the same of the Gantry fight, on the ground of the raid (1 to 10, GantryScene.h)
@@ -21,6 +23,7 @@
 //   --guns ID,ID:3              for --raid: with these guns at home, the second one at level III (ids in items.json)
 //   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md); with --selftest, a whole raid
 //                               there on foot and every way out once (FlatsTest.h), with --screenshot FOLDER/ in pictures
+//   --robots skua,mantlet     with --raid or --flats: these of the second set take over the posts that suit them, four kinds at most (Roster.h)
 //   --set-out                   with --raid or --flats: past the start page, on with the raid you are in or a new one with the free kit
 //   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all.
 //                               Several in one run: "cable-halls:yard,flats:giant", "cable-halls" (all of that site's) or
@@ -66,6 +69,8 @@
 #include "LockerScene.h"
 #include "LoopTest.h"
 #include "LootScene.h"
+#include "MachineScene.h"
+#include "ModelScene.h"
 #include "OpeningReel.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
@@ -121,7 +126,7 @@ int main(int argc, char** argv) {
     wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
     bool tide = false, raid = false, storage = false, game = false;
-    std::string guns;
+    std::string guns, robots;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
@@ -130,7 +135,9 @@ int main(int argc, char** argv) {
     int fit = 0, locker = 0, gantry = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
+    wl::ModelOptions model;
     std::string reel, effects;
+    wl::MachineScene::Options fight;
     wl::ReelScene::Options reelHow;
     std::optional<wl::BenchOptions> bench;
     wl::BenchOptions benchHow;
@@ -163,6 +170,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--game")) game = true;
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--guns") && more) guns = argv[++i];
+        else if (!std::strcmp(a, "--robots") && more) robots = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
         else if (!std::strcmp(a, "--flats")) raid = flats = true;
         else if (!std::strcmp(a, "--set-out")) setOut = true;
@@ -193,9 +201,29 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 3; ++k) to[k] = static_cast<float>(std::atof(argv[++i]));
             if (view.fov <= 0.0f) view.fov = 30.0f;
         } else if (!std::strcmp(a, "--fov") && more) view.fov = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--model") && more) model.file = argv[++i];
+        else if (!std::strcmp(a, "--turn") && more) model.turn = argv[++i];
+        else if (!std::strcmp(a, "--spin") && more) model.spin = argv[++i];
+        else if (!std::strcmp(a, "--hide") && more) model.hide = argv[++i];
+        else if (!std::strcmp(a, "--break") && more) model.breaks = argv[++i];
+        else if (!std::strcmp(a, "--scars") && more) model.scars = argv[++i];
+        else if (!std::strcmp(a, "--beside") && more) model.beside = argv[++i];
+        else if (!std::strcmp(a, "--pose") && more) model.pose = argv[++i];
+        else if (!std::strcmp(a, "--glow") && more) model.glow = argv[++i];
+        else if (!std::strcmp(a, "--drive") && more) model.drive = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--lift") && more) model.lift = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--reel") && more) reel = argv[++i];
         else if (!std::strcmp(a, "--fx") && more) effects = argv[++i];
         else if (!std::strcmp(a, "--old")) reelHow.old = true;
+        else if (!std::strcmp(a, "--fight") && more) fight.kinds = argv[++i];
+        else if (!std::strcmp(a, "--film") && more) reel = fight.folder = argv[++i];
+        else if (!std::strcmp(a, "--from") && more) fight.from = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--seconds") && more) fight.seconds = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--near") && more) fight.near = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--cam") && more) fight.cam = argv[++i];
+        else if (!std::strcmp(a, "--shoot") && more) fight.shoot = argv[++i];
+        else if (!std::strcmp(a, "--strafe")) fight.strafe = true;
+        else if (!std::strcmp(a, "--calm")) fight.calm = true;
         else if (!std::strcmp(a, "--side")) reelHow.side = true;
         else if (!std::strcmp(a, "--reloads")) reelHow.reloads = true;
         else if (!std::strcmp(a, "--openings")) openings = true;
@@ -313,14 +341,16 @@ int main(int argc, char** argv) {
             app.attachLayer(wl::makeGraphicsBench(*bench));
             app.setScene(wl::firstBenchScene(*bench));
         } else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
+        else if (!model.file.empty()) model.outlines = outlines, model.steps = steps, model.view = view, app.setScene(std::make_unique<wl::ModelScene>(model));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
+        else if (!fight.kinds.empty() && !reel.empty()) fight.every = reelHow.every > 1 ? reelHow.every : fight.every, app.setScene(std::make_unique<wl::MachineScene>(fight));
         else if (!reel.empty() && openings) app.setScene(std::make_unique<wl::OpeningReel>(reel, reelHow));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

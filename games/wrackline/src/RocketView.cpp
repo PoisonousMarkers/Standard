@@ -189,7 +189,7 @@ void RocketView::draw(const Rockets& rockets, float alpha) {
         f->at = at;
         f->lands = r.lands;
         const quat turn = along(way);
-        const bool big = r.kind.arc >= 0.0f; // they come down from above
+        const bool big = r.kind.arc >= 0.0f && !r.kind.light;
         const float size = big ? kBigger : 1.0f, end = 0.5f * kLong * size;
         for (const Entity e : big ? f->big : f->small) {
             world.get<Transform>(e) = b.modelled ? Transform{at, turn, vec3(1.0f)} : Transform{at, turn * glm::angleAxis(-0.5f * math::kPi, math::kRight), vec3(kThick * size, kLong * size, kThick * size)};
