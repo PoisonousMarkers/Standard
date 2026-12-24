@@ -13,7 +13,7 @@ namespace {
 
 // Section of movement.json, and what of it the page changes.
 const std::pair<const char*, std::vector<std::string>> kKept[] = {
-    {"Controls", {"Mouse Sensitivity", "Aiming Sensitivity", "Stick Speed", "Invert Up And Down", "Sprint Is A Toggle", "Crouch Is Held", "Aim Is A Toggle", "Screen Shake", "Volume"}},
+    {"Controls", {"Mouse Sensitivity", "Aiming Sensitivity", "Stick Speed", "Invert Up And Down", "Sprint Is A Toggle", "Crouch Is Held", "Aim Is A Toggle", "Screen Shake", "Hints", "Volume"}},
     {"Camera", {"Field Of View"}},
 };
 
@@ -209,6 +209,7 @@ void SettingsPage::open(Scene& scene, Tuning& t, SettingsActions actions) {
     parts.push_back({"show", "View and sound", [&c, &t](SettingsRows& rows) {
                          rows.slider("Field of view", "Degrees, top to bottom. Aiming has its own", 50.0f, 70.0f, 1.0f, 0, t.camera.fov, [&t](float v) { t.camera.fov = v; });
                          rows.toggle("Camera shake", "When something heavy falls near you", c.shake, [&c](bool on) { c.shake = on; });
+                         rows.toggle("Hints", "In the first raids of a new game", c.hints, [&c](bool on) { c.hints = on; });
                          rows.slider("Volume", "", 0.0f, 1.0f, 0.05f, 0, c.volume, [&c](float v) { c.volume = v; });
                      }});
     parts.insert(parts.end(), m_more.begin(), m_more.end());

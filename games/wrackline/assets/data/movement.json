@@ -98,6 +98,7 @@
     "Crouch Is Held": false,
     "Aim Is A Toggle": false,
     "Screen Shake": true,
+    "Hints": true,
     "Volume": 0.8
   },
   "Health": {

@@ -5,6 +5,7 @@
 #include "PackCarried.h"
 #include "Raid.h"
 #include "Yard.h"
+#include <algorithm>
 
 namespace wl {
 
@@ -33,6 +34,13 @@ struct RaidHudState {
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
     bool packOpen = false; // its page covers the ways out
+    // One of the first raids: what to do now, and where
+    std::string goalOf, goal; // its name, and the line; empty: none
+    std::string hint;         // with its keys in [ ], see keyText(); empty: none
+    bool mark = false;
+    vec2 markAt{0.0f};       // of the screen, 0 to 1 from the top left; may lie outside it
+    bool markAhead = true;   // no: it is behind you, and markAt says only on which side
+    float markDistance = 0.0f;
     std::string prompt;
     bool canUse = false; // the use key does what the prompt says
     std::string error;   // shown as long as it is there
@@ -104,6 +112,13 @@ struct RaidOutInfo {
     std::vector<std::string> boats;      // where one can wait for you; empty: the Boathouse can't do that yet
     std::string boat;                    // the one chosen
     std::string error;
+    // One of the first raids, which has no difficulty to choose, and whose water nobody has to know.
+    std::string first, about;
+    std::vector<std::string> goals;
+    int number = 0;    // of the four
+    std::vector<std::pair<std::string, std::string>> expect; // what, and how much of it
+    std::vector<std::string> keys;                           // the controls it is about; the pause page has them all
+    bool lent = false; // you take what the town gives you, and nothing of yours
 };
 struct RaidEndInfo {
     struct Thing { // all of one item
@@ -120,6 +135,9 @@ struct RaidEndInfo {
     std::string pack;                   // where your pack waits for you; empty: it does not
     std::vector<std::string> contracts; // that can be delivered now
     std::vector<std::string> notes;
+    std::string first, reward; // one of the first raids: what came of it, and what you get for that
+    std::string next;          // the one after it
+    bool goal = false;         // it is met
     std::string error;
 };
 enum class RaidOutFocus { Go, Difficulty, Boat }; // where the page starts
@@ -132,7 +150,7 @@ struct RaidPageActions {
     // The real game: a town to come back to, the main menu in place of the start page, and no keys for trying
     // things out.
     bool real = false;
-    std::function<void()> goOut, toTown;
+    std::function<void()> goOut, toTown, skipFirst;
     std::function<void(const std::string&)> boat;
 };
 
@@ -142,7 +160,7 @@ public:
     void build(Scene& scene, RaidPageActions actions, const std::string& about); // about: the ground
     void start(const RaidStartInfo& info, bool keepFocus = false); // keepFocus: on the difficulty chosen
     void out(const RaidOutInfo& info, RaidOutFocus focus = RaidOutFocus::Go); // needs choose, goOut, toTown and boat
-    void arrive(const std::string& tide); // while the ground comes in; arriving(): how much of it is there, 0 to 1
+    void arrive(const std::string& tide, const std::string& goal = {}); // `goal`: of a first raid // while the ground comes in; arriving(): how much of it is there, 0 to 1
     void arriving(float share);
     void pause(const std::string& error, bool graphics = false); // graphics: their page in place of the controls
     void end(const RaidEndInfo& info);

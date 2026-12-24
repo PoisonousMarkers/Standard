@@ -10,11 +10,15 @@ namespace wl {
 
 bool Campaign::Data::load(std::string* error) {
     loadRaidRules(rules);
-    return items.load(error) && market.load(items, error);
+    if (!items.load(error) || !market.load(items, error)) return false;
+    const auto text = assets::readText("data/first_raids.json");
+    if (text) return firsts.parse(*text, items, error);
+    if (error) *error = "data/first_raids.json is missing";
+    return false;
 }
 
 Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
-    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), m_saves(saves), m_slot(slot),
+    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), first(data.firsts), m_saves(saves), m_slot(slot),
       m_file(saves, std::move(slot), {kVersion, kVersion, kVersion}) {
     m_file.add(home);
     m_file.add(townSection(town, [this] { return seed ? seed : (static_cast<u64>(std::random_device{}()) << 32 | std::random_device{}()); }));
@@ -22,6 +26,7 @@ Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
                 [this] {
                     Json j = profile.toJson();
                     j["boat"] = boat;
+                    j["first"] = first.save();
                     return j;
                 },
                 [this](const Json& j, std::string* error) {
@@ -29,6 +34,11 @@ Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
                     std::string where;
                     if (!j.is_null() && (!RaidProfile::fromJson(j, p) || !fromSave(j, "boat", where))) {
                         if (error) *error = "the raid is damaged";
+                        return false;
+                    }
+                    if (j.is_null()) first.startOver();
+                    else if (!first.load(j.contains("first") ? j["first"] : Json())) {
+                        if (error) *error = "the first raids are damaged";
                         return false;
                     }
                     p.home = Json::array();
@@ -88,18 +98,21 @@ std::string Campaign::where() const {
     double seconds = 0.0, length = 0.0;
     const Json raid = profile.raid.is_object() ? profile.raid.value("raid", Json()) : Json();
     if (raid.is_object() && fromSave(raid, "difficulty", d) && d >= 0 && d < static_cast<int>(kDifficulties) && fromSave(raid, "seconds", seconds) && fromSave(raid, "length", length))
-        text += ", " + data.rules.rules(static_cast<Difficulty>(d)).name + ", " + clockText(length - seconds) + " left";
+        text += ", " + rules().rules(static_cast<Difficulty>(d)).name + ", " + clockText(length - seconds) + " left";
     return text;
 }
 
 // --- Out and back -----------------------------------------------------------------------------
 
-Pack Campaign::ready() const { return home.pack.empty() ? RaidGame::freeKit(data.items) : home.pack; }
+Pack Campaign::ready() const {
+    if (const FirstRaid* f = first.due(); f && f->safe) return first.kit(data.items);
+    return home.pack.empty() ? RaidGame::freeKit(data.items) : home.pack;
+}
 
 RaidRules Campaign::rules() const {
     RaidRules r = data.rules;
     r.times.boatWait = town.number("Boat Wait", r.times.boatWait);
-    return r;
+    return first.rules(std::move(r));
 }
 
 TownHelp Campaign::help() const {
@@ -116,15 +129,22 @@ TownHelp Campaign::help() const {
 u32 Campaign::raidSeed() const { return static_cast<u32>(Dice(town.save()["seed"].get<u64>(), "raid " + std::to_string(home.raid() + (home.out() ? 0 : 1))).next()); }
 
 void Campaign::goOut(RaidGame& game) {
-    if (home.pack.empty()) home.freeKit(); // nobody goes out with nothing
+    const bool lent = first.due() && first.due()->safe;
+    if (!lent && home.pack.empty()) home.freeKit(); // nobody goes out with nothing
     const u32 raid = raidSeed();
     game.help = help();
-    game.begin(profile, home.setOut(), raid);
+    first.begin();
+    prepare(game);
+    Pack pack = ready();
+    if (lent) home.setOutLent(); // what is yours stays here
+    else pack = home.setOut();
+    game.begin(profile, std::move(pack), raid);
     keep(game);
 }
 
 bool Campaign::resume(RaidGame& game, std::string* error) {
     game.help = help();
+    prepare(game);
     if (game.resume(profile, error)) return true;
     callOff();
     return false;
@@ -143,13 +163,25 @@ RaidReport Campaign::finish(const RaidGame& game) {
     report.cases = game.casesOpened();
     if (!home.out()) return report; // told twice
     report.freeKit = RaidGame::withFreeKit(data.items, profile);
-    const std::optional<Things> things = game.carried().read(r.home);
+    std::optional<Things> things = game.carried().read(r.home);
     if (!things) SD_ERROR("what came home from the raid can't be read");
 
+    if (first.due()) {
+        Things came = things.value_or(Things{});
+        report.first = first.finish(r, came);
+        things = std::move(came);
+    }
     home.comeBack(home.raid(), things.value_or(Things{}));
     profile.finish(r);
     profile.home = Json::array();
     town.raidOver();
+    if (report.first && report.first->met) {
+        town.earn(report.first->money);
+        for (const KitItem& k : report.first->gives) {
+            const ItemDef* d = data.items.find(k.id);
+            for (int n = k.count; d && n > 0; n -= d->stack) home.giveBack({k.id, std::min(n, d->stack)});
+        }
+    }
 
     std::set<std::string> found;
     double worth = 0.0;

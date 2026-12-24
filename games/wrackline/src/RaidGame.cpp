@@ -84,12 +84,12 @@ Json RaidGame::withGuns(const LootData& data, const Json& home, const std::strin
     return all;
 }
 
-Pack RaidGame::freeKit(const LootData& data) {
+Pack RaidGame::freeKit(const LootData& data, const std::vector<LootRules::KitItem>& things) {
     Pack p;
     p.worn = true;
     p.fit(data);
     Things t;
-    for (const LootRules::KitItem& k : data.rules.freeKit) t.push_back({{Where::Kit, -1}, {k.item, k.count, 0, k.count}});
+    for (const LootRules::KitItem& k : things) t.push_back({{Where::Kit, -1}, {k.item, k.count, 0, k.count}});
     p.put(data, t);
     p.fit(data);
     return p;
@@ -132,6 +132,16 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
 
 // --- Setting out ------------------------------------------------------------------------------
 
+void RaidGame::plan(RaidPlan p) {
+    m_raid.reset(); // it refers to the map
+    m_plan = std::move(p);
+    m_map = m_land->map();
+    if (!m_plan.exits.empty())
+        std::erase_if(m_map.exits, [&](const ExitPlace& e) { return std::find(m_plan.exits.begin(), m_plan.exits.end(), e.name) == m_plan.exits.end(); });
+    const Field usual = m_land->field();
+    m_sim.plan(m_plan.start.value_or(usual.start), m_plan.posts.value_or(usual.posts));
+}
+
 void RaidGame::prepare(Difficulty d) {
     m_raid.reset(); // it refers to the tide
     Tuning t = tuningFor(m_base, m_rules.rules(d));
@@ -164,8 +174,13 @@ void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed) {
     prepare(p.difficulty);
     m_sim.reseed(seed);
     follow(true);
-    m_loot.start(seed, m_land->lootSites());
-    for (const RaidThing& t : m_land->things()) {
+    std::vector<Loot::Site> sites = m_land->lootSites();
+    std::vector<RaidThing> things = m_plan.things;
+    if (m_plan.cases) std::erase_if(sites, [&](const Loot::Site& s) { return std::find(m_plan.cases->begin(), m_plan.cases->end(), s.id) == m_plan.cases->end(); });
+    else for (RaidThing& t : m_land->things()) things.push_back(std::move(t));
+    m_loot.start(seed, sites);
+    for (const RaidPlan::Case& c : m_plan.more) m_loot.putCase(c.site, c.at, c.holds);
+    for (const RaidThing& t : things) {
         if (m_data.find(t.item)) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
         else SD_WARN("raid: \"{}\" lies about, but is not an item", t.item);
     }

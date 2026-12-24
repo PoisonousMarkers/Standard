@@ -2,6 +2,7 @@
 //
 //   wrackline                   the main menu: the game (Campaign.h), and the test areas
 //   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
+//   --game --first --selftest   the four raids that teach it, on foot and with real keys (FirstTest.h), with --screenshot FOLDER/ in pictures
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
 //   --shot N                    a staged moment for screenshots, 1..35 (with --frames / --capture), 0 = the menu
 //   --beside DEG                with --shot or --raid-shot 32 and 33: the player seen from this far round them, 0 from behind
@@ -27,6 +28,7 @@
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky,
 //                               32 a slide down a line and 33 aiming the line gun, both with --flats
+//                               50..59 the first raids of a game, on the real Flats: a hint of each at its place, 52 a report
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
@@ -36,7 +38,7 @@
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..15; from 12 on of the real game
+//   --home-shot N               a staged moment of that for screenshots, 1..19; from 12 on of the real game, from 16 on the pages before its first raids
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                with it: the focus blur down the sight, which is off otherwise
@@ -48,6 +50,7 @@
 //                               (ENVIRONMENTS.md); shows nothing
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
+#include "FirstTest.h"
 #include "FitScene.h"
 #include "GantryScene.h"
 #include "FlatsTest.h"
@@ -110,7 +113,7 @@ int main(int argc, char** argv) {
     wl::LootOptions loot;
     wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
-    bool tide = false, raid = false, storage = false, game = false;
+    bool tide = false, raid = false, storage = false, game = false, firsts = false;
     std::string guns;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
@@ -146,6 +149,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--beside") && more) opt.beside = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--game")) game = true;
+        else if (!std::strcmp(a, "--first")) firsts = true;
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--guns") && more) guns = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
@@ -228,7 +232,8 @@ int main(int argc, char** argv) {
         std::printf("%s %s\n", ok ? "the ways are in" : "the ways could not be written to", bakeWays.c_str());
         return ok ? 0 : 1;
     }
-    const bool loop = game && opt.selftest, walk = flats && opt.selftest; // the scenes play as always, and LoopTest or FlatsTest is at the keys
+    firsts &= game && opt.selftest;
+    const bool loop = game && opt.selftest && !firsts, walk = (flats || firsts) && opt.selftest; // the scenes play as always, and LoopTest, FirstTest or FlatsTest is at the keys
     if (loop || walk) opt.selftest = false, opt.gadgets = true, opt.seed = 1, cfg.maxFrames = 1 << 30;
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
     if (!reel.empty() || !effects.empty() || ((loot.on || storage || raid) && opt.selftest)) cfg.maxFrames = 1 << 30;
@@ -241,7 +246,7 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
-    if (walk) cfg.appName = "Wrackline-flats-selftest";
+    if (walk) cfg.appName = firsts ? "Wrackline-first-selftest" : "Wrackline-flats-selftest";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
     opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
@@ -263,7 +268,8 @@ int main(int argc, char** argv) {
         wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
         if (loop) test = static_cast<wl::LoopTest*>(app.attachLayer(std::make_unique<wl::LoopTest>()));
         wl::FlatsTest* walker = nullptr;
-        if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
+        if (firsts) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FirstTest>(picturesTo)));
+        else if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
         tideOptions.selftest = opt.selftest;
         tideOptions.shot = opt.shot;
         if (bench) {

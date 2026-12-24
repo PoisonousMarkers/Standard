@@ -29,6 +29,21 @@ struct TownHelp {
     int lines = 0;
 };
 
+// A raid that is not quite the usual one (FirstRaids.h). As it is here it changes nothing.
+struct RaidPlan {
+    std::vector<std::string> exits;         // the ways out there are; empty: all
+    std::optional<Spot> start;
+    std::optional<std::vector<Post>> posts; // the machines, in place of the ground's own
+    std::optional<std::vector<std::string>> cases; // only these of its sites have cases, and nothing else lies about
+    struct Case {
+        std::string site;
+        Loot::Site::Place at;
+        std::vector<Stack> holds;
+    };
+    std::vector<Case> more; // sealed ones besides
+    std::vector<RaidThing> things;
+};
+
 class RaidGame {
 public:
     // Builds the ground into the world. `tuning` is the one in use: a raid puts its difficulty on it. All of them
@@ -39,6 +54,8 @@ public:
     void begin(RaidProfile& p, Kit kit, u32 seed);
     void begin(RaidProfile& p, Pack pack, u32 seed); // with what Home::setOut gave
     TownHelp help; // set it before begin() or resume(); without a town there is none
+    // Before begin() or resume(), and the same for both. Before anything is drawn too: map() has only its ways out.
+    void plan(RaidPlan p);
     // Goes on where the profile's checkpoint was made. False: it could not be, and there is no raid.
     bool resume(const RaidProfile& p, std::string* error = nullptr);
     Json checkpoint() const;
@@ -58,6 +75,7 @@ public:
     const Loot& loot() const { return m_loot; }
     const RaidLand& ground() const { return *m_land; }
     const RaidMap& map() const { return m_map; }
+    Spot start() const { return m_plan.start.value_or(m_land->start()); } // of this raid
     const PackCarried& carried() const { return m_carried; } // describes things
     float water() const { return m_sim.water(); }
     // Where the Gantry is now, for whoever may hear it (the town's radio room 3). Nothing once it is broken or gone to the deep.
@@ -76,7 +94,8 @@ public:
     static Json withGuns(const LootData& data, const Json& home, const std::string& guns);
     // The gear you would set out with, and what stays.
     static Pack ownKit(const LootData& data, const Json& home, Json* stays = nullptr);
-    static Pack freeKit(const LootData& data);
+    static Pack freeKit(const LootData& data) { return freeKit(data, data.rules.freeKit); }
+    static Pack freeKit(const LootData& data, const std::vector<LootRules::KitItem>& things);
     // Whether you went out on the raid you are in with it.
     static bool withFreeKit(const LootData& data, const RaidProfile& p);
 
@@ -98,6 +117,7 @@ private:
     const RaidRules& m_rules;
     const LootData& m_data;
     LandRef m_land;
+    RaidPlan m_plan;
     RaidMap m_map;
     Sim m_sim;
     Loot m_loot;

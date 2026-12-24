@@ -66,6 +66,8 @@ public:
     const wl::Field* field() const { return m_field ? &*m_field : nullptr; }
 
     // --- On a field ---
+    // From the next start() on: where you begin, and other machines than the ground's own.
+    void plan(const Spot& start, std::vector<Post> posts) { m_field->start = start, m_field->posts = std::move(posts); }
     // Every step. `jump`: the clock was set instead of stepped; machines that would be in the water are out of it.
     void setTide(const TideClock& tide, bool jump = false);
     float water() const { return m_water; }

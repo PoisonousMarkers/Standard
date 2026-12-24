@@ -401,6 +401,7 @@ struct Hud::Impl::Canvas : UiNode {
 
     void gun() {
         const HudState& s = h->s;
+        if (s.bare && s.swap >= 1.0f) return;
         const vec2 block(286.0f, 112.0f);
         const float right = size.x - kMargin - 16.0f, y = size.y - kMargin;
         const vec2 at(size.x - kMargin - block.x, y + 10.0f - block.y);

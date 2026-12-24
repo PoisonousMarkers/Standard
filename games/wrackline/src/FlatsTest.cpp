@@ -8,7 +8,6 @@ namespace wl {
 
 namespace {
 constexpr int kPause = 6;          // frames between a step and the next, so that every key is up again
-constexpr double kTooLong = 60.0;  // seconds of drawn frames: what it waits for won't come
 constexpr float kFast = 8.0f;      // times as fast as it is played: the most steps a frame can have
 constexpr float kNear = 6.0f;      // m: slower from here on, not to walk past
 constexpr float kNoWay = 5.0f;     // seconds without getting on
@@ -84,7 +83,7 @@ bool FlatsTest::swim(const vec3& to, float near) {
 
 // The way is looked for again in every frame, so that nothing pushes you off it. What stands on the way and is not in
 // the ways of the machines is jumped at, and then it is said where that was.
-bool FlatsTest::walk(const vec3& to, float near) {
+bool FlatsTest::walk(const vec3& to, float near, bool straight) {
     RaidGame& g = raid()->game();
     const vec3 feet = g.sim().motor().feet();
     const double now = g.raid()->seconds();
@@ -109,8 +108,9 @@ bool FlatsTest::walk(const vec3& to, float near) {
         const auto from = nav->nearestPoint(feet, vec3(3.0f, 2.0f, 3.0f)), end = nav->nearestPoint(to, vec3(3.0f, 2.0f, 3.0f));
         return from && end ? nav->findPath(*from, *end) : std::vector<vec3>{};
     };
-    std::vector<vec3> path = way(&raid()->navigation());
-    if (path.empty()) path = way(g.sim().context().smallNav);
+    std::vector<vec3> path;
+    if (!straight) path = way(&raid()->navigation());
+    if (path.empty() && !straight) path = way(g.sim().context().smallNav);
     const auto next = std::find_if(path.begin(), path.end(), [&](const vec3& p) { return across(p, feet) > 0.7f; });
     const vec3 aim = next == path.end() || across(feet, to) < 2.0f ? to : *next; // the last steps straight there, also down from a case
     m_speed = across(aim, feet) > kNear ? kFast : across(aim, feet) > 2.0f ? 4.0f : 2.0f;
@@ -130,7 +130,7 @@ void FlatsTest::onFrame(float) {
     if (RaidScene* r = playing()) {
         Sim& sim = r->game().sim();
         // This is about the way, not about the fight: it is counted what would have hurt, and you live through it.
-        if (sim.alive() && sim.health() < 100.0f) m_hurt += 100.0f - sim.health(), sim.setHealth(100.0f);
+        if (m_lives && sim.alive() && sim.health() < 100.0f) m_hurt += 100.0f - sim.health(), sim.setHealth(100.0f);
         const auto& all = sim.robots();
         m_seen |= std::any_of(all.begin(), all.end(), [](const auto& m) { return !m->dead() && m->mood() == Mood::Hostile; });
         m_app->setTimeScale(m_speed);
@@ -151,7 +151,7 @@ void FlatsTest::onFrame(float) {
         return;
     }
     if (!s.done()) {
-        if (now - m_since > kTooLong) check(false, s.what);
+        if (now - m_since > m_patience) check(false, s.what);
         return;
     }
     const Step now_ = std::move(s);

@@ -272,6 +272,13 @@ Pack Home::setOut() {
     return p;
 }
 
+bool Home::setOutLent() {
+    if (m_isOut) return false;
+    m_out.clear();
+    m_raid = m_raid < kMostRaids ? m_raid + 1 : 1;
+    return m_isOut = true;
+}
+
 bool Home::comeBack(int raid, const Things& things) {
     if (!m_isOut || raid != m_raid) return false;
     Things kit;

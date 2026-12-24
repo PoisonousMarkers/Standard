@@ -34,6 +34,7 @@ public:
     bool hard(float x, float z) const; // concrete, steel or road, not silt, sand or weed
     std::string siteAt(const vec3& p) const override;
     std::vector<Low> sites() const override;
+    std::optional<vec3> middle(const std::string& site) const override; // "The Long Flats" too
     Sea sea() const override { return {vec2(0.0f), vec2(kSize)}; }
     bool ownObstacles() const override { return true; }
 

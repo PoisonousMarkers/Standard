@@ -113,6 +113,9 @@ public:
     void place(const Stack& s, const vec3& at, const vec3& velocity = vec3(0.0f));
     // An open bag with things in it, for the pack you lost. Gives its index among the cases.
     int leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things);
+    // A sealed case, or what else stands there to search, with just these things in it. One that is there already gets
+    // them in place of its own.
+    int putCase(const std::string& site, const Site::Place& where, const std::vector<Stack>& things);
     // Its wreck can be searched from now on, once for each id. Gives how many stacks are in it.
     int machineBroke(const BrokenMachine& m);
 

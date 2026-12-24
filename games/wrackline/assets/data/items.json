@@ -130,6 +130,8 @@
     {"id": "medicine",        "name": "Medicine",        "kind": "goods", "kg": 0.2, "stack": 5,  "found": [1, 3], "cases": true},
     {"id": "books",           "name": "Books",           "kind": "goods", "kg": 0.8, "stack": 4,  "found": [1, 2], "cases": true},
     {"id": "tools",           "name": "Tools",           "kind": "goods", "kg": 2.0, "stack": 2,  "found": [1, 1], "cases": true},
+    // Only in the first raid (first_raids.json), for the radio of the town, which takes it. Nobody buys one. Its weight is a PLACEHOLDER.
+    {"id": "radio_valve",     "name": "Radio valve",     "kind": "goods", "kg": 0.2, "stack": 1,  "found": [1, 1]},
     {"id": "tinned_food",     "name": "Tinned food",     "kind": "goods", "kg": 0.5, "stack": 6,  "found": [1, 4], "cases": true},
 
     {"id": "weapon_drawing",  "name": "Weapon drawing",  "kind": "plan",  "kg": 0.1, "stack": 1,  "found": [1, 1], "cases": true},

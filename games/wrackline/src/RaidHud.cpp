@@ -10,6 +10,7 @@ namespace {
 
 const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kRed = color::hex(0xff6a5a, 1.0f), kGreen = color::hex(0x8fd6a0, 1.0f);
 constexpr float kMargin = 36.0f; // units from the edge of the screen
+constexpr float kGoalWide = 412.0f;
 constexpr float kSmall = 21.0f, kLine = 28.0f; // the smallest text and its line height
 constexpr float kSays = 5.5f, kSaysLeast = 2.6f; // seconds a line stays; and when others wait
 constexpr size_t kMostLines = 4;
@@ -76,6 +77,8 @@ struct RaidHud::Impl {
     Canvas* canvas = nullptr;
     RaidSays says;
     std::vector<size_t> near; // the ways out that show
+    std::string hint;          // the one on the screen: it goes before the next comes
+    float hinted = 0.0f;       // its opacity
     bool started = false, tests = true;
 };
 
@@ -140,10 +143,62 @@ struct RaidHud::Impl::Canvas : UiNode {
             return;
         }
         const float bottom = place();
-        if (h->s.lostPack) lostPack(bottom + 12.0f);
+        float left = bottom + 12.0f;
+        if (!h->s.goal.empty()) left += goal(left) + 12.0f;
+        if (h->s.lostPack) lostPack(left);
+        if (h->s.mark && !h->s.packOpen) mark();
         clock();
         if (!h->s.packOpen) exits();
         middle();
+        hint();
+    }
+
+    // What a hint says, with its keys drawn as keys: over the place where the use key says what it does.
+    void hint() {
+        if (h->hint.empty() || h->hinted <= 0.0f) return;
+        constexpr float kPoints = 25.0f, kRow = 40.0f, kMost = 780.0f, kSpace = 7.0f;
+        struct Word {
+            std::string text;
+            bool key = false, joins = false; // joins: no space before it
+            float wide = 0.0f;
+        };
+        std::vector<std::vector<Word>> rows(1);
+        std::vector<float> wide(1, 0.0f);
+        const std::string& t = h->hint;
+        for (size_t at = 0; at < t.size();) {
+            if (t[at] == ' ') {
+                ++at;
+                continue;
+            }
+            Word w;
+            w.key = t[at] == '[';
+            w.joins = at > 0 && t[at - 1] == ']';
+            const size_t end = w.key ? std::min(t.find(']', at), t.size()) : std::min(t.find_first_of(" [", at), t.size());
+            w.text = t.substr(at + (w.key ? 1 : 0), end - at - (w.key ? 1 : 0));
+            at = end + (w.key ? 1 : 0);
+            w.wide = w.key ? std::max(measure(w.text, 21.0f, true).x + 16.0f, 30.0f) : measure(w.text, kPoints).x;
+            const float space = rows.back().empty() || w.joins ? 0.0f : kSpace;
+            if (!rows.back().empty() && !w.joins && wide.back() + space + w.wide > kMost) rows.emplace_back(), wide.push_back(0.0f);
+            wide.back() += (rows.back().empty() ? 0.0f : space) + w.wide;
+            rows.back().push_back(std::move(w));
+        }
+        const float before = alpha, w = *std::max_element(wide.begin(), wide.end()) + 48.0f, high = kRow * static_cast<float>(rows.size()) + 14.0f;
+        const float x = 0.5f * size.x, y = h->s.packOpen ? size.y - kMargin - high : size.y * 0.76f - 16.0f - high;
+        alpha = before * h->hinted;
+        pane({x - 0.5f * w, y}, {w, high});
+        box({x - 0.5f * w, y + 8.0f}, {4.0f, high - 16.0f}, kCream, 2.0f);
+        for (size_t r = 0; r < rows.size(); ++r) {
+            float from = x - 0.5f * wide[r];
+            const float middle = y + 7.0f + kRow * (static_cast<float>(r) + 0.5f);
+            for (size_t i = 0; i < rows[r].size(); ++i) {
+                const Word& one = rows[r][i];
+                if (i > 0 && !one.joins) from += kSpace;
+                if (one.key) key(one.text, {from, middle - 15.0f});
+                else text(one.text, {from, middle - 0.5f * measure(one.text, kPoints).y}, kPoints, kWhite);
+                from += one.wide;
+            }
+        }
+        alpha = before;
     }
 
     void clock() {
@@ -185,6 +240,52 @@ struct RaidHud::Impl::Canvas : UiNode {
         text(s.floods, {kMargin + in, kMargin + 48.0f}, kSmall, s.floodsSoon ? kWhite : kSoft);
         if (s.all) text(s.water, {kMargin + in, kMargin + 48.0f + kLine}, kSmall, kSoft);
         return kMargin + high;
+    }
+
+    // What to do now, in one of the first raids. Gives how high it is.
+    float goal(float y) {
+        const RaidHudState& s = h->s;
+        constexpr float kIn = 20.0f, kWide = kGoalWide - 2.0f * kIn;
+        const vec2 line = measure(s.goal, 23.0f, true, kWide);
+        const std::string far = s.mark ? metres(s.markDistance) : std::string();
+        const float high = line.y + 54.0f;
+        pane({kMargin, y}, {kGoalWide, high});
+        diamond({kMargin + kIn + 7.0f, y + 25.0f}, 7.0f);
+        text(s.goalOf, {kMargin + kIn + 24.0f, y + 11.0f}, kSmall, kSoft);
+        text(far, {kMargin + kIn + kWide, y + 11.0f}, kSmall, kSoft, Right);
+        text(s.goal, {kMargin + kIn, y + 40.0f}, 23.0f, kWhite, Left, true, kWide);
+        return high;
+    }
+
+    void diamond(vec2 at, float r) {
+        const auto fill = [&](float size, vec4 colour) { // from strips
+            const int n = std::max(3, static_cast<int>(std::ceil(2.0f * size * k)));
+            for (int i = 0; i < n; ++i) {
+                const float y = size * (2.0f * (static_cast<float>(i) + 0.5f) / static_cast<float>(n) - 1.0f), w = size - std::abs(y);
+                box({at.x - w, at.y + y - size / static_cast<float>(n)}, {2.0f * w, 2.0f * size / static_cast<float>(n)}, colour);
+            }
+        };
+        fill(r + 2.5f, vec4(0.0f, 0.0f, 0.0f, 0.55f));
+        fill(r, kCream);
+    }
+
+    // The same sign over the place itself, or at the edge of the screen on the side where it is.
+    void mark() {
+        const RaidHudState& s = h->s;
+        const float side = 60.0f, top = 250.0f, foot = 250.0f; // clear of the panes above and of what you carry below
+        vec2 at = s.markAt * size;
+        const bool out = !s.markAhead || at.x < side || at.x > size.x - side;
+        if (out) at = {(s.markAhead ? at.x : s.markAt.x * size.x) < 0.5f * size.x ? side : size.x - side, 0.5f * size.y};
+        at.y = math::clamp(at.y, top, size.y - foot);
+        const vec2 off = at - 0.5f * size;
+        if (std::abs(off.x) < 40.0f && off.y > -64.0f && off.y < 40.0f) at.y = 0.5f * size.y - 64.0f; // over what you aim at, never on it
+        diamond(at, 9.0f);
+        if (out) { // which way
+            const float way = at.x < 0.5f * size.x ? -1.0f : 1.0f;
+            stroke(at + vec2(way * 18.0f, -9.0f), at + vec2(way * 27.0f, 0.0f), kCream, 3.0f);
+            stroke(at + vec2(way * 18.0f, 9.0f), at + vec2(way * 27.0f, 0.0f), kCream, 3.0f);
+        }
+        if (s.markDistance > 6.0f) text(metres(s.markDistance), {at.x, at.y + 15.0f}, kSmall, kWhite, Middle);
     }
 
     void lostPack(float y) {
@@ -297,6 +398,7 @@ void RaidHud::say(const std::string& line, const std::string& subject, bool now)
 void RaidHud::clear() {
     m->says.clear();
     m->near.clear();
+    m->hint.clear();
     m->started = false;
 }
 
@@ -304,6 +406,9 @@ void RaidHud::update(const RaidHudState& s, float dt) {
     if (!m) return;
     m->says.update(dt);
     m->near = nearestExits(s.exits, m->near);
+    const bool same = m->hint == s.hint;
+    if (!same && m->hinted <= 0.0f) m->hint = s.hint;
+    m->hinted = math::saturate(m->hinted + (m->hint == s.hint && !s.hint.empty() ? dt / 0.2f : -dt / 0.25f));
     m->s = s;
     m->started = true;
 }
@@ -365,8 +470,9 @@ std::string joined(const std::vector<PackCarried::Line>& lines) {
     return all;
 }
 
-void controls(UiNode& parent, bool tests) {
-    heading(parent, "controls", "Controls");
+// All of them, or only those that are named.
+void controls(UiNode& parent, bool tests, const std::vector<std::string>& only = {}) {
+    heading(parent, "controls", only.empty() ? "Controls" : "Keys to know").setMargin(UiEdges(0.0f, only.empty() ? 0.0f : 10.0f, 0.0f, 0.0f));
     struct Control {
         const char *what, *keys, *pad;
     };
@@ -380,11 +486,12 @@ void controls(UiNode& parent, bool tests) {
     UiNode& list = parent.add<UiNode>();
     list.setGap(4.0f);
     for (const Control& c : kControls) {
+        if (!only.empty() && std::find(only.begin(), only.end(), c.what) == only.end()) continue;
         UiNode& row = list.add<UiNode>();
         row.row().setGap(12.0f);
-        label(row, c.what, 20.0f, kSoft).setWidth(px(196.0f));
+        label(row, c.what, 20.0f, kSoft).setWidth(px(182.0f));
         label(row, c.keys, 20.0f, kWhite).setWidth(fill());
-        label(row, c.pad, 20.0f, kWhite).setWidth(px(160.0f));
+        label(row, c.pad, 20.0f, kWhite).setWidth(px(146.0f));
     }
     if (tests) label(parent, "Only for trying things out: T jumps one minute ahead, K hurts you by 50.", 20.0f, kSoft).setWidth(fill());
 }
@@ -528,7 +635,7 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     m->show(*focus);
 }
 
-void RaidPages::arrive(const std::string& tide) {
+void RaidPages::arrive(const std::string& tide, const std::string& goal) {
     UiPanel& page = *m->page;
     page.clearChildren();
     m->first = nullptr;
@@ -542,7 +649,7 @@ void RaidPages::arrive(const std::string& tide) {
     std::string name = m->about;
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     wl::title(words, name, 72.0f, kCream);
-    label(words, tide + ". The water is off the ground. Get out before the sea is back.", 24.0f, kCream).setWidth(fill());
+    label(words, tide + ". " + (goal.empty() ? "The water is off the ground. Get out before the sea is back" : goal) + ".", 24.0f, kCream).setWidth(fill());
     UiNode& groove = words.add<UiNode>();
     groove.setWidth(px(460.0f)).setHeight(px(5.0f));
     groove.style.normal.background = {vec3(kSoft), 0.25f};
@@ -630,6 +737,17 @@ void things(UiNode& parent, const char* icon, const std::string& head, std::vect
 void RaidPages::end(const RaidEndInfo& info) {
     Impl* self = m.get();
     UiPanel& panel = m->begin(info.title, "", info.error, 1230.0f, info.out ? Impl::Behind::Ferry : Impl::Behind::Sunk);
+    if (!info.first.empty()) { // what it was about comes before what it was worth
+        UiNode& plate = panel.add<UiNode>();
+        plateLook(plate);
+        plate.row().setAlign(UiAlign::Center).setGap(18.0f).setPadding(UiEdges(18.0f, 12.0f));
+        roundel(plate, info.goal ? "staithe" : "restart", 46.0f);
+        UiNode& says = plate.add<UiNode>();
+        says.setWidth(fill()).setGap(2.0f);
+        label(says, info.first, 25.0f, kInk, true).setWidth(fill());
+        if (!info.reward.empty()) label(says, info.reward, 21.0f, kInk).setWidth(fill());
+        if (!info.next.empty()) label(says, info.next, 21.0f, kInkSoft).setWidth(fill());
+    }
     auto [left, right] = Impl::columns(panel, 0.62f, 1.0f);
 
     // How it went, at one look.
@@ -639,7 +757,7 @@ void RaidPages::end(const RaidEndInfo& info) {
         sum.setGap(0.0f);
         label(sum, info.out ? "What you found is worth" : "What you lost was worth", 21.0f, kSoft);
         label(sum, std::to_string(worth) + " " + info.coins, 52.0f, info.out ? kPlayer : kWhite, true);
-    } else {
+    } else if (counts.empty()) {
         label(*left, info.out ? "You found nothing this time" : "You lost nothing", 26.0f, kWhite, true).setWidth(fill());
     }
     const auto best = std::max_element(counts.begin(), counts.end(), [](const EndThing& a, const EndThing& b) { return a.worth * b.count < b.worth * a.count; }); // one of them
@@ -694,20 +812,28 @@ void RaidPages::end(const RaidEndInfo& info) {
 
 void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("Raid " + std::to_string(info.raid), "Go in at low water, find things, and get out before the sea is back.", info.error, 1500.0f, Impl::Behind::Flats);
+    const bool first = !info.first.empty();
+    UiPanel& panel = m->begin(first ? info.first : "Raid " + std::to_string(info.raid), first ? "Raid " + std::to_string(info.number) + " of the first four" : "Go in at low water, find things, and get out before the sea is back.",
+                              info.error, first ? 1240.0f : 1500.0f, Impl::Behind::Flats);
     m->back = m->actions.toTown;
     auto [left, right] = Impl::columns(panel, 1.2f, 1.0f);
-    heading(*left, "raids", "Difficulty");
     UiButton* focus = nullptr;
-    for (size_t i = 0; i < kDifficulties; ++i) {
+    if (first) {
+        label(*left, info.about, 25.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
+        heading(*left, "raid", "What to do");
+        for (size_t i = 0; i < info.goals.size(); ++i) label(*left, (info.goals.size() > 1 ? std::to_string(i + 1) + ".  " : "") + info.goals[i], 22.0f, kWhite).setWidth(fill());
+    } else {
+        heading(*left, "raids", "Difficulty");
+    }
+    for (size_t i = 0; i < kDifficulties && !first; ++i) {
         const auto d = static_cast<Difficulty>(i);
         UiButton& b = button(*left, info.difficulties[i].first + (d == info.chosen ? ", chosen" : ""), info.difficulties[i].second, "", false, d == info.chosen);
         b.setId("out_difficulty_" + std::to_string(i));
         b.onClick([self, d] { self->actions.choose(d); });
         if (from == RaidOutFocus::Difficulty && d == info.chosen) focus = &b;
     }
-    heading(*left, "kit", info.freeKit ? "You take the free kit" : "You take").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
-    label(*left, joined(info.take) + (info.freeKit ? ". Always there, never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
+    heading(*left, "kit", info.lent ? "The town lends you" : info.freeKit ? "You take the free kit" : "You take").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
+    label(*left, joined(info.take) + (info.lent ? ". What is yours stays safe at home." : info.freeKit ? ". Always there, never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
     pictures(*left, info.take, 11);
     if (!info.load.empty()) label(*left, info.load, 20.0f, kSoft).setWidth(fill());
     if (!info.boats.empty()) {
@@ -739,6 +865,27 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     if (!info.pack.empty()) {
         heading(*right, "pack", "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));
+    }
+    if (first) {
+        heading(*right, "clock", "Out there");
+        UiNode& rows = right->add<UiNode>();
+        rows.setGap(4.0f);
+        for (const auto& [what, much] : info.expect) {
+            UiNode& row = rows.add<UiNode>();
+            row.row().setGap(12.0f);
+            label(row, what, 20.0f, kSoft).setWidth(px(182.0f));
+            label(row, much, 20.0f, kWhite).setWidth(fill());
+        }
+        controls(*right, false, info.keys);
+        // For good, so it asks once more: the same button, pressed again.
+        UiButton& skip = button(*right, "Skip the first raids", "You know the game already. All raids are the usual ones from now on.", "out");
+        skip.setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+        skip.setId("out_skip");
+        skip.onClick([self, &skip, sure = std::make_shared<bool>(false)] { // shared: a click runs a copy of this
+            if (std::exchange(*sure, true)) return self->actions.skipFirst();
+            skip.children().front()->setText("Press again to skip them for good");
+        });
+        return m->show(go);
     }
     heading(*right, "clock", "Forecast");
     if (info.forecast.empty()) label(*right, "Nobody knows more than the tide table. A Radio room would tell you when each way out opens and when the sea is back.", 20.0f, kSoft).setWidth(fill());

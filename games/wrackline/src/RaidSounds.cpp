@@ -198,7 +198,7 @@ void RaidSounds::arrive(Audio& audio, Soundscape& scape, const RaidGame& game) {
     m_number = raid.number();
     m_chatIn = random(kChatLeast, kChatMost);
     m_edgeDone = z < edge();
-    radio.setInReach(z >= edge());
+    radio.setInReach(this->radio && z >= edge());
     if (fresh) {
         radio.sayOnce(kOut[static_cast<size_t>(random(0.0f, 2.999f))]);
         return;
@@ -219,7 +219,7 @@ void RaidSounds::ended(Audio& audio, Soundscape& scape, const RaidGame& game) {
     m_walkingOut = false;
     audio.stop(m_log, 0.3f);
     scape.radio().silence(audio);
-    scape.radio().setInReach(true); // at home it does
+    scape.radio().setInReach(radio); // at home it does
     const Things home = game.carried().read(r.home).value_or(Things{});
     m_band = r.how == RaidEnd::Left && goodReturn(home);
     if (r.how != RaidEnd::Left) {
@@ -534,7 +534,7 @@ void RaidSounds::update(Audio& audio, Soundscape& scape, const RaidGame& game, P
     }
     if (place == Place::Playing && !game.raid()->ended()) {
         waterRises(audio, scape, game, dt);
-        radioLines(audio, scape, game, dt);
+        if (radio) radioLines(audio, scape, game, dt);
         speakersSay(audio, scape, game, dt);
     }
     if (place == Place::Over && !m_home.empty() && (m_homeIn -= dt) <= 0.0f) {

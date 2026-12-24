@@ -19,6 +19,11 @@ public:
         for (const RaidSite& s : RaidGround::sites()) out.push_back({s.name, s.height});
         return out;
     }
+    std::optional<vec3> middle(const std::string& site) const override {
+        for (const RaidSite& s : RaidGround::sites())
+            if (site == s.name) return vec3(0.0f, s.height, s.middle());
+        return std::nullopt;
+    }
     Sea sea() const override { return {RaidGround::kSeaMiddle, RaidGround::kSeaSize}; }
 
 private:

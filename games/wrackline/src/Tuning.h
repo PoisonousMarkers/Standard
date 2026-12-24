@@ -77,7 +77,7 @@ struct MotionTuning {
 
 struct ControlSettings {
     float sensitivity = 1.0f, aimSensitivity = 0.75f, stickSpeed = 180.0f;
-    bool invertY = false, sprintToggle = false, crouchHold = false, aimToggle = false, shake = true;
+    bool invertY = false, sprintToggle = false, crouchHold = false, aimToggle = false, shake = true, hints = true;
     float volume = 0.8f;
 };
 

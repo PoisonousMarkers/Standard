@@ -9,6 +9,7 @@
 #include "RaidProps.h"
 #include "RaidSounds.h"
 #include "SiteView.h"
+#include <functional>
 
 namespace wl {
 
@@ -88,10 +89,14 @@ private:
     void leaveTo(const std::string& notice = {}); // High Staithe
     void save();
     void finish(); // the raid has just ended
+    const FirstRaid* first() const; // null: a usual raid
+    void hearTown();
+    void stepFirst(float dt);
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
     void lineShot();                    // 32 and 33: the line gun
+    void stageFirst(const std::function<void(float, bool)>& run, const std::function<void(const vec3&, float, float)>& stand); // 50 to 59
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them

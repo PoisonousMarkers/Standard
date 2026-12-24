@@ -52,6 +52,8 @@ public:
     // You go out with `pack`. Everything of yours in it is marked as yours. From here on it counts as out, and the
     // file says so: whatever happens to the game, it is either on the raid or back here, never both and never neither.
     Pack setOut();
+    // The same with things that are not yours: what you have ready stays here.
+    bool setOutLent();
     bool out() const { return m_isOut; }
     int raid() const { return m_raid; } // number of the one you are out on, or else of the last
     // What came home. The kit stays ready, the rest goes into the storage. False if that raid is over already.

@@ -214,7 +214,7 @@ void YardScene::buildMenus() {
     a.goOn = [this] { enterGame(m_gameNote); };
     a.newGame = [this] {
         if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
-        enterGame("A new game. Pack what you own, or go out with the free kit: it is always there.");
+        enterGame(m_campaign->first.due() ? "A new game. Go out when you are ready: the town has a job for you." : "A new game. Pack what you own, or go out with the free kit: it is always there.");
     };
     a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.graphics = m_options.graphics})); };
     a.home = [this] {
@@ -689,6 +689,7 @@ void YardScene::updateHud(float dt) {
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
     s.weapon = guns.current();
+    s.bare = guns.bare();
     s.level = m_sim->loadout().level(guns.current());
     s.ammo = guns.ammo();
     s.magazine = guns.weapon().magazine;

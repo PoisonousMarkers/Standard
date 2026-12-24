@@ -113,6 +113,7 @@ void RaidScene::stageTracks() {
 }
 
 void RaidScene::viewMarks() {
+    if (first()) return; // not about marks: what you see yourself
     if (m_raidShot == kLoop) {
         for (const auto& r : m_sim->robots())
             if (r->kind() == RobotKind::Drover) {
