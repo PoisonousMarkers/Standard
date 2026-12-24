@@ -331,7 +331,7 @@ def caisson(k, L, g, y0, top, rng, i, ends):
     if rng.uniform() < .22: x = rng.uniform(3, 12); bx(k, x, x + 2.6, top, top + 2.0, 4, 6.2, "wall", base=b - 9, c=.15)
 
 
-def wrack(k, a, b, over, rng, density=.60, high=.95):
+def wrack(k, a, b, over, rng, density=.52, high=.95):
     """Bladderwrack that grows on a ledge and hangs over its edge. over: (z, y) on the ledge, at the edge, and down the face."""
     P, N, U, I = [], [], [], []; (z0, y0), (z1, y1), (z2, y2) = over; x = a + .1; run = y1 - y2
     while x < b - .1:
@@ -496,7 +496,7 @@ def tree(k, x, y, z, kind, h, seed, least, look=(0, 0, 1), wind=(1, 0), twigs=3.
     for i in np.where((r < .0046 * h) & there)[0]:                    # the last twigs, pointed
         if up[i] < 0: continue
         d = unit(P[i] - P[up[i]])
-        for _ in range(rng.poisson(twigs * (1.6 if kids[i] == 0 else .55))): v = unit(d + rng.normal(0, .42, 3) + .25 * wind + (0, .18, 0)); ribbon(out, P[i] - d * rng.uniform(0, step * h), P[i] + v * h * rng.uniform(.04, .115), least * .8, 0, look, "twig")
+        for _ in range(rng.poisson(twigs * (1.6 if kids[i] == 0 else .55))): v = unit(d + rng.normal(0, .42, 3) + .25 * wind + (0, .18, 0)); ribbon(out, P[i] - d * rng.uniform(0, step * h), P[i] + v * h * rng.uniform(.04, .115), least * .8, least * .35, look, "twig")
     for tone, (p, nn, ii) in out.items():
         if p: k.raw(p, nn, np.zeros((len(p), 2)), ii, tone)
 
@@ -543,9 +543,9 @@ def house(k, x, y, z, w, d, h, yaw, roof=.42, ruin=0.0, rng=None, stacks=1, wing
         for s in (-1, 1): k.face([(-W2 - o, H, 0), (e, H, 0), (e, H - (H - h) * f, s * D2 * f), (-W2 - o, H - (H - h) * f, s * D2 * f)], (0, D2, s * (H - h)), "far_roof"); k.face([(-W2 - o, H - .12, 0), (e, H - .12, 0), (e, H - (H - h) * f - .12, s * D2 * f), (-W2 - o, H - (H - h) * f - .12, s * D2 * f)], (0, -D2, -s * (H - h)), "seal")
     if ruin:                                                          # bare rafters
         for q in np.arange(max(e, -W2) + .5, W2, 1.6): [bar(k, (q, H, 0), (q, h, s * D2), .24, "steel") for s in (-1, 1) if rng is None or rng.uniform() < .75]
-        bar(k, (max(e, -W2), H, 0), (W2, H, 0), .24, "steel")
+        q = max(e, -W2); q1 = q + (W2 - q) * (rng.uniform(.35, 1.0) if rng is not None else 1); bar(k, (q, H, 0), (q1, H - (.35 if q1 < W2 - .1 else 0), 0), .24, "steel")
     if wing: k.pop(); house(k, x + W2 * .4, y, z + D2 + 1.2, d * .8, w * .42, h * .72, yaw + 90, roof, 0, rng, 0); k.push(x, y, z, yaw)      # a lower part toward the sea
-    for i in range(stacks): q = (-W2 + .8) if i == 0 else W2 - .8; bx(k, q - .55, q + .55, H - 1.5, H + 1.5, -.4, .4, "far_town"); bx(k, q - .4, q - .1, H + 1.5, H + 2.0, -.15, .15, "steel"); bx(k, q + .1, q + .4, H + 1.5, H + 2.0, -.15, .15, "steel")
+    for i in range(stacks): q = (-W2 + .8) if i == 0 else W2 - .8; bx(k, q - .55, q + .55, h - .5, H + 1.5, -.4, .4, "far_town"); bx(k, q - .4, q - .1, H + 1.5, H + 2.0, -.15, .15, "steel"); bx(k, q + .1, q + .4, H + 1.5, H + 2.0, -.15, .15, "steel")
     k.pop()
 
 
@@ -567,7 +567,12 @@ def stack(k, x, y, z, h, r, broken=0.0, rng=None):
     k.lathe((x, y, z), "y", [(t, R(t)), (t - .05, 0)], 12, "seal")
     for q in (.33, .52, .72):
         if q * h < t: k.lathe((x, y, z), "y", [(q * h, R(q * h) + .1), (q * h + .35, R(q * h) + .1)], 12, "far_steel")
-    if broken: a = np.linspace(0, math.tau, 9); [bx(k, x + R(t) * .8 * math.cos(q) - .7, x + R(t) * .8 * math.cos(q) + .7, y + t - 1, y + t + v, z + R(t) * .8 * math.sin(q) - .5, z + R(t) * .8 * math.sin(q) + .5, "far_brick") for q, v in zip(a[:5], (2.2, 3.0, 1.4, .8, .3))]
+    if broken:                                                       # it broke off at a slant, course by course
+        n = 12; A = [(math.cos(i * math.tau / n), math.sin(i * math.tau / n)) for i in range(n)]; g = rng or np.random.default_rng(3); H_ = [t + 2.3 + 2.0 * c + g.uniform(-.5, .5) for c, _ in A]; r1, r0 = R(t), R(t) - .45
+        for i in range(n):
+            (c, s), (c1, s1), h0, h1 = A[i], A[(i + 1) % n], H_[i], H_[(i + 1) % n]; q = lambda rr, cc, ss, yy: (x + rr * cc, y + yy, z + rr * ss); w0 = max(h0, h1) - .35
+            k.face([q(r1, c, s, t), q(r1, c1, s1, t), q(r1, c1, s1, h0), q(r1, c, s, h0)], (c + c1, 0, s + s1), "far_brick"); k.face([q(r0, c, s, t), q(r0, c1, s1, t), q(r0, c1, s1, h0), q(r0, c, s, h0)], (-c - c1, 0, -s - s1), "far_brick"); k.face([q(r1, c, s, h0), q(r1, c1, s1, h0), q(r0, c1, s1, h0), q(r0, c, s, h0)], (0, 1, 0), "far_brick")
+            k.face([q(r1, c1, s1, min(h0, h1)), q(r0, c1, s1, min(h0, h1)), q(r0, c1, s1, max(h0, h1)), q(r1, c1, s1, max(h0, h1))], (s1 * (1 if h0 < h1 else -1), 0, -c1 * (1 if h0 < h1 else -1)), "far_brick")
 
 
 def silos(k, x, y, z, n, r, h, yaw, w):
@@ -705,6 +710,8 @@ def ridge(i, x): z, h, u, over, seed = RIDGES[i]; return h + u * wavy(x, over, s
 def ground(k, f, xs, zs, mat, uv, flip=False):
     """A sheet of land: f(x, z) is its height."""
     nx, nz = len(xs), len(zs); P = np.array([[(x, f(x, z), z) for x in xs] for z in zs], float); du, dv = np.gradient(P, axis=1), np.gradient(P, axis=0); N = np.cross(dv, du); N *= np.sign(N[..., 1:2]); N /= np.linalg.norm(N, axis=2, keepdims=True); N += (0, 1.3 if mat == "far_hills" else 0, 0); N /= np.linalg.norm(N, axis=2, keepdims=True)
+    if mat in ("far_hills", "far_grass"):                             # rain water stands on what looks up: a hillside must not, or it has white puddles all over
+        d = np.stack([-P[..., 0], P[..., 0] * 0, -P[..., 2]], -1); d /= np.linalg.norm(d, axis=2, keepdims=True); e = N * (1.6, 0, 1.6) + d * .9; e /= np.linalg.norm(e, axis=2, keepdims=True); w_ = np.clip((np.abs(P[..., 2:3]) - 462) / 12, 0, 1) if mat == "far_grass" else np.ones(P.shape[:2] + (1,)); N = N * (1 - w_) + (e * .56 + (0, .83, 0)) * w_; N /= np.linalg.norm(N, axis=2, keepdims=True)
     U = np.array([uv(*p) for p in P.reshape(-1, 3)]); I = []
     for j in range(nz - 1):
         for i in range(nx - 1):
@@ -719,8 +726,8 @@ def woods(k, line, rng, high, step, look, mat="far_hill", bare=.35):
     env = lambda q: high * (.80 + .15 * math.sin(q / 31 + L) + .10 * math.sin(q / 11 + 2 * L)) * min(1, .30 + min(q, L - q) / (2.2 * high))
     def tri(a, b, c): o = len(P); P.extend((a, b, c)); N.extend([n_] * 3); I.extend((o, o + 1, o + 2) if np.cross(b - a, c - a) @ look > 0 else (o, o + 2, o + 1))
     q = 0.0; low = at(0) - (0, 1.5, 0); up = np.array([0, 1.0, 0])
-    while q < L:                                                      # the mass under the crowns
-        d = rng.uniform(1.6, 3.4) * step / .55; a, b = at(q), at(min(L, q + d)); ha, hb = env(q) * rng.uniform(.46, .66), env(q + d) * rng.uniform(.46, .66); tri(a - up * 1.5, b - up * 1.5, b + up * hb); tri(a - up * 1.5, b + up * hb, a + up * ha); q += d
+    while q < L:                                                      # the mass under the crowns, down to the ground wherever that is
+        d = rng.uniform(1.6, 3.4) * step / .55; a, b = at(q), at(min(L, q + d)); ha, hb = env(q) * rng.uniform(.52, .72), env(q + d) * rng.uniform(.52, .72); tri(a - up * 4, b - up * 4, b + up * hb); tri(a - up * 4, b + up * hb, a + up * ha); q += d
     q = 0.0
     while q < L:                                                      # the crowns: a dome with a frayed edge
         h = env(q) * rng.uniform(.62, 1.22); w = h * rng.uniform(.62, 1.05); c = at(q) + up * h * .52 + side * .05 * h; m = 7; A = np.linspace(-1.9, 1.9, m); R = [np.array([math.sin(a) * w * .42, math.cos(a) * h * .37]) * rng.uniform(.78, 1.12) for a in A]; X = [c + side * r[0] + up * r[1] for r in R]
@@ -744,14 +751,14 @@ def south(k, far):
     for i, (z, h, u, over, seed) in enumerate(RIDGES):
         X = np.linspace(-1300, 1300, 66 - 8 * i); f = lambda x, q, i=i, z=z: 20 + (ridge(i, x) - 20) * float(smooth(q, z + 95 + 20 * i, z)) if q > z else ridge(i, x) - (z - q) * .5
         ground(k, f, X, np.linspace(z + 95 + 20 * i, z, 6).tolist() + [z - 30], "far_hills", lambda x, y, q, i=i, z=z: (.02 + .96 * (x + 1300) / 2600, (2 - i + .06 + .86 * float(np.clip((z + 95 + 20 * i - q) / (95 + 20 * i), 0, 1))) / 3))
-        for _ in range((9, 7, 5)[i]): a = rng.uniform(-1150, 950); b = a + rng.uniform(70, 300); woods(k, [(x, ridge(i, x) - 1, z + 4) for x in np.linspace(a, b, 12)], rng, (9, 9, 8)[i], (.55, .7, .9)[i], (0, 0, 1), ("far_hill", "far_hill2", "far_hill3")[i])
+        for _ in range((9, 7, 5)[i]): a = rng.uniform(-1150, 950); b = a + rng.uniform(70, 300); woods(k, [(x, float(np.interp(x, X, [ridge(i, e) for e in X])) - 1.5, z + 3) for x in np.linspace(a, b, 40)], rng, (9, 9, 8)[i], (.55, .7, .9)[i], (0, 0, 1), ("far_hill", "far_hill2", "far_hill3")[i])
     pylons_ = [(-560, -742), (-330, -752), (-95, -738), (140, -750), (370, -744), (600, -752)]
     for x, z in pylons_: pylon(k, x, shore(x, -690) + 14 if False else ridge(1, x) * .55 + 14, z, 8, 40, .5)
     # --- trees
     for i, (x, d, kind, h) in enumerate(NEAR_TREES):
         z = -450 - d; y = shore(x, z)
         if kind == "scrub": brush(k, x, y, z, h * 2.6, h, 700 + i, .15 if far else .075, rods=30 if far else 60)
-        else: tree(k, x, y, z, kind, h, 700 + i, (.15 if far else .070) * (1.1 if kind == "ash" else 1), wind=(1, -.35 + .1 * (i % 3)), twigs=1.2 if far else 2.3, n=(260 if far else 460) + 260 * (kind == "ash"))
+        else: tree(k, x, y, z, kind, h, 700 + i, (.15 if far else .075) * (1.65 if kind == "ash" else 1), wind=(1, -.35 + .1 * (i % 3)), twigs=1.2 if far else 2.3, n=(260 if far else 460) + 260 * (kind == "ash"))
     for a, b, d in ((-450, -335, 27), (-205, -110, 30), (40, 130, 26), (270, 330, 25), (365, 450, 28)):      # hedges behind them
         for x in np.arange(a, b, 4.6):
             z = -450 - d - rng.uniform(-2, 4)
@@ -937,7 +944,7 @@ def tex_grass(T):
 
 def tex_town(T):
     """The wall of a house, 16 x 12 m: storeys of 3 m, dark windows, some boarded, plaster that comes off."""
-    c = T.Canvas(48, 1024, 768, 16, 12); rgb, h, r = T.concrete(c, False, (3, 6, 9, 11.9)) if False else (np.broadcast_to(np.array([.43, .42, .385], "f4"), (768, 1024, 3)) * (1 + .12 * c.noise(4) + .07 * c.noise(.8) + .05 * c.noise(.15))[..., None], c.noise(.2) * .002, .85 + .03 * c.noise(1)); brick = smooth(c.noise(3) + .3 * c.noise(.4), .5, .9); rgb = T.mix(rgb, np.array([.145, .112, .096], "f4") * (1 + .18 * c.noise(.12)[..., None]), brick); run = c.runs((2.6, 5.6, 8.6, 11.8), 1.4, .2, .7); rgb = rgb * (1 - .5 * run[..., None]); x, z = np.broadcast_to(c.x, (768, 1024)), np.broadcast_to(c.z, (768, 1024))
+    c = T.Canvas(48, 1024, 768, 16, 12); rgb, h, r = T.concrete(c, False, (3, 6, 9, 11.9)) if False else (np.broadcast_to(np.array([.43, .42, .385], "f4"), (768, 1024, 3)) * (1 + .12 * c.noise(4) + .07 * c.noise(.8) + .05 * c.noise(.15))[..., None], c.noise(.2) * .002, .85 + .03 * c.noise(1)); brick = smooth(c.noise(1.1) + .5 * c.noise(.3), 1.25, 1.7) * .8; low = smooth(c.noise(5) + .3 * c.noise(.7), .3, 1.6); rgb = T.mix(rgb, np.array([.205, .175, .155], "f4") * (1 + .18 * c.noise(.12)[..., None]), brick); run = c.runs((2.6, 5.6, 8.6, 11.8), 1.4, .2, .7); rgb = rgb * (1 - .45 * run[..., None]) * (1 - .22 * low[..., None]); x, z = np.broadcast_to(c.x, (768, 1024)), np.broadcast_to(c.z, (768, 1024))
     for i in range(5):
         for j in range(4):
             cx, cz = 1.6 + 3.2 * i, 1.6 + 3 * j
@@ -985,7 +992,7 @@ def textures(names=None):
 def shots(s):
     import flats as F
     def at(name, px, pz, qx, qz, up=1.7, to=1.7, fov=60, minute=9): a, b = F.W(px, pz), F.W(qx, qz); s.shot(name, (a[0], F.G(*a) + up, a[1]), (b[0], (F.G(*b) if abs(b[0]) < 450 and abs(b[1]) < 450 else 0) + to, b[1]), fov, minute)
-    at("trees", 500, 120, 535, -10, up=2.5, to=23, fov=28, minute=9); at("port", 330, 150, 170, 0, up=1.7, to=24, fov=40, minute=9); at("town", 700, 330, 640, 0, up=1.7, to=26, fov=40, minute=9); at("wall near", 24, 474, 6, 462, to=3, minute=9); at("sheet near", 868, 600, 893, 606, to=2.5, minute=9); at("breach near", 868, 520, 893, 500, to=3, minute=9); at("bank near", 250, 30, 235, 4, to=5, minute=9); at("bank from the flats", 585, 190, 480, 0, to=14, minute=9); at("west wall", 52, 455, 8, 400, to=4, minute=9); at("east wall", 846, 560, 892, 640, to=4, minute=9); at("over the west wall", 150, 520, -200, 480, up=16, to=0, minute=9); at("crest", 640, 740, 560, 890, up=14, to=14, minute=9)
+    at("trees", 500, 120, 535, -10, up=2.5, to=23, fov=28, minute=9); at("port", 330, 150, 170, 0, up=1.7, to=24, fov=40, minute=9); at("town", 700, 330, 640, 0, up=1.7, to=26, fov=40, minute=9); at("wall near", 24, 474, 6, 462, to=3, minute=9); at("breach near", 868, 520, 893, 500, to=3, minute=9); at("bank near", 250, 30, 235, 4, to=5, minute=9); at("east wall", 846, 560, 892, 640, to=4, minute=9); at("over the west wall", 150, 520, -200, 480, up=16, to=0, minute=9); at("crest", 640, 740, 560, 890, up=14, to=14, minute=9)
 def place(s):
     for n in MODELS: s.props.append(dict(model=f"models/env/{n}.glb", at=[0.0, 0.0, 0.0], yaw=0.0))
     shots(s)

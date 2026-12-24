@@ -762,7 +762,7 @@ def draw_lines(m):
         for (z0, y0), (z1, y1) in zip(pts, pts[1:]):
             L = abs(z1 - z0); n = max(3, round(L / 5)); sag = L * .022
             m_path = [(x, y0 + (y1 - y0) * f - 4 * sag * f * (1 - f), z0 + (z1 - z0) * f) for f in np.linspace(0, 1, n + 1)]
-            for i in range(0, n, 5): m.tube(m_path[i:i + 6], .04, 5, "cable")
+            for i in range(0, n, 5): m.tube(m_path[i:i + 6], .06, 5, "cable")
         for z in q["anchor"]:
             if z < -440: m.box((x - .7, G(x, z) + 4.9, z - 6), (x + .7, G(x, z) + 6.3, z - .1), .2, "steel", skip=""); continue
             g = foot(x, z, 3, 3); m.box((x - 1.5, g - .3, z - 1.5), (x + 1.5, g + 1.2, z + 1.5), .2, base=g); m.box((x - .22, g + 1.15, z - .5), (x + .22, g + 1.75, z + .5), .1, "steel"); D.fringe(m, (x - 1.5, g, z - 1.5), (x + 1.5, g + 1.2, z + 1.5))
@@ -1222,10 +1222,10 @@ def shots(s):
     def at(name, px, pz, qx, qz, up=1.7, to=1.7, fov=60, minute=9): a, b = W(px, pz), W(qx, qz); s.shot(name, (a[0], G(*a) + up, a[1]), (b[0], G(*b) + to if abs(b[0]) < 450 and abs(b[1]) < 450 else to, b[1]), fov, minute)
     def by(name, ship, e, q, up=1.7, to=3.0, fov=62, minute=9):      # round a wreck: (across, along) in her own frame
         w = wrecks()[ship]; a, b = w.world((e[0], 0, e[1])), w.world((q[0], 0, q[1])); at(name, a[0] + 450, a[2] + 450, b[0] + 450, b[2] + 450, up, to, fov, minute)
-    at("down the road", 484, 130, 526, 230, to=1.4, fov=62, minute=9); at("groyne", 774, 104, 812, 108, to=1.6, minute=9); at("blocks", 320, 392, 345, 409, to=1.4, minute=9)
-    at("road to the dam", 372, 172, 300, 300, to=2.5, minute=5); at("skip", 372, 236, 350, 198, to=6.5, fov=66, minute=8); by("giant", "giant", (13, 66), (-1, 40), to=6.4, fov=72); at("mouth", 505, 862, 484, 890, to=3, fov=70, minute=9); by("inside the giant", "giant", (0, -8), (0, 30), to=5, fov=75)
+    at("down the road", 484, 130, 526, 230, to=1.4, fov=62, minute=9); at("groyne", 774, 104, 812, 108, to=1.6, minute=9)
+    at("road to the dam", 372, 172, 300, 300, to=2.5, minute=5); at("skip", 381, 238, 351, 200, to=8.6, fov=66, minute=8); by("giant", "giant", (13, 66), (-1, 40), to=6.4, fov=72); at("mouth", 505, 862, 484, 890, to=3, fov=70, minute=9); by("inside the giant", "giant", (0, -8), (0, 30), to=5, fov=75)
     by("coaster", "coaster", (25, -25), (0, 3), minute=4.4); by("sleeper", "sleeper", (-26, 14), (0, -4), to=5, fov=66, minute=10); by("ferry", "ferry", (13, 37), (0, 2), to=2.4); by("bones", "bones", (33, 24), (0, -4), to=3.2, minute=14); at("barrage", 560, 830, 430, 884, to=8, fov=70, minute=11); at("creek", 393, 472, 436, 590, up=2.7, to=.6, fov=62, minute=12)
-    at("bell", 583, 668, 596, 648, to=1, minute=16); at("high from the bank", 450, 14, 450, 500, up=34, to=0, fov=62, minute=9); at("high from the dam", 640, 860, 380, 420, up=60, to=0, fov=62, minute=9); at("ford", 372, 662, 420, 740, to=4, minute=13); at("cable halls from the west", 120, 520, 280, 520, to=4, minute=9)
+    at("bell", 576, 672, 595, 648, to=4, fov=64, minute=16); at("high from the bank", 450, 14, 450, 500, up=34, to=0, fov=62, minute=9)
 
 
 def drape(m, pts, r, sides=4, bury=.35, mat="cable"):
@@ -1340,7 +1340,7 @@ def extras(s, m):
     for line in s.ruts: ruts(m, line)
     for i, (x, z) in enumerate(s.spoil):                             # what was dug out beside the pipe run
         if i % 2 == 0 and i not in (8, 18): X, Z = W(x + 1.5, z - 3.2); drift(m, X, Z, rng.uniform(2.6, 3.8), rng.uniform(1.0, 1.5), rng.uniform(.32, .42), rng.uniform(-14, 14) - 14, "silt", False); crumbs(m, X, Z, 2, 2)
-    m.limit = 0; m.growth = [q for i, q in enumerate(m.growth) if i % 9 in (0, 4)]      # weed grows by itself only at some feet: the budget goes to the wrecks
+    m.limit = 0; m.growth = [q for i, q in enumerate(m.growth) if i % 9 in (0, 4) and (i % 2 or q[3] > .5)]      # weed grows by itself only at some feet: the budget goes to the wrecks
     for sd, secs in edges().items():                                  # where the side walls are down: lumps in front
         for z0, z1, y0, y1, low in secs:
             if low:
