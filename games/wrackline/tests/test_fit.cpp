@@ -294,6 +294,34 @@ TEST_CASE("a Bulwark model without tiles on the turret's front has none to shoot
     CHECK(f.robot->tilesLeft() == 9);
 }
 
+TEST_CASE("a Locker's mount rises with its highest wheel, and comes down again") {
+    Fitted f(RobotKind::Locker, "locker");
+    const auto bone = [&](const char* name) { return static_cast<size_t>(f.file.skeleton.find(name)); };
+    const std::vector<Entity> joints = f.world.get<RobotModel>(f.root).joints;
+    // How far a bone is above where the file has it, seen from the hull.
+    const auto above = [&](const char* name) {
+        const mat4 on = glm::inverse(f.world.worldMatrix(joints[bone("case")])) * f.world.worldMatrix(joints[bone(name)]);
+        return on[3].y - (glm::inverse(f.rest[bone("case")]) * f.rest[bone(name)])[3].y;
+    };
+    f.run(0.5f);
+    CHECK(std::abs(above("turret")) < 0.004f);
+    const vec3 hub = vec3(f.world.worldMatrix(joints[bone("wheel_FR")])[3]);
+    const Entity block = f.world.create(Transform{vec3(hub.x, f.robot->position().y + 0.025f, hub.z), quat(1, 0, 0, 0), vec3(0.6f, 0.05f, 0.6f)});
+    f.world.add<RigidBody>(block, RigidBody::fixed(kLayerWorld));
+    f.world.add<CollisionShape>(block, CollisionShape::box(vec3(0.5f)));
+    f.physics.sync();
+    f.run(0.4f);
+    const auto highest = [&] { return std::max({0.0f, above("wheel_FL"), above("wheel_FR"), above("wheel_RL"), above("wheel_RR")}); };
+    const float wheel = highest();
+    MESSAGE("the highest wheel is up " << 100.0f * wheel << " cm, the mount " << 100.0f * above("turret") << " cm");
+    CHECK(wheel > 0.010f);
+    CHECK(above("turret") > wheel - 0.004f);
+    f.world.destroy(block);
+    f.physics.sync();
+    f.run(2.0f); // it may have seen you by now, and crouch on its wheels
+    CHECK(std::abs(above("turret") - highest()) < 0.006f);
+}
+
 TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount shows once its piece is off, a wreck once it blew up") {
     const auto bones = [](const ModelData& d) {
         std::vector<int> on;
@@ -302,6 +330,7 @@ TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount s
     };
     struct Row { RobotKind kind; std::string name, part, blows; };
     const std::vector<Row> rows{
+        Row{RobotKind::Locker, "locker", "part_pod_R", "weak_core"},
         Row{RobotKind::Drover, "drover", "part_gun", "body_turret"},
         Row{RobotKind::Lark, "lark", "part_fan_L", ""},
         Row{RobotKind::Picker, "picker", "part_emitter_R", "weak_battery"},

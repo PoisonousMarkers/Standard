@@ -106,6 +106,7 @@ template <class Self, class Visitor> void Locker::visit(Self& s, Visitor& v) {
         v(numbered("droop", kSides, i).c_str(), s.m_droop[i]);
         v(numbered("loaded", kSides, i).c_str(), s.m_loaded[i]);
     }
+    v.later("raised", s.m_raised, 1.0);
 }
 
 Json Locker::save() const {

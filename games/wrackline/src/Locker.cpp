@@ -9,28 +9,29 @@ const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = c
 const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
 // Front is -Z, +X is its right. Metres above the ground, all measured from the model.
-const vec3 kCase{0.0f, 0.398f, 0.0f}, kTurret{0.0f, 0.391f, 0.0f}, kPod{0.411f, 0.634f, 0.0f}, kCell{0.0f, 0.594f, 0.215f};
+const vec3 kCase{0.0f, 0.398f, 0.0f}, kTurret{0.0f, 0.391f, 0.0f}, kPod{0.411f, 0.659f, 0.0f}, kCell{0.0f, 0.619f, 0.262f};
 constexpr float kRaised = 0.36f; // radians: the file has its pods up; level is this much down
 constexpr float kLiftTime = 0.33f, kLowerTime = 0.6f;
+constexpr float kMostRaised = 0.08f; // m
 constexpr float kGains = 3.0f;   // m/s²
 
 ChassisSpec spec() {
     ChassisSpec s;
     s.hull = kCase;
-    s.wheelRadius = 0.178f;
+    s.wheelRadius = 0.18f;
     s.travelUp = 0.06f;
     s.travelDown = 0.03f;
     s.foldTo = 0.13f;
     struct End { const char* name; float x, z; };
     // The model's legs are one piece each, so the knee is only for the sums.
     for (const End& e : {End{"FL", -1, -1}, End{"FR", 1, -1}, End{"RL", -1, 1}, End{"RR", 1, 1}})
-        s.wheels.push_back({e.name, {0.354f * e.x, 0.301f, 0.226f * e.z}, {0.42f * e.x, 0.290f, 0.300f * e.z}, {0.492f * e.x, 0.178f, 0.338f * e.z}});
+        s.wheels.push_back({e.name, {0.386f * e.x, 0.292f, 0.088f * e.z}, {0.42f * e.x, 0.290f, 0.300f * e.z}, {0.502f * e.x, 0.180f, 0.338f * e.z}});
     return s;
 }
 
 // The mouth of a tube with its pod up: rows from the bottom, each from its left to its right.
 vec3 mouth(int pod, int number) {
-    static constexpr float kX[] = {0.256f, 0.411f, 0.566f}, kY[] = {0.633f, 0.778f, 0.923f}, kZ[] = {-0.438f, -0.383f, -0.329f};
+    static constexpr float kX[] = {0.2575f, 0.411f, 0.5645f}, kY[] = {0.660f, 0.798f, 0.936f}, kZ[] = {-0.421f, -0.371f, -0.3205f};
     const int across = number % 3, row = number / 3;
     return {pod == 0 ? -kX[2 - across] : kX[across], kY[row], kZ[row]};
 }
@@ -65,20 +66,24 @@ void Locker::build(Robot& r, RobotContext& c) {
     const auto box = [&](Entity parent, const vec3& origin, int part, const vec3& at, const vec3& size, const vec3& colour) {
         r.piece(c, parent, part, Shape::Box, at - origin, size, colour);
     };
-    box(hull, kCase, core, {0, 0.352f, 0}, {1.17f, 0.104f, 0.953f}, kShell);
-    box(hull, kCase, core, {0, 0.249f, 0}, {1.144f, 0.212f, 0.848f}, kDark);
-    box(r.m_torso, kTurret, core, {0, 0.615f, -0.069f}, {0.246f, 0.362f, 0.542f}, kDark);
-    box(r.m_torso, kTurret, core, {0, 0.634f, 0}, {0.398f, 0.206f, 0.206f}, kDark); // the hinge
-    box(r.m_torso, kTurret, core, {0, 0.447f, 0}, {0.942f, 0.130f, 0.422f}, kDark); // carries the pods
-    r.lamp(c, r.m_torso, cell, Shape::Box, kCell - kTurret, {0.246f, 0.274f, 0.178f}, kAmber, 5.0f);
-    r.m_eye = r.lamp(c, r.m_torso, -1, Shape::Box, vec3(0, 0.69f, -0.345f) - kTurret, {0.09f, 0.09f, 0.02f}, kLamp, 3.0f);
+    box(hull, kCase, core, {0, 0.275f, 0}, {0.70f, 0.19f, 0.97f}, kShell);
+    box(hull, kCase, core, {0, 0.145f, 0}, {0.54f, 0.08f, 0.88f}, kDark);
+    box(r.m_torso, kTurret, core, {0, 0.605f, -0.046f}, {0.27f, 0.35f, 0.55f}, kDark);
+    box(r.m_torso, kTurret, core, {0, 0.659f, 0}, {0.42f, 0.24f, 0.24f}, kDark); // the hinge, which carries the pods
+    box(r.m_torso, kTurret, core, {0, 0.40f, 0.01f}, {0.42f, 0.09f, 0.43f}, kDark); // its ring
+    box(r.m_torso, kTurret, core, {0, 0.815f, 0}, {0.23f, 0.12f, 0.40f}, kShell);
+    for (const float x : {-1.0f, 1.0f}) box(r.m_torso, kTurret, core, {0.130f * x, 0.62f, 0.264f}, {0.03f, 0.32f, 0.10f}, kDark); // the cage of its core, open behind
+    box(r.m_torso, kTurret, core, {0, 0.764f, 0.264f}, {0.27f, 0.03f, 0.10f}, kDark);
+    r.lamp(c, r.m_torso, cell, Shape::Box, kCell - kTurret, {0.22f, 0.25f, 0.08f}, kAmber, 5.0f);
+    r.m_eye = r.lamp(c, r.m_torso, -1, Shape::Box, vec3(0, 0.673f, -0.315f) - kTurret, {0.08f, 0.08f, 0.012f}, kLamp, 3.0f);
     for (int pod = 0; pod < 2; ++pod) {
         const auto i = static_cast<size_t>(pod);
         const vec3 at = kPod * vec3(pod == 0 ? -1.0f : 1.0f, 1.0f, 1.0f);
         me.m_pods[i] = r.node(c, r.m_torso, at - kTurret, pod == 0 ? "salvo_L" : "salvo_R");
         me.m_parts[i] = r.m_body.add(pod == 0 ? "part_pod_L" : "part_pod_R", PartKind::Part, t.pod);
         const quat up = turnX(kRaised);
-        r.piece(c, me.m_pods[i], me.m_parts[i], Shape::Box, up * vec3(0, 0, -0.0135f), {0.51f, 0.506f, 0.793f}, kShell, up);
+        r.piece(c, me.m_pods[i], me.m_parts[i], Shape::Box, up * vec3(0.0f, 0.010f, -0.139f), {0.53f, 0.47f, 0.538f}, kShell, up);
+        r.piece(c, me.m_pods[i], me.m_parts[i], Shape::Box, up * vec3(0, 0.060f, 0.255f), {0.50f, 0.34f, 0.25f}, kShell, up); // its back is cut off below
         for (int k = 0; k < kTubes; ++k)
             me.m_mouths[i][static_cast<size_t>(k)] = r.node(c, me.m_pods[i], mouth(pod, k) - at, "muzzle");
     }
@@ -86,9 +91,10 @@ void Locker::build(Robot& r, RobotContext& c) {
         const Chassis::Leg& leg = r.m_chassis->legs()[i];
         const vec3 out{s.wheels[i].hub.x < 0.0f ? -1.0f : 1.0f, 1.0f, s.wheels[i].hub.z < 0.0f ? -1.0f : 1.0f};
         r.m_arms.push_back(r.node(c, hull, s.wheels[i].hip - kCase, "fold"));
-        r.piece(c, r.m_arms.back(), core, Shape::Box, vec3(0.427f, 0.208f, 0.276f) * out - s.wheels[i].hip, {0.254f, 0.252f, 0.216f}, kDark);
+        r.piece(c, r.m_arms.back(), core, Shape::Box, vec3(0.42f, 0.245f, 0.22f) * out - s.wheels[i].hip, {0.19f, 0.20f, 0.38f}, kDark);
+        r.piece(c, r.m_arms.back(), core, Shape::Box, vec3(0.50f, 0.375f, 0.29f) * out - s.wheels[i].hip, {0.19f, 0.09f, 0.47f}, kShell); // the mudguard
         r.m_wheelParts.push_back(r.m_body.add(std::string("part_wheel_") + s.wheels[i].name, PartKind::Part, t.wheel));
-        r.piece(c, leg.hub, r.m_wheelParts.back(), Shape::Wheel, vec3(0.009f * out.x, 0, 0), {0.172f, 0.356f, 0.356f}, kDark);
+        r.piece(c, leg.hub, r.m_wheelParts.back(), Shape::Wheel, vec3(0.002f * out.x, 0, 0), {0.176f, 0.36f, 0.36f}, kDark);
     }
 
     if (auto* model = w.tryGet<RobotModel>(r.m_root)) {
@@ -393,11 +399,17 @@ void Locker::pose(Robot& r, RobotContext& c, float dt) {
     }
     // Each leg swings about its hip so that it points at its hub.
     const ChassisSpec s = spec();
+    float highest = 0.0f;
     for (size_t i = 0; i < r.m_arms.size(); ++i) {
         const vec3 rest = s.wheels[i].hub - s.wheels[i].hip;
         const vec3 hub = vec3(glm::inverse(w.worldMatrix(r.m_chassis->hull())) * w.worldMatrix(r.m_chassis->legs()[i].hub)[3]) + kCase - s.wheels[i].hip;
         w.get<Transform>(r.m_arms[i]).rotation = turnX(wrap(std::atan2(-hub.y, hub.z) - std::atan2(-rest.y, rest.z)));
+        highest = std::max(highest, hub.y - rest.y);
     }
+    // The mount rises with the highest wheel, or its mudguard would stand in the pod above it.
+    const float want = has(r, 0) || has(r, 1) ? std::min(highest, kMostRaised) : 0.0f;
+    m_raised = math::damp(m_raised, want, want > m_raised ? 30.0f : 6.0f, dt);
+    w.get<Transform>(r.m_torso).position = kTurret - kCase + vec3(0.0f, m_raised, 0.0f);
     if (!r.m_dead) glows(r, c, 5.0f + 1.0f * std::sin(r.m_clock * 5.0f));
 }
 
