@@ -6,6 +6,7 @@
 #include "render/WaterGrid.h"
 #include "render/SeaWaves.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -348,7 +349,7 @@ FluidRenderer::FluidRenderer(Renderer& renderer) : m_renderer(renderer), m_devic
     tiles.width = tiles.height = SeaWaves::kSize;
     tiles.layer_count_or_depth = SeaWaves::kTiles;
     tiles.num_levels = SeaWaves::kMips;
-    m_seaTiles = SDL_CreateGPUTexture(m_device, &tiles);
+    m_seaTiles = createGpuTexture(m_device, &tiles);
     if (!m_seaTiles) {
         SD_ERROR("No texture for the sea's waves: {}", SDL_GetError());
         m_ok = false;
@@ -362,7 +363,7 @@ FluidRenderer::FluidRenderer(Renderer& renderer) : m_renderer(renderer), m_devic
     flat.width = flat.height = 1;
     flat.layer_count_or_depth = 1;
     flat.num_levels = 1;
-    m_flatRipple = SDL_CreateGPUTexture(m_device, &flat);
+    m_flatRipple = createGpuTexture(m_device, &flat);
     if (m_flatRipple) { // cleared to height 0
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
         SDL_GPUColorTargetInfo ci{};
@@ -379,10 +380,10 @@ FluidRenderer::~FluidRenderer() {
     for (SDL_GPUGraphicsPipeline* p : {m_waterPipeline, m_underwaterPipeline, m_depthPipeline, m_thicknessPipeline, m_blurPipeline, m_smoothPipeline, m_compositePipeline})
         if (p) SDL_ReleaseGPUGraphicsPipeline(m_device, p);
     for (auto& [id, ripple] : m_ripples)
-        if (ripple.texture) SDL_ReleaseGPUTexture(m_device, ripple.texture);
+        if (ripple.texture) releaseGpuTexture(m_device, ripple.texture);
     for (SDL_GPUTexture* t : {m_flatRipple, m_seaTiles, m_seaBed})
-        if (t) SDL_ReleaseGPUTexture(m_device, t);
-    if (m_particleBuffer) SDL_ReleaseGPUBuffer(m_device, m_particleBuffer);
+        if (t) releaseGpuTexture(m_device, t);
+    if (m_particleBuffer) releaseGpuBuffer(m_device, m_particleBuffer);
 }
 
 void FluidRenderer::releaseTargets() {
@@ -466,7 +467,7 @@ void FluidRenderer::prepareSea(SDL_GPUCommandBuffer* cmd) {
                               ? sea->bed.get()
                               : nullptr;
     if (sea->bed != m_seaBedOf) {
-        if (m_seaBed) SDL_ReleaseGPUTexture(m_device, m_seaBed);
+        if (m_seaBed) releaseGpuTexture(m_device, m_seaBed);
         m_seaBed = nullptr;
         m_seaBedOf = sea->bed;
         m_seaBedRange = vec2(0.0f);
@@ -481,7 +482,7 @@ void FluidRenderer::prepareSea(SDL_GPUCommandBuffer* cmd) {
             info.height = static_cast<u32>(bed->height);
             info.layer_count_or_depth = 1;
             info.num_levels = 1;
-            m_seaBed = SDL_CreateGPUTexture(m_device, &info);
+            m_seaBed = createGpuTexture(m_device, &info);
             if (!m_seaBed) bed = nullptr;
         }
     }
@@ -542,7 +543,7 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
         RippleTexture& ripple = m_ripples[water.id];
         ripple.lastUsed = m_frame;
         if (!ripple.texture || ripple.resolution != water.rippleResolution) {
-            if (ripple.texture) SDL_ReleaseGPUTexture(m_device, ripple.texture);
+            if (ripple.texture) releaseGpuTexture(m_device, ripple.texture);
             SDL_GPUTextureCreateInfo info{};
             info.type = SDL_GPU_TEXTURETYPE_2D;
             info.format = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
@@ -550,7 +551,7 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
             info.width = info.height = static_cast<u32>(water.rippleResolution);
             info.layer_count_or_depth = 1;
             info.num_levels = 1;
-            ripple.texture = SDL_CreateGPUTexture(m_device, &info);
+            ripple.texture = createGpuTexture(m_device, &info);
             ripple.resolution = water.rippleResolution;
             ripple.revision = ~water.rippleRevision;
         }
@@ -562,7 +563,7 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
     }
     for (auto it = m_ripples.begin(); it != m_ripples.end();) {
         if (m_frame - it->second.lastUsed > kRippleKeepFrames) {
-            if (it->second.texture) SDL_ReleaseGPUTexture(m_device, it->second.texture);
+            if (it->second.texture) releaseGpuTexture(m_device, it->second.texture);
             it = m_ripples.erase(it);
         } else {
             ++it;

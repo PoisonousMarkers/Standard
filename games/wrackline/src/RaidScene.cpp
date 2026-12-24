@@ -1,4 +1,5 @@
 #include "RaidScene.h"
+#include "core/Profile.h"
 #include "HomeScene.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
@@ -215,6 +216,7 @@ void RaidScene::onQuit() {
 // --- Saving -----------------------------------------------------------------------------------
 
 void RaidScene::save() {
+    SD_PROFILE_SCOPE("Save the raid");
     m_sinceSave = 0.0f;
     if (real()) {
         if (m_campaign->out()) m_campaign->keep(*m_game);

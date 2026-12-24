@@ -6,6 +6,7 @@
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
 #include "ui/Font.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -15,8 +16,8 @@ namespace sd {
 
 void UiRenderTarget::release() {
     if (!m_device) return;
-    if (m_texture) SDL_ReleaseGPUTexture(m_device, m_texture);
-    if (m_vertices) SDL_ReleaseGPUBuffer(m_device, m_vertices);
+    if (m_texture) releaseGpuTexture(m_device, m_texture);
+    if (m_vertices) releaseGpuBuffer(m_device, m_vertices);
     m_texture = nullptr;
     m_vertices = nullptr;
     m_capacity = 0;
@@ -59,7 +60,7 @@ bool Renderer::renderUi(const UiDrawList& list, UiRenderTarget& target, ivec2 si
     if (target.m_device && target.m_device != dev) target.release();
     target.m_device = dev;
     if (!target.m_texture || target.m_size != size) {
-        if (target.m_texture) SDL_ReleaseGPUTexture(dev, target.m_texture);
+        if (target.m_texture) releaseGpuTexture(dev, target.m_texture);
         SDL_GPUTextureCreateInfo ti{};
         ti.type = SDL_GPU_TEXTURETYPE_2D;
         ti.format = m_ldrFormat;
@@ -68,7 +69,7 @@ bool Renderer::renderUi(const UiDrawList& list, UiRenderTarget& target, ivec2 si
         ti.height = static_cast<u32>(size.y);
         ti.layer_count_or_depth = 1;
         ti.num_levels = 1;
-        target.m_texture = SDL_CreateGPUTexture(dev, &ti);
+        target.m_texture = createGpuTexture(dev, &ti, true);
         target.m_size = target.m_texture ? size : ivec2(0);
         if (!target.m_texture) {
             SD_ERROR("renderUi: could not create the target: {}", SDL_GetError());
@@ -80,7 +81,7 @@ bool Renderer::renderUi(const UiDrawList& list, UiRenderTarget& target, ivec2 si
     SDL_GPUTransferBuffer* upload = nullptr;
     if (bytes) {
         if (bytes > target.m_capacity || !target.m_vertices) {
-            if (target.m_vertices) SDL_ReleaseGPUBuffer(dev, target.m_vertices);
+            if (target.m_vertices) releaseGpuBuffer(dev, target.m_vertices);
             u32 cap = std::max<u32>(target.m_capacity, 16 * 1024);
             while (cap < bytes) cap *= 2;
             target.m_vertices = m_device.createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, cap);
@@ -98,6 +99,7 @@ bool Renderer::renderUi(const UiDrawList& list, UiRenderTarget& target, ivec2 si
         std::memcpy(SDL_MapGPUTransferBuffer(dev, upload, false), list.vertices().data(), bytes);
         SDL_UnmapGPUTransferBuffer(dev, upload);
     }
+    m_device.flushUploads();
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
     if (!cmd) {
         if (upload) SDL_ReleaseGPUTransferBuffer(dev, upload);

@@ -40,3 +40,18 @@ function(sd_add_assets target source_dir)
   # A new executable (its folder may have been emptied since the stamp was made).
   add_custom_command(TARGET ${target} POST_BUILD COMMAND ${copy} VERBATIM)
 endfunction()
+
+# sd_cook_textures(<target> [FOLDER <name>])
+#
+# After sd_add_assets(): compresses the pictures of the models in that folder for the graphics card, into
+# <exe dir>/<name>_cooked (render/CookedImage.h). A quarter of the memory, and loading has nothing to decode. Only
+# pictures that have no file yet are done; files that no model needs any more go. A game runs without the folder, too:
+# it decodes the originals then.
+function(sd_cook_textures target)
+  cmake_parse_arguments(ARG "" "FOLDER" "" ${ARGN})
+  if(NOT ARG_FOLDER)
+    set(ARG_FOLDER ${target}_assets)
+  endif()
+  add_dependencies(${target} sd_cook)
+  add_custom_command(TARGET ${target} POST_BUILD COMMAND sd_cook $<TARGET_FILE_DIR:${target}>/${ARG_FOLDER} VERBATIM)
+endfunction()

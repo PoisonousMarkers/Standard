@@ -7,6 +7,7 @@
 #include "render/FluidRenderer.h"
 #include "render/TerrainRenderer.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -705,7 +706,7 @@ void Renderer::createCloudNoise() {
     info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     info.width = info.height = info.layer_count_or_depth = kCloudNoiseSize;
     info.num_levels = static_cast<u32>(std::bit_width(kCloudNoiseSize));
-    m_cloudNoise.texture = SDL_CreateGPUTexture(dev, &info);
+    m_cloudNoise.texture = createGpuTexture(dev, &info, true);
     m_cloudNoise.width = m_cloudNoise.height = kCloudNoiseSize;
     if (!m_cloudNoise.texture) {
         SD_ERROR("Cloud noise texture creation failed: {}", SDL_GetError());
@@ -747,7 +748,7 @@ void Renderer::ensureRoomLight() {
     info.height = static_cast<u32>(most.y);
     info.layer_count_or_depth = static_cast<u32>(most.z * Environment::kMaxDarkRooms);
     info.num_levels = 1;
-    m_roomLight.texture = SDL_CreateGPUTexture(m_device.handle(), &info);
+    m_roomLight.texture = createGpuTexture(m_device.handle(), &info, true);
 }
 
 // The daylight in the dark rooms, whenever one of them is another room than before.
@@ -1504,6 +1505,7 @@ Image Renderer::renderPreview(const PreviewScene& scene, u32 size) {
     dl.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
     dl.size = res * res * 8; // RGBA16F
     SDL_GPUTransferBuffer* download = SDL_CreateGPUTransferBuffer(dev, &dl);
+    m_device.flushUploads();
     SDL_GPUCommandBuffer* cmd = upload && download && m_previewInstances ? SDL_AcquireGPUCommandBuffer(dev) : nullptr;
     if (!cmd) {
         SD_ERROR("renderPreview: could not create GPU resources: {}", SDL_GetError());

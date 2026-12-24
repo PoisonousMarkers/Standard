@@ -2,6 +2,8 @@
 #include "GunArt.h"
 #include "GunKinds.h"
 #include "Yard.h"
+#include "core/Jobs.h"
+#include "render/CookedImage.h"
 #include <algorithm>
 #include <filesystem>
 
@@ -29,7 +31,7 @@ void Props::load(Renderer& r) {
         if (image < 0 || static_cast<size_t>(image) >= data.images.size()) return nullptr;
         const Image& own = data.images[static_cast<size_t>(image)];
         for (const auto& [seen, t] : pictures)
-            if (seen.width == own.width && seen.height == own.height && seen.pixels == own.pixels) return t;
+            if (seen.width == own.width && seen.height == own.height && seen.pixels == own.pixels && (seen.cooked ? own.cooked && seen.cooked->blocks == own.cooked->blocks : !own.cooked)) return t;
         pictures.emplace_back(own, r.createTexture(own));
         return pictures.back().second;
     };
@@ -38,8 +40,18 @@ void Props::load(Renderer& r) {
     for (const auto& f : std::filesystem::directory_iterator(assets::path(kFolder), none))
         if (f.path().extension() == ".glb") files.push_back(f.path());
     std::sort(files.begin(), files.end());
-    for (const auto& file : files) {
-        const auto data = gltf::parseFile(file.string());
+    std::vector<std::optional<ModelData>> read(files.size());
+    std::vector<JobHandle> jobs;
+    JobSystem* workers = r.asyncLoader().jobSystem();
+    for (size_t i = 0; i < files.size(); ++i) {
+        const auto one = [&read, &files, i] { read[i] = gltf::parseFile(files[i].string(), gltf::Images::Shared); };
+        if (workers) jobs.push_back(workers->submit(one));
+        else one();
+    }
+    for (const JobHandle& job : jobs) workers->wait(job);
+    for (size_t i = 0; i < files.size(); ++i) {
+        const auto& file = files[i];
+        const auto& data = read[i];
         if (!data) continue; // it has said why
         Prop prop;
         for (const ModelData::Part& p : data->parts) {

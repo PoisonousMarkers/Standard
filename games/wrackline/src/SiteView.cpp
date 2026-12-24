@@ -1,4 +1,5 @@
 #include "SiteView.h"
+#include "core/Profile.h"
 #include "SiteMesh.h"
 #include <algorithm>
 #include <cmath>
@@ -187,6 +188,7 @@ void SiteView::settle() {
 }
 
 void SiteView::update(const vec3& eye, float fovY, float dt) {
+    SD_PROFILE_SCOPE("Sites");
     m_clock += static_cast<double>(dt);
     settle();
     const float zoom = std::tan(0.5f * fovY) / std::tan(math::radians(30.0f));

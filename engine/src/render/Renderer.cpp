@@ -7,12 +7,14 @@
 #include "platform/Window.h"
 #include "render/AssetReload.h"
 #include "render/Color.h"
+#include "render/CookedImage.h"
 #include "render/Dlss.h"
 #include "render/Model.h"
 #include "render/RayTracing.h"
 #include "render/TerrainRenderer.h"
 #include "render/FluidRenderer.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <bit>
@@ -112,6 +114,9 @@ Renderer::Renderer(GpuDevice& device)
         throw std::runtime_error("GPU does not support RGBA16F render targets");
     }
 
+    cooked::setUsable(SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER) &&
+                      SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER));
+
     createPipelines();
 
     updateMaterialSampler();
@@ -149,7 +154,7 @@ Renderer::~Renderer() {
     m_rayTracer.reset();
     m_terrain.reset();
     m_meshes.clear();
-    for (const Retired& r : m_retired) SDL_ReleaseGPUTexture(dev, r.texture);
+    for (const Retired& r : m_retired) releaseGpuTexture(dev, r.texture);
     m_white.reset();
     m_lensDirt.reset();
     m_flatNormal.reset();
@@ -168,15 +173,15 @@ Renderer::~Renderer() {
     releaseTarget(m_cascades);
     releaseTarget(m_previewColor);
     releaseTarget(m_previewDepth);
-    if (m_previewInstances) SDL_ReleaseGPUBuffer(dev, m_previewInstances);
-    if (m_instanceBuffer) SDL_ReleaseGPUBuffer(dev, m_instanceBuffer);
-    if (m_jointBuffer) SDL_ReleaseGPUBuffer(dev, m_jointBuffer);
-    if (m_overlayBuffer) SDL_ReleaseGPUBuffer(dev, m_overlayBuffer);
-    if (m_uiBuffer) SDL_ReleaseGPUBuffer(dev, m_uiBuffer);
-    if (m_particleBuffer) SDL_ReleaseGPUBuffer(dev, m_particleBuffer);
+    if (m_previewInstances) releaseGpuBuffer(dev, m_previewInstances);
+    if (m_instanceBuffer) releaseGpuBuffer(dev, m_instanceBuffer);
+    if (m_jointBuffer) releaseGpuBuffer(dev, m_jointBuffer);
+    if (m_overlayBuffer) releaseGpuBuffer(dev, m_overlayBuffer);
+    if (m_uiBuffer) releaseGpuBuffer(dev, m_uiBuffer);
+    if (m_particleBuffer) releaseGpuBuffer(dev, m_particleBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
-    if (m_prevInstanceBuffer) SDL_ReleaseGPUBuffer(dev, m_prevInstanceBuffer);
-    if (m_prevJointBuffer) SDL_ReleaseGPUBuffer(dev, m_prevJointBuffer);
+    if (m_prevInstanceBuffer) releaseGpuBuffer(dev, m_prevInstanceBuffer);
+    if (m_prevJointBuffer) releaseGpuBuffer(dev, m_prevJointBuffer);
     if (m_motionUpload) SDL_ReleaseGPUTransferBuffer(dev, m_motionUpload);
     for (SDL_GPUTransferBuffer* b : m_focusDownload)
         if (b) SDL_ReleaseGPUTransferBuffer(dev, b);
@@ -583,6 +588,10 @@ void Renderer::releasePipelines() {
 MeshRef Renderer::createMesh(const MeshData& data) { return std::make_shared<Mesh>(m_device, data); }
 
 TextureRef Renderer::createTexture(const Image& image, bool srgb, bool mipmaps) {
+    if (image.cooked) {
+        auto tex = std::make_shared<Texture>(m_device, *image.cooked);
+        return tex->handle() ? tex : nullptr;
+    }
     if (image.width == 0 || image.height == 0 || image.pixels.size() < size_t(image.width) * image.height * 4) return nullptr;
     auto tex = std::make_shared<Texture>(m_device, image, srgb, mipmaps);
     return tex->handle() ? tex : nullptr;
@@ -602,10 +611,10 @@ const std::vector<MaterialMap>& materialMaps() {
 namespace {
 std::string textureKey(const std::string& assetPath, bool srgb) { return assetPath + (srgb ? "|srgb" : "|linear"); }
 
-std::optional<Image> decodeTextureFile(const std::string& assetPath) {
+std::optional<Image> decodeTextureFile(const std::string& assetPath, bool srgb) {
     auto bytes = assets::readBytes(assetPath);
     if (!bytes) return std::nullopt;
-    auto image = Image::decode(bytes->data(), bytes->size());
+    auto image = Image::forCard(bytes->data(), bytes->size(), srgb);
     if (!image) SD_WARN("Could not decode texture '{}'", assetPath);
     return image;
 }
@@ -620,7 +629,7 @@ TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
         }
     }
     SD_PROFILE_SCOPE("Load texture");
-    auto image = decodeTextureFile(assetPath);
+    auto image = decodeTextureFile(assetPath, srgb);
     if (!image) return nullptr;
     TextureRef tex = createTexture(*image, srgb, true);
     if (tex) tex->setPath(assetPath);
@@ -638,7 +647,7 @@ TextureRef Renderer::loadTextureAsync(const std::string& assetPath, bool srgb) {
             if (t) t->setPath(assetPath);
             return t;
         },
-        [assetPath] { return decodeTextureFile(assetPath); },
+        [assetPath, srgb] { return decodeTextureFile(assetPath, srgb); },
         [this, assetPath, srgb](Texture& target, Image* image) {
             if (!image) return; // keeps the placeholder
             TextureRef fresh = createTexture(*image, srgb, true);
@@ -650,7 +659,7 @@ TextureRef Renderer::loadTextureAsync(const std::string& assetPath, bool srgb) {
                     break;
                 }
         },
-        [](const Image& image) { return static_cast<u64>(image.pixels.size()); });
+        [](const Image& image) { return static_cast<u64>(image.bytes()); });
 }
 
 void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& model, bool async) {
@@ -668,7 +677,7 @@ void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& 
             if (!asset.empty() && !asset.starts_with("..")) {
                 t = async ? loadTextureAsync(asset, srgb) : loadTexture(asset, srgb);
             } else if (auto bytes = assets::readFileBytes(data.imageFiles[i])) {
-                if (auto image = Image::decode(bytes->data(), bytes->size())) t = createTexture(*image, srgb, true);
+                if (auto image = Image::forCard(bytes->data(), bytes->size(), srgb)) t = createTexture(*image, srgb, true);
             }
         } else {
             t = createTexture(data.images[index], srgb, true);
@@ -720,7 +729,7 @@ namespace {
 std::string modelKey(const std::string& assetPath, const ModelEdit& edit) { return edit.name.empty() ? assetPath : assetPath + "|" + edit.name; }
 
 std::optional<ModelData> readModel(const std::string& file, const ModelEdit& edit) {
-    auto data = gltf::parseFile(file, gltf::Images::Shared);
+    auto data = gltf::parseFile(file, edit.shapesOnly ? gltf::Images::None : gltf::Images::Shared);
     if (data && edit.apply) edit.apply(*data);
     return data;
 }
@@ -771,7 +780,7 @@ Ref<Model> Renderer::loadModelAsync(const std::string& assetPath, const ModelEdi
             for (const auto& p : data.parts)
                 bytes += p.mesh.vertices.size() * sizeof(Vertex) + p.mesh.indices.size() * sizeof(u32) +
                          p.mesh.skin.size() * sizeof(SkinVertex);
-            for (const Image& img : data.images) bytes += img.pixels.size();
+            for (const Image& img : data.images) bytes += img.bytes();
             return bytes;
         });
 }
@@ -786,7 +795,7 @@ Renderer::Target Renderer::makeTarget(u32 w, u32 h, SDL_GPUTextureFormat fmt, SD
     info.height = std::max(h, 1u);
     info.layer_count_or_depth = 1;
     info.num_levels = levels;
-    t.texture = SDL_CreateGPUTexture(m_device.handle(), &info);
+    t.texture = createGpuTexture(m_device.handle(), &info, true);
     if (!t.texture) SD_ERROR("Render target creation failed ({}x{}): {}", w, h, SDL_GetError());
     t.width = info.width;
     t.height = info.height;
@@ -795,7 +804,7 @@ Renderer::Target Renderer::makeTarget(u32 w, u32 h, SDL_GPUTextureFormat fmt, SD
 }
 
 void Renderer::releaseTarget(Target& t) {
-    if (t.texture) SDL_ReleaseGPUTexture(m_device.handle(), t.texture);
+    if (t.texture) releaseGpuTexture(m_device.handle(), t.texture);
     t = {};
 }
 
@@ -861,16 +870,6 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     m_history[0] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_history[1] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_post = makeTarget(pw, ph, m_hdrFormat, rt);
-    m_paintMask = makeTarget(rw, rh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
-    m_paintAnchor = makeTarget(rw, rh, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
-    const u32 paintW = m_rrOn ? pw : rw, paintH = m_rrOn ? ph : rh; // where it runs: see renderFrame
-    for (Target* t : {&m_paintTensor, &m_paintGuide, &m_paintFlat})
-        *t = makeTarget(std::max(1u, (paintW + 1) / 2), std::max(1u, (paintH + 1) / 2), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
-    m_paintDabs = makeTarget(m_paintTensor.width, m_paintTensor.height, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, rt);
-    m_painted = makeTarget(paintW, paintH, m_hdrFormat, rt);
-    for (Target& t : m_dof) t = makeTarget(std::max(1u, (pw + 1) / 2), std::max(1u, (ph + 1) / 2), m_hdrFormat, rt);
-    for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
-    m_dofCocReady = false;
     u32 bw = std::max(1u, pw / 2), bh = std::max(1u, ph / 2);
     for (int i = 0; i < 6 && bw >= 4 && bh >= 4; ++i) {
         m_bloom.push_back(makeTarget(bw, bh, m_hdrFormat, rt));
@@ -896,6 +895,25 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     m_resetHistory = true;
 }
 
+// Those of effects that a game may never use: made when they are first wanted. A third of the targets' memory.
+void Renderer::ensureEffectTargets() {
+    const auto rt = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    if (m_settings.painterly && m_env.post.painterly > 0.0f && !m_painted.texture) {
+        m_paintMask = makeTarget(m_rw, m_rh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
+        m_paintAnchor = makeTarget(m_rw, m_rh, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
+        const u32 w = m_rrOn ? m_post.width : m_rw, h = m_rrOn ? m_post.height : m_rh; // where it runs: see renderFrame
+        for (Target* t : {&m_paintTensor, &m_paintGuide, &m_paintFlat})
+            *t = makeTarget((w + 1) / 2, (h + 1) / 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
+        m_paintDabs = makeTarget(m_paintTensor.width, m_paintTensor.height, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, rt);
+        m_painted = makeTarget(w, h, m_hdrFormat, rt);
+    }
+    if (m_settings.depthOfField && !m_dofCoc[1].texture) { // at once, not when the first focus blur begins: that would be a hitch
+        for (Target& t : m_dof) t = makeTarget((m_post.width + 1) / 2, (m_post.height + 1) / 2, m_hdrFormat, rt);
+        for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
+        m_dofCocReady = false;
+    }
+}
+
 void Renderer::ensureShadowMaps() {
     const u32 count = m_settings.shadows ? std::clamp(m_settings.maxShadowedLights, 1u, kMaxShadowedLights) : 1u;
     const u32 res = m_settings.shadows ? std::clamp(m_settings.shadowResolution, 64u, 4096u) : 16u;
@@ -910,7 +928,7 @@ void Renderer::ensureShadowMaps() {
     info.height = res;
     info.layer_count_or_depth = 6 * count;
     info.num_levels = 1;
-    m_shadowMaps.texture = SDL_CreateGPUTexture(m_device.handle(), &info);
+    m_shadowMaps.texture = createGpuTexture(m_device.handle(), &info, true);
     if (!m_shadowMaps.texture) SD_ERROR("Shadow map creation failed: {}", SDL_GetError());
     m_shadowMaps.width = m_shadowMaps.height = res;
     m_shadowMaps.format = m_shadowFormat;
@@ -949,7 +967,7 @@ void Renderer::ensureCascades() {
     info.width = info.height = res;
     info.layer_count_or_depth = layers;
     info.num_levels = 1;
-    m_cascades.texture = SDL_CreateGPUTexture(dev, &info);
+    m_cascades.texture = createGpuTexture(dev, &info, true);
     if (!m_cascades.texture) SD_ERROR("Sun shadow map creation failed: {}", SDL_GetError());
     m_cascades.width = m_cascades.height = res;
     m_cascades.format = m_shadowFormat;
@@ -989,7 +1007,7 @@ void Renderer::ensureProbe() {
         ci.width = ci.height = res;
         ci.layer_count_or_depth = 6;
         ci.num_levels = levels;
-        t.texture = SDL_CreateGPUTexture(dev, &ci);
+        t.texture = createGpuTexture(dev, &ci, true);
         if (!t.texture) SD_ERROR("Reflection probe creation failed: {}", SDL_GetError());
         t.width = t.height = res;
         t.format = m_hdrFormat;
@@ -1024,7 +1042,7 @@ void Renderer::ensureBuffer(SDL_GPUBuffer*& buffer, u32& capacity, u32 needed, S
     if (needed <= capacity && buffer) return;
     u32 cap = std::max<u32>(capacity, 4096);
     while (cap < needed) cap *= 2;
-    if (buffer) SDL_ReleaseGPUBuffer(m_device.handle(), buffer);
+    if (buffer) releaseGpuBuffer(m_device.handle(), buffer);
     buffer = m_device.createBuffer(usage, cap);
     capacity = cap;
 }
@@ -1438,6 +1456,7 @@ void Renderer::renderFrame() {
     m_time += m_deltaTime;
 
     uploadUiFonts(m_ui); // before the frame's command buffer, so the uploads go first
+    m_device.flushUploads();
     collectGpuTimings();
 
     SDL_GPUDevice* dev = m_device.handle();
@@ -1448,7 +1467,7 @@ void Renderer::renderFrame() {
     }
     for (size_t i = 0; i < m_retired.size();) {
         if (m_retired[i].frame + 3 <= m_frameIndex) {
-            SDL_ReleaseGPUTexture(dev, m_retired[i].texture);
+            releaseGpuTexture(dev, m_retired[i].texture);
             m_retired[i] = m_retired.back();
             m_retired.pop_back();
         } else {
@@ -1485,6 +1504,7 @@ void Renderer::renderFrame() {
     const u32 width = offscreen ? static_cast<u32>(m_viewportSize.x) : swapWidth;
     const u32 height = offscreen ? static_cast<u32>(m_viewportSize.y) : swapHeight;
     ensureTargets(width, height);
+    ensureEffectTargets();
     updateMaterialSampler();
     if (m_gbufferOn) m_rayTracer->beginFrame(m_rw, m_rh);
     ensureShadowMaps();

@@ -19,6 +19,7 @@
 namespace wl {
 
 namespace {
+constexpr Uint16 kOurs = 0xBE7C;   // the keys this presses itself
 constexpr float kHitch = 2.0f;      // times the usual frame: you see it,
 constexpr float kHitchLeast = 4.0f; // and at least so many ms more
 
@@ -67,7 +68,8 @@ public:
 
     bool onEvent(SDL_Event& e) override {
         if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) m_stop = true;
-        return e.type != SDL_EVENT_QUIT && !m_pressing;
+        const bool key = e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP;
+        return e.type != SDL_EVENT_QUIT && e.type != SDL_EVENT_WINDOW_CLOSE_REQUESTED && !(key && e.key.raw == kOurs); // nobody plays
     }
 
     void onFrame(float) override {
@@ -93,9 +95,9 @@ public:
             enter(*scene);
             return;
         }
-        if (m_stop || m_stop_ >= m_stops.size()) return finish();
+        if (m_stop || m_at >= m_stops.size()) return finish();
         drive(*scene);
-        Stop& s = m_stops[m_stop_];
+        Stop& s = m_stops[m_at];
         const int at = m_frame++;
         const int plain = m_options.settle + m_options.frames;
         Renderer& r = m_app->renderer();
@@ -117,8 +119,8 @@ public:
         if (at < plain + (m_options.passes ? m_options.frames / 2 : 0)) return;
         r.setGpuTiming(false);
         m_frame = 0;
-        ++m_stop_;
-        if (m_stop_ < m_stops.size()) enter(*scene);
+        ++m_at;
+        if (m_at < m_stops.size()) enter(*scene);
     }
 
 private:
@@ -144,15 +146,15 @@ private:
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
         e.key.scancode = static_cast<SDL_Scancode>(key);
         e.key.down = down;
+        e.key.raw = kOurs;
         SDL_PushEvent(&e);
-        m_pressing = true;
     }
 
     void enter(RaidScene& scene) {
-        const Stop& s = m_stops[m_stop_];
+        const Stop& s = m_stops[m_at];
         scene.game().sim().motor().teleport(s.at);
         scene.game().sim().setLook(s.yaw, -0.05f);
-        const std::string what = line("WRACKLINE measures: %d of %d, ", static_cast<int>(m_stop_) + 1, static_cast<int>(m_stops.size())) + s.name;
+        const std::string what = line("WRACKLINE measures: %d of %d, ", static_cast<int>(m_at) + 1, static_cast<int>(m_stops.size())) + s.name;
         m_app->window().setTitle(what);
         SD_INFO("{}", what);
     }
@@ -161,7 +163,7 @@ private:
     void drive(RaidScene& scene) {
         Sim& sim = scene.game().sim();
         sim.setHealth(100.0f);
-        const Stop& s = m_stops[m_stop_];
+        const Stop& s = m_stops[m_at];
         const float round = std::max(0.0f, static_cast<float>(m_frame - m_options.settle)) / static_cast<float>(m_options.frames);
         sim.setLook(s.yaw + round * math::kTau, -0.05f);
         if (m_frame == m_options.settle) press(SDL_SCANCODE_W, true);
@@ -240,9 +242,9 @@ private:
         t += std::string(qualityName(r.settings().quality)) + line(", %d frames at each stop\n", m_options.frames);
         t += line("\nLoading        first picture after %.1f s, you can play after %.1f s; slowest frame until then %.0f ms\n", m_firstFrame * 1e-3, m_ready * 1e-3, wide(m_loadWorst));
         t += line("Memory         %.0f MB at the first picture, %.0f MB when you can play, %.0f MB at the end; most ever %.0f MB\n", wide(m_atFirstFrame.now), wide(m_atReady.now), wide(end.now), wide(end.peak));
-        const GpuMemory& g = GpuMemory::get();
+        const GpuMemory g = GpuMemory::now();
         const auto mb = [](u64 b) { return static_cast<double>(b) / 1048576.0; };
-        t += line("On the card    %.0f MB: pictures %.0f, meshes %.0f, what frames are drawn in %.0f\n", mb(g.textures + g.buffers + g.targets), mb(g.textures), mb(g.buffers), mb(g.targets));
+        t += line("On the card    %.0f MB: pictures %.0f, meshes %.0f, what frames are drawn in %.0f\n", mb(g.total()), mb(g.textures), mb(g.buffers), mb(g.targets));
         t += "\nms: thousandths of a second; 16.7 is 60 frames a second. \"1% low\": the slowest hundredth of the frames. \"work\": without waiting\n"
              "for the card or the screen. A hitch is a frame that takes twice as long as the usual one, and 4 ms more.\n\n";
         t += line("  %-18s%8s%8s%8s%8s%8s%8s%9s%8s%8s%8s%8s%10s\n", "", "median", "mean", "1% low", "worst", "work", "card", "hitches", "draws", "most", "shadow", "probe", "triangles");
@@ -285,7 +287,7 @@ private:
 
     Json json() const {
         const ProcessMemory end = processMemory();
-        const GpuMemory& g = GpuMemory::get();
+        const GpuMemory g = GpuMemory::now();
         Json j;
         j["version"] = 1;
         j["gpu"] = gpuText(SDL_PROP_GPU_DEVICE_NAME_STRING), j["backend"] = m_app->gpu().backendName(), j["quality"] = qualityName(m_app->renderer().settings().quality);
@@ -319,13 +321,13 @@ private:
     Application* m_app = nullptr;
     std::vector<Stop> m_stops;
     std::vector<Hitch> m_hitches;
-    size_t m_stop_ = 0;
+    size_t m_at = 0;
     int m_frame = 0;
     u64 m_gpuFrame = 0;
     double m_last = 0.0, m_firstFrame = 0.0, m_ready = 0.0;
     float m_loadWorst = 0.0f;
     ProcessMemory m_atFirstFrame, m_atReady;
-    bool m_playing = false, m_stop = false, m_done = false, m_pressing = false;
+    bool m_playing = false, m_stop = false, m_done = false;
 };
 
 } // namespace

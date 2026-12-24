@@ -1,4 +1,5 @@
 #include "RobotModel.h"
+#include "core/Profile.h"
 #include "RobotWounds.h"
 #include "SiteMesh.h"
 #include <algorithm>
@@ -72,6 +73,7 @@ const Model* shownAs(const RobotModel& robot, Renderer& renderer, float distance
 } // namespace
 
 void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
+    SD_PROFILE_SCOPE("Robot models");
     const Camera& eye = renderer.camera();
     const float zoom = std::tan(0.5f * eye.fovY) / std::tan(math::radians(30.0f));
     for (auto [e, robot] : world.registry().view<RobotModel>().each()) {

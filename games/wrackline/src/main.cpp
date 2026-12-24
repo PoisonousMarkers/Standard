@@ -46,12 +46,15 @@
 //   --graphics-page             opens the graphics page: --shot 0 in the main menu, --shot N in the pause menu, --raid-shot 9 in a raid's
 //   --bench-graphics [file]     what a frame costs here, to a table and a JSON (GraphicsBench.h), at --quality or at all four;
 //                               --bench-frames N (200), --bench-short leaves out the single features. Esc stops it.
+//   --bench-flats [file]        the same for a raid on the real Flats: loading, memory, hitches, every site (FlatsBench.h);
+//                               --bench-stops N for only the first N places
 //   --bake-ways FOLDER          writes the machines' ways over the Flats as the assets have them now, for assets/sites/ways
 //                               (ENVIRONMENTS.md); shows nothing
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
 #include "GantryScene.h"
+#include "FlatsBench.h"
 #include "FlatsTest.h"
 #include "FxScene.h"
 #include "GraphicsBench.h"
@@ -126,7 +129,9 @@ int main(int argc, char** argv) {
     wl::ReelScene::Options reelHow;
     std::optional<wl::BenchOptions> bench;
     wl::BenchOptions benchHow;
+    std::optional<wl::FlatsBenchOptions> flatsBench;
     bool sized = false;
+    int benchStops = 0;
     float scale = 0.0f;
     bool focusBlur = false;
     bool scripted = false; // nobody there to close a message box
@@ -207,7 +212,11 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--bench-graphics")) {
             bench.emplace();
             if (more && argv[i + 1][0] != '-') benchHow.file = argv[++i];
-        } else if (!std::strcmp(a, "--bench-frames") && more) benchHow.frames = std::clamp(std::atoi(argv[++i]), 1, 100000);
+        } else if (!std::strcmp(a, "--bench-flats")) {
+            flatsBench.emplace();
+            if (more && argv[i + 1][0] != '-') flatsBench->file = argv[++i];
+        } else if (!std::strcmp(a, "--bench-stops") && more) benchStops = std::max(std::atoi(argv[++i]), 0);
+        else if (!std::strcmp(a, "--bench-frames") && more) benchHow.frames = std::clamp(std::atoi(argv[++i]), 1, 100000);
         else if (!std::strcmp(a, "--bench-short")) benchHow.features = false;
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             sized = true;
@@ -229,6 +238,16 @@ int main(int argc, char** argv) {
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
         scripted = true;
     }
+    if (flatsBench) { // a raid of its own, with its own saves, that nobody plays
+        raid = flats = setOut = scripted = true;
+        flatsBench->frames = benchHow.frames;
+        flatsBench->settle = std::min(flatsBench->settle, benchHow.frames);
+        flatsBench->stops = benchStops;
+        cfg.vsync = false;
+        cfg.maxFrames = 1 << 30;
+        if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
+        if (!opt.graphics) opt.graphics = wl::withQuality({}, sd::Quality::High);
+    }
     if (!bakeWays.empty()) {
         sd::assets::setRoot(sd::assets::baseDir() + "wrackline_assets/");
         const bool ok = wl::FlatsLand::bakeWays(bakeWays);
@@ -249,14 +268,15 @@ int main(int argc, char** argv) {
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
     if (walk) cfg.appName = "Wrackline-flats-selftest";
+    if (flatsBench) cfg.appName = "Wrackline-bench";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench && !flatsBench)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
+    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench && !flatsBench)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -269,6 +289,10 @@ int main(int argc, char** argv) {
         sd::Application app(cfg, argc, argv);
         wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
         if (loop) test = static_cast<wl::LoopTest*>(app.attachLayer(std::make_unique<wl::LoopTest>()));
+        if (flatsBench) {
+            app.saves().remove(wl::RaidStore::kSlot); // the raid of the last time
+            app.attachLayer(wl::makeFlatsBench(*flatsBench));
+        }
         wl::FlatsTest* walker = nullptr;
         if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
         tideOptions.selftest = opt.selftest;

@@ -168,7 +168,7 @@ void Application::setScene(std::unique_ptr<Scene> scene) {
         m_scene = std::move(scene);
         if (m_scene) {
             applyScenePhysics(*m_scene);
-            m_scene->onEnter();
+            enterScene();
         }
     } else {
         m_pendingScene = std::move(scene);
@@ -203,7 +203,7 @@ std::unique_ptr<Scene> Application::replaceSceneNow(std::unique_ptr<Scene> scene
     if (m_scene) {
         m_scene->m_app = this;
         applyScenePhysics(*m_scene);
-        m_scene->onEnter();
+        enterScene();
     }
     return old;
 }
@@ -246,6 +246,11 @@ void Application::applyPendingScene() {
     m_scene = std::move(m_pendingScene);
     m_scene->m_app = this;
     applyScenePhysics(*m_scene);
+    enterScene();
+}
+
+void Application::enterScene() {
+    const GpuUploads together(*m_gpu); // hundreds of meshes and pictures
     m_scene->onEnter();
 }
 
@@ -409,6 +414,7 @@ int Application::run() {
         m_assetWatcher.update(frame); // reloads happen here, outside any render pass
         {
             SD_PROFILE_SCOPE("Async uploads + job continuations");
+            const GpuUploads together(*m_gpu);
             m_renderer->asyncLoader().update();                         // GPU uploads within their budget
             m_jobs->runMainThreadTasks(m_config.jobContinuationBudgetMs); // e.g. streamed cells
         }

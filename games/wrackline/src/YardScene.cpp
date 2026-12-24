@@ -1,4 +1,5 @@
 #include "YardScene.h"
+#include "core/Profile.h"
 #include "HomeScene.h"
 #include "ItemUi.h"
 #include "RaidScene.h"
@@ -592,10 +593,14 @@ void YardScene::draw(float alpha, float dt) {
     m_effects.marks().feet(*m_sim, m_player.steps(), skyClock().water);
 
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
-    m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
+    {
+        SD_PROFILE_SCOPE("Effects");
+        m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
+    }
     m_sounds.setIndoors(m_soundscape.indoors());
     m_effects.on(*m_sim);
     for (const FxEvent& e : m_shown) {
+        SD_PROFILE_SCOPE("Effects begin");
         m_effects.play(e, muzzle);
         m_screenFx.play(e, camera.position);
         m_sounds.play(app().audio(), e, camera.position);
@@ -612,7 +617,10 @@ void YardScene::draw(float alpha, float dt) {
         m_sounds.mark(app().audio(), static_cast<int>(mark));
     }
     m_marks.clear();
-    m_effects.follow(*m_sim, skyClock().water, dt);
+    {
+        SD_PROFILE_SCOPE("Effects follow");
+        m_effects.follow(*m_sim, skyClock().water, dt);
+    }
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
@@ -628,6 +636,7 @@ void YardScene::draw(float alpha, float dt) {
 }
 
 void YardScene::updateHud(float dt) {
+    SD_PROFILE_SCOPE("HUD");
     const PlayerMotor& motor = m_sim->motor();
     const GunRack& guns = m_sim->guns();
     auto& window = app().window();
@@ -741,7 +750,10 @@ void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
     if (m_options.shot >= 40 && m_options.shot < 99) viewMarks(); // 99: a site's own picture, see RaidScene
-    m_weather.update(*this, skyClock(), dt);
+    {
+        SD_PROFILE_SCOPE("Weather");
+        m_weather.update(*this, skyClock(), dt);
+    }
     {
         ScreenState s;
         s.playing = !menuOpen();
@@ -752,7 +764,10 @@ void YardScene::render(Renderer& renderer, float alpha) {
         s.aimDistance = glm::length(m_sim->aim().point - camera.position);
         m_screenFx.update(*this, s, dt);
     }
-    m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
+    {
+        SD_PROFILE_SCOPE("Soundscape");
+        m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
+    }
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     m_signs.update(*m_sim, world(), camera, alpha, dt);

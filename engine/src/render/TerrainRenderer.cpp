@@ -7,6 +7,7 @@
 #include "render/RayTracing.h"
 #include "rhi/GpuDevice.h"
 #include "terrain/TerrainAssets.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -265,14 +266,14 @@ TerrainRenderer::~TerrainRenderer() {
     m_grassMesh.reset();
     for (SDL_GPUGraphicsPipeline* p : {m_prepass, m_gbuffer, m_grassGbuffer, m_lit, m_wireframe, m_probe, m_sunShadow, m_pointShadow, m_grassPrepass, m_grassLit})
         if (p) SDL_ReleaseGPUGraphicsPipeline(m_device, p);
-    if (m_patchVertices) SDL_ReleaseGPUBuffer(m_device, m_patchVertices);
-    if (m_patchIndices) SDL_ReleaseGPUBuffer(m_device, m_patchIndices);
+    if (m_patchVertices) releaseGpuBuffer(m_device, m_patchVertices);
+    if (m_patchIndices) releaseGpuBuffer(m_device, m_patchIndices);
 }
 
 void TerrainRenderer::releaseGpu(Gpu& gpu) {
     for (SDL_GPUTexture* t : {gpu.height, gpu.splat[0], gpu.splat[1], gpu.albedo, gpu.normal})
-        if (t) SDL_ReleaseGPUTexture(m_device, t);
-    if (gpu.grass) SDL_ReleaseGPUBuffer(m_device, gpu.grass);
+        if (t) releaseGpuTexture(m_device, t);
+    if (gpu.grass) releaseGpuBuffer(m_device, gpu.grass);
     gpu = Gpu{};
 }
 
@@ -417,7 +418,7 @@ void TerrainRenderer::uploadTexture(SDL_GPUCopyPass* copy, SDL_GPUTexture* textu
 void TerrainRenderer::createTextures(Gpu& gpu, const TerrainData& data) {
     for (SDL_GPUTexture** t : {&gpu.height, &gpu.splat[0], &gpu.splat[1]})
         if (*t) {
-            SDL_ReleaseGPUTexture(m_device, *t);
+            releaseGpuTexture(m_device, *t);
             *t = nullptr;
         }
     const u32 res = static_cast<u32>(data.resolution());
@@ -428,10 +429,10 @@ void TerrainRenderer::createTextures(Gpu& gpu, const TerrainData& data) {
     info.layer_count_or_depth = 1;
     info.num_levels = 1;
     info.format = m_heightFormat;
-    gpu.height = SDL_CreateGPUTexture(m_device, &info);
+    gpu.height = createGpuTexture(m_device, &info);
     info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    gpu.splat[0] = SDL_CreateGPUTexture(m_device, &info);
-    gpu.splat[1] = SDL_CreateGPUTexture(m_device, &info);
+    gpu.splat[0] = createGpuTexture(m_device, &info);
+    gpu.splat[1] = createGpuTexture(m_device, &info);
     if (!gpu.height || !gpu.splat[0] || !gpu.splat[1]) SD_ERROR("Terrain: texture creation failed: {}", SDL_GetError());
     gpu.resolution = data.resolution();
     gpu.layout = data.layoutRevision();
@@ -484,7 +485,7 @@ void TerrainRenderer::buildLayers(SDL_GPUCopyPass* copy, Gpu& gpu, const Terrain
     while (size < static_cast<u32>(std::clamp(settings.textureSize, 128, 2048))) size *= 2;
     for (SDL_GPUTexture** t : {&gpu.albedo, &gpu.normal})
         if (*t) {
-            SDL_ReleaseGPUTexture(m_device, *t);
+            releaseGpuTexture(m_device, *t);
             *t = nullptr;
         }
     const u32 levels = mipLevels(size);
@@ -495,9 +496,9 @@ void TerrainRenderer::buildLayers(SDL_GPUCopyPass* copy, Gpu& gpu, const Terrain
     info.layer_count_or_depth = kLayers;
     info.num_levels = levels;
     info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
-    gpu.albedo = SDL_CreateGPUTexture(m_device, &info);
+    gpu.albedo = createGpuTexture(m_device, &info);
     info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    gpu.normal = SDL_CreateGPUTexture(m_device, &info);
+    gpu.normal = createGpuTexture(m_device, &info);
     if (!gpu.albedo || !gpu.normal) {
         SD_ERROR("Terrain: layer texture arrays failed: {}", SDL_GetError());
         return;
@@ -607,7 +608,7 @@ void TerrainRenderer::buildGrass(SDL_GPUCopyPass* copy, Gpu& gpu, const TerrainD
     if (instances.empty()) return;
     const u32 bytes = static_cast<u32>(instances.size() * sizeof(GrassInstance));
     if (!gpu.grass || bytes > gpu.grassCapacity) {
-        if (gpu.grass) SDL_ReleaseGPUBuffer(m_device, gpu.grass);
+        if (gpu.grass) releaseGpuBuffer(m_device, gpu.grass);
         gpu.grassCapacity = std::max<u32>(bytes + bytes / 2, 64 * 1024);
         gpu.grass = m_renderer.m_device.createBuffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, gpu.grassCapacity);
     }

@@ -693,6 +693,7 @@ private:
     SDL_GPUGraphicsPipeline* makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
                                                     const SDL_GPUColorTargetBlendState& blend = {});
     void ensureTargets(u32 width, u32 height);
+    void ensureEffectTargets();
     void releaseTargets();
     void ensureShadowMaps();
     void ensureProbe();

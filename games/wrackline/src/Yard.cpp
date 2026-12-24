@@ -59,6 +59,15 @@ void Art::loadModels(Renderer& r, bool pass02) {
     beamMouth = r.loadTexture("fx/fx_beam_mouth.png");
     beamMouthGlow = r.loadTexture("fx/fx_beam_mouth_glow.png");
     const std::string at = pass02 ? "models/" : "models/stage-03/";
+    // All of them at once on the other processors; below, each is only waited for.
+    std::vector<std::string> names{"drover", "lark", "bulwark"};
+    if (!pass02) {
+        names.insert(names.end(), {"picker", "locker", "gantry", "wracker", "pack", "small_pack", "big_pack", "vest_50", "vest_75", "quiet_boots"});
+        for (int g = 0; g < kWeaponCount; ++g) names.push_back(weaponItem(g));
+    }
+    std::vector<ModelRef> coming;
+    for (const std::string& name : names)
+        if (const std::string file = at + name + ".glb"; std::filesystem::exists(assets::path(file))) coming.push_back(r.loadModelAsync(file));
     drover = r.loadModel(at + "drover.glb");
     lark = r.loadModel(at + "lark.glb");
     bulwark = r.loadModel(at + "bulwark.glb");
