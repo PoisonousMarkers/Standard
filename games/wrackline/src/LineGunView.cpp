@@ -8,7 +8,7 @@ namespace wl {
 
 namespace {
 const vec3 kRope = color::hex(0x2c261d), kAmber = color::hex(0xffa326), kPale = color::hex(0xf2f4f5);
-constexpr float kRopeThick = 0.006f, kRopeMore = 0.0016f; // m, and more for each metre from your eye, so that it still shows
+constexpr float kRopeThick = 0.006f, kRopeMore = 0.0020f; // m, and more for each metre from your eye, so that it still shows
 constexpr int kPieces = 24;          // of one line
 constexpr float kDrumRound = 0.060f; // m from the drum's middle to the line on it
 // The hook, in the space of its file: its point is the origin and it goes ahead in -Z.
