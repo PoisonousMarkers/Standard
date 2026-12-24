@@ -26,6 +26,7 @@ float chance(int step, int what) {
 }
 constexpr float kStopping = 13.0f;    // a body that lets go of the keys goes on for its speed over this, metres
 constexpr float kBrakeAhead = 0.36f;  // metres from under the body, the foot that takes it
+constexpr float kStays = 0.95f;       // s a foot stays out there
 } // namespace
 
 Footwork::Floor Footwork::floorAt(const Gait& g, const vec3& p) const {
@@ -277,7 +278,8 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
 
     // The foot that took the end of the run stays the one in front. Behind a gun it is the one on the other side of it.
     if (m_sinceStop == 0.0f) m_front = m_brakeFoot;
-    if (g.aim > 0.3f || g.crouch > 0.3f) m_front = g.lead > 0.0f ? 0 : 1;
+    const bool stays = !m_going && m_brake > 0.0f && m_sinceStop <= kStays;
+    if ((g.aim > 0.3f || g.crouch > 0.3f) && !stays) m_front = g.lead > 0.0f ? 0 : 1;
 
     // --- Standing: turn on the spot by stepping round ---
     m_still = m_going ? 0.0f : m_still + dt;
@@ -293,8 +295,8 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
 
     const float cycleTime = 2.0f * m_go.step / std::max(speed, 0.3f);
     const vec3 way = m_go.way;
-    // The end of a run: a foot out ahead for a moment, then it comes in.
-    const float out0 = m_going || m_brake <= 0.0f || m_sinceStop > 0.20f ? 0.0f : m_brakeAt;
+    // The end of a run: a foot out ahead, and there it stays; it only comes in when the body has long come to rest.
+    const float out0 = stays ? m_brakeAt : 0.0f;
     const auto rest = [&](int s) { return restAt(g, s, m_stand) + (s == m_brakeFoot ? m_brakeWay * out0 : vec3(0.0f)); };
     const float hurry = 1.0f + 0.8f * math::saturate((std::abs(off) - 0.8f) / 1.2f);
     const bool brakes = m_was > speed + 1.0f; // slows down hard

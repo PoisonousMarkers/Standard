@@ -119,6 +119,9 @@ const Lab kLabs[] = {
     {"broken off", kHalyard, 5.5f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}; in.fireHeld = n < 20; in.firePressed = at(n, 0.05f); in.reloadPressed = at(n, 0.4f) || at(n, 2.2f); in.rollPressed = at(n, 1.1f); if (at(n, 2.9f)) in.selectWeapon = kScupper; if (at(n, 3.05f)) in.selectWeapon = kBodkin; if (at(n, 3.9f)) in.selectWeapon = kHalyard; in.sprint = n > 270; }},
     {"stand, stay", kHalyard, 0.4f, {-50, 0, 9}, kE, [](PlayerInput&, Sim&, int) {}}, // 28
     {"bursts", kHalyard, 2.6f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { const float t = n / 60.0f; in.aim = t < 1.6f; in.fireHeld = (t > 0.5f && t < 1.0f) || (t > 1.8f && t < 2.2f); in.firePressed = in.fireHeld && (n % 20 == 0 || (s.guns().weapon().automatic && (at(n, 0.52f) || at(n, 1.82f)))); }}, // 29
+    {"stop", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { static const float x = std::getenv("STOP") ? (float)std::atof(std::getenv("STOP")) : 1.0f; in.move = {0, n < x * 60 ? 1.0f : 0.0f}; }}, // 30
+    {"stop aimed", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { static const float x = std::getenv("STOP") ? (float)std::atof(std::getenv("STOP")) : 1.0f; in.aim = true; in.move = {0, n < x * 60 ? 1.0f : 0.0f}; }}, // 31
+    {"stop ramp", kHalyard, 3.4f, {17.6f, 0, 29}, -kE, [](PlayerInput& in, Sim&, int n) { static const float x = std::getenv("STOP") ? (float)std::atof(std::getenv("STOP")) : 1.4f; in.move = {0, n < x * 60 ? 1.0f : 0.0f}; }}, // 32
 };
 int labGun(int own) { static const int n = std::getenv("REEL_GUN") ? std::atoi(std::getenv("REEL_GUN")) : -1; return n < 0 ? own : n; }
 int lab() { static const int n = std::getenv("REEL_LAB") ? std::atoi(std::getenv("REEL_LAB")) : -1; return n; }
