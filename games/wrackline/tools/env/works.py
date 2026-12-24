@@ -16,7 +16,7 @@ from pieces import bars, frame, links, ragged
 def flange(m, at, axis, r, w=.16, out=1.14, bolts=True, mat="steel"):
     """A ring round a pipe; without bolts a simple one, for the many that nobody looks at from near."""
     if bolts and not NEW[0]: return bolted(m, at, axis, r, w, out, bolts, mat)
-    m.lathe(at, axis, [(-w / 2, r * .98), (-w / 2, r * out), (w / 2, r * out), (w / 2, r * .98)], 18 if r > .35 else 12, mat)
+    m.lathe(at, axis, [(-w / 2, r * .98), (-w / 2, r * out), (w / 2, r * out), (w / 2, r * .98)], (14 if r > .35 else 9) if NEW[0] else 18 if r > .35 else 12, mat)
 
 
 NEW = [False]                                             # True while Pumphouse Nine or the Ponds are built: machines of the robots' make instead of hand wheels and boards. Outfall keeps its own
@@ -480,9 +480,9 @@ def launder_ring(s, x, z, R, y0, y1, w=.5, n=20):
 
 def launders(s, m):
     for x, z, R, y0, y1, w in getattr(s, "launders", []):
-        a, b, t = R - w / 2, R + w / 2, .09; m.lathe((x, 0, z), "y", [(y0, a), (y0, b), (y1, b), (y1, b - t), (y0 + t, b - t), (y0 + t, a + t), (y1 - .04, a + t), (y1 - .04, a), (y0, a)], 56, "cast"); m.lathe((x, 0, z), "y", [(y1 - .2, a - .012), (y1 + .05, a - .012), (y1 + .05, a + .01), (y1 - .2, a + .01)], 56, "steel")
+        a, b, t = R - w / 2, R + w / 2, .09; e = .018 if NEW[0] else 0; m.lathe((x, 0, z), "y", [(y0, a), (y0, b), (y1, b), (y1, b - t), (y0 + t, b - t), (y0 + t, a + t), (y1 - .04, a + t), (y1 - .04, a), (y0, a)], 56, "cast"); m.lathe((x, 0, z), "y", [(y1 - .2, a - .012 - e), (y1 + .05, a - .012 - e), (y1 + .05, a + .01), (y1 - .2, a + .01)], 56, "steel")
         for k in range(0, 56, 2 if NEW[0] else 1):                                  # the teeth of the weir, and weed that hangs from the rim
-            u = (k + .5) * math.tau / 56; m.push(x + (a - .014) * math.cos(u), 0, z - (a - .014) * math.sin(u), math.degrees(u)); m.box((-.006, y1 - .07, -.12), (.0, y1 + .055, .12), 0, "seal", near=True, skip=""); m.pop()
+            u = (k + .5) * math.tau / 56; m.push(x + (a - .014 - e) * math.cos(u), 0, z - (a - .014 - e) * math.sin(u), math.degrees(u)); m.box((-.006, y1 - .07, -.12), (.0, y1 + .055, .12), 0, "seal", near=True, skip=""); m.pop()
             if m.rng.uniform() < .55: hang(m, x + (b + .012) * math.cos(u), y1 - .08, z - (b + .012) * math.sin(u), (math.cos(u), -math.sin(u)), m.rng.uniform(.12, .34), m.rng.uniform(.2, .7), near=False)
 
 

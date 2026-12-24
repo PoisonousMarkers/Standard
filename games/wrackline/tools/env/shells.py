@@ -204,7 +204,8 @@ def place(s, name, x, z, yaw=0.0, y=0.0, sink=.05, solid=True, drift=.24):
 def machines(s, m):
     for i, (f, name, x, z, yaw, y, sink) in enumerate(getattr(s, "machines", [])):
         b = boxes(name); lo = np.min([q[0] - q[1] / 2 for q in b], 0); hi = np.max([q[0] + q[1] / 2 for q in b], 0); lo[1] = 0
-        with on(m, x, y - sink, z, yaw, 0 if y < .5 else 3) as k: FORMS[f](k, lo, hi, i)
+        dry = any(r["lo"][0] < x < r["hi"][0] and r["lo"][2] < z < r["hi"][2] and r["lo"][1] - .5 < y < r["hi"][1] for r in s.rooms); low = y < -1
+        with on(m, x, y - sink, z, yaw, 3 if y > .5 else 0 if low else .9 if dry else .15) as k: FORMS[f](k, lo, hi, i)
 
 
 # --- Bigger things ------------------------------------------------------------------------------------------------------------
@@ -304,7 +305,7 @@ def marsh(s, m, spots, seed=5, keep=1.5, sand=()):
         c = [(g.normal(0, .55), g.normal(0, .55)) for _ in range(max(2, n // 9))]
         for i in range(n):
             u, v = c[int(g.integers(len(c)))]; px, pz = x + rx * np.clip(u + g.normal(0, .22), -1.3, 1.3), z + rz * np.clip(v + g.normal(0, .22), -1.3, 1.3)
-            if free(px, pz): tussock(m, px, pz, 0, h * g.uniform(.6, 1.15), .3 * g.uniform(.7, 1.3), int(18 + 9 * g.uniform()))
+            if free(px, pz): tussock(m, px, pz, 0, h * g.uniform(.6, 1.15), .3 * g.uniform(.7, 1.3), int(15 + 9 * g.uniform()))
         for u, v in c[::2]:
             px, pz = x + rx * u, z + rz * v
             if free(px, pz) and not any(((px - a) / (c_ + 2)) ** 2 + ((pz - b) / (d_ + 2)) ** 2 < 1 for a, b, c_, d_ in sand): m.heap(px, pz, g.uniform(1.2, 2.2), g.uniform(.8, 1.5), g.uniform(.10, .2), 0, "silt", g.uniform(0, 180), 16, 3)

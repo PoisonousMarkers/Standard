@@ -100,6 +100,7 @@ def layout():
     SH.place(s, "relic_pod_open", 27, -39.4, 6, -2.0, .12); SH.place(s, "relic_hauler", -36.8, 21.8, 24, -2.0, .1); SH.place(s, "relic_sentry", -35.2, -21.8, 40, -1.2, .1); SH.place(s, "relic_pod_half", -10.2, -39.2, 160, -1.6, .1)
     SH.place(s, "site_ponds_scraper", -26, -8.8, 8, -1.6, .1); SH.place(s, "site_ponds_scraper", 30.6, -8, -22, -1.2, .08); SH.place(s, "prop_tyres", 5.4, -10, 30, -2.0); SH.place(s, "prop_barrel_b", 17.2, 20.6, 60, -1.6); SH.place(s, "prop_grille", 21.6, 19.2, 176, -1.6); SH.place(s, "prop_sluice_plate", -6.1, 22.6, 100, -1.6)
     for q in (("trace_waders", 3.0, 36.6, 200, -1.6), ("trace_ladder", -36.6, -39.6, 80, -1.2), ("trace_stakes", -1.8, 36, 86, -1.6), ("trace_stakes", -1.6, 24, 96, -1.6), ("prop_net_heap", 34, -21.4, 0, -2.0), ("prop_net_heap", -23.4, 24.6, 60, -2.0), ("trace_plate_arrow", -6.6, -47.2, 262), ("trace_plate_water", -.2, 46.8, 180), ("trace_plate_tally", -14.8, -12.6, 200), ("trace_meal", -18.6, -13.8, 100), ("prop_chain_pile", 11, -12.4, 0)): SH.place(s, *q, solid=False, drift=0)
+    for q in (("prop_stones_a", 64.6, -19.4, 30), ("prop_stones_b", 60.2, 7.4, 110), ("prop_stones_a", 65.4, 19.6, 200), ("prop_stones_b", 57.4, 37.4, 60), ("prop_stones_b", 66.0, -36.2, 280), ("prop_stones_a", -57.6, 44.6, 150)): SH.place(s, *q, solid=False, drift=0)
     SH.place(s, "trace_tool_cart", 38.2, 32.6, 250, drift=0); SH.place(s, "trace_lamp_stand", 38.6, 28.0, 90, drift=0)
     # --- The filter hall: beds on both sides, the backwash gallery under the middle ---
     s.cut(-59.6, -57, -29, -23.8, -2.8); s.cut(-59.6, -55.4, -23.8, -9, -2.8, True); s.cut(-55.4, -42, -11, -9.4, -1.6, True); s.at("step", "concrete", -56.2, -10.2, 1.6, 1.6, .7, -2.8)
@@ -279,8 +280,8 @@ def filter_bed(m, lo, hi, q):
 def modules(s, m):
     """Service panels on the hut, in its rooms and along the filter hall; what grows on the open ground round the ponds."""
     for i, (x, z, yaw, w, y0, y1, lit) in enumerate(((43.7, -4.6, W, 4.6, .35, 2.0, 1), (43.7, 2.1, W, 2.6, .35, 2.7, 1), (47.6, 4.3, S, 6.2, .35, 2.1, 1), (52.0, -8.3, N, 6.4, .35, 1.9, 0), (56.3, -2.0, E, 9.6, .35, 1.9, 1), (44.3, -5.2, E, 4.4, .35, 2.6, 0), (55.7, .9, W, 3.6, .35, 2.7, 1), (47.0, 3.7, N, 5.0, .35, 2.7, 0),
-            (-47.3, -26.6, W, 6.4, .35, 2.7, 1), (-47.3, 20.4, W, 5.0, .35, 2.7, 1), (-46.7, 11.6, E, 5.4, .35, 2.7, 1), (-61.6, 31.7, N, 3.6, .35, 2.7, 0))): SH.clad_wall(m, x, z, yaw, w, y0, y1, i + 40, lit=lit)
-    SH.pipe_rack(m, (-66.6, 31.7), (-48.4, 31.7), -1, 5.6, 3); SH.pipe_rack(m, (-66.6, -31.7), (-48.4, -31.7), 1, 5.6, 3)
+            (-47.3, -26.6, W, 6.4, .35, 2.7, 1), (-47.3, 20.4, W, 5.0, .35, 2.7, 1), (-46.7, 11.6, E, 5.4, .35, 2.7, 1), (-61.6, 31.7, N, 3.6, .35, 2.7, 0))): SH.clad_wall(m, x, z, yaw, w, y0, y1, i + 40, lit=lit, lift=.8 if -61.6 < x < -47.2 or (44.2 < x < 55.8 and -7.8 < z < 3.8) else 0)
+    SH.pipe_rack(m, (-66.6, -31.7), (-48.4, -31.7), 1, 5.6, 3)
     SH.marsh(s, m, sand=((63, 0, 6, 12), (60, 46, 10, 4), (-62, -46, 8, 4), (-64, 46, 7, 4), (66, -44, 5, 6)), spots=((63, -8, 4, 7, 34, .55), (63.5, 10, 4, 8, 42, .6), (61, 22, 4, 5, 24, .5), (65, 33, 3, 6, 22, .5), (59, -17, 5, 3, 18, .45), (53, 24, 5, 3, 18, .45), (49, 42, 6, 5, 28, .5), (62, 47, 5, 3, 16, .5), (52, -43, 7, 4, 26, .5), (66, -42, 4, 6, 20, .5), (46, -12, 4, 3, 12, .4), (-60, -42, 7, 5, 30, .55), (-60, 42, 8, 5, 34, .55), (-52, 46, 4, 3, 12, .45)))
 
 
@@ -311,7 +312,7 @@ def extras(s, m):
                 m.face([(a, .008 - d, e), (b, .008 - d, e), (b, .008 - d, f), (a, .008 - d, f)], (0, 1, 0), "deep")
         cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; r = np.random.default_rng(ord(k[0]) * 7 + int(k[1]))
         for _ in range(2): sd = r.integers(0, 4); p = r.uniform(-.7, .7); m.heap(*((cx + p * 9, z0 + .6) if sd == 0 else (cx + p * 9, z1 - .6) if sd == 1 else (x0 + .6, cz + p * 10) if sd == 2 else (x1 - .6, cz + p * 10)), *((3.4, 1.4) if sd < 2 else (1.4, 3.4)), .28, -d, "silt")
-        for _ in range(2): m.heap(cx + r.uniform(-7, 7), cz + r.uniform(-8, 8), r.uniform(2.2, 4.4), r.uniform(1.4, 2.8), r.uniform(.05, .10), -d, "silt", r.uniform(0, 180), 14, 3)
+        for _ in range(2): k == "b2" or m.heap(cx + r.uniform(-7, 7), cz + r.uniform(-8, 8), r.uniform(2.2, 4.4), r.uniform(1.4, 2.8), r.uniform(.05, .10), -d, "silt", r.uniform(0, 180), 14, 3)
         for _ in range(2): m.rubble(cx + r.uniform(-9, 9), cz + r.uniform(-10, 10), 1.0, 5, -d)
         for x in (x0 + 5.5, x1 - 5.5):                         # overflow slots
             for z, sg in ((z0, 1), (z1, -1)): m.box((x - .6, -.62, min(z, z + sg * .03)), (x + .6, -.36, max(z, z + sg * .03)), .004, "seal", skip="")
@@ -327,7 +328,7 @@ def extras(s, m):
     for x, z, rx, rz, h, a in ((-62.6, 7, 2.6, 2.2, .16, 0), (-52, 5, 3, 1.6, .12, 20), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (58, 32, 8, 5, .25, 0), (50, -46, 9, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, *((16, 2) if abs(x) > 44 and abs(x + 57) > 10 else ()))
     for x, z, rx, rz, a in ((63, 0, 6, 12, 0), (60, 46, 10, 4, 0), (-62, -46, 8, 4, 0), (-64, 46, 7, 4, 0), (66, -44, 5, 6, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 18, 2)
     m.rubble(-58, 6.4, 4.4, 40); m.rubble(-57, 11, 3, 10); m.rubble(-30, 32, 5, 24, -2.0)
-    K.strew(s, m, 42, 69, -49, 49, 34); K.strew(s, m, -47, 41, -49, 49, 18); K.strew(s, m, -69, -47, -49, 49, 8); K.shore(s, m, step=20); tramway(m); hut(m); m.later.append(lambda: (SH.prune(m), K.NEW.__setitem__(0, False)))
+    K.strew(s, m, 42, 69, -49, 49, 28); K.strew(s, m, -47, 41, -49, 49, 18); K.strew(s, m, -69, -47, -49, 49, 4); K.shore(s, m, step=20); tramway(m); hut(m); m.later.append(lambda: (SH.prune(m), K.NEW.__setitem__(0, False)))
 
 
 @D.look("portal_stub")
@@ -384,7 +385,7 @@ def hall_works(m):
             m.box((x - .36, 2.93, z - .04), (x + .36, 2.99, z + .04), 0, "steel", skip="")
     for z, x, d in ((-.2, -60.1, -1), (-1.4, -53.5, 1), (10.6, -53.5, 1)):      # a spout with its slide over every bed
         m.box((min(x, x + d * 1.3), 2.98, z - .16), (max(x, x + d * 1.3), 3.0, z + .16), 0, "steel", skip=""); [m.box((min(x, x + d * 1.3), 2.98, z + sg * .16 - .008), (max(x, x + d * 1.3), 3.22, z + sg * .16 + .008), 0, "steel", skip="") for sg in (-1, 1)]; K.hang(m, x + d * 1.3, 3.0, z, (d, 0), .28, 1.2)
-    K.grating(m, (-57.3, -5.5), (-57.3, 4.4), .8, .004); K.grating(m, (-57.3, 10.8), (-57.3, 15.5), .8, .004); K.grating(m, (-67.4, 5.4), (-61.0, 5.4), .5, .004)
+    K.grating(m, (-57.3, -5.5), (-57.3, 4.4), .8, .004); K.grating(m, (-57.3, 10.8), (-57.3, 15.5), .8, .004); K.grating(m, (-67.4, 5.4), (-61.0, 5.4), .5, .012)
     for a, b, o in (((-67.7, -5.6), (-67.7, 15.6), (1, 0)), ((-47.3, 6.2), (-47.3, 15.6), (-1, 0)), ((-65.8, -5.7), (-56.6, -5.7), (0, 1)), ((-54.2, -5.7), (-47.4, -5.7), (0, 1)), ((-61.4, 15.7), (-49.4, 15.7), (0, -1))): K.band(m, a, b, o, 2.62, .30, "weed", .2, .9, beard=1.1); K.band(m, a, b, o, 3.35, .12, "drift", .3, 1.2, False, 5)
     for z in (-3.6, 1.6, 12.8): K.leak(m, -67.69, 7.0, z, E, .7, 3.2)
     K.staff(m, -67.68, .3, 13.9, E, 3.6, .24)
@@ -455,8 +456,8 @@ def basins(m):
 def walks(m):
     """Along the walks: the dosing line on its saddles, a lamp post or two, blades leant on a wall that once were weirs."""
     for x, z0, z1 in ((-19.3, 19.6, 41.2), (-14.6, -11.2, 3.8), (13.5, -11.4, 1.0)):
-        F.pipe(m, [(x, .17, z0), (x, .17, z1)], .075, 3.1); F.pipe(m, [(x + .22, .13, z0), (x + .22, .13, z1)], .04, 2.3); [m.box((x - .13, 0, z - .07), (x + .34, .13, z + .07), .02, "cast", skip="b") for z in np.arange(z0 + 1.2, z1, 3.9)]
-        for z in np.arange(z0 + 3.4, z1 - 1, 7.0): flange(m, (x, .17, z), "z", .075, .07, 1.7, False); m.tube([(x, .2, z + .25), (x, .36, z + .25)], .02, 5, "steel"); m.tube([(x + .09 * math.cos(a), .36, z + .25 + .09 * math.sin(a)) for a in np.arange(0, 6.2, 1.05)], .012, 3, "steel", True, closed=True)
+        F.pipe(m, [(x, .17, z0), (x, .17, z1)], .075, 3.1); F.pipe(m, [(x + .22, .13, z0), (x + .22, .13, z1)], .04, 2.3); [m.box((x - .13, 0, z - .07), (x + .34, .13, z + .07), .02, "cast", skip="b") for z in np.arange(z0 + 1.2, z1, 5.0)]
+        for z in np.arange(z0 + 3.4, z1 - 1, 11.0): flange(m, (x, .17, z), "z", .075, .07, 1.7, False); m.tube([(x, .2, z + .25), (x, .36, z + .25)], .02, 5, "steel"); m.tube([(x + .09 * math.cos(a), .36, z + .25 + .09 * math.sin(a)) for a in np.arange(0, 6.2, 1.05)], .012, 3, "steel", True, closed=True)
     # the court by the hut: piers, three blind outlets and what ran out of them, a tide line; stop-planks leaning
     for z in (9.2, 11.4, 13.0, 14.6, 16.8): K.rib(m, "z", z, 44.0, -1, 0, 2.05, .34, .10, 0, .36)
     for z in (10.3, 15.7): K.flap(m, 44.0, 1.25, z, W, .36, m.rng.uniform(3, 14), .05); K.leak(m, 43.985, .95, z, W, .8, .22)
