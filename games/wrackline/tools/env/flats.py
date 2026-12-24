@@ -444,15 +444,16 @@ class Wreck:
         for p, r_, solid, how in w.bars:                             # frames behind whole plating are seen from near only
             if isinstance(how, np.ndarray): K.frame_bar(m, p, how, web=.18 + r_, t=.04, fl=.10 + r_ * .5, near=not solid)
             elif how == "rail": K.flat_bar(m, p, (0, 1, 0), .26, .07)
+            elif how == "arch": K.frame_bar(m, p, np.stack([-np.gradient(p, axis=0)[:, 1] * 0, -np.ones(len(p)), np.zeros(len(p))], 1), web=.24 + r_ * .5, t=.07, fl=.16 + r_ * .5)
             elif how == "beam": K.frame_bar(m, p, np.repeat(np.array([[0, -1.0, 0]]), len(p), 0), web=.30, t=.05, fl=.18)
-            else: m.tube(p, r_, 6, "steel")
+            else: m.tube(p, r_, 6, "frame")
         for kind, *a in w.extra:
             if kind == "stem" and w.hull.nose: h = w.hull; K.nose(m, a[0], h.nose, np.linspace(.6, 7.9, len(a[0])))
-            elif kind == "stem": K.flat_bar(m, a[0], (1, 0, 0), .10 + 2 * a[1], .16, "steel")
+            elif kind == "stem": K.flat_bar(m, a[0], (1, 0, 0), .10 + 2 * a[1], .16, "frame")
             elif kind == "transom":
                 q, c = a; out = K.Pile(); n = np.array(w.sheets[0].P[0, 8] - w.sheets[0].P[1, 8]); n = K.unit(n)
                 for i in range(len(q) - 1): out.add([c, q[i], q[i + 1]], n, [((p[0]) / 16, (p[1]) / 8 + .5) for p in (c, q[i], q[i + 1])]); out.add([p - n * .04 for p in (c, q[i], q[i + 1])], -n, [(p[0] / 16, p[1] / 8 + .5) for p in (c, q[i], q[i + 1])])
-                out.put(m, "hull")
+                out.put(m, "wreck")
             else: a[0](m)
         m.pop(); w.sand(m)
     def sand(w, m):
@@ -745,14 +746,14 @@ def wrecks():
     out["bones"] = w
     # a small collier on the creek's bank, thirty paces from the works' road: her bow still stands, the rest is frames that sink into the sand
     x, z, a, L, b = HULK; w = Wreck(6, (x, z), a, Hull(L, b, 7.8, sheer=2.3, rake=4.2, bow=.40), -10, -5.2, 1.7); w.tide, w.weedy = 1.2, 1.3
-    w.skin(0, 1, [(0, .30, -1, -.30), (0, .22, .46, 1), (0, .10, -1, 1), (.22, .46, .56, 1), (.46, .62, .72, 1), (.30, .50, -1, -.42), (.50, .66, -1, -.60), (.62, .68, .86, 1), (.66, .70, -1, -.82)], .03, girth=18)
-    w.ribs(.05, .72, 1.5, (1.0, 1.0), .16, True); w.extra = [e for e in w.extra if e[0] != "transom"]; w.rail(.40, .70, 1, .985); w.rail(.30, .66, -1, .985); w.rail(.12, .66, 1, .74); w.rail(.2, .66, -1, .72)
+    w.skin(0, 1, [(0, .30, -1, -.30), (0, .22, .46, 1), (0, .10, -1, 1), (.22, .46, .56, 1), (.46, .60, .72, 1), (.60, .67, .80, 1), (.67, .74, .90, 1), (.80, .85, .90, 1), (.30, .50, -1, -.42), (.50, .66, -1, -.60), (.62, .68, .86, 1), (.66, .70, -1, -.82)], .06, girth=18)
+    w.ribs(.05, .72, 1.5, (1.0, 1.0), .24, True); w.extra = [e for e in w.extra if e[0] != "transom"]; w.rail(.40, .70, 1, .985); w.rail(.30, .66, -1, .985); w.rail(.12, .66, 1, .74); w.rail(.2, .66, -1, .72)
     w.bar([(0, .25 + w.hull.keel(t), (t - .5) * L) for t in np.linspace(.04, .72, 8)], .26); w.deck(.74, .97, .8)
     for i, t in enumerate(np.arange(.05, .72, 1.5 / L)):              # and the frames that carried her deck, bent over the hold; the sea has broken some of them
         e = w.hull.half(t) - .16; y = w.hull.top(t) - .02; u = np.linspace(-1, 1, 11); arch = np.stack([u * e, y + 1.9 * np.cos(u * math.pi / 2) ** .8 - .15 * u, np.full(11, (t - .5) * L)], 1)
         if i % 5 == 3: arch = arch[:4]
         elif i % 7 == 5: arch = arch[6:]
-        w.bar(arch, .14, True)
+        w.bar(arch, w.rng.uniform(.17, .23), True, shape="arch")
     for t in (.40, .56, .68): w.bar([(-b / 2 + .3, w.hull.top(t) - .5, (t - .5) * L), (0, w.hull.top(t) - .3, (t - .5) * L), (b / 2 - .3, w.hull.top(t) - .5, (t - .5) * L)], .12, shape="beam")
     fit(w, .72, .985, w.lie, hawse=.45); w.peels(w.lie, [(.465, .56, "f", 1.6, 1.6, 1.2), (.625, .74, "f", 1.4, 1.6, 1.0), (.505, -.52, "f", 1.6, 1.8, 1.4), (.665, -.70, "f", 1.4, 1.5, .8)])
     out["hulk"] = w
@@ -1091,7 +1092,7 @@ def stories(s):
     v = (541, 507, 560, 545); front(*v, 8, -3.4, "prop_sinker_a", 20, .15); front(*v, 6.4, -1.9, "prop_chain_pile", 40, .05, False)
     v = (560, 830, 430, 884); front(*v, 9.5, -4.6, "prop_pipe_broken", 54, .2); front(*v, 12, 4.5, "prop_junction_box", 24, .15)
     # 17. The place the map is measured by (STAGE): mooring blocks along the works' road, the nearest of them the one you look over
-    for i, (x, z, w, d, h, a) in enumerate(((430.6, 464.2, 6.0, 4.2, 1.15, 24), (418.6, 480, 3.4, 2.8, 1.35, 12), (422.4, 496, 2.5, 2.2, 1.2, -8), (424.6, 547, 2.5, 2.2, 1.2, 5), (441.6, 571, 2.2, 2.0, 1.1, -12), (425.6, 583, 2.5, 2.2, 1.2, 9))): s.turn("clump", "concrete", *W(x, z), w, d, h, a, foot(*W(x, z), w, d, a), rise=1, seed=81 + 2 * i, chain=0)
+    for i, (x, z, w, d, h, a) in enumerate(((430.6, 464.2, 6.0, 4.2, 1.15, 24), (418.6, 480, 3.4, 2.8, 1.35, 12), (422.4, 496, 2.5, 2.2, 1.2, -8), (424.6, 547, 2.5, 2.2, 1.2, 5), (441.6, 571, 2.2, 2.0, 1.1, -12), (425.6, 583, 2.5, 2.2, 1.2, 9))): s.turn("clump", "concrete", *W(x, z), w, d, h, a, foot(*W(x, z), w, d, a), rise=1, seed=81 + 2 * i, chain=0, line=not i)
     for i, (x, z, w, a) in enumerate(((398, 541, 13, 4), (381, 552, 10.5, 9))): s.turn("caisson", "concrete", *W(x, z), w, 2.7, 1.3, a, foot(*W(x, z), w, 2.7, a), rise=1, seed=31 + i)
     v = (583, 668, 596, 648); front(*v, 6.5, 3.0, "prop_sinker_c", 30, .15); front(*v, 5.2, 1.7, "prop_chain_pile", 0, .05, False)
     v = (372, 662, 420, 740); front(*v, 9, 4.2, "prop_channel_buoy", 65, .1); front(*v, 7, 2.6, "prop_chain_pile", 20, .05, False)

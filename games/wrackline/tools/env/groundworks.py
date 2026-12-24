@@ -49,6 +49,10 @@ def clump(m, lo, hi, q):
         if i == n - 1 and (H > 1.8 or q["seed"] % 2): eye(m, g.uniform(-.1, .1), h, 0, .19, g.uniform(0, 180))
         m.pop(); y += h
     hang(m, -a, a, -b, b, min(H, 1.35), 2.8)
+    if q.get("line"):                                                # a ring by its near corner, and the wire that is still made fast to it
+        x, z, r = a - 1.35, b - 1.05, .30; m.push(x, H - .01, z, 62); m.box((-.55, -.02, -.34), (.55, .05, .34), .02, "frame", skip="b"); m.tube([(r * math.sin(t), .05 + r * (1 - math.cos(t)) * .98, 0) for t in np.linspace(.35, math.tau - .35, 11)], .075, 7, "frame", True)
+        for u in (-.42, .42): m.tube([(u, .04, 0), (u, .11, 0)], .06, 6, "frame", True)
+        m.pop(); e = [(x, H + .24, z), (x - .5, H + .10, z - .16), (x - 1.3, H + .035, z - .42), (0, H + .03, -.15), (-a * .6, H + .03, -.5), (-a + .08, H + .035, -.72), (-a - .12, H - .14, -.8), (-a - .32, .35, -.95), (-a - 1.1, .06, -1.2), (-a - 3.0, .02, -1.0), (-a - 6.0, -.12, -1.9)]; m.tube(e, .038, 6, "cable")
     if q.get("chain"):
         t = g.uniform(0, 6.28); c, s_ = math.cos(t), math.sin(t); e = min(a / max(abs(c), .01), b / max(abs(s_), .01)); f = q["chain"]
         chain(m, [(0, H + .3, 0), (c * e * .7, H + .09, s_ * e * .7), (c * (e + .12), H - .12, s_ * (e + .12)), (c * (e + .22), .45, s_ * (e + .22)), (c * (e + .5), .09, s_ * (e + .5)), (c * (e + 1.6) - s_ * .5, .06, s_ * (e + 1.6) + c * .5), (c * (e + f), .02, s_ * (e + f))], .42, .045)

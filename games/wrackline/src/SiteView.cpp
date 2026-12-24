@@ -33,7 +33,7 @@ constexpr float kSpeck = 0.008f, kPropSpeck = 0.012f;
 // The sea was here a few hours ago: the lower and the flatter, the wetter.
 void soak(Material& m, const std::string& name) {
     struct Wet { const char* name; float wetness, puddles; };
-    static constexpr Wet kWet[] = {{"deep", 0.7f, 0.35f}, {"silt", 0.5f, 0.2f}, {"weed", 0.5f, 0.0f}, {"cast_low", 0.3f, 0.0f}, {"floor", 0.3f, 0.25f}, {"hull", 0.2f, 0.0f}, {"road", 0.2f, 0.15f}};
+    static constexpr Wet kWet[] = {{"deep", 0.7f, 0.35f}, {"silt", 0.5f, 0.2f}, {"weed", 0.5f, 0.0f}, {"cast_low", 0.3f, 0.0f}, {"floor", 0.3f, 0.25f}, {"hull", 0.2f, 0.0f}, {"wreck", 0.2f, 0.0f}, {"frame", 0.2f, 0.0f}, {"road", 0.2f, 0.15f}};
     for (const Wet& w : kWet)
         if (name == w.name) m.wetness = w.wetness, m.puddles = w.puddles, m.puddleScale = 0.35f;
 }
@@ -164,7 +164,7 @@ void SiteView::place(const Loading& l) {
         // Nothing just stands on the sand. What lies there flat stays to be seen.
         static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "drift", "wet", "weed", "frond", "lamp", "glass"};
         if (std::none_of(std::begin(kGround), std::end(kGround), [&](const char* g) { return material == g; }))
-            r.material.silts = l.site ? (material == "hull" ? 0.75f : 0.34f) : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
+            r.material.silts = l.site ? (material == "hull" || material == "wreck" ? 0.75f : 0.34f) : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
         if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;
         r.visible = false; // until update() has seen where you are
         m_world.add<NoInterpolation>(e);

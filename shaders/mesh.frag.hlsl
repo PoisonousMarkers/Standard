@@ -171,8 +171,8 @@ void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
     float grown = (1.0 - smoothstep(high * 0.25, high, up)) * (1.0 - smoothstep(0.0, 3.0, P.y)) * (1.0 - 0.8 * upward);
     grown = smoothstep(0.18, 0.62, grown * (0.55 + 0.75 * thin));
     float crust = smoothstep(0.60, 0.72, valueNoise(P * 68.0)) * smoothstep(0.50, 0.68, valueNoise(P * float3(4.3, 6.0, 4.3) + 11.0)) * smoothstep(0.3, 0.8, grown);
-    float3 weed = lerp(float3(0.034, 0.040, 0.013), float3(0.018, 0.015, 0.008), saturate(run * 1.5 - 0.3)) * (0.45 + 0.6 * thin + 0.5 * grain);
-    s.albedo = lerp(s.albedo, s.albedo * float3(0.30, 0.33, 0.22) + weed * 0.75, grown);
+    float3 weed = lerp(float3(0.030, 0.032, 0.014), float3(0.018, 0.015, 0.008), saturate(run * 1.5 - 0.3)) * (0.45 + 0.6 * thin + 0.5 * grain);
+    s.albedo = lerp(s.albedo, s.albedo * float3(0.30, 0.31, 0.23) + weed * 0.75, grown);
     s.albedo = lerp(s.albedo, float3(0.15, 0.14, 0.12) * (0.7 + 0.6 * grain), crust * 0.75);
     s.metallic *= 1.0 - max(grown, crust);
     s.roughness = lerp(s.roughness, lerp(0.55, 0.92, crust), grown * 0.8);
