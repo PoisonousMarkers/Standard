@@ -1,6 +1,6 @@
 """Moves faces apart that lie in one another, before a mesh is written: `settle(mesh)`, called by kit.Mesh.write.
 
-Two pieces drawn with a face in the same plane flicker. Of the two the smaller face comes forward, by a few millimetres, and the corners
+Two pieces drawn with a face in the same plane flicker. Of the two the smaller face comes forward, or the one that is not the ground, by a few millimetres, and the corners
 that it shares with the rest of its piece go with it, so that nothing opens. One that was well behind goes back instead. What is round, or
 runs out thin like a drift, is left alone: `Mesh.heap` sees to that itself. What is left is for layers_check.py to tell.  (NumPy, SciPy)
 """
@@ -9,6 +9,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 import layers_check as L
 
+GROUND = ("floor", "floor_in", "silt")                       # stays where it is: what lies on it was put there by its height
 SURE = 1.25                                                 # times the limit of layers_check.py
 
 
@@ -36,6 +37,7 @@ def settle(mesh, rounds=6):
     o = np.argsort(place.ravel(), kind="stable"); tri, at = o // 3, place.ravel()[o]; bent = np.zeros(patch.max() + 1, bool)
     for step in (1, 2, 3, 4, 5):
         a, b = tri[:-step], tri[step:]; k = at[:-step] == at[step:]; a, b = a[k], b[k]; c = (s.n[a] * s.n[b]).sum(1); k = (c < np.cos(np.radians(.6))) & (c > np.cos(np.radians(12))) & (s.mat[a] == s.mat[b]) & s.use[a] & s.use[b]; bent[patch[a[k]]] = bent[patch[b[k]]] = True
+    ground = np.zeros(patch.max() + 1, bool); ground[patch[(s.n[:, 1] > .99) & np.isin(s.mat, [i for i, m in enumerate(s.names) if m in GROUND])]] = True; ground &= size > 1.0
     pr = []
     for q, tile in L.in_tiles(s, 160000): q.number = np.flatnonzero(q.kept) if tile is not None else np.arange(n); found = L.pairs(q, most * SURE); pr.append(q.number[found])
     pr = np.unique(np.concatenate(pr), axis=0); pr = pr[(patch[pr[:, 0]] != patch[pr[:, 1]])]
@@ -45,7 +47,7 @@ def settle(mesh, rounds=6):
         s.d = (s.n * s.P[:, 0]).sum(1); A, B, area, gap, mid = L.covered(s, pr, limit * 1.02); k = area > 2e-4
         if not k.any(): break
         A, B, mid, lim = A[k], B[k], mid[k], limit[k]; area = area[k]
-        a, b = patch[A], patch[B]; first = np.where(bent[a] != bent[b], bent[b], (size[a] < size[b]) | ((size[a] == size[b]) & (a < b))); out, base, t, u = np.where(first, a, b), np.where(first, b, a), np.where(first, A, B), np.where(first, B, A)
+        a, b = patch[A], patch[B]; first = np.where(ground[a] != ground[b], ground[b], np.where(bent[a] != bent[b], bent[b], (size[a] < size[b]) | ((size[a] == size[b]) & (a < b)))); out, base, t, u = np.where(first, a, b), np.where(first, b, a), np.where(first, A, B), np.where(first, B, A)
         # places of one pair of patches: only those that add up to something
         pair = out.astype(np.int64) * (patch.max() + 1) + base; _, g = np.unique(pair, return_inverse=True); ok = (np.bincount(g, area)[g] > .004) & ~bent[out]
         if not ok.any(): break
