@@ -87,6 +87,15 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     return min(c, 64.0);  // tame fireflies
 }
 
+// For those four pixels (sharedByFour): two numbers 0..1 that cover the square evenly between them, others each frame.
+float2 fourOf(float2 pixel, float frame) {
+    uint2 p = uint2(pixel), one = p & 1u;
+    float2 block = float2(p >> 1u);
+    float turn = float(one.x + 2u * one.y) * 0.25;
+    float wide = float((one.x ^ one.y) + 2u * one.x) * 0.25;
+    return frac(float2(ign(block.yx + 47.0, frame) * 0.25 + turn, ign(block + 113.0, frame) * 0.25 + wide));
+}
+
 // The average over the two by two pixels that are shaded together: four rays for the price of one. rgb already times a.
 float4 sharedByFour(float4 mine, float2 pixel) {
     float2 other = 0.5 - float2(uint2(pixel) & 1u);  // half way to the neighbour in the block

@@ -132,7 +132,7 @@ float4 seaSurface(float2 pixel, float3 P, float3 V, float dist, float viewDepth,
     }
     if (Options.y > 0.5) {
         float found;
-        float lean = (ign(pixel.yx + 17.0, frameIndex()) - 0.5) * 0.9 * spread;
+        float lean = (fourOf(pixel, frameIndex()).x - 0.5) * 0.9 * spread;
         float3 image = traceReflection(P, normalize(F + here * lean), V, 0.0, noise, 0.03, found);
         float4 found4 = sharedByFour(float4(image, 1.0) * found, pixel);
         seen = seen * (1.0 - found4.a) + max(found4.rgb, 0.0);

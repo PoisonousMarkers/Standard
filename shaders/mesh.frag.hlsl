@@ -729,7 +729,8 @@ float4 main(PSInput input) : SV_Target0 {
             float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), 0.85 * smoothstep(0.06, 0.25, s.roughness)));
             // Each frame another ray out of the lobe of a surface this rough: what is mirrored goes soft with its
             // distance and is drawn out towards the eye, and a reflection has no edge like a stencil.
-            float turn = ign(pixel.yx + 47.0, frameIndex()) * 6.2831853, wide = ign(pixel + 113.0, frameIndex());
+            float2 dice = fourOf(pixel, frameIndex());
+            float turn = dice.x * 6.2831853, wide = dice.y;
             float spread = min(s.roughness * s.roughness, 0.16) * 0.9 * sqrt(wide / (1.02 - wide)) * 0.6;
             float3 side = normalize(cross(traced, abs(traced.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
             traced = normalize(traced + (side * cos(turn) + cross(traced, side) * sin(turn)) * min(spread, 0.25));
