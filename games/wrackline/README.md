@@ -382,9 +382,11 @@ saves until a file changes. A saved raid goes on where it is, whichever ground y
 
 **M** in a raid, or **Study the map** (M) on the page before one, unfolds a printed chart of the ground. The paper is a
 picture; on it is drawn what is so now: the sea, with the ground that is under water within five minutes hatched, you and
-where you look, where you walked in this raid, the ways out (blue: open), your lost pack, and your own marks. The Radio room
+where you look, where you walked in this raid, the ways out (blue: open, black: shut; a second ring round the nearest open
+one), your lost pack, and your own marks, in the magenta that is written over the print of sea charts. The Radio room
 adds the heavy machines (2) and about where the Gantry is (3). Beside it are the tide from the start to the end, when it is
-back at each site (their numbers are on the sheet), and when each way out is open, all on one scale of time.
+back at each site (their numbers are on the sheet), how far each way out is and when it is open, all on one scale of time,
+and when the water reaches the ground you stand on.
 
 | | Mouse and keys | Gamepad |
 |---|---|---|
@@ -403,7 +405,8 @@ from raid to raid, up to 40 and one course, in the game's file (`RaidProfile::ch
 - `Chart`: the sheet, the marks and the way it is held, without a screen. `ChartPage`: the page. It takes a `ChartState`, so
   it knows neither the raid nor the town; without a tide in it there is no sea and no scale of time.
 - `RaidLand::chart()` names the sheet of a ground. For another map: three files in `assets/ui/map`, `NAME.jpg`, `NAME.json`
-  (where on it the ground is) and `NAME.levels.png` (how high it lies: 16 bits, red the upper and green the lower half).
+  (where on it the ground is) and `NAME.levels.png` (how high it lies: 16 bits, red the upper and green the lower half;
+  blue: how dark the print is, which keeps it readable under the water).
 - `tools/map/chart.py` prints the sheet of the Flats out of `assets/sites`. **Run it after any change to the land, a site or a
   way out**; `test_chart.cpp` fails when the heights no longer fit.
 - The water is `UiDrawList::levels` in the engine: one draw, worked out in `ui.frag.hlsl`.

@@ -927,6 +927,7 @@ void RaidScene::stageChart() {
     m_shown.clear();
     openChart(n != 7); // 7: as it opens
     if (n == 4) m_chart.view().look(m_chart.sheet()->toSheet({40.0f, 0.0f, 20.0f}), 2.4f);
+    if (n == 4) m_chart.point(m_chart.view().toScreen(m_chart.sheet()->toSheet({-41.0f, 0.0f, 159.0f})));
     if (n == 5) m_chart.view().look(m_chart.sheet()->toSheet({-180.0f, 0.0f, 100.0f}), ChartView::kClosest);
     if (n == 6) m_chart.preview(21.0 * 60.0);
     if (n == 8) m_notes.load({});

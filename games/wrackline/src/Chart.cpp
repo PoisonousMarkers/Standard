@@ -33,6 +33,9 @@ std::shared_ptr<const ChartSheet> ChartSheet::load(const std::string& key, std::
     s->low = levels[0];
     s->high = levels[1];
     s->square = std::max(j.value("squares", 100.0f), 1.0f);
+    if (j.contains("names") && j["names"].is_array())
+        for (const Json& r : j["names"])
+            if (r.is_array() && r.size() == 4 && std::all_of(r.begin(), r.end(), [](const Json& x) { return x.is_number(); })) s->names.push_back({{r[0].get<float>(), r[1].get<float>()}, {r[2].get<float>(), r[3].get<float>()}});
     const auto bytes = assets::readBytes("ui/map/" + key + ".levels.png");
     const auto image = bytes ? Image::decode(bytes->data(), bytes->size()) : std::nullopt;
     if (!image || image->width == 0 || image->height == 0) return refuse(".levels.png can't be read");

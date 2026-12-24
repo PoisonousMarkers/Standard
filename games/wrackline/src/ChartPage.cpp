@@ -20,6 +20,7 @@ constexpr float kGraph = 148.0f;
 
 const vec4 kInkBlue = color::hex(0x1660b5, 1.0f); // you and what is yours, on paper: the blue of the screen is too light for it
 const vec4 kPaperInk = color::hex(0x2a2d2e, 1.0f), kPaper = color::hex(0xe7e2d6, 1.0f), kRust = color::hex(0xa8322a, 1.0f);
+const vec4 kPencil = color::hex(0x8c1a63, 1.0f); // your own marks: the magenta that is written over the print of sea charts
 const vec4 kWater = color::hex(0x3d7088, 0.52f), kShore = color::hex(0x173c50, 0.92f), kSea = color::hex(0x6d9fb5, 1.0f);
 
 vec4 fade(vec4 c, float a) { return {c.r, c.g, c.b, c.a * a}; }
@@ -59,7 +60,7 @@ struct ChartPage::Impl {
     // The hand
     enum class Drag { None, Press, Sheet, Time } drag = Drag::None;
     bool pad = false, known = false; // known: the pointer has been somewhere
-    vec2 cursor{0.0f}, from{0.0f}, last{0.0f}; // pixels
+    vec2 cursor{0.0f}, hand{0.0f}, from{0.0f}, last{0.0f}; // pixels; hand: where the mouse was
     float rest = 0.0f;                         // s the pointer has been still
     float zoomLeft = 0.0f;                     // of a turn of the wheel, as a logarithm
     std::optional<vec2> goal;                  // dots: the sheet is on its way there
@@ -67,7 +68,7 @@ struct ChartPage::Impl {
     // Where things are, in units.
     vec2 size{1920.0f, 1080.0f};
     float k = 1.0f;
-    UiRect window, column, graph, rows, course, palette;
+    UiRect window, column, graph, rows, here, course, palette;
 
     float zoomed() const { return view.scale() * sheet->size.y / std::max(window.size.y * k, 1.0f); }
     double now() const { return preview.value_or(s.seconds); }
@@ -77,6 +78,13 @@ struct ChartPage::Impl {
         if (w.used) return false;
         if (!preview || w.kind == ExitKind::Hatch || !s.tide) return w.open;
         return *preview >= w.from && *preview < w.to;
+    }
+    // The nearest way out that is open at the time shown, or -1.
+    int nearest() const {
+        int best = -1;
+        for (size_t i = 0; s.raid && i < s.ways.size(); ++i)
+            if (usable(s.ways[i]) && (best < 0 || glm::length(s.ways[i].at - s.you) < glm::length(s.ways[static_cast<size_t>(best)].at - s.you))) best = static_cast<int>(i);
+        return best;
     }
     // In a raid the words are about now; once another time is shown they are about that.
     std::string statusThen(const ChartState::Way& w) const {
@@ -105,9 +113,10 @@ struct ChartPage::Impl {
         graph = {{x, y}, {w, kGraph}};
         y += kGraph + 40.0f;
         // What is left between the scale and the foot is for the ways out.
-        const float foot = 262.0f;
+        const float foot = 292.0f;
         const float row = std::min(kRow, (column.max().y - foot - y) / std::max(static_cast<float>(s.ways.size()), 1.0f));
         rows = {{x, y}, {w, row * static_cast<float>(s.ways.size())}};
+        here = {{x, column.max().y - 280.0f}, {w, 26.0f}};
         course = {{x, column.max().y - 252.0f}, {w, 26.0f}};
         palette = {{x, column.max().y - 184.0f}, {w, 56.0f}};
         hints->anchorTo(anchor::TopLeft, vec2(x, column.max().y - 98.0f));
@@ -264,15 +273,16 @@ struct ChartPage::Impl::Canvas : UiNode {
         const float t = math::saturate(m->age / kUnfold);
         sheet(t);
         const UiRect window = m->pixels(m->window);
-        if (t >= 1.0f) {
-            list.pushClip(window.pos, window.size);
+        if (const float shown = math::saturate((m->age - 0.08f) / 0.14f); shown > 0.0f) { // the paper opens round what counts
+            const float wide = window.size.x * std::sin(t * 0.5f * math::kPi);
+            list.pushClip({window.center().x - 0.5f * wide, window.pos.y}, {wide, window.size.y});
             const float before = alpha;
-            alpha *= math::saturate((m->age - kUnfold) / 0.12f);
+            alpha *= shown;
             onSheet();
             alpha = before;
             list.popClip();
-            gridEdges(window);
         }
+        if (t >= 1.0f) gridEdges(window), banner(window);
         column();
         if (t >= 1.0f) readout(window);
         if (m->pad && m->known) { // the pad's pointer
@@ -280,6 +290,17 @@ struct ChartPage::Impl::Canvas : UiNode {
                 for (const vec2 way : {vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1)}) list.line(m->cursor + way * 6.0f * k, m->cursor + way * 17.0f * k, fade(colour, alpha), thick);
             }
         }
+    }
+
+    // Another time than now must not be taken for now.
+    void banner(const UiRect& window) {
+        const ChartState& s = m->s;
+        if (!m->preview || !s.times || (s.raid && *m->preview - s.seconds < 1.0)) return;
+        const std::string says = s.raid ? "The sea in " + clockText(*m->preview - s.seconds) : "The sea at " + clockText(*m->preview);
+        const vec2 e = measure(says, 24.0f, true) + vec2(36.0f, 14.0f) * k, at(window.center().x - 0.5f * e.x, std::min(window.max().y, m->view.sheet().max().y) - e.y - 84.0f * k);
+        l->shadow(at + vec2(0.0f, 3.0f * k), e, {0.0f, 0.0f, 0.0f, 0.45f * alpha}, 4.0f * k, 10.0f * k);
+        l->rect(at, e, fade({0.035f, 0.045f, 0.05f, 0.95f}, alpha), 4.0f * k, 1.5f * k, fade(kSea, alpha));
+        text(says, at + vec2(0.5f * e.x, 6.0f * k), 24.0f, kCream, Middle, true);
     }
 
     UiDrawList::Level look() const {
@@ -305,7 +326,16 @@ struct ChartPage::Impl::Canvas : UiNode {
         if (t >= 1.0f) {
             if (m->paper) l->image(m->paper.get(), r.pos, r.size, {1.0f, 1.0f, 1.0f, alpha});
             else l->rect(r.pos, r.size, fade(kPaper, alpha));
-            if (m->s.tide && m->levels) l->levels(m->levels.get(), r.pos, r.size, look());
+            if (m->s.tide && m->levels) {
+                l->levels(m->levels.get(), r.pos, r.size, look());
+                if (m->s.raid && m->preview) { // where it stands now
+                    UiDrawList::Level now = look();
+                    now.level = now.next = m->sheet->level(m->water(m->s.seconds));
+                    now.fill.a = 0.0f;
+                    now.edge.a *= 0.55f;
+                    l->levels(m->levels.get(), r.pos, r.size, now);
+                }
+            }
         } else {
             for (int i = 0; i < kFolds; ++i) {
                 const float a = static_cast<float>(i) / kFolds, b = static_cast<float>(i + 1) / kFolds;
@@ -352,6 +382,15 @@ struct ChartPage::Impl::Canvas : UiNode {
     std::vector<UiRect> m_taken;
     void taken(vec2 at, float radius) { m_taken.push_back({at - radius, vec2(2.0f * radius)}); }
     void slip(const std::string& t, vec2 at, float radius, vec4 colour, bool must = false) { m_slips.push_back({t, at, radius, colour, must}); }
+    // A place for a sign that would lie on another one: next to it.
+    vec2 beside(vec2 at, float r) const {
+        for (const vec2 way : {vec2(0.0f), vec2(1.0f, -0.35f), vec2(-1.0f, -0.35f), vec2(1.0f, 0.5f), vec2(-1.0f, 0.5f)}) {
+            const vec2 p = at + way * 3.0f * r;
+            const UiRect box{p - r, vec2(2.0f * r)};
+            if (std::none_of(m_taken.begin(), m_taken.end(), [&](const UiRect& t) { return t.pos.x < box.max().x && box.pos.x < t.max().x && t.pos.y < box.max().y && box.pos.y < t.max().y; })) return p;
+        }
+        return at;
+    }
     void putSlips() {
         std::stable_sort(m_slips.begin(), m_slips.end(), [](const Slip& a, const Slip& b) { return a.must > b.must; });
         for (const Slip& s : m_slips) {
@@ -386,14 +425,21 @@ struct ChartPage::Impl::Canvas : UiNode {
                 if (i + 1 < trail.size() && glm::length(p - last) < 6.5f * k) continue;
                 last = p;
                 const float old = static_cast<float>(trail.size() - 1 - i) / static_cast<float>(ChartNotes::kTrail);
-                disc(p, 1.9f * big, fade(kInkBlue, math::lerp(0.85f, 0.3f, math::saturate(old * 2.0f))));
+                const float seen = math::lerp(1.0f, 0.4f, math::saturate(old * 2.0f));
+                disc(p, 3.2f * big, fade(kPaper, 0.55f * seen)); // a pale edge, or the sea swallows it
+                disc(p, 2.0f * big, fade(kInkBlue, seen));
             }
         }
         const vec2 you = m->at(s.you);
         m_slips.clear();
         m_taken.clear();
+        // The printed names stay free.
+        for (const UiRect& r : m->sheet->names) m_taken.push_back({m->view.toScreen(r.pos), r.size * m->view.scale()});
         taken(you, 17.0f * big);
-        if (const auto course = m->notes->course()) dashed(you, m->at(*course), 11.0f * k, 7.0f * k, 2.4f * k, fade(kInkBlue, 0.9f));
+        if (const auto course = m->notes->course()) {
+            l->line(you, m->at(*course), fade(kPaper, 0.45f * alpha), 4.6f * k);
+            dashed(you, m->at(*course), 11.0f * k, 7.0f * k, 2.4f * k, kPencil);
+        }
 
         for (size_t i = 0; i < s.machines.size(); ++i) {
             const ChartState::Machine& a = s.machines[i];
@@ -408,8 +454,9 @@ struct ChartPage::Impl::Canvas : UiNode {
             l->imageTurned(nullptr, p, vec2(23.0f * big), 0.25f * math::kPi, fade(kPaper, alpha));
             l->imageTurned(nullptr, p, vec2(19.5f * big), 0.25f * math::kPi, fade(kRust, alpha));
             icon(wl::sign("machine"), p, 18.0f * big, kPaper);
-            if (names || found) slip(a.name, p, 15.0f * big, kRust, found);
+            if (names || found || a.heard) slip(a.heard ? a.name + " heard" : a.name, p, 15.0f * big, kRust, found || a.heard);
         }
+        const int nearest = m->nearest();
         for (size_t i = 0; i < s.ways.size(); ++i) {
             const ChartState::Way& w = s.ways[i];
             const vec2 p = m->at(w.at);
@@ -417,15 +464,27 @@ struct ChartPage::Impl::Canvas : UiNode {
             const float r = 15.0f * big;
             taken(p, r);
             if (w.now) ring(p, r * (1.0f + 1.1f * std::fmod(m->time, 1.0f)), 2.5f * k, fade(kInkBlue, 1.0f - std::fmod(m->time, 1.0f)));
-            if (found) ring(p, r + 8.0f * k, 3.0f * k, kInkBlue);
+            if (found || static_cast<int>(i) == nearest) {
+                ring(p, r + 8.5f * k, 5.5f * k, fade(kPaper, 0.85f));
+                ring(p, r + 7.5f * k, 3.0f * k, kInkBlue);
+            }
             disc(p, r + 2.0f * k, kPaper);
             disc(p, r, open ? kInkBlue : w.used ? fade(kPaperInk, 0.45f) : kPaperInk);
             icon(wl::sign(wayIcon(w.kind)), p, 1.32f * r, open ? vec4(1.0f) : fade(kPaper, 0.85f));
+            if (const size_t n = w.name.size(); !names && !found && n > 2 && w.name[n - 2] == ' ') { // A, B or C, to find it in the list
+                const vec2 at = p + vec2(0.95f, 0.85f) * r;
+                disc(at, 8.5f * k, kPaper);
+                text(w.name.substr(n - 1), at - vec2(0.0f, 9.5f * k), 15.0f, open ? kInkBlue : kPaperInk, Middle, true);
+            }
             if (w.used) l->line(p + vec2(-r, r) * 0.95f, p + vec2(r, -r) * 0.95f, fade(kPaperInk, alpha), 2.6f * k);
             if (names || found) slip(w.name, p, r, open ? kInkBlue : kPaperInk, found);
         }
         if (s.pack) {
-            const vec2 p = m->at(*s.pack);
+            const vec2 lies = m->at(*s.pack), p = beside(lies, 17.0f * big);
+            if (p != lies) {
+                l->line(lies, p, fade(kPaper, alpha), 5.0f * k);
+                l->line(lies, p, fade(kInkBlue, alpha), 2.4f * k);
+            }
             disc(p, 17.0f * big, kPaper);
             disc(p, 15.0f * big, kInkBlue);
             icon(wl::sign("pack"), p, 21.0f * big, vec4(1.0f));
@@ -437,11 +496,15 @@ struct ChartPage::Impl::Canvas : UiNode {
             const bool found = under.what == Find::What::Mark && under.index == i;
             const float e = (found ? 40.0f : 34.0f) * big;
             vec2 p = m->at(a.at);
-            if (a.sign == Sign::Course) p += vec2(0.18f, -0.40f) * e; // its foot stands on the place
+            if (a.sign == Sign::Course) {
+                for (const ChartState::Way& w : s.ways)
+                    if (glm::length(m->at(w.at) - p) < 15.0f * big) p = m->at(w.at) + vec2(0.75f, -0.75f) * 17.0f * big; // on its rim, not across it
+                p += vec2(0.18f, -0.40f) * e; // its foot stands on the place
+            }
             const TextureRef& t = m->signs[static_cast<size_t>(a.sign)];
             // Pressed in and rubbed on: a pale halo of the paper keeps it off the print.
             for (const vec2 d : {vec2(1.3f, 0.0f), vec2(-1.3f, 0.0f), vec2(0.0f, 1.3f), vec2(0.0f, -1.3f)}) icon(t, p + d * k, e, fade(kPaper, 0.7f));
-            icon(t, p, e, kInkBlue);
+            icon(t, p, e, kPencil);
         }
 
         // You: the way you look, and an arrow that is never lost under anything.
@@ -469,12 +532,19 @@ struct ChartPage::Impl::Canvas : UiNode {
         const float x = r.pos.x + kInset, w = r.size.x - 2.0f * kInset;
         drawPane(*l, m->pixels(r), k, alpha);
         text(s.head, vec2(x, r.pos.y + 16.0f) * k, 42.0f, kCream, Left, true);
-        text(s.line, vec2(x, r.pos.y + 68.0f) * k, 20.0f, kSoft, Left, false, w);
+        const bool other = s.raid && m->preview && *m->preview - s.seconds >= 1.0;
+        text(other ? "The map shows the sea in " + clockText(*m->preview - s.seconds) : s.line, vec2(x, r.pos.y + 68.0f) * k, 20.0f, other ? kPlayer : kSoft, Left, other, w);
         if (s.tide) s.times ? tide() : waters();
         ways();
+        if (s.raid && s.tide) {
+            if (m->arrow) l->imageTurned(m->arrow.get(), (m->here.pos + vec2(10.0f, 12.0f)) * k, vec2(27.0f * k), 0.0f, {1.0f, 1.0f, 1.0f, alpha});
+            std::string sea = m->sea(m->sheet->height(s.you));
+            if (!sea.empty()) sea[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(sea[0])));
+            text("Here: " + sea, (m->here.pos + vec2(30.0f, 0.0f)) * k, 19.0f, kCream);
+        }
         if (m->messageLeft > 0.0f) text(m->message, m->course.pos * k, 19.0f, kCream, Left, true);
         else if (const auto to = m->notes->course()) {
-            icon(m->signs[static_cast<size_t>(Sign::Course)], (m->course.pos + vec2(10.0f, 12.0f)) * k, 24.0f * k, kPlayer);
+            icon(m->signs[static_cast<size_t>(Sign::Course)], (m->course.pos + vec2(10.0f, 12.0f)) * k, 24.0f * k, kCream);
             text(wayText(s.you, *to) + ". " + m->sea(m->sheet->height(*to)), (m->course.pos + vec2(30.0f, 0.0f)) * k, 19.0f, kCream);
         } else text("No course set", m->course.pos * k, 19.0f, fade(kSoft, 0.8f));
 
@@ -482,12 +552,12 @@ struct ChartPage::Impl::Canvas : UiNode {
             const UiRect b = m->pixels(m->signBox(i));
             const bool on = m->sign == static_cast<Sign>(i), over = m->known && b.contains(m->cursor);
             drawSlice(*l, on ? "plate.png" : "slot.png", on ? 22.0f : 16.0f, 0.5f * k, b, {1.0f, 1.0f, 1.0f, (on ? 1.0f : over ? 1.0f : 0.75f) * alpha}, fade(on ? kCeramic : kTrack, alpha));
-            icon(m->signs[i], b.center(), 36.0f * k, on ? kInkBlue : over ? kCream : kSoft);
+            icon(m->signs[i], b.center(), 36.0f * k, on ? kPencil : over ? kCream : kSoft);
         }
         size_t named = static_cast<size_t>(m->sign);
         for (size_t i = 0; i + 1 < kSigns; ++i)
             if (m->known && m->pixels(m->signBox(i)).contains(m->cursor)) named = i;
-        text(std::string("Your marks: ") + signText(static_cast<Sign>(named)), (m->palette.pos - vec2(0.0f, 29.0f)) * k, 19.0f, kSoft);
+        text(std::string("Mark: ") + signText(static_cast<Sign>(named)), (m->palette.pos - vec2(0.0f, 29.0f)) * k, 19.0f, kSoft);
     }
 
     // The sea from the start to the end, and now.
@@ -541,10 +611,20 @@ struct ChartPage::Impl::Canvas : UiNode {
         // What it says there.
         const double t = m->now();
         const float water = m->water(t), later = m->water(std::min(t + 5.0, s.length));
-        std::string says = "Water at " + metres(water) + (later > water + 0.002f ? ", rising" : later < water - 0.002f ? ", falling" : "");
+        std::string says = "Water at " + metres(water) + (s.raid && !m->preview ? "" : later > water + 0.002f ? ", rising" : later < water - 0.002f ? ", falling" : "");
         if (m->preview) says = (s.raid ? "In " + clockText(t - s.seconds) : clockText(t)) + ": " + says;
         text(says, {g.pos.x, g.pos.y - 32.0f * k}, 18.0f, m->preview ? kCream : kSoft);
-        if (!m->preview && !s.sites.empty()) text("It reaches sites 1 to " + std::to_string(s.sites.size()), {g.max().x, g.pos.y - 32.0f * k}, 18.0f, kSoft, Right);
+        if (std::string next = nextFlood(); !next.empty()) text(next, {g.max().x, g.pos.y - 32.0f * k}, 18.0f, kSoft, Right);
+    }
+
+    // The numbers on the curve: which is the next.
+    std::string nextFlood() const {
+        const ChartState& s = m->s;
+        if (m->preview || s.sites.empty()) return {};
+        if (!s.raid) return "1 to " + std::to_string(s.sites.size()) + ": the sites flood";
+        for (size_t i = s.sites.size(); i-- > 0;)
+            if (const double t = s.tide->reaches(s.sites[i].height, std::max(s.floodFrom, s.seconds)); t < s.length && (s.seconds < s.floodFrom || m->water(s.seconds) < s.sites[i].height)) return "Site " + std::to_string(i + 1) + " floods in " + clockText(t - s.seconds);
+        return {};
     }
 
     // Without a Radio room: only what the tide table on the wall says.
@@ -555,7 +635,7 @@ struct ChartPage::Impl::Canvas : UiNode {
             const UiRect b = m->pixels(waterBox(*m, i));
             const bool on = std::abs(m->now() - waterTime(*m, i)) < 1.0, over = m->known && b.contains(m->cursor);
             drawSlice(*l, on ? "plate.png" : "button.png", on ? 22.0f : 20.0f, 0.5f * k, b, {1.0f, 1.0f, 1.0f, (on || over ? 1.0f : 0.8f) * alpha}, fade(on ? kCeramic : kTrack, alpha));
-            static constexpr const char* kNames[] = {"At first", "Low water", "High water"};
+            static constexpr const char* kNames[] = {"At the start", "Low water", "High water"};
             text(kNames[i], b.center() - vec2(0.0f, 12.0f * k), 19.0f, on ? kInk : kCream, Middle, true);
         }
     }
@@ -570,17 +650,20 @@ struct ChartPage::Impl::Canvas : UiNode {
         if (s.ways.empty()) return;
         const Find under = m->find();
         const float high = m->rows.size.y / static_cast<float>(s.ways.size());
+        const int nearest = m->nearest();
         for (size_t i = 0; i < s.ways.size(); ++i) {
             const ChartState::Way& w = s.ways[i];
             const vec2 at = (m->rows.pos + vec2(0.0f, high * static_cast<float>(i))) * k;
             const bool open = m->usable(w), found = under.what == Find::What::Way && under.index == i;
-            if (found) l->rect(at - vec2(8.0f, 0.0f) * k, vec2(m->rows.size.x + 16.0f, high - 2.0f) * k, {1.0f, 1.0f, 1.0f, 0.09f * alpha}, 3.0f * k);
+            const bool near = static_cast<int>(i) == nearest;
+            if (found || near) l->rect(at - vec2(8.0f, 2.0f) * k, vec2(m->rows.size.x + 16.0f, high - 1.0f) * k, near ? fade(kPlayer, (found ? 0.30f : 0.20f) * alpha) : vec4(1.0f, 1.0f, 1.0f, 0.09f * alpha), 3.0f * k);
             const vec4 ink = open ? kPlayer : w.used ? fade(kSoft, 0.55f) : kSoft;
             icon(wl::sign(wayIcon(w.kind)), at + vec2(11.0f, 14.0f) * k, 21.0f * k, ink);
             text(w.name, at + vec2(30.0f, 1.0f) * k, 19.0f, open || w.now ? kCream : kSoft, Left, open || w.now);
+            if (!w.used) text(wayText(s.you, w.at), at + vec2(38.0f, 3.0f) * k + vec2(measure(w.name, 19.0f, open || w.now).x, 0.0f), 16.0f, near ? kCream : kSoft);
             text(m->statusThen(w), at + vec2(m->rows.size.x, 1.0f) * k, 18.0f, open || w.now ? kPlayer : kSoft, Right);
             if (!s.times) continue;
-            const float y = at.y + 28.0f * k, h = 5.0f * k;
+            const float y = at.y + std::min(28.0f, high - 7.0f) * k, h = 5.0f * k;
             l->rect({at.x, y}, {m->rows.size.x * k, h}, {1.0f, 1.0f, 1.0f, 0.10f * alpha}, 2.0f * k);
             const auto mark = [&] { l->rect({m->timeX(m->now()) * k - 1.0f * k, y - 3.0f * k}, vec2(2.0f, 11.0f) * k, fade(kCream, alpha)); };
             if (w.from >= kNever || w.used) {
@@ -601,7 +684,7 @@ struct ChartPage::Impl::Canvas : UiNode {
         vec2 where = m->world(m->cursor);
         std::string head;
         switch (f.what) {
-        case Find::What::Way: where = s.ways[f.index].at, head = s.ways[f.index].name + (s.ways[f.index].status.empty() ? "" : ": " + s.ways[f.index].status); break;
+        case Find::What::Way: where = s.ways[f.index].at, head = s.ways[f.index].name + (s.ways[f.index].status.empty() ? "" : ": " + m->statusThen(s.ways[f.index])); break;
         case Find::What::Mark: where = m->notes->marks()[f.index].at, head = signText(m->notes->marks()[f.index].sign); break;
         case Find::What::Pack: where = *s.pack, head = "Your lost pack"; break;
         case Find::What::Machine: where = s.machines[f.index].at, head = s.machines[f.index].name + (s.machines[f.index].heard ? ", about here" : ", on patrol"); break;
@@ -645,10 +728,10 @@ struct ChartPage::Impl::Page : UiNode {
 
 void ChartPage::Impl::mouse(Input& in, float dt) {
     const vec2 p = in.mousePosition();
-    if (p != cursor || in.mouseDelta() != vec2(0.0f)) {
+    if (p != hand || in.mouseDelta() != vec2(0.0f) || in.rawPressed(MouseButton::Left) || in.rawPressed(MouseButton::Right)) { // it shows nothing until you move it
         if (glm::length(p - cursor) > 0.5f) rest = 0.0f;
         known = true;
-        cursor = p;
+        cursor = hand = p;
     }
     rest += dt;
     if (in.rawWheelDelta() != 0.0f && pixels(window).contains(p)) {
@@ -739,8 +822,8 @@ void ChartPage::Impl::step(Input& in, float dt) {
         const vec2 there = view.toSheet(view.window().center());
         if (glm::length(there - mid) < 0.25f) goal.reset(); // there, or as near as the edge lets it
     }
-    setText(*hints, pad ? "A  mark     X  rub out     Y  course\nTriggers  zoom     LB RB  sign\nD-pad  tide, you     B  close"
-                        : "Click  mark     Right click  course, rub out\nDrag, wheel  move, zoom     Space  you\n1 to 6  sign     M or Esc  close");
+    setText(*hints, pad ? "A  mark     X  erase     Y  course\nTriggers  zoom     LB RB  pick a mark\nD-pad  tide, you     B  close"
+                        : "Click  mark     Right click  course, erase\nDrag, wheel  move, zoom     Space  find you\n1 to 6  pick a mark     M or Esc  close");
 }
 
 // --- From outside -----------------------------------------------------------------------------

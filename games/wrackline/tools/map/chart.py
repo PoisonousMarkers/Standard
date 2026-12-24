@@ -179,12 +179,12 @@ def buildings(sheet, land):
         if kind in ("ground", "ramp") or not (0 <= x <= SIZE and 0 <= z <= SIZE): continue
         g = land.at(np.clip(x, 0, 899), np.clip(z, 0, 899)); big = max(abs(c[1][0] - c[0][0]) + abs(c[1][1] - c[0][1]), abs(c[2][0] - c[1][0]) + abs(c[2][1] - c[1][1]))
         if kind == "roof" and big > 3: roofs.append([px(*q) for q in c])
-        elif hi - g > .5 and lo - g < 6: body.append((hi - g, kind, big, [px(*q) for q in c]))
+        elif hi - g > .5 and lo - g < 6: body.append((hi - g, kind, big, [px(*q) for q in c], key == "flats" and big < 9))
     for r in roofs: sheet.c.drawPath(sheet.path(r, True), sheet.fill((0x74, 0x78, 0x72), .42))
-    for tall, kind, big, c in sorted(body, key=lambda b: b[0]):
-        p = sheet.path(c, True); dark = .5 + .4 * min(tall / 3, 1)
+    for tall, kind, big, c, loose in sorted(body, key=lambda b: b[0]):
+        p = sheet.path(c, True); dark = (.5 + .4 * min(tall / 3, 1)) * (.55 if loose else 1)   # what lies about on the open ground stays behind the sites and the lettering
         sheet.c.drawPath(p, sheet.fill(INK if kind != "thin" else (0x55, 0x59, 0x57), dark if big < 60 else .82))
-        if big < 60: sheet.c.drawPath(p, sheet.pen(1.0, INK, .7))
+        if big < 60: sheet.c.drawPath(p, sheet.pen(1.0, INK, .4 if loose else .7))
     for r in roofs: sheet.c.drawPath(sheet.path(r, True), sheet.pen(2.2, INK, .9))
 
 
@@ -253,7 +253,6 @@ def section(sheet, land, x, y, w, h):
     for m in (-9, -5, 0, 5, 7):
         c.drawLine(x, Y(m), x + w, Y(m), sheet.pen(1.2, INK, .55, None if m == 0 else (3, 7))); sheet.text(("−" if m < 0 else "") + str(abs(m)), x - 12, Y(m) + 9, f, side=1)
     p = sheet.path(pts + [(x + w, y + h), (x, y + h)], True); c.drawPath(p, sheet.fill((0xC3, 0xC6, 0xB1))); c.save(); c.clipPath(p, doAntiAlias=True)
-    for i in range(0, int(w + h), 15): c.drawLine(x + i, y, x + i - h, y + h, sheet.pen(1.1, INK, .30))
     c.restore(); c.drawPath(sheet.path(pts), sheet.pen(3.5))
     c.drawRect(skia.Rect.MakeXYWH(x + w - 12, Y(9.5), 12, y + h - Y(9.5)), sheet.fill())
     order = sorted((k for k in PLAN if k != "flats"), key=lambda k: PLAN[k][1])
@@ -263,6 +262,7 @@ def section(sheet, land, x, y, w, h):
     c.drawRect(skia.Rect.MakeXYWH(x, y, w, h), sheet.pen(2.2))
     lv = np.full((int(h) // LEVELS, int(w) // LEVELS), HIGH + 0.0); n = lv.shape; up = hi - (np.arange(n[0]) + .5) / n[0] * (hi - lo); gr = np.interp(np.linspace(0, 1, n[1]), np.linspace(0, 1, len(mean)), mean)
     lv[:] = np.where(up[:, None] > gr[None, :], np.minimum(up[:, None], HIGH), HIGH) # it runs on under the wall, whose ink hides where it ends
+    lv[:, -2:] = HIGH
     return order, lv
 
 
@@ -283,9 +283,14 @@ def legend(sheet, x, y, w):
     def height(a, b): w = sheet.text("−3", a - 6, b + 6, sheet.face("italic", 40), side=0); sheet.text("4", a - 3 + w, b + 14, sheet.face("italic", 28), side=0)
     def wreck(a, b):
         p = skia.Path(); p.moveTo(a + 2, b - 14); p.lineTo(a + 46, b - 18); p.quadTo(a + 66, b - 16, a + 76, b - 6); p.quadTo(a + 66, b + 4, a + 46, b + 6); p.lineTo(a + 2, b + 2); p.close(); c.drawPath(p, sheet.fill(INK, .16)); c.drawPath(p, sheet.pen(5, dash=(17, 4)))
-    for i, (d, t) in enumerate(((concrete, "Walls, and a roof"), (road, "Old road, firm"), (contour, "Every metre"), (height, "Height, 3.4 under"), (sand, "Sand"), (mud, "Mud and silt"), (creek, "Creek, last to dry"), (wreck, "Wreck"))):
+    def sea(a, b, soon=False):                   # as the game draws it over the sheet
+        r = skia.Rect.MakeXYWH(a, b - 20, 76, 28); c.drawRect(r, sheet.fill((0x3D, 0x70, 0x88), .17 if soon else .6)); c.save(); c.clipRect(r)
+        for i in range(0, 110, 11) if soon else (): c.drawLine(a + i, b - 20, a + i - 28, b + 8, sheet.pen(2, (0x17, 0x3C, 0x50), .6))
+        c.restore(); c.drawRect(r, sheet.pen(2.5, (0x17, 0x3C, 0x50), .9))
+    def soon(a, b): sea(a, b, True)
+    for i, (d, t) in enumerate(((concrete, "Building"), (road, "Old road, firm"), (contour, "Contour, 1 metre"), (height, "3.4 m below zero"), (sand, "Sand"), (mud, "Mud and silt"), (creek, "Creek, last to dry"), (wreck, "Wreck"), (sea, "The sea now"), (soon, "In five minutes"))):
         a, b = x + (i % 2) * (w / 2 + 8), y + (i // 2) * row; d(a, b); sheet.text(t, a + 94, b + 4, f, side=0)
-    return y + 4 * row
+    return y + 5 * row
 
 
 def wear(base, rng):
@@ -356,10 +361,11 @@ def main():
     for level, pts in strong:                      # the strong lines say how high they are
         i = len(pts) // 3; a, b = pts[max(i - 12, 0)], pts[min(i + 12, len(pts) - 1)]; t = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])); t = t - 180 if t > 90 else t + 180 if t < -90 else t
         sheet.text(("−" if level < 0 else "") + str(abs(level)), pts[i][0], pts[i][1] + 9, sheet.face("roman", 27), (0x3B, 0x40, 0x3C), 1, halo=12, turn=t)
+    printed = []
     numbers = {k: i + 1 for i, k in enumerate(sorted(NAMES, key=lambda k: PLAN[k][1]))}
     for k, (x, z, t) in NAMES.items():             # with its number in the list
         f = sheet.face("strong", 56); w = sheet.width(t, f, 5); a, b = px(x, z); a += 30; sheet.text(t, a, b, f, gap=5, halo=12)
-        a -= w / 2 + 42; c.drawCircle(a, b - 19, 27, sheet.fill(PAPER)); c.drawCircle(a, b - 19, 24, sheet.fill()); sheet.text(str(numbers[k]), a, b - 6, sheet.face("bold", 36), PAPER)
+        printed.append([round(v) for v in (a - w / 2 - 70, b - 48, w + 78, 58)]); a -= w / 2 + 42; c.drawCircle(a, b - 19, 27, sheet.fill(PAPER)); c.drawCircle(a, b - 19, 24, sheet.fill()); sheet.text(str(numbers[k]), a, b - 6, sheet.face("bold", 36), PAPER)
     sheet.text("T H E   B A R R A G E", *px(705, 893.2), sheet.face("strong", 40), PAPER)
     c.restore(); frame(sheet)
 
@@ -381,7 +387,7 @@ def main():
         b = sheet.text(t, x + w, y, f, side=1); c.drawLine(x + 60 + a + 14, y - 4, x + w - b - 14, y - 4, sheet.pen(2, INK, .6, (2, 9))); y += 56
     marks(np.random.default_rng(5))
     y += 24; head("Ways out", y); y += 32
-    for sign, t in (("gate", "The gate. Open until the sea is at it, and far from everything."), ("skip", "Skip. Call the car and wait for it. The winch is loud."), ("boat", "Bell buoy. Ring for the boat once there are two metres of water under it."), ("hatch", "Hatch. Needs the key that lies about its site.")):
+    for sign, t in (("gate", "The gate. Open until the sea is at it, and far from everything."), ("skip", "Skip. Call the car and wait for it. The winch is loud."), ("boat", "Bell buoy. Ring for the boat once there are two metres of water under it."), ("hatch", "Hatch. Needs a key, found at its site.")):
         im = np.asarray(Image.open(GAME / f"assets/ui/signs/exit_{sign}.png").convert("RGBA").resize((58, 58), Image.LANCZOS)).copy(); im[..., :3] = INK; c.drawImage(skia.Image.fromarray(im, skia.kRGBA_8888_ColorType), x, y - 2)
         y = max(sheet.para(t, x + 84, y + 36, w - 84, sheet.face("roman", 34), 40) + 2, y + 72)
     room = Y0 + SIZE * S - y; rose(sheet, m, y + room / 2 + 24, min(room / 2 - 72, 300))
@@ -390,7 +396,7 @@ def main():
     c.getSurface().flushAndSubmit() if hasattr(c, "getSurface") and c.getSurface() else None
     out = wear(sheet.a[..., 2::-1], rng); OUT.mkdir(parents=True, exist_ok=True); im = Image.fromarray(out.astype(np.uint8)); im.save(OUT / "flats.jpg", quality=90, subsampling=0)
     if "--proof" in sys.argv: im.save(sys.argv[sys.argv.index("--proof") + 1])
-    # the levels: 16 bits, the upper half in red and the lower in green (UiDrawList::levels)
+    # the levels: 16 bits, the upper half in red and the lower in green, and in blue how dark the print is (UiDrawList::levels)
     # Over the open ground they are as smooth as the printed lines, so a shore runs along with those; a site keeps its corners.
     built = np.zeros(land.h.shape, np.float32)
     for k, f in land.files.items():
@@ -398,8 +404,9 @@ def main():
     built = gaussian_filter(built, 5 / land.step)
     full = np.full((H // LEVELS, W // LEVELS), HIGH); full[Y0 // LEVELS:Y0 // LEVELS + land.n, X0 // LEVELS:X0 // LEVELS + land.n] = land.soft + (gaussian_filter(land.h, .7) - land.soft) * built
     full[int(sy) // LEVELS:int(sy) // LEVELS + lv.shape[0], int(sx) // LEVELS:int(sx) // LEVELS + lv.shape[1]] = lv
-    v = np.clip((full - LOW) / (HIGH - LOW), 0, 1) * 65535; v = np.round(v).astype(np.uint16); Image.fromarray(np.stack([v >> 8, v & 255, v * 0], -1).astype(np.uint8), "RGB").save(OUT / "flats.levels.png")
-    (OUT / "flats.json").write_text(json.dumps({"size": [W, H], "ground": [X0, Y0, SIZE * S, SIZE * S], "world": [-SIZE / 2, -SIZE / 2, SIZE, SIZE], "levels": [LOW, HIGH], "squares": 100}, indent=2) + "\n")
+    ink = np.clip((.52 - sheet.a[..., :3].mean(-1) / 255) / .22, 0, 1); ink = ink[:H // LEVELS * LEVELS, :W // LEVELS * LEVELS].reshape(H // LEVELS, LEVELS, W // LEVELS, LEVELS).mean((1, 3)); ink = (ink * 255).astype(np.uint8)
+    v = np.clip((full - LOW) / (HIGH - LOW), 0, 1) * 65535; v = np.round(v).astype(np.uint16); Image.fromarray(np.stack([v >> 8, v & 255, ink], -1).astype(np.uint8), "RGB").save(OUT / "flats.levels.png")
+    (OUT / "flats.json").write_text(json.dumps({"size": [W, H], "ground": [X0, Y0, SIZE * S, SIZE * S], "world": [-SIZE / 2, -SIZE / 2, SIZE, SIZE], "levels": [LOW, HIGH], "squares": 100, "names": printed}, indent=2) + "\n")
 
 
 if __name__ == "__main__": main()

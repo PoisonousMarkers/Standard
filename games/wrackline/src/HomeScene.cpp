@@ -279,7 +279,7 @@ ChartState HomeScene::chartState() const {
         const bool waits = g.boat == e.name && g.town.number("Waiting Boat", 0.0f) > 0.0f;
         const std::string when = e.from >= kNever ? "Closed" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until " + clockText(std::round(e.to)) : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to));
         const std::string how = e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until high water" : e.kind == ExitKind::Boat ? "At high water" : "At low water";
-        s.ways.push_back({e.name, waits ? "A boat waits" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
+        s.ways.push_back({e.name, waits ? s.times ? "Boat, " + when : "Your boat, at high water" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
     }
     for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
     if (g.profile.pack) s.pack = vec2(g.profile.pack->at.x, g.profile.pack->at.z);

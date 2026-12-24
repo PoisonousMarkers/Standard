@@ -14,6 +14,7 @@ struct ChartSheet {
     UiRect ground, world;                  // the same square in dots, and in metres of the world (x, z)
     float low = 0.0f, high = 1.0f;         // metres of the levels' 0 and 1
     float square = 100.0f;                 // metres, of the grid
+    std::vector<UiRect> names;             // where the sites' names are printed, in dots
 
     static std::shared_ptr<const ChartSheet> load(const std::string& key, std::string* error = nullptr); // null: there is none
 

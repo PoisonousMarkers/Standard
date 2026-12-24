@@ -59,7 +59,7 @@ float4 levels(float2 uv, float2 local, float level, float next, float unit, floa
     }
     float shore = 1.0 - smoothstep(0.9, 1.0 + aa, abs(away - 0.4));
     float deep = saturate((level - h) * 2.2);
-    float4 c = float4(fill.rgb, fill.a * (0.78 + 0.5 * deep) * inside);
+    float4 c = float4(fill.rgb, fill.a * (0.78 + 0.32 * deep) * inside);
     float ink = edge.a * max(shore, waves * inside);
     if (next > level) {
         float soon = saturate((next - h) / steep + 0.5) * (1.0 - inside);
@@ -70,7 +70,8 @@ float4 levels(float2 uv, float2 local, float level, float next, float unit, floa
         ink = max(ink, edge.a * 0.7 * rim * (1.0 - inside));
     }
     float a = ink + c.a * (1.0 - ink);
-    return float4((edge.rgb * ink + c.rgb * c.a * (1.0 - ink)) / max(a, 1e-4), a);
+    float print = SAMPLE(UiTexture, uv).b; // what is printed there in dark ink stays dark under water
+    return float4((edge.rgb * ink + c.rgb * c.a * (1.0 - ink)) / max(a, 1e-4), a * (1.0 - 0.94 * print));
 }
 
 float4 main(PSInput input) : SV_Target0 {

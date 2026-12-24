@@ -106,6 +106,8 @@ TEST_CASE("chart: every site, way out and square is where the game has it") {
     for (const ExitPlace& e : land->map().exits) CHECK(sheet->onGround(sheet->toSheet(e.at)));
     for (const SiteFile& f : land->files())
         if (!f.land()) CHECK_MESSAGE(std::abs(sheet->height({f.at.x, f.at.z}) - f.at.y) < 2.2f, f.name);
+    CHECK(sheet->names.size() == 7); // printed, for the slips to keep clear of
+    for (const UiRect& r : sheet->names) CHECK(sheet->ground.contains(r.center()));
     CHECK(sheet->squareOf({-449.0f, -449.0f}) == "A1");
     CHECK(sheet->squareOf({0.0f, 0.0f}) == "E5");
     CHECK(sheet->squareOf({449.0f, 449.0f}) == "I9");
