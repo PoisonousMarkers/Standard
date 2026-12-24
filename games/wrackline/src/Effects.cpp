@@ -528,7 +528,7 @@ struct Effects::Impl {
             if (glm::length(where - origin) < 0.02f) return of;
         const auto* name = world->tryGet<Name>(found);
         const std::string of = name ? SiteMesh::materialOf(name->value) : std::string();
-        return of == "hull" || of == "steel" ? Ground::Steel : ground;
+        return of == "hull" || of == "wreck" || of == "frame" || of == "steel" ? Ground::Steel : ground;
     }
     // What is stirred up from the floor: silt, or the dust of concrete. Out on the Flats the sea has only
     // just left, so that dust is dark and there is less of it.

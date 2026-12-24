@@ -22,7 +22,7 @@ CHUNK = 24.0
 TEXTURES = "../../textures/env/"
 LOW = 4.0                       # metres of wall in each half of cast_low
 # name: metres the picture covers (u, v), then colour, roughness, metal, emissive where there is no picture
-MATERIALS = dict(cast=(8, 8), cast_low=(16, 8), floor=(8, 8), floor_in=(8, 8), top=(8, 8), drift=(4, 4), bits=(2, 2), steel=(4, 4), hull=(16, 8), cable=(1, 2), weed=(1, 1),
+MATERIALS = dict(cast=(8, 8), cast_low=(16, 8), floor=(8, 8), floor_in=(8, 8), top=(8, 8), drift=(4, 4), bits=(2, 2), steel=(4, 4), hull=(16, 8), wreck=(16, 8), frame=(4, 4), cable=(1, 2), weed=(1, 1),
                  sand=(8, 8), silt=(8, 8), deep=(8, 8), road=(8, 8))
 PLAIN = dict(shell=dict(color=(.095, .088, .074), rough=.9), seal=dict(color=(.012, .013, .014), rough=.8), rubber=dict(color=(.02, .02, .022), rough=.55),
              lamp=dict(color=(.75, .78, .78), rough=.4, glow=(.86, .93, 1.0), strength=5.0),

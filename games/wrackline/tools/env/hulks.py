@@ -7,7 +7,7 @@ from kit import MATERIALS, unit
 
 kit.MATERIALS.setdefault("frond", (.5, .8)); kit.METAL.add("frond")      # a metal mirrors in its own colour: wet weed stays dark against the sky
 
-REP = {"hull": (16, 8), "steel": (4, 4), "cast": (8, 8), "concrete": (8, 8), "weed": (1, 1), "frond": (.5, .8), "floor": (8, 8)}
+REP = {"hull": (16, 8), "wreck": (16, 8), "frame": (4, 4), "steel": (4, 4), "cast": (8, 8), "concrete": (8, 8), "weed": (1, 1), "frond": (.5, .8), "floor": (8, 8)}
 norm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 
 
@@ -24,7 +24,7 @@ class Pile:
         if s.p: m.raw(s.p, s.n, s.u, s.i, mat, near)
 
 
-def frame_bar(m, P, In, web=.28, t=.035, fl=.13, mat="steel", near=False, cant=0.0):
+def frame_bar(m, P, In, web=.28, t=.035, fl=.13, mat="frame", near=False, cant=0.0):
     """A ship's frame: a web that stands off the plating and a flange along its inner edge. P: along the plating, In: inward at each."""
     P, In = np.asarray(P, float), norm(np.asarray(In, float)); T = norm(np.gradient(P, axis=0)); S = norm(np.cross(T, In)); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; Q = P + In * web + S * cant; a = Pile(); w = .25 * abs(hash(round(float(P[0][0]), 2))) % 1
     for i in range(len(P) - 1):
@@ -34,7 +34,7 @@ def frame_bar(m, P, In, web=.28, t=.035, fl=.13, mat="steel", near=False, cant=0
     a.put(m, mat, near)
 
 
-def flat_bar(m, P, S, w, t, mat="steel", near=False):
+def flat_bar(m, P, S, w, t, mat="frame", near=False):
     """A flat strip along P: `w` wide along S (one or one for each point), t thick, seen from all four sides."""
     P = np.asarray(P, float); S = np.asarray(S, float); S = norm(np.repeat(S[None], len(P), 0) if S.ndim == 1 else S); T = norm(np.gradient(P, axis=0)); U = norm(np.cross(T, S)); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; a = Pile(); rep = REP[mat]
     c = [P + S * w / 2 * i + U * t / 2 * j for i, j in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
@@ -53,7 +53,7 @@ def rivets(m, pts, nrm, r=.026):
     a.put(m, "steel", True)
 
 
-def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.042, lap=.07, seam=True, clear=lambda q: 9.0, torn=.55, back="steel", deep_=.7):
+def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.042, lap=.07, seam=True, clear=lambda q: 9.0, torn=.55, back="frame", deep_=.7):
     """The skin of a ship. P[i, j]: points, i along her every frame, j across every strake; on: which plates are there; mid: a point inside
     her for each i. clear(p) gives the height over the ground (rivets only where somebody can stand near)."""
     rng = rng or np.random.default_rng(1); ni, nj = on.shape; P = np.asarray(P, float); mid = np.asarray(mid, float)
@@ -64,19 +64,19 @@ def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.042, lap=.07, seam=Tru
     front, naked, inner, edge, strap, fine = Pile(), Pile(), Pile(), Pile(), Pile(), Pile(); heads, hn = [], []
     tilt = np.zeros((2 * ni + 1, nj + 1, 1)); tilt[1::2, :, 0] = 0
     # the normals lean with the dish, so that the light shows each frame
-    lap_u, lap_v = rng.uniform(0, 1, (ni // 4 + 3, nj)), rng.uniform(-.035, .035, (ni // 4 + 3, nj)); shift = lambda i, j: np.array((lap_u[(i + 2 * (j % 2)) // 4, j], lap_v[(i + 2 * (j % 2)) // 4, j]))      # every plate is cut from another part of the picture, or it would be one sheet with lines on it
+    lap_u, lap_v = rng.uniform(-.02, .02, (ni // 4 + 3, nj)), rng.uniform(-.035, .035, (ni // 4 + 3, nj)); shift = lambda i, j: np.array((lap_u[(i + 2 * (j % 2)) // 4, j], lap_v[(i + 2 * (j % 2)) // 4, j]))      # every plate is cut from another part of the picture, or it would be one sheet with lines on it
     lean = np.zeros_like(F); d2 = deep / np.maximum(flat / 2, .2)
     for i in range(ni):
         for j in range(nj):
             if not on[i, j] or clear(P[i, j]) < -deep_ and clear(P[i + 1, j + 1]) < -deep_ and clear(P[i + 1, j]) < -deep_ and clear(P[i, j + 1]) < -deep_: continue      # what the sand covers
-            o = lap * (j % 2) if seam else 0.0; k = 2 * i; b = bare is not None and bare[i, j]; rep = np.array(REP["steel" if b else "hull"]); pile = naked if b else front
+            o = lap * (j % 2) if seam else 0.0; k = 2 * i; b = bare is not None and bare[i, j]; rep = np.array(REP["frame" if b else "wreck"]); pile = naked if b else front
             for a, s0, s1 in ((k, 1, .0), (k + 1, .0, -1)):      # from the frame down into the dish, and out of it again
                 c = [(a, j), (a + 1, j), (a + 1, j + 1), (a, j + 1)]; pts = [F[q] + M[q] * o for q in c]; w = [s0, s1, s1, s0]; nn = np.stack([unit(M[q] + A2[q] * d2[i, q[1]] * e * 1.25) for q, e in zip(c, w)]); pile.add(pts, nn, [V[q] / rep + shift(i, j) for q in c], want=nn.sum(0))
                 if o:                                                # the edge of an outer strake
                     for q, r in ((c[0], c[1]), (c[3], c[2])): e = unit(F[q] - F[(q[0], j + 1 if q[1] == j else j)]); fine.add([F[q] - M[q] * .01, F[r] - M[r] * .01, F[r] + M[r] * o, F[q] + M[q] * o], unit(e * .3 + M[q]), [(0, 0), (.2, 0), (.2, .02), (0, .02)], want=e)
             c = [(k, j), (k + 2, j), (k + 2, j + 1), (k, j + 1)]; in_ = .03 + deep[i, j:j + 2].max(); inner.add([F[q] - M[q] * in_ for q in c], -np.stack([M[q] for q in c]), [V[q] / np.array(REP[back]) for q in c])
             if seam and (i + 2 * (j % 2)) % 4 == 0 and i and on[i - 1, j]:      # a butt strap
-                h = .13; q0, q1 = P[i, j] * .97 + P[i, j + 1] * .03, P[i, j] * .03 + P[i, j + 1] * .97; n = unit(N[i, j] + N[i, j + 1]); t = A[i, j]; pts = [q0 - t * h, q0 + t * h, q1 + t * h, q1 - t * h]; pts = [q + n * (o + .022) for q in pts]; strap.add(pts, n, [V[2 * i, j] / REP["hull"] + (dx, dy) for dx, dy in ((0, 0), (.02, 0), (.02, .1), (0, .1))])
+                h = .13; q0, q1 = P[i, j] * .97 + P[i, j + 1] * .03, P[i, j] * .03 + P[i, j + 1] * .97; n = unit(N[i, j] + N[i, j + 1]); t = A[i, j]; pts = [q0 - t * h, q0 + t * h, q1 + t * h, q1 - t * h]; pts = [q + n * (o + .022) for q in pts]; strap.add(pts, n, [V[2 * i, j] / REP["wreck"] + (dx, dy) for dx, dy in ((0, 0), (.02, 0), (.02, .1), (0, .1))])
                 if clear(q0) < 2.05:
                     for f in np.arange(.12, .96, .25):
                         for sg in (-.07, .07): heads.append(q0 + (q1 - q0) * f + t * sg + n * (o + .022)); hn.append(n)
@@ -94,12 +94,12 @@ def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.042, lap=.07, seam=Tru
                 if size == 0: edge.add([p, q, q - n * .05, p - n * .05], d, [(0, 0), (.3, 0), (.3, .02), (0, .02)]); continue
                 for z in range(k):
                     quad = [root[z], root[z + 1], tip[z + 1], tip[z]]; r = [(u0 + (f[g] * L * .7, h)) / 4 for g, h in ((z, 0), (z + 1, 0), (z + 1, reach[z + 1]), (z, reach[z]))]; naked.add(quad, n, r); inner.add([g - n * .025 for g in quad], -n, r); edge.add([tip[z], tip[z + 1], tip[z + 1] - n * .025, tip[z] - n * .025], d, [(0, 0), (.1, 0), (.1, .01), (0, .01)])
-    for pile, mat in ((front, "hull"), (naked, "steel"), (inner, back), (edge, "steel")): split(m, pile, mat)
-    split(m, strap, "hull", near=True); split(m, fine, "steel", near=True)
+    for pile, mat in ((front, "wreck"), (naked, "frame"), (inner, back), (edge, "frame")): split(m, pile, mat)
+    split(m, strap, "wreck", near=True); split(m, fine, "frame", near=True)
     if heads: near_split(m, heads, hn)
 
 
-def peel(m, a, b, d, n, length, curl, narrow=.55, rows=5, seed=0, mat="steel"):
+def peel(m, a, b, d, n, length, curl, narrow=.55, rows=5, seed=0, mat="frame"):
     """A plate torn loose along three sides: from its root a-b it runs on toward d and rolls up toward n, `curl` radians at its tip."""
     r = np.random.default_rng(seed); a, b, d, n = np.asarray(a, float), np.asarray(b, float), unit(d), unit(n); L, R_, N = [a], [b], [n]; mid, w = (a + b) / 2, (b - a) / 2; p = mid.copy(); twist = r.uniform(-.25, .25)
     for i in range(1, rows + 1):
@@ -110,7 +110,7 @@ def peel(m, a, b, d, n, length, curl, narrow=.55, rows=5, seed=0, mat="steel"):
         out.add(q, nn, uv); inn.add([x - y * .035 for x, y in zip(q, nn)], -nn, uv)
         for x, y, sg in ((0, 3, -1), (1, 2, 1)): rim.add([q[x], q[y], q[y] - nn[y] * .035, q[x] - nn[x] * .035], w * sg, [(0, 0), (.1, 0), (.1, .01), (0, .01)])
     rim.add([L[-1], R_[-1], R_[-1] - N[-1] * .035, L[-1] - N[-1] * .035], L[-1] - L[-2], [(0, 0), (.1, 0), (.1, .01), (0, .01)])
-    out.put(m, mat); inn.put(m, "steel"); rim.put(m, "steel")
+    out.put(m, mat); inn.put(m, "frame"); rim.put(m, "frame")
 
 
 def nose(m, P, r, v):
@@ -119,7 +119,7 @@ def nose(m, P, r, v):
     F = norm(np.cross(X, T)); F *= np.where(F[:, 2:] < 0, -1, 1); Q = np.array([[p + (X * math.sin(t) + f * (math.cos(t) - .55)) * r for t in A] for p, f in zip(P, F)]); N = np.array([[X * math.sin(t) + f * math.cos(t) for t in A] for f in F])
     for i in range(len(P) - 1):
         for j in range(5): c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]; a.add([Q[q] for q in c], np.stack([N[q] for q in c]), [(.31 + q[1] * r * .5 / 16, v[q[0]] / 8) for q in c])
-    a.put(m, "hull")
+    a.put(m, "wreck")
 
 
 def anchor(m, at, n, up, s=1.0):
@@ -156,7 +156,7 @@ def skirt(m, spots, size=(.5, 1.25), density=.55, near=False):
     split(m, a, "frond") if not near else a.put(m, "frond", True)
 
 
-def runs(m, spots, mat="steel", at=(.79, .28), near=False):
+def runs(m, spots, mat="frame", at=(.79, .28), near=False):
     """Rust that ran down from a hole or a rivet: thin tapering strips. spots: (point, outward, length, width)."""
     a = Pile(); r = m.rng
     for p, n, l, w in spots:
