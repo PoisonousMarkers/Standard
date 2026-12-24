@@ -393,7 +393,7 @@ float3 survey(float2 uv, float px) {
 
 float3 letters(float2 uv, float px) {
     static const uint kLetters[11] = {0u, 131072u, 131200u, 14336u, 145536u, 459200u, 27070835u, 11512810u, 15580014u, 22511061u, 31520686u};
-    const float2 cell = float2(7.0, 9.0) * max(round(px * 1.6), 1.0);
+    const float2 cell = float2(7.0, 9.0) * max(round(px * 2.0), 1.0);
     const float2 which = floor(uv * Size.zw / cell), middle = (which + 0.5) * cell * Size.xy;
     const float3 c = 0.5 * (blockAt(middle, cell.x) + blockAt(middle, cell.y));
     const float2 e = outlines(middle, cell.x * 0.5);
