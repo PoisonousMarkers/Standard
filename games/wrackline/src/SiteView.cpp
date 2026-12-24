@@ -30,17 +30,19 @@ constexpr float kTubeGlow = 2.2f; // of a good tube
 // whole and not a corner of a wall, a little sooner.
 constexpr float kSpeck = 0.008f, kPropSpeck = 0.012f;
 
+const vec3 kDamp{1.0f, 0.975f, 0.93f}; // wet concrete and sand are a little brown
+
 // The sea was here a few hours ago: the lower and the flatter, the wetter.
 void soak(Material& m, const std::string& name) {
     // tone: how light it is against its picture. Concrete that the sea covers twice a day never dries through, and the sand that
     // lies on a floor is the sand outside: FlatsLand.cpp darkens that by as much.
     struct Wet { const char* name; float tone, wetness, puddles; };
     static constexpr Wet kWet[] = {{"deep", 0.85f, 0.7f, 0.35f}, {"silt", 0.70f, 0.5f, 0.2f}, {"sand", 0.70f, 0.0f, 0.0f}, {"drift", 0.70f, 0.0f, 0.0f}, {"road", 0.70f, 0.2f, 0.15f},
-                                   {"weed", 1.0f, 0.5f, 0.0f}, {"cast", 0.67f, 0.12f, 0.0f}, {"cast_low", 0.74f, 0.45f, 0.0f}, {"top", 0.72f, 0.25f, 0.2f}, {"floor", 0.80f, 0.55f, 0.48f}, {"floor_in", 0.84f, 0.0f, 0.0f},
-                                   {"lime", 0.8f, 0.0f, 0.0f}, {"salt", 0.7f, 0.0f, 0.0f}, {"hull", 0.80f, 0.35f, 0.0f}, {"wreck", 1.0f, 0.2f, 0.0f}, {"frame", 1.0f, 0.2f, 0.0f}};
+                                   {"weed", 1.0f, 0.5f, 0.0f}, {"cast", 0.54f, 0.15f, 0.0f}, {"cast_low", 0.64f, 0.45f, 0.0f}, {"top", 0.60f, 0.25f, 0.2f}, {"floor", 0.70f, 0.62f, 0.58f}, {"floor_in", 0.74f, 0.0f, 0.0f},
+                                   {"lime", 0.8f, 0.0f, 0.0f}, {"salt", 0.7f, 0.0f, 0.0f}, {"hull", 0.80f, 0.35f, 0.0f}, {"barge", 0.50f, 0.25f, 0.0f}, {"wreck", 1.0f, 0.2f, 0.0f}, {"frame", 1.0f, 0.2f, 0.0f}};
     for (const Wet& w : kWet)
         if (name == w.name) {
-            m.color *= vec4(vec3(w.tone), 1.0f);
+            m.color *= vec4(w.tone * kDamp, 1.0f);
             if (w.wetness > 0.0f) m.wetness = w.wetness, m.puddles = w.puddles, m.puddleScale = 0.35f;
         }
 }
@@ -164,6 +166,9 @@ void SiteView::place(const Loading& l) {
         MeshRenderer& r = m_world.add<MeshRenderer>(e, part.mesh, part.material);
         const std::string material = SiteMesh::materialOf(part.name);
         soak(r.material, material);
+        // What stands about has been out here as long as the walls.
+        for (const char* kind : {"prop_", "hall_", "old_"})
+            if (part.name.starts_with(kind)) r.material.color *= vec4(0.70f * kDamp, 1.0f);
         if (l.site) {
             r.material.castShadows = SiteMesh::casts(material);
             if (material == "lamp") r.material.emissive = l.tint;

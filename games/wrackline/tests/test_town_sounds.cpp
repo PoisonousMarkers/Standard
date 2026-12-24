@@ -6,6 +6,7 @@
 #include "StorageScreen.h"
 #include "TownFiles.h"
 #include "TownSounds.h"
+#include <random>
 #include <SDL3/SDL_timer.h>
 #include <array>
 #include <cmath>
@@ -22,7 +23,7 @@ constexpr u32 kPad = 5;
 const char* const kRooms[] = {"amb_town", "amb_workshop", "amb_net_loft", "amb_radio_room", "amb_winch_room"};
 
 struct Folder {
-    fs::path dir = fs::temp_directory_path() / ("wl_town_" + std::to_string(SDL_GetTicksNS()));
+    fs::path dir = fs::temp_directory_path() / ("wl_town_" + std::to_string(std::random_device{}()) + "_" + std::to_string(std::random_device{}()));
     Folder() { fs::create_directories(dir); }
     ~Folder() {
         std::error_code ignored;
