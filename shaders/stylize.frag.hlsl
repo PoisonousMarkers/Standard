@@ -198,7 +198,7 @@ float3 engraving(float2 uv, float px) {
     const float at = nearness(depthAt(uv));
     // The lines lean with the surface they lie on.
     const float3 n = normalAt(uv);
-    const float lean = at > 1.0 / kFar ? (n.x * 0.8 + n.z * 0.6 + n.y * 0.3) * 13.0 : 5.0 * sin(p.x / 150.0);
+    const float lean = at > 1.0 / kFar ? (n.x * 0.8 + n.z * 0.6 + n.y * 0.3) * 8.0 : 5.0 * sin(p.x / 150.0);
     const float apart = 5.2;
     const float a = abs(frac((turned(p, 0.30).y + lean) / apart) - 0.5) * 2.0;
     const float b = abs(frac((turned(p, -0.85).y - lean) / apart) - 0.5) * 2.0;

@@ -64,6 +64,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
+| Another look for the whole picture (29 of them, `PictureLooks.cpp`); back; the game's own | L; O; hold L | |
 
 ## The tide, on its own test ground
 

@@ -74,7 +74,7 @@ constexpr PictureLook kLooks[] = {
     {"Neon", "Violet shadows, pink and cyan light", [](PostProcess& p) {
          p.exposure -= 0.25f, p.contrast *= 1.42f, p.saturation *= 1.75f, p.tint += 0.40f, p.temperature -= 0.35f;
          p.shadowTint += vec3(0.42f, -0.06f, 0.70f), p.highlightTint += vec3(-0.30f, 0.22f, 0.40f);
-         p.bloomIntensity += 0.16f, p.lensHalo = 1.0f, p.chromaticAberration = 0.9f, p.vignette += 0.35f;
+         p.bloomIntensity += 0.16f, p.lensHalo = 1.0f, p.chromaticAberration = 0.6f, p.vignette += 0.35f;
      }},
     {"Bright and clean", "Clear colours, no haze on the lens", [](PostProcess& p) {
          p.exposure += 0.30f, p.contrast *= 1.16f, p.saturation *= 1.70f, p.temperature += 0.12f, p.lensDirt = 0.0f, p.lensHalo = 0.0f, p.vignette = 0.0f;
@@ -106,7 +106,7 @@ constexpr PictureLook kLooks[] = {
     {"Storybook", "Watercolour and a fine pen", [](PostProcess& p) {
          painted(p, 8.0f, 0.6f);
          p.brushTexture = 0.4f, p.inkLines = 1.1f, p.inkWidth = 1.7f, p.pigmentEdges = 0.9f, p.paperGrain = 1.0f, p.wobble = 2.4f;
-         p.saturation *= 1.30f, p.exposure += 0.90f, p.contrast *= 0.94f, p.lift += vec3(0.05f, 0.045f, 0.03f), p.highlightTint += vec3(0.07f, 0.04f, -0.03f);
+         p.saturation *= 1.55f, p.exposure += 0.80f, p.contrast *= 0.94f, p.lift += vec3(0.05f, 0.045f, 0.03f), p.highlightTint += vec3(0.07f, 0.04f, -0.03f);
          p.vignette = 0.0f;
      }},
     {"Pencil", "Hatching on paper", [](PostProcess& p) { inTwo(p, PictureStyle::Pencil, 0x2b2c33, 0xf1ebdd), p.vignette = 0.0f; }},
