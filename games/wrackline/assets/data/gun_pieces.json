@@ -27,12 +27,12 @@
     "stock": {"at": [0, 0.04, 0.25], "models": {"scupper_stock_heavy": "tube", "scupper_stock_folding": "tube"}}
   },
   "KEELSON": {
-    "barrel": {"at": [0, 0.052, -0.414]},
+    "barrel": {"at": [0, 0.052, -0.414], "models": {"halyard_barrel_long": "keelson"}},
     "magazine": {"at": [0, -0.045, 0.266]},
     "sight": {"at": [0, 0.133, 0.05]}
   },
   "DONKEY": {
-    "barrel": {"at": [0, 0.052, -0.344], "models": {"halyard_barrel_long": "longshore"}},
+    "barrel": {"at": [0, 0.052, -0.344], "models": {"halyard_barrel_long": "donkey"}},
     "magazine": {"at": [0, -0.045, -0.085]},
     "sight": {"at": [0, 0.133, 0.05]},
     "stock": {"at": [0, 0.04, 0.3], "models": {"scupper_stock_heavy": "tube", "scupper_stock_folding": "tube"}}

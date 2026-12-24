@@ -6,23 +6,24 @@ import bpy
 
 
 def barrel_muffled(tier):
-    """Suppressor barrel. 1: short, bare, stepped. 2: white double shell over graphite. 3: titanium, the shell skeletonised."""
-    tip = -.238 if tier == 1 else -.338
+    """Suppressor barrel. 1: short, bare, stepped. 2: white shell over graphite. 3: titanium, the shell skeletonised.
+    Drawn thicker than it is, and made slimmer at the end: about 60 mm, no thicker than the gun's own front."""
+    n, tip = drawn(), -.168 if tier == 1 else -.208
     hw = METAL[tier]
     seat21(-.004)
     # shoulder that stops on the gun, then a knurled quick-release ring
     turned([(.002, .0255), (-.001, .0285), (-.010, .0285), (-.012, .0265)], "gunmetal")
-    knurl(-.012, -.026, .0335, "anodized" if tier < 3 else "titan", 44)
-    turned([(-.026, .0300), (-.030, .0300), (-.040, .0400), (-.052, .0400)], "graphite" if tier > 1 else "bare")
+    knurl(-.012, -.026, .0298, "anodized" if tier < 3 else "titan", 44)
+    turned([(-.026, .0272), (-.030, .0285), (-.040, .0400), (-.052, .0400)], "graphite" if tier > 1 else "bare")
     y0 = -.052
     if tier == 1:
         # plain tube of stacked cans: every joint is a groove
         pts = [(y0, .0385), (y0 - .0015, .0400)]
-        for y in (-.100, -.148, -.196):
+        for y in (-.0905, -.1290):
             pts += [(y + .0006, .0400), (y + .0006, .0391), (y - .0006, .0391), (y - .0006, .0400)]
-        turned(pts + [(-.216, .0400), (-.2175, .0385)], "bare", bevel=.0006)
-        turned([(-.2160, .0380), (-.2175, .0405), (-.232, .0405), (tip + .001, .0375), (tip, .0360)], "bare",
-               cuts=around(6, -.2195, -.2285, .0405, .0135, .0026, m="bare"), bevel=.0006, bore=.0085, deep=.03)
+        turned(pts + [(tip + .0220, .0400), (tip + .0205, .0385)], "bare", bevel=.0006)
+        turned([(tip + .0220, .0380), (tip + .0205, .0405), (tip + .006, .0405), (tip + .001, .0375), (tip, .0360)], "bare",
+               cuts=around(6, tip + .0185, tip + .0095, .0405, .0135, .0026, m="bare"), bevel=.0006, bore=.0118, deep=.03)
         bands(1, -.064, .0400)
     else:
         core = "graphite" if tier == 2 else "titan"
@@ -31,28 +32,25 @@ def barrel_muffled(tier):
         # rear collar with the tier bands
         turned([(-.050, .0405), (-.0515, .0420), (-.0880, .0420), (-.0890, .0405)], "graphite", bevel=.0008)
         bands(tier, -.0600, .0420)
-        half = []
-        for y1, y2 in ((-.0910, -.1950), (-.1980, tip + .026)):
+        for y1, y2 in ((-.0910, tip + .026),):
             if tier == 2:            # flat-bottomed grooves along each half
                 cs = slots(8, y1 - .014, y2 + .014, r, .0060, .0016, math.pi / 8, "shell")
             else:                    # lightened: long windows show the core
                 cs = slots(8, y1 - .013, y2 + .013, r, .0125, .0100, math.pi / 8, "shell")
-            half.append(cs)
             turned([(y1, r - .0016), (y1 - .0016, r), (y2 + .0016, r), (y2, r - .0016)], "shell", cuts=cs, bevel=.0011, seg=96)
         if tier == 3:                # finned core behind the windows
-            for i in range(17):
+            for i in range(6):
                 y = -.106 - i * .0119
-                if abs(y + .1965) > .008:
-                    turned([(y + .0022, .0395), (y + .0018, .0418), (y - .0018, .0418), (y - .0022, .0395)], "titan", bevel=0)
-        turned([(-.1955, .0405), (-.1975, .0405)], "steel" if tier == 3 else "gunmetal", bevel=0)
+                turned([(y + .0022, .0395), (y + .0018, .0418), (y - .0018, .0418), (y - .0022, .0395)], "titan", bevel=0)
         # front cap: castellated for a spanner, dished round the bore
         cs = around(8, tip + .013, tip - .02, .0425, .0085, .0040, m=core)
-        turned([(tip + .027, .0405), (tip + .0255, .0425), (tip + .006, .0425), (tip, .0385), (tip, .0300), (tip + .006, .0240), (tip + .006, .0)], core, cuts=cs, bevel=.0010, bore=.0085, deep=.04)
+        turned([(tip + .027, .0405), (tip + .0255, .0425), (tip + .006, .0425), (tip, .0385), (tip, .0300), (tip + .006, .0240), (tip + .006, .0)], core, cuts=cs, bevel=.0010, bore=.0118, deep=.04)
         ring_of(screw, V(0, tip + .0062, 0), (0, -1, 0), .0185, 4, math.pi / 4, r=.0024)
         # retaining screws of the shell halves
         for y in (-.0965, tip + .0320):
             ring_of_side(y, r, 4)
-    disc(V(0, tip + .024, 0), (0, 1, 0), .0084, .001, "bore", bevel=0)
+    disc(V(0, tip + .024, 0), (0, 1, 0), .0117, .001, "bore", bevel=0)
+    slimmer(n, .70, -.026, -.040)
 
 
 def ring_of_side(y, r, n, start=math.pi / 4, size=.0026):
@@ -105,9 +103,9 @@ def sleeve(y0, y1, r, t, m, wins=(), bevel=.0007, n=96):
 
 def barrel_long(tier, more=0.0):
     """Heavy match barrel. 1: short, bare, a plain sleeve at the root. 2: fluted, white heat shield. 3: a skeleton sleeve nearly to the muzzle.
-    more: so much longer, for guns whose own barrel is already long."""
+    more: so much longer than drawn, for guns whose own barrel is already long; the Halyard's own is shorter."""
     tip = (-.228 if tier == 1 else -.318) - more
-    e, rows = more, round(more * (.48 if tier == 2 else .96) / .041)        # the sleeve grows with it, by whole windows
+    e, rows = more, round(more * .48 / .041) if tier == 2 else math.floor((more + .0035) / .041)        # the sleeve grows with it, by whole windows, and stops short of the jam nut
     hw = METAL[tier]
     seat21(-.004)
     turned([(.002, .0250), (-.001, .0280), (-.010, .0280), (-.012, .0262)], "gunmetal")
@@ -221,7 +219,7 @@ def barrel_brake(tier):
 
 
 PARTS = {f"halyard_barrel_muffled_{t}": (lambda t=t: barrel_muffled(t)) for t in (1, 2, 3)}
-PARTS |= {f"halyard_barrel_long_{t}": (lambda t=t: barrel_long(t)) for t in (1, 2, 3)}
+PARTS |= {f"halyard_barrel_long_{t}": (lambda t=t: barrel_long(t, -.040 if t == 1 else -.080)) for t in (1, 2, 3)}
 PARTS |= {f"halyard_barrel_brake_{t}": (lambda t=t: barrel_brake(t)) for t in (1, 2, 3)}
 SLOT = {"barrel": (0, -.414, .052), "magazine": (0, .266, -.045), "sight": (0, .050, .137)}      # Blender x, y, z on the gun
 GUN = "halyard"

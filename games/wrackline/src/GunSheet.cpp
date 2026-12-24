@@ -14,7 +14,7 @@ namespace {
 const vec4 kGain = color::hex(0x9fd3a0, 1.0f), kCost = color::hex(0xe0a597, 1.0f);
 constexpr float kInset = 20.0f, kSwapTime = 0.75f; // units; seconds in the picture, where it takes no time in the game
 // How far the long magazines reach below the place they sit in (m), as modelled.
-constexpr std::pair<const char*, float> kDeep[] = {{"halyard_magazine_long", 0.235f}, {"scupper_magazine_large", 0.167f}, {"bodkin_magazine_long", 0.088f},
+constexpr std::pair<const char*, float> kDeep[] = {{"halyard_magazine_long", 0.185f}, {"scupper_magazine_large", 0.167f}, {"bodkin_magazine_long", 0.088f},
                                                    {"windlass_magazine_large", 0.221f}, {"donkey_magazine_large", 0.193f}, {"sprat_magazine_long", 0.226f}};
 constexpr float kMessageTime = 4.0f;              // s
 const vec2 kPart(116.0f, 100.0f);
