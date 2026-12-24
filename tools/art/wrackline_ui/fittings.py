@@ -155,6 +155,62 @@ def slot():                                        # border 28: a tray pressed i
             mark = np.minimum(round_box(x, y, 11, 11, 23, 13, 0), round_box(x, y, 11, 11, 13, 23, 0))
             p.rgb += (inside(mark, .8) * 58)[..., None]
     return p.lit(.75, .15)
+def tray():                                        # border 26: a moulded tray that things lie in: a rim, a wall, a soft floor
+    n = 160
+    p = Part(n, n)
+    d = cut_box(p.x, p.y, 0, 0, n, n, 13)
+    p.paint(inside(d), (92, 101, 105))
+    p.raise_(d, 2.2, 2.4)
+    well_ = cut_box(p.x, p.y, 5, 5, n - 5, n - 5, 11)
+    floor = cut_box(p.x, p.y, 13, 13, n - 13, n - 13, 8)
+    p.paint(inside(well_), (46, 53, 57))
+    p.z -= 9.0 * ramp(well_, 8.0)                      # a wall that falls away, light on the lower and dark on the upper side
+    p.rgb += (inside(floor) * np.clip(1 - np.hypot((p.x - 80) / 92, (p.y - 92) / 84), 0, 1) * 30)[..., None]
+    grain = np.random.default_rng(4).normal(0, 1, (n // 2, n // 2)).repeat(2 * S, 0).repeat(2 * S, 1)
+    p.rgb += (inside(floor) * grain * 1.1)[..., None]
+    p.shade *= 1 - .50 * np.clip(1 - (p.y - 5) / 30, 0, 1) ** 1.5 * inside(well_)   # the upper wall throws its shadow on the floor
+    p.shade *= 1 - .26 * np.clip(1 - (p.x - 5) / 20, 0, 1) ** 1.5 * inside(well_)
+    return p.lit(.62, .12)
+def tag():                                         # left 34, else 12: a price tag of ceramic with a hole for its wire
+    w, h = 112, 48
+    p = Part(w, h)
+    d = np.maximum(cut_box(p.x, p.y, 0, 0, w, h, 5), (13 - p.x - np.minimum(p.y, h - p.y)) * .7071)
+    p.paint(inside(d), CERAMIC)
+    p.raise_(d, 1.8, 2.2)
+    hole = disc(p.x, p.y, 14, h / 2, 4.6)
+    p.dark(hole, 3, .35)
+    p.paint(inside(hole), (26, 30, 32))
+    p.z -= 2 * ramp(hole, 1.2)
+    p.groove(p.x - 26, 1.0, .7)
+    return p.lit(.62)
+def bench():                                       # 256, repeats: the mat of a counter, ruled in squares
+    n = 256
+    p = Part(n, n)
+    p.paint(np.ones_like(p.x), (44, 51, 54))
+    grain = np.random.default_rng(9).normal(0, 1, (n, n)).repeat(S, 0).repeat(S, 1)
+    p.rgb += (grain * 1.7)[..., None]
+    for step, wide, deep in ((16, .55, .30), (64, .8, .75)):
+        for a in (p.x, p.y): p.rgb += (np.clip(1 - np.minimum(a % step, step - a % step) / wide, 0, 1) * deep * 22)[..., None]
+    return p.lit(1, 0)
+def chit():                                        # 96 x 66: one token lying on its side of a pile: hexagonal ceramic, a dark core
+    w, h, rim = 96, 66, 13
+    p = Part(w, h)
+    def six(y0, r):                                # a hexagon seen from above and in front
+        x, y = (p.x - w / 2), (p.y - y0) / .50
+        return np.maximum(abs(x) - r, abs(x) * .5 + abs(y) * .866 - r) * .8
+    top, r = 27, 45
+    body = np.minimum.reduce([six(top + k, r) for k in np.linspace(0, rim, 9)])
+    p.paint(inside(body), (150, 147, 138))
+    p.rgb *= (1 - .42 * np.clip((p.y - top - 8) / 24, 0, 1))[..., None]
+    band = np.minimum.reduce([six(top + k, r + .3) for k in np.linspace(rim * .40, rim * .62, 4)])
+    p.paint(inside(np.maximum(band, -six(top + rim * .36, r + .3))) * inside(body), (70, 78, 82))
+    face = six(top, r)
+    p.paint(inside(face), CERAMIC)
+    p.z += 1.6 * ramp(face, 3.0)
+    p.groove(six(top, r - 9), 1.2, 1.1)
+    p.paint(inside(six(top, 17)), (52, 60, 64))
+    p.paint(inside(np.maximum(six(top, 9), -six(top, 5.5))), (150, 190, 225))
+    return p.lit(.55, .1)
 def frame():                                       # border 40: over a picture, which shows through the middle
     n = 128
     p = Part(n, n)
@@ -362,7 +418,7 @@ def grille():                                      # the black intake bars of th
     return p.lit(0)
 
 
-PARTS = {f.__name__: f for f in (plate, chip, button, panel, strip, slot, frame, well, roundel, bolt, hose, hose_down, clamp, edge, glow, seam, wear, crack, salt, mist)}
+PARTS = {f.__name__: f for f in (plate, chip, button, panel, strip, slot, tray, tag, bench, chit, frame, well, roundel, bolt, hose, hose_down, clamp, edge, glow, seam, wear, crack, salt, mist)}
 
 
 def main():
