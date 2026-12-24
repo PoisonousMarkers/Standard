@@ -193,7 +193,8 @@ TEST_CASE("deal: machines of the second set come out from the second raid on, al
     for (u32 game = 1; game <= 20; ++game) {
         std::set<RobotKind> met;
         for (int n = 1; n <= 9; ++n) {
-            CAPTURE(game), CAPTURE(n);
+            CAPTURE(game);
+            CAPTURE(n);
             const RaidDeal d = deal(n, game);
             std::vector<RobotKind> here;
             for (const Post& p : d.posts)
