@@ -78,6 +78,7 @@ struct SiteFile {
     vec3 at{0.0f}; // where its zero is in the world
     Zone bounds;
     bool ownGround = false;
+    bool holdsPlaces = false; // the terrain has the ground of all other sites in it already, and runs through them
     std::vector<Box> solids;
     std::vector<Ramp> ramps;
     std::vector<Turned> turned;

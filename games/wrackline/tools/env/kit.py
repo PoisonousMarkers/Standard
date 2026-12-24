@@ -84,6 +84,7 @@ class Mesh:
         s.rng = np.random.default_rng(seed)
         s.stack = [(np.eye(3), np.zeros(3))]
         s.growth, s.grown, s.later, s.coped, s.traffic, s.wear = [], False, [], set(), [], 1.0; s.worn = []      # what `weed` asked for; ways (x, z) of feet and machines; 0 for new edges
+        s.open_at = None                                    # (x, z) -> whether the ground there is the flats' own, which a site does not draw (seams.py), or None
         s.ground_at = None                                  # (x, z) -> (height, material) of the level ground a site brings, or None
 
     # --- Where things go ---
@@ -615,8 +616,13 @@ class Mesh:
         return "floor" if h < .1 and q is not None and abs(q[0] - c[1]) < .06 and q[1] in ("floor", "floor_in") else mat
 
     def heap(s, x, z, rx, rz, h, y=0.0, mat="silt", yaw=0.0, sides=16, rings=4, near=False):
-        """A low drift with an uneven edge. It thins out to nothing, in tongues, with crumbs round it."""
-        ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._pool(c, mat, h) if mat == "deep" else s._soft(c[0], c[2], c[1], mat); near = near or (mat == "drift" and h < .3)
+        """A low drift with an uneven edge. It thins out to nothing, in tongues, with crumbs round it. On open ground only a high one: the
+        land has its own sand and silt, and a flat patch on it shows as a patch."""
+        ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._pool(c, mat, h) if mat == "deep" else s._soft(c[0], c[2], c[1], mat)
+        if mat in ("silt", "sand") and s.open_at is not None and abs(c[1]) < .06 and s.open_at(c[0], c[2]):
+            if h < .24: return
+            mat = "drift"
+        near = near or (mat == "drift" and h < .3)
         w, k0 = MATERIALS[mat]; ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); big = max(rx, rz); hem = mat not in ("weed", "deep") and big > .3
         sides = int(np.clip(math.tau * (rx + rz) / 2 / .5, 9, 22)) if hem else sides; rings = 3 if big < 1.2 else rings; pool = mat in ("deep", "floor") and big > .8 and h < .1
         if pool: sides, rings, q = max(sides, 44), 3, g.uniform(0, 6.28, 4)

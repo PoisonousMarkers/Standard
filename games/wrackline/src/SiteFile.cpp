@@ -74,6 +74,7 @@ std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, 
         s.bounds = {{b[0].get<float>() + o.x, b[2].get<float>() + o.z}, {b[1].get<float>() + o.x, b[3].get<float>() + o.z}};
         if (s.bounds.min.x >= s.bounds.max.x || s.bounds.min.y >= s.bounds.max.y) wrong("\"bounds\" are the wrong way round");
         s.ownGround = j.value("own_ground", false);
+        s.holdsPlaces = j.value("holds_places", false);
         if (!j.at("solids").is_array()) wrong("\"solids\" is not a list");
 
         const auto each = [&](const char* list, const std::function<void(const Json&)>& take) {

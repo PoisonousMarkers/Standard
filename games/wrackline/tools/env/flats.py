@@ -30,10 +30,10 @@ SITES = dict(causeway=(450, 75, 5), marigold=(690, 215, 3), pumphouse=(215, 290,
 BOUNDS = dict(causeway=(-60, 60, -30, 30), marigold=(-45, 45, -40, 40), pumphouse=(-45, 45, -40, 40), ponds=(-70, 70, -50, 50), cable_halls=(-60, 60, -48, 48), keelyard=(-70, 106, -50, 50), outfall=(-80, 80, -45, 45))
 SKIPS = [(350, 200), (600, 310), (420, 610)]
 BELLS = [(590, 650), (200, 560), (140, 330)]
-CREEKS = [[(330, 262), (395, 330), (438, 415), (456, 438), (450, 461), (441, 478), (440, 494), (448, 509), (446, 527), (441, 545), (452, 568), (474, 612), (520, 690), (470, 745)],
+CREEKS = [[(330, 262), (395, 330), (438, 415), (456, 436), (447, 449), (442, 464), (437.5, 480), (435.5, 496), (439, 512), (443, 530), (441, 548), (452, 568), (474, 612), (520, 690), (470, 745)],
           [(130, 385), (165, 480), (185, 590), (290, 640), (390, 690), (470, 745)],
           [(800, 320), (835, 450), (800, 560), (790, 670), (640, 700), (520, 690)]]
-ROADS = [[(450, 75), (400, 150), (290, 235), (235, 262)], [(235, 312), (270, 400), (345, 452), (388, 455), (408, 459), (421, 467), (426.5, 479), (429, 495), (430, 525), (432, 600), (424, 690), (430, 735)],
+ROADS = [[(450, 75), (400, 150), (290, 235), (235, 262)], [(235, 312), (270, 400), (345, 452), (388, 455), (403, 458), (413, 466), (420, 479), (424.5, 494), (428.8, 511), (430, 525), (432, 600), (424, 690), (430, 735)],
          [(450, 75), (520, 200), (545, 330)], [(560, 430), (600, 500), (600, 530)], [(480, 92), (620, 165), (668, 190)], [(388, 455), (356, 486), (350, 540)]]
 SHIPS = [(120, 170, 20, 70, 11), (760, 400, -35, 90, 16), (321, 744, 60, 60, 13), (560, 545, 15, 45, 9), (120, 680, -20, 75, 14)]     # x, z, turn (clockwise), length, beam
 
@@ -178,13 +178,13 @@ def land():
     slope = np.hypot(*np.gradient(h, STEP))
 
     flat = lambda k: smooth(1.6 - slope / k)                        # water does not lie on a slope
-    stream = smooth((c - .22) / .3) * smooth((3.4 * wide * (1 + stage * (.10 + .55 * noise(82, 15))) - run) / 1.1) * flat(.12); spit = smooth((c - .6) / .3) * (1 - stream)      # the creek itself, and the spits it leaves on its inner bends
+    stream = smooth((c - .22) / .3) * smooth((3.4 * wide * (1 + stage * (-.18 + .5 * noise(82, 15))) - run) / 1.1) * flat(.12); spit = smooth((c - .6) / .3) * (1 - stream)      # the creek itself, and the spits it leaves on its inner bends
     pools = smooth(pool * 1.9 - .35) * soaked; gully = .8 * smooth(g1 * 1.6 - .4) + .55 * smooth(g2 * 1.6 - .5)
     deep = np.maximum(np.maximum(pools, gully) * flat(.075) * (1 - onroad), stream); deep = np.maximum(deep, smooth(scour * 1.7 - .75) * flat(.11) * .95); deep = np.maximum(deep, smooth((bed - .35) / .4) * flat(.16) * (1 - onroad)); deep = np.maximum(deep, smooth(hollow * 2.2 - .9) * flat(.10))
     silt = np.clip(smooth((c - .05) / .3) * (1 - .75 * spit) + .8 * g1 + .6 * g2 + .9 * scour + smooth(1 - sandy * 1.6) + .5 * smooth(pool * 3) * soaked + .85 * ledge + .9 * smooth(cut / .35) * k, 0, 1)
     tides = (h + .10 * noise(33, 9)) / .62                          # each tide left a band of mud along its line
     silt = np.maximum(silt, .8 * smooth(np.sin(tides * math.tau) * 1.6 - .5) * smooth(noise(34, 60) + .5))
-    silt = np.maximum(silt, .85 * smooth(1 - (away + 5 * noise(29, 16)) / 12)); silt = np.maximum(silt, .9 * smooth((noise(46, 80) + .2 * noise(47, 14) - .28) / .22))      # and reaches of smooth mud, whole
+    silt = np.maximum(silt, .85 * smooth(1 - (away + 5 * noise(29, 16)) / 12) * smooth(noise(84, 34) * 1.6 + .55)); silt = np.maximum(silt, .9 * smooth((noise(46, 80) + .2 * noise(47, 14) - .28) / .22))      # and reaches of smooth mud, whole
     ebb = smooth(1.2 - creek / 9); silt = silt * (1 - stage) + stage * np.maximum(.9 * ebb, .55 * smooth(noise(80, 26) * 1.5 - .35)) * (1 - .9 * smooth(lee * 2)); deep = deep * (1 - stage) + stage * np.maximum(stream, deep * smooth(moat * 2) * smooth(noise(81, 6) * 1.6 + .3) * (1 - smooth(lee * 2.4)))      # one water to follow, and firm sand on both sides of it
     # what dries first: the backs of the banks, pale and full of broken shell. The road's ground, thin enough to stay soft underfoot
     dry = smooth((bars / .28 - .35) / .5) * (1 - soaked) + .8 * smooth((noise(48, 95) + .3 * noise(49, 20) - .45) / .3) * (1 - soaked); dry = np.clip(dry, 0, 1) * smooth((creek - 9) / 8) * (1 - scour) * smooth(away / 10); dry = np.maximum(dry, smooth((bar - .42) / .35) * (.45 + .55 * smooth(noise(70, 30) + .5)) * (1 - ledge)); silt = silt * (1 - .8 * dry) * (1 - .75 * smooth(bar * 2.2) * (1 - ledge))
@@ -220,9 +220,10 @@ def height(x, z):
 
 def write_land():
     from PIL import Image
-    L = land(); out = GAME / "assets/sites"
-    np.clip(np.round((L["h"] + 16) / 32 * 65535), 0, 65535).astype("<u2").tofile(out / "flats.height")
-    a = np.round(L["layers"] * 255).astype(np.uint8); Image.fromarray(a, "RGBA").save(out / "flats.layers.png", optimize=True)
+    import seams
+    L = land(); out = GAME / "assets/sites"; h, layers = seams.lay(sys.modules[__name__], L["h"], L["layers"])
+    np.clip(np.round((h + 16) / 32 * 65535), 0, 65535).astype("<u2").tofile(out / "flats.height")
+    a = np.round(layers * 255).astype(np.uint8); Image.fromarray(a, "RGBA").save(out / "flats.layers.png", optimize=True)
     return L
 
 
@@ -704,6 +705,32 @@ def drift_in(m, w, x, z, rx, rz, high, sides=10, rings=3):
     m.raw(P, K.norm(N + (0, 1e-6, 0)), U, I, "drift")
 
 
+def collier_frames(w):
+    """Her frames, each a hoop from the keel up both sides and over the hold. Under the bow they still stand; toward the stern each lies lower than
+    the last, bent over and broken, until only their ends show. Stringers run from one to the next as far as they still hold."""
+    h, L, r = w.hull, w.hull.L, w.rng; T = np.arange(.03, .735, 1.32 / L); hoops = []; lean = 0.0
+    for k, t in enumerate(T):
+        f = float(smooth((t - .02) / .60)); e, y1, y0 = h.half(t) - .16, h.top(t), h.keel(t); side = h.section(t, np.linspace(0, 1, 9)) * (1, 1, 1); side[:, 0] = np.maximum(side[:, 0] - .16, 0); u = np.linspace(math.pi / 2, 0, 7)[1:]
+        half = np.concatenate([side, np.stack([side[-1, 0] * np.sin(u), y1 + 1.7 * np.cos(u) ** .85, np.full(6, side[-1, 2])], 1)]); p = np.concatenate([half[::-1] * (-1, 1, 1), half[1:]])      # from the ridge down to port, round and up again
+        low = .30 + .70 * f + r.uniform(-.05, .05) * (1 - .5 * f); lean = .6 * lean + r.uniform(-.55, .4); y = p[:, 1] - y0; p[:, 1] = y0 + y * low; p[:, 2] += (lean * .35 - 2.6 * (1 - f)) * (y / h.H) ** 1.5; p[:, 0] += r.normal(0, .22) * (y / h.H) ** 2 + np.sign(p[:, 0]) * .55 * (1 - f) * np.sin(np.clip(y / h.H, 0, 1) * math.pi)
+        hoops.append(p); n = len(p); a, b = 0, n
+        if r.uniform() < .22 + .45 * (1 - f): a = int(r.integers(2, 9 - int(4 * f)))
+        if r.uniform() < .22 + .45 * (1 - f): b = n - int(r.integers(2, 9 - int(4 * f)))
+        if a == 0 and b == n and r.uniform() < .5: q = np.concatenate([p, p[1:3]]) if False else p
+        In = -np.gradient(p, axis=0)[:, [1, 0, 2]] * (1, -1, 0); c = p[:, :2].mean(0); In *= np.sign(((c - p[:, :2]) * In[:, :2]).sum(1, keepdims=True) + 1e-9)
+        size = float(r.uniform(.16, .30))
+        for q in (slice(a, n // 2 + 1), slice(n // 2, b)):
+            if q.stop - q.start > 2: w.bars.append((w.lie(p[q]), size, True, w.lie(p[q] + In[q]) - w.lie(p[q])))
+    H = np.array(hoops); n = H.shape[1]
+    for j, k0, k1 in ((5, 9, 99), (n - 6, 7, 99), (7, 2, 15), (n - 8, 0, 99), (2, 12, 99), (n - 3, 11, 17), (0, 13, 99), (10, 0, 11), (n - 11, 0, 13)):
+        line_ = H[k0:k1, j].copy()
+        if len(line_) > 2: line_[0] += (r.uniform(-.3, .3), -.35, -.5); w.bars.append((w.lie(line_), .12, False, "rail"))
+    flat = lambda P: np.asarray(P, float)                            # what has come off her and lies in the sand beside her stern
+    for x, z, yaw, l, up in ((7.4, -9.5, 24, 6.5, .9), (8.6, -13.0, -38, 4.2, .25), (6.2, -17.5, 62, 5.0, .5), (-7.5, -12, 15, 4.6, .4)):
+        c, e = math.sin(math.radians(yaw)) * l / 2, math.cos(math.radians(yaw)) * l / 2; u = np.linspace(-1, 1, 6); q = w.world(np.stack([x + c * u, 0 * u, z + e * u], 1)); y = np.array([G(a, b) for a, _, b in q]) - w.y
+        w.bars.append((np.stack([x + c * u, y + .02 + up * np.maximum(u, -.2) * .5 + .5 * (1 - u * u) * .4, z + e * u], 1), .2, False, "beam"))
+
+
 @lru_cache(None)
 def wrecks():
     """The five ships of the plan, no two alike. Names are only for the shots and the notes."""
@@ -745,16 +772,11 @@ def wrecks():
     for t in (.12, .22, .34, .48, .60, .72): w.bar([(-b / 2 + .4, 7.4, (t - .5) * L), (0, 7.7, (t - .5) * L), (b / 2 - .4, 7.3, (t - .5) * L)], .14, shape="beam")
     out["bones"] = w
     # a small collier on the creek's bank, thirty paces from the works' road: her bow still stands, the rest is frames that sink into the sand
-    x, z, a, L, b = HULK; w = Wreck(6, (x, z), a, Hull(L, b, 7.8, sheer=2.3, rake=4.2, bow=.40), -10, -5.2, 1.7); w.tide, w.weedy = 1.2, 1.3
-    w.skin(0, 1, [(0, .30, -1, -.30), (0, .22, .46, 1), (0, .10, -1, 1), (.22, .46, .56, 1), (.46, .60, .72, 1), (.60, .67, .80, 1), (.67, .74, .90, 1), (.80, .85, .90, 1), (.30, .50, -1, -.42), (.50, .66, -1, -.60), (.62, .68, .86, 1), (.66, .70, -1, -.82)], .06, girth=18)
-    w.ribs(.05, .72, 1.5, (1.0, 1.0), .24, True); w.extra = [e for e in w.extra if e[0] != "transom"]; w.rail(.40, .70, 1, .985); w.rail(.30, .66, -1, .985); w.rail(.12, .66, 1, .74); w.rail(.2, .66, -1, .72)
+    x, z, a, L, b = HULK; w = Wreck(6, (x, z), a, Hull(L, b, 7.8, sheer=2.0, rake=1.7, bow=.36, nose=.55), -10, -5.2, 1.7); w.tide, w.weedy = 1.7, 2.6
+    w.skin(0, 1, [(0, .30, -1, -.30), (0, .22, .58, 1), (0, .07, -1, 1), (.22, .46, .64, 1), (.46, .60, .74, 1), (.60, .67, .80, 1), (.67, .74, .90, 1), (.80, .85, .90, 1), (.30, .50, -1, -.42), (.50, .66, -1, -.60), (.62, .68, .86, 1), (.66, .70, -1, -.82)], .06, girth=18)
+    w.extra = [e for e in w.extra if e[0] != "transom"]; collier_frames(w)
     w.bar([(0, .25 + w.hull.keel(t), (t - .5) * L) for t in np.linspace(.04, .72, 8)], .26); w.deck(.74, .97, .8)
-    for i, t in enumerate(np.arange(.05, .72, 1.5 / L)):              # and the frames that carried her deck, bent over the hold; the sea has broken some of them
-        e = w.hull.half(t) - .16; y = w.hull.top(t) - .02; u = np.linspace(-1, 1, 11); arch = np.stack([u * e, y + 1.9 * np.cos(u * math.pi / 2) ** .8 - .15 * u, np.full(11, (t - .5) * L)], 1)
-        if i % 5 == 3: arch = arch[:4]
-        elif i % 7 == 5: arch = arch[6:]
-        w.bar(arch, w.rng.uniform(.17, .23), True, shape="arch")
-    for t in (.40, .56, .68): w.bar([(-b / 2 + .3, w.hull.top(t) - .5, (t - .5) * L), (0, w.hull.top(t) - .3, (t - .5) * L), (b / 2 - .3, w.hull.top(t) - .5, (t - .5) * L)], .12, shape="beam")
+    for t in (.68,): w.bar([(-b / 2 + .3, w.hull.top(t) - .5, (t - .5) * L), (0, w.hull.top(t) - .3, (t - .5) * L), (b / 2 - .3, w.hull.top(t) - .5, (t - .5) * L)], .12, shape="beam")
     fit(w, .72, .985, w.lie, hawse=.45); w.peels(w.lie, [(.465, .56, "f", 1.6, 1.6, 1.2), (.625, .74, "f", 1.4, 1.6, 1.0), (.505, -.52, "f", 1.6, 1.8, 1.4), (.665, -.70, "f", 1.4, 1.5, .8)])
     out["hulk"] = w
     return out
@@ -1092,7 +1114,7 @@ def stories(s):
     v = (541, 507, 560, 545); front(*v, 8, -3.4, "prop_sinker_a", 20, .15); front(*v, 6.4, -1.9, "prop_chain_pile", 40, .05, False)
     v = (560, 830, 430, 884); front(*v, 9.5, -4.6, "prop_pipe_broken", 54, .2); front(*v, 12, 4.5, "prop_junction_box", 24, .15)
     # 17. The place the map is measured by (STAGE): mooring blocks along the works' road, the nearest of them the one you look over
-    for i, (x, z, w, d, h, a) in enumerate(((430.6, 464.2, 6.0, 4.2, 1.15, 24), (418.6, 480, 3.4, 2.8, 1.35, 12), (422.4, 496, 2.5, 2.2, 1.2, -8), (424.6, 547, 2.5, 2.2, 1.2, 5), (441.6, 571, 2.2, 2.0, 1.1, -12), (425.6, 583, 2.5, 2.2, 1.2, 9))): s.turn("clump", "concrete", *W(x, z), w, d, h, a, foot(*W(x, z), w, d, a), rise=1, seed=81 + 2 * i, chain=0, line=not i)
+    for i, (x, z, w, d, h, a) in enumerate(((430.6, 464.2, 6.0, 4.2, 1.15, 24), (414.5, 494, 3.0, 2.6, 1.3, 12), (415.5, 533, 2.5, 2.2, 1.2, -8), (424.6, 547, 2.5, 2.2, 1.2, 5), (441.6, 571, 2.2, 2.0, 1.1, -12), (425.6, 583, 2.5, 2.2, 1.2, 9))): s.turn("clump", "concrete", *W(x, z), w, d, h, a, foot(*W(x, z), w, d, a), rise=1, seed=81 + 2 * i, chain=0, line=not i)
     for i, (x, z, w, a) in enumerate(((398, 541, 13, 4), (381, 552, 10.5, 9))): s.turn("caisson", "concrete", *W(x, z), w, 2.7, 1.3, a, foot(*W(x, z), w, 2.7, a), rise=1, seed=31 + i)
     v = (583, 668, 596, 648); front(*v, 6.5, 3.0, "prop_sinker_c", 30, .15); front(*v, 5.2, 1.7, "prop_chain_pile", 0, .05, False)
     v = (372, 662, 420, 740); front(*v, 9, 4.2, "prop_channel_buoy", 65, .1); front(*v, 7, 2.6, "prop_chain_pile", 20, .05, False)
@@ -1214,7 +1236,7 @@ CABLES = [[(262, 574), (258, 602), (214, 655), (196, 730), (214, 800), (222, 884
 
 def layout():
     write_land()
-    s = Site("flats", "The Long Flats", 0, -450, 450, -450, 450, own_ground=False); rng = np.random.default_rng(9); s.chunk = 48.0      # it is large and thin: with 24 m most parts would be nearly empty
+    s = Site("flats", "The Long Flats", 0, -450, 450, -450, 450, own_ground=False); s.holds_places = True; rng = np.random.default_rng(9); s.chunk = 48.0      # it is large and thin: with 24 m most parts would be nearly empty
     dam_solids(s)
     for sd, secs in edges().items():
         for z0, z1, y0, y1, low in secs: s.box("edge", "concrete", sd * 440.6, sd * 450, z0, z1, y0 - 1, y1 + (0 if low else .4), draw=False)
