@@ -19,12 +19,12 @@ POSTS = {1: (13.9, 7.3, .7, -5.9, -13.2, -20.9), -1: (13.9, 7.3, .7, -6.2, -15.4
 FRAME = 3.2                                      # from one of the ship's frames to the next
 
 # name: (picture, metres it covers, colour over it, metal).
-STEEL = {"hull_in": ("shell", 4, 0, "#c9c4b6"), "hull_green": ("hull_green", 4), "deck": ("deck", 4),
+STEEL = {"hull_in": ("shell", 3, 0, "#c9c4b6"), "hull_green": ("hull_green", 4), "deck": ("deck", 4),
          "shell": ("shell", 2), "shell_old": ("shell", 2, 0, "#cfc8b8"), "shell_green": ("shell", 2, 0, "#6e857b"), "graphite": ("graphite", 1)}
 CLOTH = {"sail": ("cloth", .5, .5, "#d8ccb0"), "cloth_green": ("cloth", .5, .5, "#3f6a57"), "cloth_blue": ("cloth", .5, .5, "#5d7f92"),
          "cloth_red": ("cloth", .5, .5, "#8d5a48"), "cloth_straw": ("cloth", .5, .5, "#b39c70"), "leaf": ("cloth", .5, .5, "#567a48")}
-FLAT = dict(black=("#1f2526", .55, 0), iron=("#3b3f40", .5, .7), brass=("#94723a", .35, .9), zinc=("#8c9390", .42, .8), soil=("#3a2d22", .95, 0),
-            white=("#d9d6cb", .5, 0), slate=("#2b3336", .6, 0), water=("#39474a", .08, 0), toy=("#a3392c", .55, 0), mirror=("#c4cccb", .06, 1),
+FLAT = dict(black=("#1f2526", .55, 0), zinc=("#8c9390", .42, .8), soil=("#3a2d22", .95, 0),
+            white=("#d9d6cb", .5, 0), water=("#39474a", .08, 0), toy=("#a3392c", .55, 0), mirror=("#c4cccb", .06, 1),
             gunmetal=("#6d7276", .38, .9), rubber=("#1c1f21", .9, 0), glass=("#0c1114", .08, 0), mark=("#4fa8dc", .5, 0))
 FACES = dict(n=(2, -1), s=(2, 1), w=(0, -1), e=(0, 1), u=(1, 1), d=(1, -1))     # which way a plate looks: axis, side
 lin = lambda h: [((int(h[i:i + 2], 16) / 255 + .055) / 1.055) ** 2.4 for i in (1, 3, 5)]
@@ -51,7 +51,7 @@ class Shape(Mesh):
             pbr = dict(baseColorTexture=tex(f + ".jpg"), metallicRoughnessTexture=tex(f + "_mr.jpg"), metallicFactor=0, roughnessFactor=1)
             if len(q) > 3: pbr["baseColorFactor"] = [*lin(q[3]), 1]
             d = dict(name=m, pbrMetallicRoughness=pbr, normalTexture=tex(f + "_n.jpg"))
-            if m == "sail" or m == "leaf" or m.startswith("cloth_"): d["emissiveFactor"] = [round((.03 if m == "leaf" else .12) * c, 4) for c in lin(q[3])]     # thin: a little of the light behind them comes through
+            if m == "sail" or m == "leaf" or m.startswith("cloth_"): d["emissiveFactor"] = [round((.03 if m == "leaf" else .06) * c, 4) for c in lin(q[3])]     # thin: a little of the light behind them comes through
             if m in CLOTH: d["doubleSided"] = True
             if m == "hull_in": d.update(emissiveFactor=[.075, .070, .060], emissiveTexture=tex(f + ".jpg"))      # what the floor sends back to the deck above: no lamp shines upwards
             return d
@@ -60,7 +60,6 @@ class Shape(Mesh):
         if m in ("light", "mark_light"): return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.8, .85, .9, 1], metallicFactor=0, roughnessFactor=.4), emissiveFactor=[.86, .94, 1] if m == "light" else [.18, .55, .95], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=5.0 if m == "light" else 2.5)))
         if m == "silt": return dict(name=m, pbrMetallicRoughness=dict(baseColorTexture=tex("../env/silt.jpg"), metallicRoughnessTexture=tex("../env/silt_mr.jpg"), metallicFactor=0, roughnessFactor=1), normalTexture=tex("../env/silt_n.jpg"))
         if m == "day": return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.6, .68, .74, 1], metallicFactor=0, roughnessFactor=.3), emissiveFactor=[.72, .84, .95], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=1.6)))
-        if m == "bulb": return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.9, .88, .82, 1], metallicFactor=0, roughnessFactor=.3), emissiveFactor=[1, .93, .82], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=5)))
         if m == "ember": return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.5, .47, .42, 1], metallicFactor=0, roughnessFactor=.9), emissiveFactor=[1, .87, .70], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=2.2)))
         c, r, metal = FLAT[m]
         return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*lin(c), 1], metallicFactor=metal, roughnessFactor=r))

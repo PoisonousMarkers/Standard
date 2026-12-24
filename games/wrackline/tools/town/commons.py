@@ -22,7 +22,6 @@ def stores(t):
     for x in (x0 + .04, x1 - .04):
         for z in (3.4, 3.96): m.bar((x - .03, 0, z - .03), (x + .03, 2.6, z + .03))
         m.beam((x, .30, 3.40), (x, .95, 3.96), .025, "gunmetal", .004)
-    m.strip((x0 + .15, 2.29, 3.42), (x1 - .15, 2.29, 3.42), "d", .02)
     t.solid((-2.7, 0, 3.3), (-.15, 2.6, 4.1)); r = random.Random(2)
     for j, y in enumerate((.29, .99, 1.69)):
         for i in range(3): crate(m, -2.2 + i * .78, y, 3.68, .66, .36 + .1 * r.random(), .5, r.uniform(-4, 4), r.choice(["shell", "shell_green", "shell_old"]))
@@ -44,7 +43,7 @@ def fitting(t):
     m.plate((.70, .10, 3.52), (1.80, 2.24, 3.60), "n", "graphite", .14, back=True); g = [(.84, .22 + .10), (.94, .22), (1.56, .22), (1.66, .32), (1.66, 2.02), (1.56, 2.12), (.94, 2.12), (.84, 2.02)]; m.face([(a, b, 3.518) for a, b in g], (0, 0, -1), "mirror")
     for x in (.77, 1.73): m.strip((x, .55, 3.515), (x, 1.85, 3.515), "n", .018); m.prism([(3.18, .035), (3.95, .035), (3.95, .10), (3.62, .30), (3.50, .30), (3.18, .10)], "x", x - .035, x + .035, "graphite")
     t.solid((.7, 0, 3.3), (1.8, 2.2, 3.9))
-    shelf(m, -2.3, .3, 1.95, 4.02, .32, light=True)
+    shelf(m, -2.3, .3, 1.95, 4.02, .32)
     for i, name in enumerate(("runner", "rigger", "breacher", "watcher")):                      # each on a block of its own; a helmet's own height is where it is worn
         x = -2.0 + i * .66; m.lathe((x, 1.985, 3.82), "y", [(0, 0), (0, .095), (.014, .095), (.024, .08), (.024, .03), (.08, .026), (.085, .05), (.13, .066), (.19, .066), (.22, 0)], 8, "gunmetal"); t.prop(f"looks/helmet_{name}", x, 2.05 - 1.53, 3.84, (-14, -5, 6, 14)[i])
     table(t, 2.0, 1.7, 1.2, .6, .82, 90); m.box((1.80, .82, 1.18), (2.16, .826, 2.22), .002, "rubber")

@@ -103,8 +103,7 @@ def signs():
     rng = np.random.default_rng(5)
     for name, text in WORDS.items():
         x, y, w, h = SIGNS[name]
-        back, front = ("#d9d6cc", "#23282a") if name == "staithe" else (dark, cream)
-        d.rectangle((x, y, x + w - 1, y + h - 1), fill=back)
+        front = cream; d.rectangle((x, y, x + w - 1, y + h - 1), fill=dark)
         for k in range(3): d.line((x + 34 + k * 13, y + h - 30, x + 44 + k * 13, y + h - 58), fill=front, width=5)      # the three slits all their plates have
         d.line((x + 90, y + h - 32, x + w - 34, y + h - 32), fill="#5b6468", width=3)
         size = int(h * .60)
@@ -142,9 +141,8 @@ def signs():
     im = im.filter(ImageFilter.GaussianBlur(.8))
     a = np.asarray(im, "f4") / 255
     fine, blot = c.noise(.03, 1, 1.0), c.noise(.5)
-    a = a * (1 - .05 * sat(blot * .5))[..., None]; lit = smooth(a.max(-1), .30, .75); y0, h0 = SIGNS["staithe"][1], SIGNS["staithe"][3]; lit[y0:y0 + h0] = 0
-    plate_ = np.zeros((S, S), "f4"); plate_[y0:y0 + h0] = 1
-    env.save("signs", a, c.normal(.0001 * fine), sat(.12 + .03 * fine + .36 * plate_))
+    a = a * (1 - .05 * sat(blot * .5))[..., None]; lit = smooth(a.max(-1), .30, .75)
+    env.save("signs", a, c.normal(.0001 * fine), sat(.12 + .03 * fine))
     Image.fromarray((sat(a * lit[..., None]) * 255).astype("u1")).save(OUT / "signs_e.jpg", quality=92)
 
 
