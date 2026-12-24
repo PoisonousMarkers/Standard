@@ -186,6 +186,7 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
             }
             if (all <= 0.0f) wrong("Mod Tiers are all zero");
         }
+        number("Core Luck", r.coreLuck, 0.0f);
         number("Reach", r.reach, 0.5f);
         whole("Storage Slots", r.storageSlots, 0);
         whole("Pocket Slots", r.pocketSlots, 0);

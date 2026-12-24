@@ -3,6 +3,7 @@
 // never disagree: how many raids there have been, the difficulty, what is at home, the pack that
 // waits on the wrack line, and the raid you quit, if you are in one.
 #include "Raid.h"
+#include <map>
 
 namespace wl {
 
@@ -12,6 +13,7 @@ struct RaidProfile {
     Json home = Json::array();                  // a stand-in for High Staithe: a list of what you own
     std::optional<LostPack> pack;               // lies on the wrack line in the next raid
     Json raid;                                  // the checkpoint of the raid you are in; null at home
+    std::map<std::string, int> coreless;        // bad luck with cores before that raid (Loot::coreless). Nobody tells the player
     Json chart;                                 // what you drew on the maps, by the key of the ground (ChartNotes)
     std::string ground = "grey";                // that raid's, or the last one's, where the pack lies: RaidLand::key()
     Json setOut;                                // what you left home with, and the pack that lay there:

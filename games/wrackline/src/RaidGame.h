@@ -46,6 +46,7 @@ public:
     // Goes on where the profile's checkpoint was made. False: it could not be, and there is no raid.
     bool resume(const RaidProfile& p, std::string* error = nullptr);
     Json checkpoint() const;
+    void keepLuck(RaidProfile& p) const { p.coreless = m_loot.corelessAfter(); } // when it is over: with cores, for the next one
     void undo(RaidProfile& p); // that raid can't be resumed: as if you had never set out
 
     void step(PlayerInput in, const RaidUse& use, float dt);

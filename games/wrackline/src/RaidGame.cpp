@@ -175,6 +175,7 @@ void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal) 
     prepare(p.difficulty, deal ? std::optional(*deal) : std::nullopt);
     m_sim.reseed(seed);
     follow(true);
+    m_loot.coreless = p.coreless;
     m_loot.start(seed, m_land->lootSites());
     for (const RaidThing& t : m_land->things()) {
         if (m_data.find(t.item)) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
@@ -246,6 +247,7 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
         }
     }
     prepare(static_cast<Difficulty>(d), std::move(deal), happened.arrived());
+    m_loot.coreless = p.coreless; // which stays as it was until the raid is over
     m_happenings = std::move(happened);
     follow();
     m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), *m_tide, m_map, m_carried, p.raids);

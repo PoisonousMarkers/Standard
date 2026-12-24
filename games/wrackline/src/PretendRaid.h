@@ -24,7 +24,8 @@ struct PretendHaul {
 
 // `pack` is what you go out with, from Home::setOut. What is worth most for its weight goes in first; `worth`
 // is asked for one of an item, and what gives 0 is left lying. The same seed gives the same raid.
-PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider& raider, const std::function<double(const std::string&)>& worth);
+PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider& raider, const std::function<double(const std::string&)>& worth,
+                        std::map<std::string, int>* coreless = nullptr); // Loot::coreless, from one raid to the next
 
 Deeds pretendDeeds(const PretendHaul& haul); // what it would have counted for your skills
 

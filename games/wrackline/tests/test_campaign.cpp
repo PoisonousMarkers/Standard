@@ -564,6 +564,65 @@ TEST_CASE("campaign: a broken machine and an open case are counted") {
     CHECK(g.raid.casesOpened() == 1);
 }
 
+TEST_CASE("campaign: bad luck with cores goes from raid to raid, and quitting or calling off changes nothing of it") {
+    Folder d("coreless");
+    std::map<std::string, int> after;
+    const std::map<std::string, int> before{{"bulwark", 2}, {"drover", 1}, {"lark", 1}, {"locker", 9}, {"picker", 1}};
+    Counts wreck;
+    const auto inWrecks = [](const Loot& l) {
+        Counts n;
+        for (const Loot::Case& c : l.cases())
+            if (!c.machine.empty())
+                for (const Stack& s : c.holds.slots) n[s.item] += s.count;
+        return n;
+    };
+    {
+        Start a(d);
+        REQUIRE(a.game.startNew());
+        a.game.profile.coreless = before;
+        Ground g(a.game);
+        a.game.goOut(g.raid);
+        CHECK(g.raid.loot().coreless == before);
+        Robot& r = *g.raid.sim().robots()[2];
+        for (int i = 0; i < 400 && !r.dead(); ++i) r.hit(g.raid.sim().context(), kNullEntity, 0, 1000.0f, 1.0f, r.position() + vec3(0, 0.6f, 0), {1, 0, 0});
+        g.run(6.0f);
+        REQUIRE(g.raid.machinesBroken() == 1);
+        after = g.raid.loot().corelessAfter();
+        CHECK(after != before);
+        wreck = inWrecks(g.raid.loot());
+        a.game.keep(g.raid);
+        CHECK(a.game.profile.coreless == before); // until the raid is over
+        REQUIRE(a.game.save());
+    }
+    Start b(d);
+    Ground g(b.game);
+    std::string error;
+    REQUIRE_MESSAGE(b.game.resume(g.raid, &error), error);
+    CHECK(g.raid.loot().coreless == before);
+    CHECK(g.raid.loot().corelessAfter() == after);
+    CHECK(inWrecks(g.raid.loot()) == wreck);
+    SUBCASE("called off") {
+        b.game.callOff();
+        CHECK(b.game.profile.coreless == before);
+    }
+    SUBCASE("home again, and out once more") {
+        g.leave();
+        b.game.finish(g.raid);
+        CHECK(b.game.profile.coreless == after);
+        REQUIRE(b.game.save());
+        Start c(d);
+        Ground next(c.game);
+        c.game.goOut(next.raid);
+        CHECK(next.raid.loot().coreless == after);
+        CHECK(next.raid.loot().corelessAfter() == after); // nothing broke yet
+    }
+    SUBCASE("down") {
+        g.fall();
+        b.game.finish(g.raid);
+        CHECK(b.game.profile.coreless == after); // the wreck had what it had
+    }
+}
+
 // --- What the workshops change ------------------------------------------------------------------
 
 namespace {

@@ -422,6 +422,7 @@ void RaidScene::finish() {
     } else {
         m_freeKit = RaidGame::withFreeKit(m_data, m_profile);
         m_profile.finish(*m_result);
+        m_game->keepLuck(m_profile);
         if (m_tried) { // earned here as in the game, and forgotten with the program
             Deeds deeds = m_game->work().deeds();
             if (m_raidShot == 54 || m_raidShot == 55) { // a raid with something to tell, and the hands were nearly there

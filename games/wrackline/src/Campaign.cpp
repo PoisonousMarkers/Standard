@@ -161,6 +161,7 @@ RaidReport Campaign::finish(const RaidGame& game) {
 
     home.comeBack(home.raid(), things.value_or(Things{}));
     profile.finish(r);
+    game.keepLuck(profile);
     profile.home = Json::array();
     town.raidOver();
     report.skills = skills.earn(game.work().deeds(), r.how == RaidEnd::Left);

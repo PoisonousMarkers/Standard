@@ -82,7 +82,7 @@ public:
             const PretendHaul haul = pretendRaid(m_items, std::move(out), Dice(m_seed, "raid " + std::to_string(n)).next(), m_raider, [&](const std::string& item) {
                 const auto it = value.find(item);
                 return it == value.end() ? 0.0 : it->second;
-            });
+            }, &m_coreless);
             if (!m_home.comeBack(m_home.raid(), haul.things)) throw std::logic_error("the raid was over before it ended");
             m_life.home += haul.home ? 1 : 0;
             m_town.raidOver();
@@ -473,6 +473,7 @@ private:
     HomeHoldings m_holdings;
     Town m_town;
     std::vector<Goal> m_nearest;
+    std::map<std::string, int> m_coreless; // bad luck with cores, as the game counts it
     Life m_life;
 };
 

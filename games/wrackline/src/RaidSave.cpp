@@ -38,6 +38,7 @@ Json RaidProfile::toJson() const {
             {"setOut", setOut}, {"packThen", packThen ? toSave(*packThen) : Json()}};
     if (ground != "grey") j["ground"] = ground; // saves from before there was another have none
     if (chart.is_object() && !chart.empty()) j["chart"] = chart; // the same
+    if (!coreless.empty()) j["coreless"] = coreless; // the same
     return j;
 }
 
@@ -58,6 +59,9 @@ bool RaidProfile::fromJson(const Json& j, RaidProfile& out) {
         p.ground = j["ground"].get<std::string>();
     }
     if (j.contains("chart")) p.chart = j["chart"];
+    if (j.contains("coreless") && j["coreless"].is_object()) // only luck: what can't be read of it is no reason to refuse a game
+        for (const auto& [machine, n] : j["coreless"].items())
+            if (n.is_number_integer() && n > 0 && n <= 1000) p.coreless[machine] = n.get<int>();
     if (!j["packThen"].is_null() && !fromSave(j["packThen"], p.packThen.emplace())) return false;
     if (!j["pack"].is_null() && !fromSave(j["pack"], p.pack.emplace())) return false;
     out = std::move(p);

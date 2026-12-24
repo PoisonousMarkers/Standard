@@ -4,7 +4,7 @@
 
 namespace wl {
 
-PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider& raider, const std::function<double(const std::string&)>& worth) {
+PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider& raider, const std::function<double(const std::string&)>& worth, std::map<std::string, int>* coreless) {
     Dice dice(seed, "pretend raid");
     PretendHaul haul;
 
@@ -29,6 +29,7 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
     PhysicsWorld physics{world};
     const Art art;
     Loot loot(world, physics, art, all);
+    if (coreless) loot.coreless = *coreless;
     loot.start(seed, sites);
 
     std::vector<Stack> there;
@@ -45,6 +46,7 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
         for (int i = 0; i < n; ++i) loot.machineBroke({kind, kind + std::to_string(i), vec3(500.0f, 0.0f, 0.0f)});
         haul.machines += n;
     }
+    if (coreless) *coreless = loot.corelessAfter();
     for (const Loot::Case& c : loot.cases())
         if (!c.machine.empty())
             for (const Stack& s : c.holds.slots)

@@ -877,6 +877,62 @@ TEST_CASE("wrecks: the chances hold, the core lies first and is its own, and non
     }
 }
 
+TEST_CASE("wrecks: every one without a core makes the next raid's chance better, until there is one") {
+    Raid r;
+    Loot& l = *r.loot;
+    const float base = r.data.machines.at("lark").coreChance, more = r.data.rules.coreLuck;
+    REQUIRE(more > 0.0f);
+    REQUIRE(base < 0.8f);
+    CHECK(l.coreChance("lark") == base);
+    l.coreless = {{"lark", 3}};
+    CHECK(l.coreChance("lark") == doctest::Approx(std::min(base * (1.0f + 3.0f * more), 1.0f)));
+    CHECK(l.coreChance("drover") == r.data.machines.at("drover").coreChance); // each kind has its own luck
+    CHECK(l.coreChance("toaster") == 0.0f);
+    l.coreless = {{"lark", 1000}};
+    CHECK(l.coreChance("lark") == 1.0f);
+    l.coreless = {{"lark", -4}};
+    CHECK(l.coreChance("lark") == base);
+
+    // From raid to raid.
+    l.coreless = {{"drover", 2}};
+    int none = 0, had = 0;
+    for (u64 seed = 1; seed <= 60; ++seed) {
+        const int before = l.coreless.contains("lark") ? l.coreless.at("lark") : 0;
+        l.start(seed, {});
+        CHECK(l.corelessAfter() == l.coreless); // nothing broke
+        l.machineBroke(broken("lark", 1));
+        const std::map<std::string, int> after = l.corelessAfter();
+        CHECK(after.at("drover") == 2); // none of those broke
+        const bool core = l.holdsCore(l.cases().back());
+        ++(core ? had : none);
+        CHECK((after.contains("lark") ? after.at("lark") : 0) == (core ? 0 : before + 1));
+        l.coreless = after;
+    }
+    CHECK(none > 0);
+    CHECK(had > 0);
+
+    // It is really found more often.
+    l.coreless = {{"lark", 5}};
+    l.start(9, {});
+    int cores = 0;
+    for (int i = 0; i < 1500; ++i) l.machineBroke(broken("lark", i)), cores += l.holdsCore(l.cases().back());
+    CHECK(static_cast<float>(cores) / 1500.0f == doctest::Approx(l.coreChance("lark")).epsilon(0.12));
+}
+
+TEST_CASE("wrecks: luck with cores is as it was all raid long, so in whatever order they break they hold the same") {
+    Raid a, b;
+    a.loot->coreless = b.loot->coreless = {{"drover", 4}, {"lark", 1}};
+    a.loot->start(31, {});
+    b.loot->start(31, {});
+    for (int i = 0; i < 8; ++i) a.loot->machineBroke(broken(i % 2 ? "drover" : "lark", i));
+    for (int i = 7; i >= 0; --i) b.loot->machineBroke(broken(i % 2 ? "drover" : "lark", i));
+    for (size_t i = 0; i < 8; ++i) CHECK(a.loot->cases()[i].holds.slots == b.loot->cases()[7 - i].holds.slots);
+    CHECK(a.loot->corelessAfter() == b.loot->corelessAfter());
+    CHECK(a.loot->coreless == std::map<std::string, int>{{"drover", 4}, {"lark", 1}});
+    a.loot->machineBroke(broken("lark", 0)); // once for each
+    CHECK(a.loot->corelessAfter() == b.loot->corelessAfter());
+}
+
 TEST_CASE("wrecks: a machine none of whose chances come up still leaves its first part") {
     Raid r;
     Machine& m = r.data.machines.at("lark");
@@ -1148,6 +1204,33 @@ TEST_CASE("saving: a searched wreck stays searched, and what you took stays out 
     CHECK(b.loot->machineBroke(broken("bulwark", 1)) == 0);
     CHECK(b.loot->machineBroke(broken("lark", 1)) == 0);
     CHECK(b.loot->cases().size() == 2);
+}
+
+TEST_CASE("saving: which wrecks had no core is in it, and is left out where it can't be read") {
+    Raid a, b;
+    const std::map<std::string, int> before{{"lark", 2}, {"locker", 7}};
+    a.loot->coreless = b.loot->coreless = before;
+    a.loot->start(8, {});
+    CHECK_FALSE(a.loot->save().contains("without core"));
+    for (int i = 0; i < 3; ++i) a.loot->machineBroke(broken("lark", i)), a.loot->machineBroke(broken("picker", i));
+    const Json j = a.loot->save();
+    REQUIRE(b.loot->load(j));
+    CHECK(b.loot->corelessAfter() == a.loot->corelessAfter());
+    CHECK(b.loot->corelessAfter() != before);
+    CHECK(b.loot->machineBroke(broken("lark", 9)) == a.loot->machineBroke(broken("lark", 9)));
+    CHECK(b.loot->corelessAfter() == a.loot->corelessAfter());
+    Json old = j;
+    old.erase("without core"); // from before it was counted
+    for (const Json& bad : {Json(), Json(5), Json("many"), Json{{"lark", "many"}}, Json{{"lark", -7}}, Json{{"lark", 5000000}}, Json{{"lark", 1.5}}, Json{{"toaster", 3}}}) {
+        CAPTURE(bad.dump());
+        Json k = old;
+        if (!bad.is_null()) k["without core"] = bad;
+        std::string error;
+        const bool ok = b.loot->load(k, &error);
+        REQUIRE_MESSAGE(ok, error);
+        CHECK(b.loot->corelessAfter() == before);
+        CHECK(b.loot->cases().size() == 6);
+    }
 }
 
 TEST_CASE("saving: one from before there were wrecks still loads") {

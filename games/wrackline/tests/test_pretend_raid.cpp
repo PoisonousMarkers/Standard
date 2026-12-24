@@ -79,3 +79,29 @@ TEST_CASE("pretend raid: cores come home about as often as the chances say, and 
         CHECK(std::abs(n.begin()->second - want) < 3.0 * std::sqrt(want));
     }
 }
+
+TEST_CASE("pretend raid: with bad luck counted there are a few more cores, and never a very long wait") {
+    const TownFiles f = shippedTown();
+    const std::string id = "locker";
+    Home home(f.items);
+    Raider raider;
+    raider.comesHome = 1.0;
+    raider.machines = {{id, 1.0f}};
+    const auto cores = [&](const std::string& item) { return f.items.find(item)->kind == ItemKind::Core ? 1.0 : 0.0; };
+    std::map<std::string, int> coreless;
+    const auto found = [&](std::map<std::string, int>* luck) {
+        int n = 0;
+        for (u64 seed = 1; seed <= 400; ++seed) {
+            home.freeKit();
+            const PretendHaul h = pretendRaid(f.items, home.setOut(), seed, raider, cores, luck);
+            for (const Stack& s : h.found) n += s.count;
+            home.comeBack(home.raid(), h.things);
+            if (luck && luck->contains(id)) CHECK(luck->at(id) < 25);
+        }
+        return n;
+    };
+    const int without = found(nullptr), with = found(&coreless);
+    CHECK(with > without);
+    CHECK(with < 2 * without);
+    CHECK(coreless.size() <= 1);
+}

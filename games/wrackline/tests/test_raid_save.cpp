@@ -156,6 +156,26 @@ TEST_CASE("a readable file with something missing or of the wrong kind in it is 
     }
 }
 
+TEST_CASE("bad luck with cores is in the profile once there is some, and damage to it refuses nothing") {
+    RaidProfile p = full();
+    CHECK_FALSE(p.toJson().contains("coreless")); // an older game can still read it
+    p.coreless = {{"drover", 3}, {"locker", 12}};
+    const Json good = p.toJson();
+    RaidProfile q;
+    REQUIRE(RaidProfile::fromJson(good, q));
+    CHECK(q.coreless == p.coreless);
+    for (const Json& bad : {Json(), Json(3), Json("drover"), Json::array(), Json{{"drover", "three"}, {"locker", 12}}, Json{{"drover", -3}, {"locker", 12}}, Json{{"drover", 1000000000000}, {"locker", 12}}}) {
+        CAPTURE(bad.dump());
+        Json j = good;
+        j["coreless"] = bad;
+        RaidProfile r;
+        REQUIRE(RaidProfile::fromJson(j, r));
+        CHECK(r.raids == p.raids);
+        if (bad.is_object()) CHECK(r.coreless == std::map<std::string, int>{{"locker", 12}});
+        else CHECK(r.coreless.empty());
+    }
+}
+
 TEST_CASE("a home that isn't a list of things is noticed when the file is read, not lost in the next raid") {
     Json j = full().toJson();
     j["home"] = "everything I own";

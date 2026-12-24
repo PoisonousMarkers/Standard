@@ -130,6 +130,14 @@ public:
     // Its wreck can be searched from now on, once for each id. Gives how many stacks are in it.
     int machineBroke(const BrokenMachine& m);
 
+    // --- Bad luck with cores ---
+    // Wrecks in a row that had none, by machine, as it was when this raid began: each makes the chance of one a little better. It
+    // doesn't change during a raid, so the order machines break in changes nothing, and the same seed and count give the same raid.
+    // Set it before the first one breaks. It is not in save(): whoever keeps it from raid to raid still has it.
+    std::map<std::string, int> coreless;
+    std::map<std::string, int> corelessAfter() const; // as it is for the next raid; a machine that had one is not in it
+    float coreChance(const std::string& machine) const; // in this raid
+
     // --- The hands ---
     Pack pack;
     Store* store(Where w, int openCase); // null when that case can't be reached into
@@ -187,6 +195,7 @@ private:
     std::vector<Case> m_cases;
     std::vector<Item> m_ground;
     std::vector<std::string> m_broken; // machines that have left a wreck
+    std::map<std::string, int> m_without; // of each kind, how many of them had no core; -1: one had
     LootInput m_in; // of the last step
     Target m_target;
     int m_opening = -1;

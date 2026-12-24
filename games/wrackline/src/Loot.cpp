@@ -14,6 +14,7 @@ namespace wl {
 namespace {
 
 constexpr int kCaseSlots = 8, kSaveVersion = 4; // 1 had no kit, and no marks for what is your own; 2 had no wrecks; 3 had four kinds of boxes
+constexpr int kMostCoreless = 1000; // of a row that is counted: far past where a core is certain
 constexpr float kCoreShine = 9.0f; // of the light in a core that lies in its wreck
 constexpr const char* kStillSearching = "Nothing goes in until you have looked through it";
 constexpr float kLost = -30.0f; // m: fell out of the world
@@ -82,6 +83,7 @@ void Loot::clearWorld() {
     m_ground.clear();
     m_cases.clear();
     m_broken.clear();
+    m_without.clear();
     m_target = {};
     m_opening = -1;
 }
@@ -469,6 +471,22 @@ void Loot::place(const Stack& s, const vec3& at, const vec3& velocity) {
     m_ground.push_back(std::move(i));
 }
 
+float Loot::coreChance(const std::string& machine) const {
+    const auto found = m_data.machines.find(machine);
+    if (found == m_data.machines.end()) return 0.0f;
+    const auto dry = coreless.find(machine);
+    return std::min(found->second.coreChance * (1.0f + m_data.rules.coreLuck * static_cast<float>(dry == coreless.end() ? 0 : std::max(dry->second, 0))), 1.0f);
+}
+
+std::map<std::string, int> Loot::corelessAfter() const {
+    std::map<std::string, int> next = coreless;
+    for (const auto& [machine, n] : m_without) {
+        if (n < 0) next.erase(machine);
+        else next[machine] = std::min(std::max(next[machine], 0) + n, kMostCoreless);
+    }
+    return next;
+}
+
 int Loot::machineBroke(const BrokenMachine& b) {
     const auto found = m_data.machines.find(b.kind);
     if (found == m_data.machines.end() || std::find(m_broken.begin(), m_broken.end(), b.id) != m_broken.end()) return 0;
@@ -489,7 +507,9 @@ int Loot::machineBroke(const BrokenMachine& b) {
         const int count = d ? dice.between(d->foundMin, d->foundMax) : 0; // drawn either way, so one chance doesn't shift the next
         if (d && roll < chance) c.holds.slots[static_cast<size_t>(n++)] = {item, count};
     };
-    put(found->second.core, found->second.coreChance); // the first thing you see
+    put(found->second.core, coreChance(b.kind)); // the first thing you see
+    if (int& without = m_without[b.kind]; n > 0) without = -1;
+    else if (without >= 0) ++without;
     for (const Salvage& s : found->second.parts) put(s.item, s.chance);
     if (n == 0 && !found->second.parts.empty()) put(found->second.parts.front().item, 2.0f); // nobody searches one for nothing
     build(c);
@@ -741,6 +761,7 @@ Json Loot::save() const {
     j["kit"] = pack.kit.save();
     j["worn"] = pack.worn;
     j["machines"] = m_broken;
+    if (!m_without.empty()) j["without core"] = m_without; // a raid in which nothing broke has none, as before there was such a thing
     Json& ground = j["ground"] = Json::array();
     for (const Item& i : m_ground) {
         const Transform& t = m_world.get<Transform>(i.entity);
@@ -768,6 +789,7 @@ bool Loot::load(const Json& j, std::string* error) {
     std::vector<Case> cases;
     std::vector<Lying> ground;
     std::vector<std::string> broken;
+    std::map<std::string, int> without;
     u64 seed = 0;
     int lost = 0;
     try {
@@ -775,6 +797,9 @@ bool Loot::load(const Json& j, std::string* error) {
         if (version < 1 || version > kSaveVersion) throw std::runtime_error("it is from another version");
         seed = j.at("seed").get<u64>();
         broken = j.at("machines").get<std::vector<std::string>>();
+        if (j.contains("without core") && j["without core"].is_object()) // only luck: what is damaged of it is left out
+            for (const auto& [machine, n] : j["without core"].items())
+                if (n.is_number_integer() && n >= -1 && n <= kMostCoreless && m_data.machines.contains(machine)) without[machine] = n.get<int>();
         read.moreSlots = pack.moreSlots;
         read.moreKg = pack.moreKg;
         if (version > 1) {
@@ -833,6 +858,7 @@ bool Loot::load(const Json& j, std::string* error) {
     clearWorld();
     m_seed = seed;
     m_broken = std::move(broken);
+    m_without = std::move(without);
     pack = std::move(read);
     for (Case& c : cases) {
         build(c);
