@@ -420,7 +420,7 @@ TEST_CASE("robots: a damaged save is refused, and the robot left as it is") {
         // Anything missing, but for what came after the first saves.
         const auto later = [](const std::string& key) {
             static const std::set<std::string> keys{"headUp", "headYaw", "look", "raised", "held", "yields", "aside", "wants", "shoves", "blocked", "stuckAt", "began", "youWent", "looksAt", "stops",
-                                                    "searched", "wary", "ducks", "sinceHit", "after", "hunts", "about", "shut", "search"};
+                                                    "searched", "wary", "ducks", "sinceHit", "after", "hunts", "about", "shut", "search", "partShot"};
             return keys.count(key) > 0;
         };
         for (const auto& [key, value] : good.items()) {
