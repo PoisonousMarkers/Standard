@@ -116,8 +116,8 @@ def deck():
     ix, iz = np.floor(c.x), np.floor(c.z / 2); u, v = c.x % 1, c.z % 2; edge = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 2 - v)); corner = np.minimum(u, 1 - u) + np.minimum(v, 2 - v)
     seam = 1 - smooth(np.minimum(edge, (corner - .09) * .7071), .006, .012); who = c.rng.random((2, 4)).astype("f4")[(iz.astype(int) % 2), (ix.astype(int) % 4)]
     inner = smooth(edge, .10, .105) * smooth(corner, .26, .27); groove = inner * (np.abs(((c.x + (who > .5) * (c.z - c.x)) / .05) % 1 - .5) < .10)
-    worn = smooth(blot * .6 + .3 * fine, .6, 1.9); col = mix(rgb("#3a4042"), rgb("#4d5354"), sat(.5 + .5 * (who - .5) + .12 * blot + .06 * fine))
-    col = mix(col, rgb("#3d5a4e"), (who > .82) * .7 * (1 - worn)); col = mix(col, rgb("#7b7f7c"), worn * .45); col = mix(col, rgb("#6d675a"), sat(.25 + .35 * c.noise(.9)) * .22)
+    worn = smooth(blot * .6 + .3 * fine, .6, 1.9); col = mix(rgb("#565a59"), rgb("#6b6e6b"), sat(.5 + .5 * (who - .5) + .12 * blot + .06 * fine))
+    col = mix(col, rgb("#4b6a5c"), (who > .82) * .6 * (1 - worn)); col = mix(col, rgb("#8f918b"), worn * .45); col = mix(col, rgb("#6d675a"), sat(.25 + .35 * c.noise(.9)) * .22)
     col = col * (1 - .75 * seam - .35 * groove)[..., None]
     env.save("deck", col, c.normal(-.004 * seam - .0012 * groove + .0002 * fine), sat(.50 - .10 * worn + .25 * seam + .06 * blot), .15 * worn)
 

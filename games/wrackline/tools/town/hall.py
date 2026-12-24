@@ -16,20 +16,21 @@ def ship(t):
     frames = np.arange(BOW + FRAME, STERN - .5, FRAME)
     for i, z in enumerate(frames):
         for k in (-1, 1):
-            m.box((k * HALF, 0, z - .012), (k * (HALF - .15), HIGH, z + .012), .004, "hull_in"); m.box((k * (HALF - .15), 0, z - .08), (k * (HALF - .165), HIGH - .3, z + .08), .004, "hull_in")
-            m.prism([(k * (HALF - .2), HIGH - .3), (k * (HALF - 1.1), HIGH - .3), (k * (HALF - .2), HIGH - 1.2)], "z", z - .01, z + .01, "hull_in")
-        m.box((-HALF, HIGH - .3, z - .012), (HALF, HIGH, z + .012), .004, "hull_in", skip="t"); m.box((-HALF, HIGH - .315, z - .09), (HALF, HIGH - .3, z + .09), .004, "hull_in")
+            m.box((k * HALF, 0, z - .012), (k * (HALF - .15), HIGH, z + .012), .004, "graphite"); m.box((k * (HALF - .15), 0, z - .08), (k * (HALF - .165), HIGH - .3, z + .08), .004, "graphite")
+            m.prism([(k * (HALF - .2), HIGH - .3), (k * (HALF - 1.1), HIGH - .3), (k * (HALF - .2), HIGH - 1.2)], "z", z - .01, z + .01, "graphite")
+        m.box((-HALF, HIGH - .3, z - .012), (HALF, HIGH, z + .012), .004, "hull_in", skip="t"); m.box((-HALF, HIGH - .315, z - .07), (HALF, HIGH - .3, z + .07), .004, "graphite")
     for k, zs in POSTS.items():                                       # posts that carry the deck above, in a sleeve of shell
         for z in zs:
             x = k * AISLE; m.bar((x - .09, 0, z - .09), (x + .09, HIGH - .3, z + .09)); m.box((x - .19, 0, z - .19), (x + .19, .06, z + .19), .02, "graphite"); m.box((x - .19, HIGH - .38, z - .19), (x + .19, HIGH - .3, z + .19), .02, "graphite")
             m.box((x - .125, .12, z - .125), (x + .125, 1.25, z + .125), .045, "shell_green", skip=""); m.box((x - .125, 1.27, z - .125), (x + .125, 2.95, z + .125), .045, "shell", skip="")
             for d in (-1, 1): m.strip((x, 1.55, z + d * .122), (x, 2.7, z + d * .122), "s" if d > 0 else "n", .018)
             t.solid((x - .1, 0, z - .1), (x + .1, 3, z + .1))
-    # Plates over the ship's sides, up to the height of a hand, and a rail of light above them
+            c = x - k * .27; m.box((c - .12, 3.02, z - .34), (c + .12, 3.20, z + .34), .05, "shell", skip=""); m.box((c - .09, 3.19, z - .30), (c + .09, 3.205, z + .30), .002, "soil"); m.bar((min(c, x), 3.08, z - .04), (max(c, x), 3.14, z + .04)); plant(m, c, 3.20, z, .09, 26, .42, .5, .26)      # green over everybody's head
+    # Plates over the ship's sides, up to the height of a hand, and a rail above them
     for i, z in enumerate(np.arange(BOW, STERN - .1, FRAME / 2)):
         for k, f in ((-1, "e"), (1, "w")):
             x = k * HALF; m.plate((x, .06, z + .01), (x - k * .05, 1.34, min(z + FRAME / 2, STERN) - .01), f, "shell_green" if (i + (k > 0)) % 5 == 0 else "shell_old" if (i * 7 + k) % 4 == 0 else "shell", .10, (i % 2, 1 - i % 2, i % 3 == 0, 1), slits=3 if i % 3 == 0 else 0, screws=True)
-    for k, f in ((-1, "e"), (1, "w")): m.strip((k * (HALF - .03), 1.40, BOW + .2), (k * (HALF - .03), 1.40, STERN - .2), f, .02)
+    for k in (-1, 1): m.bar((k * (HALF - .06), 1.35, BOW), (k * HALF, 1.42, STERN))
     for k in (-1, 1): m.box((k * (HALF + .03), -2.4, BOW), (k * (HALF + .25), HIGH + .25, STERN), .01, "hull_green")      # the ship's own thickness: it keeps the sun out
     m.box((-HALF - .25, HIGH + .03, BOW - .5), (HALF + .25, HIGH + .25, STERN + .25), .01, "hull_green"); m.box((-HALF, -2.4, STERN + .08), (HALF, HIGH, STERN + .3), .01, "hull_green")
     for x in (-2.4, 2.4): m.box((x - .012, HIGH - .22, BOW), (x + .012, HIGH, STERN), .004, "hull_in", skip="tns")
@@ -82,6 +83,6 @@ def outside(t):
         for k in (-1, 1):
             z = BOW - 11 - i * 5.5 + rng.uniform(-.6, .6); x = k * (4.6 + .05 * i) + 2.2 * math.sin(i * .28); h = rng.uniform(1.5, 2.1); lean = rng.uniform(-.12, .12, 2)
             m.beam((x, SILT - .3, z), (x + lean[0], SILT + h, z + lean[1]), .10, "graphite"); m.box((x + lean[0] - .07, SILT + h - .02, z + lean[1] - .07), (x + lean[0] + .07, SILT + h + .16, z + lean[1] + .07), .02, "shell"); m.box((x + lean[0] - .072, SILT + h + .05, z + lean[1] - .072), (x + lean[0] + .072, SILT + h + .09, z + lean[1] + .072), .002, "light")
-            if i < 15: m.tube([(x + (lean[0] * .8) * (1 - a) + a * (.05 * k + 2.2 * (math.sin((i + 1) * .28) - math.sin(i * .28))), SILT + h * .8 - .9 * a * (1 - a), z - a * 5.5) for a in np.linspace(0, 1, 6)], .014, 4, "rope")
+            if i < 15: m.tube([(x + (lean[0] * .8) * (1 - a) + a * (.05 * k + 2.2 * (math.sin((i + 1) * .28) - math.sin(i * .28))), SILT + h * .8 - .9 * a * (1 - a), z - a * 5.5) for a in np.linspace(0, 1, 6)], .012, 4, "black")
     t.prop("env/prop_skiff", -8.5, SILT, BOW - 15, 65, (0, 8)); t.prop("env/prop_channel_buoy", 13, SILT - .1, BOW - 34, 20); t.prop("env/prop_wreck_ribs", -24, SILT, BOW - 60, 40)
     t.prop("env/landmark_shore_drum_far", 60, SILT, BOW - 210, 15); t.prop("env/prop_pots", 7, SILT, BOW - 11, 30); t.prop("env/prop_net_heap", 8.4, SILT, BOW - 12.4, 80); t.prop("env/prop_post_a", -13, SILT, BOW - 27, 0)

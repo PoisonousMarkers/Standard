@@ -20,7 +20,7 @@ FRAME = 3.2                                      # from one of the ship's frames
 
 # name: (picture, metres it covers, colour over it, metal). Boards run along `s.grain`, or upright.
 WOODEN = {"wood": ("wood", 2), "green": ("green", 2), "cream": ("cream", 2)}
-STEEL = {"hull_in": ("hull_in", 4), "hull_green": ("hull_green", 4), "deck": ("deck", 4),
+STEEL = {"hull_in": ("shell", 4, 0, "#c9c4b6"), "hull_green": ("hull_green", 4), "deck": ("deck", 4),
          "shell": ("shell", 2), "shell_old": ("shell", 2, 0, "#cfc8b8"), "shell_green": ("shell", 2, 0, "#6e857b"), "graphite": ("graphite", 1)}
 CLOTH = {"awning": ("awning", 1, 2), "awning2": ("awning2", 1, 2), "rope": ("rope", .25, .25),
          "sail": ("cloth", .5, .5, "#d8ccb0"), "cloth_green": ("cloth", .5, .5, "#3f6a57"), "cloth_blue": ("cloth", .5, .5, "#5d7f92"),
@@ -63,6 +63,7 @@ class Shape(Mesh):
             if len(q) > 3: pbr["baseColorFactor"] = [*lin(q[3]), 1]
             d = dict(name=m, pbrMetallicRoughness=pbr, normalTexture=tex(f + "_n.jpg"))
             if m in CLOTH and m != "rope": d["doubleSided"] = True
+            if m == "hull_in": d.update(emissiveFactor=[.075, .070, .060], emissiveTexture=tex(f + ".jpg"))      # what the floor sends back to the deck above: no lamp shines upwards
             return d
         if m == "signs": return dict(name=m, pbrMetallicRoughness=dict(baseColorTexture=tex("signs.jpg"), metallicRoughnessTexture=tex("signs_mr.jpg"), metallicFactor=0, roughnessFactor=1), normalTexture=tex("signs_n.jpg"),
                                      emissiveFactor=[1, 1, 1], emissiveTexture=tex("signs_e.jpg"), extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=1.6)))
@@ -70,7 +71,7 @@ class Shape(Mesh):
         if m == "silt": return dict(name=m, pbrMetallicRoughness=dict(baseColorTexture=tex("../env/silt.jpg"), metallicRoughnessTexture=tex("../env/silt_mr.jpg"), metallicFactor=0, roughnessFactor=1), normalTexture=tex("../env/silt_n.jpg"))
         if m == "day": return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.6, .68, .74, 1], metallicFactor=0, roughnessFactor=.3), emissiveFactor=[.72, .84, .95], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=1.6)))
         if m == "bulb": return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.9, .88, .82, 1], metallicFactor=0, roughnessFactor=.3), emissiveFactor=[1, .93, .82], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=5)))
-        if m == "ember": return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.2, .05, .02, 1], metallicFactor=0, roughnessFactor=.9), emissiveFactor=[1, .42, .16], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=2.5)))
+        if m == "ember": return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[.5, .47, .42, 1], metallicFactor=0, roughnessFactor=.9), emissiveFactor=[1, .87, .70], extensions=dict(KHR_materials_emissive_strength=dict(emissiveStrength=2.2)))
         c, r, metal = FLAT[m]
         return dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*lin(c), 1], metallicFactor=metal, roughnessFactor=r))
 
@@ -171,7 +172,7 @@ class Shape(Mesh):
         if (f * N[idx].sum(1)).sum() < 0: idx = idx[:, ::-1]
         s.raw(P, N, uv.reshape(-1, 2), idx.reshape(-1), mat)
 
-    def ball(s, at, r, mat="wood", sides=14): s.limb([(at[0], at[1] + r * -math.cos(b), at[2], r * math.sin(b), r * math.sin(b)) for b in np.linspace(0, math.pi, 9)], mat, sides)
+    def ball(s, at, r, mat="gunmetal", sides=14): s.limb([(at[0], at[1] + r * -math.cos(b), at[2], r * math.sin(b), r * math.sin(b)) for b in np.linspace(0, math.pi, 9)], mat, sides)
 
     def sign(s, name, at, wide, facing="n", thick=.04, lean=0.0, frame="graphite"):
         """A piece of the sheet of signs on a board, its middle at `at`. facing: n (to -z), s, or u (lying, read from -z)."""
@@ -346,31 +347,45 @@ def room(t, wide, back, sign, deep=4.1, walls=2.5, board=1.7):
     m.strip((-a + .15, 2.99, .10), (a - .15, 2.99, .10), "d", .03); m.sign(sign, (0, 3.44, .02), board, thick=.06)
 
 
+def plant(m, x, y, z, r=.15, n=26, long=.6, hang=0.0, line=0.0):
+    """Leaves from a pot whose earth is at y. r: how wide they start; line: half the length of a trough along z; hang: how far they fall over its edge."""
+    g = random.Random(repr((round(x, 2), round(z, 2))))
+    for i in range(n):
+        a, l = g.uniform(0, 6.28), g.uniform(.45, 1) * long; e = np.array([math.cos(a), 0, math.sin(a)]); p = np.array([x, y - .02, z + g.uniform(-line, line)]) + e * r * g.random(); mid = p + e * l * .22 + np.array([0, l * (.62 if g.random() > hang else .22), 0]); q = p + e * l * .50 + np.array([0, l if mid[1] - p[1] > .4 * l else -l * .9, 0])
+        s = np.array([-e[2], 0, e[0]]) * (.03 + .035 * l); f = unit(e * .6 + (0, .8, 0)); uv = [(0, 0), (.1, .1), (0, .2), (-.1, .1)]
+        for k, idx in ((1, (0, 1, 2, 0, 2, 3)), (-1, (0, 2, 1, 0, 3, 2))): m.raw([p, mid + s, q, mid - s], [f] * 4, uv, idx, "leaf")
+
+
+def stool(m, x, y, z, yaw=0, h=.45):
+    """To sit on: a shell seat with a pad of cloth on a graphite foot."""
+    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "y", [(0, 0), (0, .19), (.02, .19), (.035, .15), (.05, .035), (h - .08, .035), (h - .06, .13)], 8, "graphite"); m.lathe((0, h - .062, 0), "y", [(0, .13), (.006, .19), (.034, .20), (.044, .19), (.044, .16)], 8, "shell"); m.lathe((0, h - .02, 0), "y", [(0, .17), (.014, .165), (.02, .15), (.02, 0)], 8, "cloth_green"); m.pop()
+
+
 def torso(m, x, y, z):
-    """A cloth-covered one, stuffed, to the measure of the player's body, so that the player's vests fit it. y: of its soles."""
+    """A dark one without a face, to the measure of the player's body, so that the player's vests fit it. y: of its soles."""
     m.limb([(x, y + a, z + c, w, d) for a, w, d, c in ((.93, 0, 0, -.01), (.932, .10, .07, -.01), (.96, .150, .100, -.01), (1.02, .158, .108, -.01), (1.10, .143, .100, -.015), (1.18, .140, .100, -.02),
-            (1.28, .160, .118, -.02), (1.36, .172, .120, -.02), (1.42, .165, .105, -.01), (1.47, .115, .080, 0), (1.505, .070, .066, 0), (1.55, .058, .060, -.005), (1.552, 0, 0, -.005))], "cloth_straw", 28)
-    m.lathe((x, y + 1.545, z - .005), "y", [(0, .066), (.006, .07), (.018, .07), (.024, .062), (.024, 0)], 20, "wood")
-    for k in (-1, 1): m.tube([(x + k * w, y + a, z - .01) for a, w in ((.96, .151), (1.02, .159), (1.10, .144), (1.18, .141), (1.28, .161))], .003, 5, "cloth_red")    # its seams
+            (1.28, .160, .118, -.02), (1.36, .172, .120, -.02), (1.42, .165, .105, -.01), (1.47, .115, .080, 0), (1.505, .070, .066, 0), (1.55, .058, .060, -.005), (1.552, 0, 0, -.005))], "graphite", 28)
+    m.lathe((x, y + 1.545, z - .005), "y", [(0, .066), (.006, .07), (.018, .07), (.024, .062), (.024, 0)], 20, "gunmetal")
+    for k in (-1, 1): m.tube([(x + k * w, y + a, z - .01) for a, w in ((.96, .151), (1.02, .159), (1.10, .144), (1.18, .141), (1.28, .161))], .003, 5, "gunmetal")    # its seams
 
 
 def lay_figure(t, x, z, arms, legs, vest):
-    """A turned wooden one with a cloth body on a round foot, wearing real parts: models/looks and the player's vests, which
+    """A figure of graphite with gunmetal joints on an eight-sided foot, wearing real parts: models/looks and the player's vests, which
     are drawn as they were made, on a body with its arms held out. So its joints are where the player's are."""
     m = t.m; y = .035 + .055
-    m.lathe((x, .035, z), "y", [(0, 0), (0, .33), (.012, .34), (.036, .34), (.055, .32), (.055, 0)], 32, "wood")
-    m.tube([(x, y, z + .20), (x, y + 1.02, z + .20), (x, y + 1.06, z + .17), (x, y + 1.06, z + .06)], .012, 8, "iron"); m.lathe((x, y, z + .20), "y", [(0, 0), (0, .035), (.012, .035), (.016, .014)], 14, "iron")
+    m.lathe((x, .035, z), "y", [(0, 0), (0, .31), (.022, .31), (.022, .34), (.045, .34), (.055, .33), (.055, 0)], 8, "shell")
+    m.tube([(x, y, z + .20), (x, y + 1.02, z + .20), (x, y + 1.06, z + .17), (x, y + 1.06, z + .06)], .012, 8, "gunmetal"); m.lathe((x, y, z + .20), "y", [(0, 0), (0, .035), (.012, .035), (.016, .014)], 14, "gunmetal")
     torso(m, x, y, z); by = lambda rings: [(x + a, y + b, z + c, w, d) for a, b, c, w, d in rings]
-    m.limb(by([(0, 1.565, -.005, .045, .045), (0, 1.585, -.02, .040, .042), (0, 1.60, -.03, .052, .060), (0, 1.63, -.035, .070, .082), (0, 1.68, -.035, .079, .094), (0, 1.73, -.03, .076, .092), (0, 1.77, -.025, .060, .074), (0, 1.79, -.025, .036, .046), (0, 1.797, -.025, 0, 0)]), "wood", 24)
+    m.limb(by([(0, 1.565, -.005, .045, .045), (0, 1.585, -.02, .040, .042), (0, 1.60, -.03, .052, .060), (0, 1.63, -.035, .070, .082), (0, 1.68, -.035, .079, .094), (0, 1.73, -.03, .076, .092), (0, 1.77, -.025, .060, .074), (0, 1.79, -.025, .036, .046), (0, 1.797, -.025, 0, 0)]), "graphite", 24)
     for k in (-1, 1):
-        joint = lambda a, b, c, r: (m.ball((x + k * a, y + b, z + c), r), [m.lathe((x + k * a, y + b, z + c - r - .002 if e < 0 else z + c + r - .004), "z", [(0, 0), (0, .010), (.006, .010), (.006, 0)], 10, "brass") for e in (-1, 1)])
+        joint = lambda a, b, c, r: (m.ball((x + k * a, y + b, z + c), r), [m.lathe((x + k * a, y + b, z + c - r - .002 if e < 0 else z + c + r - .004), "z", [(0, 0), (0, .010), (.006, .010), (.006, 0)], 10, "graphite") for e in (-1, 1)])
         joint(.206, 1.414, 0, .052); joint(.434, 1.218, 0, .037); joint(.67, 1.015, 0, .026); joint(.105, .925, 0, .060); joint(.105, .507, 0, .046); joint(.105, .085, .018, .030)
-        bar = lambda a, b, f: m.limb([(x + k * (a[0] + (b[0] - a[0]) * u), y + a[1] + (b[1] - a[1]) * u, z + a[2] + (b[2] - a[2]) * u, r, r) for u, r in f], "wood", 18)
+        bar = lambda a, b, f: m.limb([(x + k * (a[0] + (b[0] - a[0]) * u), y + a[1] + (b[1] - a[1]) * u, z + a[2] + (b[2] - a[2]) * u, r, r) for u, r in f], "graphite", 18)
         bar((.206, 1.414, 0), (.434, 1.218, 0), ((.12, 0), (.121, .032), (.2, .043), (.5, .044), (.8, .035), (.879, .028), (.88, 0)))
         bar((.434, 1.218, 0), (.67, 1.015, 0), ((.09, 0), (.091, .028), (.2, .036), (.45, .035), (.8, .025), (.919, .021), (.92, 0)))
         bar((.67, 1.015, 0), (.79, .905, -.005), ((.10, 0), (.101, .018), (.3, .027), (.6, .030), (.85, .024), (.97, .012), (1.0, 0)))
         bar((.105, .925, 0), (.105, .507, 0), ((.10, 0), (.101, .050), (.2, .066), (.45, .064), (.8, .049), (.919, .040), (.92, 0)))
         bar((.105, .507, .008), (.105, .085, .018), ((.08, 0), (.081, .034), (.2, .040), (.4, .040), (.75, .029), (.939, .024), (.94, 0)))
-        m.limb([(x + k * .105, y + b, z + c, w, d) for b, c, w, d in ((0, -.055, 0, 0), (.001, -.055, .040, .118), (.02, -.055, .045, .125), (.04, -.043, .042, .106), (.056, -.005, .034, .060), (.068, .014, .026, .032), (.0685, .014, 0, 0))], "wood", 20)
+        m.limb([(x + k * .105, y + b, z + c, w, d) for b, c, w, d in ((0, -.055, 0, 0), (.001, -.055, .040, .118), (.02, -.055, .045, .125), (.04, -.043, .042, .106), (.056, -.005, .034, .060), (.068, .014, .026, .032), (.0685, .014, 0, 0))], "graphite", 20)
     for part in (f"looks/arms_{arms}", f"looks/legs_{legs}", f"stage-03/{vest}"): t.prop(part, x, y, z)
     t.solid((x - .72, 0, z - .3), (x + .72, 1.9, z + .3))
