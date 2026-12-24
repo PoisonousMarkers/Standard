@@ -210,6 +210,7 @@ void Mantlet::loses(Robot& r, RobotContext& c, int part) {
         m_way.drive.stop();
         off.on = joint("body");
         off.push = right * (1.5f * side) + vec3(0, 0.9f, 0);
+        off.spin = glm::cross(math::kUp, right * side) * 6.0f; // over on its side
         r.m_crippled = m_tracks == 0;
     } else {
         off.on = joint(name.starts_with("plate_wing") ? (side < 0.0f ? "wing_L" : "wing_R") : name.starts_with("plate_skirt") ? "body" : "shield");
