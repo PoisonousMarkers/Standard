@@ -46,7 +46,7 @@ struct SkyLook {
     float shafts = 0.5f;
     float rain = 0.0f, wet = 0.5f, puddles = 0.38f;     // 0..1
     float wetLine = 0.0f, wetLineStrength = 0.0f;      // everything below this height has just come out of the sea
-    float exposure = -0.2f, contrast = 1.06f, saturation = 1.0f;
+    float exposure = -0.2f, contrast = 1.10f, saturation = 1.0f;
 };
 inline constexpr float kMostWet = 0.75f; // wetter concrete would shine brighter than the machines' shells
 
