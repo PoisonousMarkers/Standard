@@ -148,6 +148,7 @@ private:
 
     int m_frame = 0;
     int m_meets = 0; // frames of the self-test on the way to somebody. -1: it has met them
+    unsigned long long m_meetsSince = 0; // milliseconds: when it started to walk
     std::vector<Key> m_keys; // to be pressed one after another, for screenshots and the self-test
 };
 

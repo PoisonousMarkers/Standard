@@ -901,9 +901,12 @@ void HomeScene::selftestStep() {
             return;
         }
         if (m_meets == 5) check(!m_staithe.neighbours().empty() && !m_talk.who() && !m_signs.said->visible(), "nobody talks to you from afar");
-        if (m_meets == 5) press(SDL_SCANCODE_W, true);
+        if (m_meets == 5) {
+            press(SDL_SCANCODE_W, true);
+            m_meetsSince = SDL_GetTicks();
+        }
         const bool there = m_talk.who() && m_signs.saidShare >= 1.0f;
-        if (!there && m_meets < 900) return;
+        if (!there && (m_meets <= 5 || SDL_GetTicks() - m_meetsSince < 20000)) return;
         press(SDL_SCANCODE_W, false);
         m_meets = -1;
         check(there, "W leads to somebody who has a word for you");
