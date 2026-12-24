@@ -106,18 +106,18 @@ def layout():
     keel = lambda x, z, a="x", n=2, h=1.2: s.at("keel_stack", "concrete", x, z, n if a == "x" else .8, .8 if a == "x" else n, h)
     put(s, "prop_sinker_c", -40, -30, 84); cover(s, "high_section", -36, -22, "z", 4, 1.0); cover(s, "low_stack", -42, -16, "x", 2.4, .8); cover(s, "high_stem", -34.4, -5, "x", 4, 1.2); cover(s, "low_torn", -18.4, -25, "z", 2.4); s.pad(-30, 3); put(s, "prop_ship_engine", -30.2, 3.1, 18, 1.0); put(s, "prop_sinker_b", -47.8, 6, 0); cover(s, "high_posts", -22.6, 5, "z", 4, 1.1); put(s, "prop_pipe_bend", -20.6, 12.4, 200)
     s.at("scrap_row", "thin", -30, 18, 8, 2, 2.4); s.at("scrap_row", "thin", -48, 24, 2, 8, 2.4); pipes(s, -27.4, 27, "x", 4); cover(s, "low_heap", -33.7, 27, "z", 2.4, 1.1); s.pad(-60, 38); put(s, "prop_rudder", -60, 38.2, 16, 1.0); cover(s, "low_sunk", -24, 36, "x", 2); cover(s, "high_torn", -44, 42, "x", 4); put(s, "prop_sinker_a", -20, -38, 12); cover(s, "high_crib", -50, -42, "x", 3, 1.1); put(s, "prop_slab", -56, -43, 6); cover(s, "low_heap", -60, 22, "x", 2.6, 1.2)
-    cover(s, "high_stem", -14, 43, "x", 4, 1.2); put(s, "prop_pipe_straight", -7.4, -38.4, 9); cover(s, "high_torn", 6, -42, "x", 4); put(s, "prop_bollard", 12, 44, 0); put(s, "prop_bollard", 9.2, 42.6, 0)
+    cover(s, "high_crib", -14, 43, "x", 4, 1.2); put(s, "prop_pipe_straight", -7.4, -38.4, 9); cover(s, "high_torn", 6, -42, "x", 4); put(s, "prop_bollard", 12, 44, 0); put(s, "prop_bollard", 9.2, 42.6, 0)
     put(s, "trace_tool_cart", -33.6, 6.0, 140); put(s, "old_picker", -32.6, 23.6, 70); put(s, "prop_tyres", -50.0, 18.6, 20); cover(s, "high_crib", -29.4, -2.6, "x", 4, 1.1); put(s, "prop_barrel_b", -36.2, 21.6, 8); put(s, "trace_plate_arrow", -21.6, -45.4, 170); put(s, "prop_pots", -26.4, -37.4, 84, -.8); put(s, "prop_net_heap", -25.2, -42.6, 30, -.8, solid=False); put(s, "trace_ladder", -22.4, -28.8, 84, solid=False)
     # --- East apron: the Bulwark's ground. Two pieces of a ship's side stand shored up here, a boom came down across it ---
     side_piece(s, 29.6, -29.2, "x", 10, -1); side_piece(s, 31.4, 20, "z", 8, 1)
     side_piece(s, -44.2, -32.6, "x", 6, -1); side_piece(s, -20.8, 28.6, "x", 6, 1); cover(s, "high_stem", 18.9, -27.0, "x", 3, 1.2)      # these stand in what was 82 m of open view
     cover(s, "low_crib", 26, -36.4, "x", 3, .9); cover(s, "high_torn", 45.4, -35.2, "x", 3); cover(s, "low_pigs", 22.4, -20, "z", 2.4, .8); put(s, "site_causeway_barrier", 34, -20.4, 6); cover(s, "low_sunk", 48, -17.6, "x", 4); keel(25.6, -10.4); cover(s, "low_torn", 40, -4, "z", 4); cover(s, "low_section", 20.6, 9.4, "z", 2.4, .9); cover(s, "low_heap", 48.4, 7, "z", 2.4, 1.1)
     cover(s, "low_stack", 42.4, 22, "x", 3, .9); cover(s, "high_section", 34.4, 29.4, "x", 3, 1.0); put(s, "prop_sinker_a", 38.8, 37.0, 28); cover(s, "high_stem", 25.4, -7.6, "x", 3, 1.2); cover(s, "high_posts", 20.2, -7.6, "x", 4, 1.1); cover(s, "low_heap", 48.6, 37, "x", 2.4, 1.2); cover(s, "high_torn", 34.2, 40.4, "x", 4)
-    cover(s, "high_section", 45.4, -27, "z", 4, 1.1); pipes(s, 28, -13, "z", 4); cover(s, "high_crib", 38.8, -13, "z", 4, 1.0); cover(s, "high_section_turned", 32.4, .2, "x", 4, 1.0); cover(s, "high_stem", 48.0, -1, "x", 4, 1.2); cover(s, "high_posts", 26, 15.4, "x", 4, 1.1); cover(s, "high_torn", 38, 15, "z", 4); cover(s, "high_crib", 46.8, 26.6, "x", 3.6, 1.0); cover(s, "high_torn", 21.4, 39.6, "z", 4)
+    cover(s, "high_section", 45.4, -27, "z", 4, 1.1); pipes(s, 28, -13, "z", 4); cover(s, "high_crib", 38.8, -13, "z", 4, 1.0); cover(s, "high_section_turned", 32.4, .2, "x", 4, 1.0); cover(s, "high_torn", 48.0, -1, "x", 4, 1.2); cover(s, "high_posts", 26, 15.4, "x", 4, 1.1); cover(s, "high_torn", 38, 15, "z", 4); cover(s, "high_crib", 46.8, 26.6, "x", 3.6, 1.0); cover(s, "high_torn", 21.4, 39.6, "z", 4)
     s.turn("boom", "thin", 42.6, 32, 12, 1.1, 1.2, -24); put(s, "prop_chain_pile", 37.6, 28.4, 0, solid=False)
     put(s, "site_keel_shaft", 33.6, 8.5, -16); put(s, "prop_propeller", 31.1, 9.5, 74); put(s, "site_keel_shores", 23.6, -26.4, 74); put(s, "site_keel_shores", 35.6, 22.4, 96); put(s, "trace_tool_cart", 26.8, -26.6, 200); put(s, "trace_lamp_stand", 33.4, -27.6, 40); put(s, "trace_workbench", 33.6, -40.1, 180); put(s, "trace_waders", 36.6, -39.4, 40, solid=False); put(s, "trace_meal", 47.4, -9.4, 100, solid=False)
     put(s, "old_bulwark_wheels", 47.6, -21.4, 24); put(s, "old_shells", 45.0, -20.4, 60, solid=False); put(s, "old_drover_hull", 20.2, 25.6, -40); put(s, "prop_barrel_a", 19.4, -30.8, 0)
-    shelter(s, "culvert", 44, 14.2); shelter(s, "sheets", 35, -38); shelter(s, "fallen", 26, 3.6, 5, 5, "z"); shelter(s, "culvert", 26, 36.5); shelter(s, "sheets", 46, -11, 6, 4.6)
+    shelter(s, "culvert", 44, 14.2); shelter(s, "sheets", 35, -38); shelter(s, "fallen", 26, 3.6, 5, 5, "z"); shelter(s, "sheets", 26, 36.5); shelter(s, "sheets", 46, -11, 6, 4.6)
     shelter(s, "sheets", -31, 11); shelter(s, "culvert", -30, 32.4); shelter(s, "boat", 46, 42); s.canopy(-40, -36); s.canopy(-35.6, -13, 5, 5, "z"); shelter(s, "fallen", -54, 28)
     # --- The Gantry's ground: 40 x 40 m open, cover round the edge ---
     for look, x, z, a, w in (("high_torn", 64, -16, "z", .8), ("low_sunk", 64, -6, "z", .6), ("high_stem", 64, 5, "z", 1.2), ("low_heap", 64, 16, "z", 1.2), ("low_section", 70, -21.5, "x", .9), ("high_torn", 98, -21.5, "x", .8), ("high_posts", 70, 21.5, "x", 1.1), ("low_torn", 98, 21.5, "x", .6), ("high_stem", 104.8, -12, "z", 1.2), ("low_stack", 104.8, 1, "z", .9), ("high_crib", 104.8, 13, "z", 1.1)): cover(s, look, x, z, a, 4, w)
@@ -727,6 +727,32 @@ def stowage(m, s):
         for y, q in ((4.13, .05), (4.13, .035), (5.03, .045)): m.tube([(o.u(-5.0), y, -.08), (o.u(-.6), y + .01, -.08)], q, 7, "steel")
 
 
+def tide_foot(m):
+    """What lies along the foot of the lowest steps: a bank of silt combed into ripples, shells in knots, wrack that hangs in the corner."""
+    r = np.random.default_rng(17); y0 = -1.985; wr = []
+    for sg, z0, z1 in ((-1, 2.0, 32.6), (1, -17.0, 4.0)):
+        x0 = sg * 8.8; ph = r.uniform(0, 6.28, 4); nz = round((z1 - z0) / .22); P, N, U, I = [], [], [], []; F = (0, .22, .45, .7, 1.0)
+        def h(z, f):
+            wide = 1.05 + .30 * math.sin(z * .37 + ph[0]) + .18 * math.sin(z * .93 + ph[1]); end = min(1, (z - z0) / 2.5, (z1 - z) / 2.5); end = max(end, 0) ** .6
+            x = f * wide * (.25 + .75 * end); body = .17 * (1 - f) ** 1.6 * end; comb = .021 * math.sin(6.4 * z + 2.2 * f + .9 * math.sin(z * .8 + ph[2])) * (4 * f * (1 - f)) ** .6 * end; return x, body + comb + .004 - .02 * (f == 1)
+        for i in range(nz + 1):
+            z = z0 + (z1 - z0) * i / nz
+            for f in F:
+                x, y = h(z, f); e = .02; dz = (h(z + e, f)[1] - h(z - e, f)[1]) / (2 * e); a, b = h(z, min(f + .05, 1)), h(z, max(f - .05, 0)); dx = (a[1] - b[1]) / max(a[0] - b[0], 1e-3) if 0 < f < 1 else -.15
+                X = x0 - sg * x; P.append((X, y0 + y, z)); N.append(unit((sg * dx, 1, -dz))); U.append((X / 3, -z / 3))
+        k = len(F)
+        for i in range(nz):
+            for j in range(k - 1): q = i * k + j; I += [q, q + 1, q + k + 1, q, q + k + 1, q + k]
+        P_ = np.array(P)
+        if np.cross(P_[I[1]] - P_[I[0]], P_[I[2]] - P_[I[0]])[1] < 0: I = [v for q in range(0, len(I), 3) for v in (I[q], I[q + 2], I[q + 1])]
+        for c in range(0, len(I), 6 * (k - 1) * 40): J = np.array(I[c:c + 6 * (k - 1) * 40]); lo = J.min(); hi = J.max() + 1; m.raw(P[lo:hi], N[lo:hi], U[lo:hi], list(J - lo), "silt")
+        for _ in range(26):                                  # knots of wrack in the corner, a few on the bank itself
+            z = r.uniform(z0 + .5, z1 - .5); n = r.integers(5, 12)
+            for _ in range(n): wr.append(((x0 - sg * .015, y0 + r.uniform(.16, .52), z + r.normal(0, .28)), (-sg, 0, 0), r.uniform(.3, 1)))
+        for _ in range(9 if sg < 0 else 5): z = r.uniform(z0 + 1, z1 - 1); W.barnacles(m, (x0, y0 + .10, z - .5), (x0, y0 + .55, z + .5), (-sg, 0, 0), 22, (.018, .044), .09)
+    W.tress(m, wr, (.18, .42), (.04, .09), 2)
+
+
 def gate_sand(m):
     """What comes in through the leaf that stands open: a fan of sand over the sill, stones, wrack, broken timber."""
     at = K.fan(m, 1.0, 36.6, -1.985, 9.5, .34, 1.9); r = m.rng; st = []; wr = []
@@ -768,7 +794,7 @@ def by_way(s, at, far=11):
 def extras(s, m):
     inside = lambda q: q["at"][0] < -48 and -36 < q["at"][2] < 12 or abs(q["at"][0]) < 5.6 and -29 < q["at"][2] < 24
     settle(m, SimpleNamespace(props=[q for q in s.props if not inside(q) and by_way(s, q["at"])]), "sand"); shelters(m, s); pipe_piles(m, s); side_pieces(m, s)
-    dock_floor(m); K.altar(m, STEPS); barge(m, s); K.runway(m); stowage(m, s); gate_sand(m); trench(m)
+    dock_floor(m); K.altar(m, STEPS); barge(m, s); K.runway(m); stowage(m, s); gate_sand(m); trench(m); tide_foot(m)
     for sg in (-1, 1): K.brink(m, sg * 12, -sg, -19.9, 35.9)
     K.bending_slab(m, -58, -28); K.pump_wall(m, -63.8, -19.4, -4.6, (-17.7, -15.9)); K.rigging(m, -63.8, -3.2, 11.4); K.loft(m, -62.6, -50.8, -.6, 7.6); K.fallen_deck(m, 8, 20, 6.7)
     # repair bays: frames, pipes, a chain hoist, floor grates
@@ -823,7 +849,7 @@ def extras(s, m):
     for x, z, r, n, y in ((-30, 21, 3, 30, 0), (-46, 24, 2.5, 26, 0), (2, 12, 4, 40, 0), (0, 7.4, 3, 24, 0), (6, 34, 3, 26, -2), (-9.4, 30, 1.8, 14, -2), (-57, 5, 5, 24, 0), (-54, -9, 3, 18, 0), (18.4, 26, 2, 14, 0), (31, -28, 3, 16, 0), (46, 26, 3, 16, 0), (65, 5, 2.4, 14, 0), (99, 21, 3, 14, 0)): m.rubble(x, z, r, int(n * .24), y)
     for x, z, y in ((-57.4, -8.4, 0), (-32, 15.9, 0), (1.4, 10.2, 0), (-24.5, 20.3, 0)):       # sheets that lie about, walked over
         m.push(x, y + .012, z, m.rng.uniform(0, 90)); m.box((-.8, 0, -.5), (.8, .03, .5), .008, "steel", near=True); m.pop()
-    W.by_the_way(m, s.routes, 5.0, .06, 3000)
+    W.by_the_way(m, s.routes, 5.0, .04, 1000)
     small, m.worn = [w for w in m.worn if max(np.subtract(w[2][1], w[2][0])) < 2.05], [w for w in m.worn if max(np.subtract(w[2][1], w[2][0])) >= 2.05]
     m.wear = 0                                               # what is small gets a plain chamfer: its worn edge would cost more than it shows
     for at, _, (lo, hi, c, base, style, gone, near) in small: m.stack.append(at); m.box(lo, hi, c if max(np.subtract(hi, lo)) > .9 and by_way(s, at[0] @ ((np.asarray(lo) + hi) / 2) + at[1], 7) else 0, "concrete", base, style, "".join(k for k, v in dict(w=(0, 0), e=(0, 1), b=(1, 0), t=(1, 1), n=(2, 0), s=(2, 1)).items() if v in gone), near); m.stack.pop()

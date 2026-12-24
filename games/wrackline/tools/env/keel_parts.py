@@ -191,7 +191,7 @@ def altar(m, STEPS):
                 if s1 < L - .1: g = p + d * s1; e = d * .22; m.face([V(g - e - o * .05, y0), V(g + e - o * .05, y0), V(g + e - o * .05, top - .02), V(g - e - o * .05, top - .02)], (n[0], 0, n[1]), "frond"); m.face([V(g - e - o * .05, top - .02), V(g + e - o * .05, top - .02), V(g + e - o * .8, top - .02), V(g - e - o * .8, top - .02)], (0, 1, 0), "frond")
             if L < 5: W.hanging(m, p, q, n, y0 + .6, .45, 8); continue
             for s0, s1 in D.segments(0, L, 8.0):
-                a_, b_ = p + d * s0, p + d * s1; W.hanging(m, a_, b_, n, (y0 + .45, y0 + .55, y0 + .62, y0 + .66)[i], (.3, .4, .45, .5)[i], (.8, 1.6, 2.4, 2.8)[i])
+                a_, b_ = p + d * s0, p + d * s1
                 if i: W.barnacles(m, V(a_, y0 + .02), V(b_, y0 + (.35, .35, .5, .6)[i]), (n[0], 0, n[1]), (0, 4, 9, 12)[i], (.013, .032), .10)
         for sg in (-1, 1): m.face([(sg * a, -2, 33), (sg * (a + .8), -2, 33), (sg * (a + .8), top, 33), (sg * (a + .12), top, 33), (sg * a, top - .12, 33)], (0, 0, 1), base=-2)
     for sg, f in ((-1, "E"), (1, "W")):                      # irons in the risers, rings, and by the gate a ladder whose foot is gone
@@ -298,7 +298,7 @@ def keel_block(m, lo, hi, q):
         m.prism([(w0 - (.14 + k if d > 0 else 0), y), (w1 + (.14 - k if d < 0 else 0), y), (w1 + (.14 - k if d < 0 else 0), y + h1), (w0 - (.14 + k if d > 0 else 0), y + h0)], "x", x0 + .12 if d > 0 else x + .04, x - .04 if d > 0 else x1 - .12, "timber")
     if r.uniform() < .5: sg = r.choice((-1, 1)); m.tube([((x0 + x1) / 2 + sg * .3, y0 + .98, z0 - .03), ((x0 + x1) / 2 + sg * .3, y0 + 1.0, z0 - .06), ((x0 + x1) / 2 + sg * .32, y0 + 1.3, z0 - .06)], .012, 4, "iron", True)
     D.fringe(m, lo, hi, .4, 3.5)
-    if abs((x0 + x1) / 2) > 2: sg = 1 if x0 > 0 else -1; x = x1 if sg > 0 else x0; W.barnacles(m, (x, y0 + .02, z0), (x, y0 + .5, z1), (sg, 0, 0), 16, (.012, .032)); W.hanging(m, (x, z0 + .05), (x, z1 - .05), (sg, 0), y0 + .72, .4, 8)
+    if abs((x0 + x1) / 2) > 2: sg = 1 if x0 > 0 else -1; x = x1 if sg > 0 else x0; W.barnacles(m, (x, y0 + .02, z0), (x, y0 + .5, z1), (sg, 0, 0), 16, (.012, .032))
 
 
 # --- Rooms ------------------------------------------------------------------------------------------------------------------

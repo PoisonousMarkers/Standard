@@ -123,7 +123,7 @@ def bundle(m, u, y0, y1, n=4, r=.035, gap=.1, bend=None, clips=1.4):
 
 def rungs(m, u, y0, y1, w=.42, out=.14, step=.3):
     """Irons let into a wall to climb by."""
-    for y in np.arange(y0 + .2, y1, step): m.tube([(u - w / 2, y, .02), (u - w / 2, y, -out), (u + w / 2, y - .008, -out), (u + w / 2, y, .02)], .016, 5, "iron", True)
+    for y in np.arange(y0 + .2, y1, step): m.tube([(u - w / 2, y, .02), (u - w / 2, y, -out), (u + w / 2, y - .008, -out), (u + w / 2, y, .02)], .0125, 5, "iron", True)
 
 
 def ring_plate(m, u, y, r=.16):
