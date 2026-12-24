@@ -166,17 +166,20 @@ public:
     bool railLine(vec3& from, vec3& way, bool& frozen, const World& world) const;
     size_t tilesLeft() const { return m_tiles.size(); }
     bool leaving() const { return m_rush == Rush::Away; }
+    float headUp() const { return m_headUp; }   // a Picker's: 0 down on its hull, 1 clear of it
+    float headYaw() const { return m_headYaw; } // radians from where its hull points
     bool rushes() const { return m_rush == Rush::Ram; }
     bool crippled() const { return m_crippled; } // wheels gone, no fan, crawling
     bool disarmed() const { return m_disarmed; }
     int bursts() const { return m_bursts; }
-    float barrelSpin() const { return m_barrelSpin; } // turns a second
+    float gunCharge() const { return m_charge; } // a Drover before a burst: 0 to 1, then it fires
     float louvre() const { return m_louvre; } // 0 shut, 1 open: the radiator behind is bare
     TideRetreat::State tideState() const; // Working in the yard
     const TideRetreat& tide() const { return m_tide; }
     const Locker* locker() const { return m_locker.get(); }
     const Gantry* gantry() const { return m_gantry.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
+    mat4 mouth(const World& world, float alpha) const { return world.interpolatedWorldMatrix(m_muzzle, alpha); } // of its gun, with the way it points
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
     float firstHitAt = -1.0f; // simulation time, for time to kill
@@ -265,6 +268,7 @@ private:
     void pickerFights(RobotContext& c, float dt, bool sees);
     void pickerFires(RobotContext& c);
     void pickerPose(RobotContext& c, float dt);
+    void pickerLooks(World& w, float dt); // its head
     void pickerShutsDown(RobotContext& c, float dt);
     int emittersLeft() const;
     // RobotTide.cpp
@@ -337,8 +341,7 @@ private:
     int m_shotsLeft = 0, m_sinceMove = 0, m_bursts = 0, m_searchStop = 0;
     bool m_moving = false, m_dashing = false, m_ramming = false, m_ramHit = false, m_crippled = false, m_disarmed = false;
     bool m_held = false, m_heldOpen = false;
-    float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_barrelSpin = 0.0f, m_barrelTurn = 0.0f;
-    bool m_barrelsTurn = false; // the model has a rotary gun
+    float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_charge = 0.0f; // the charge follows from m_warn
     bool m_ramWall = false;
     bool m_attends = false; // for this step: stays with what draws it
     // Bulwark
@@ -374,6 +377,7 @@ private:
     std::array<Entity, 2> m_glows{kNullEntity, kNullEntity}, m_muzzles{kNullEntity, kNullEntity};
     std::vector<Entity> m_arms; // the model's legs are one piece each, from hip to hub
     float m_rushTime = 0.0f, m_turnTime = 0.0f, m_side = 1.0f;
+    float m_headUp = 0.0f, m_headYaw = 0.0f; // of the way up; radians from where its hull points
     bool m_blocked = false; // can't get any closer
     // End
     bool m_dead = false, m_finished = false;

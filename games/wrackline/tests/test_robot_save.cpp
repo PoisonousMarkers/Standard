@@ -398,16 +398,17 @@ TEST_CASE("robots: a damaged save is refused, and the robot left as it is") {
             at = was;
         });
         CHECK_MESSAGE(accepted == 0, which);
-        // Anything missing.
+        // Anything missing, but for what came after the first saves.
+        const auto later = [](const std::string& key) { return key == "headUp" || key == "headYaw" || key == "look"; };
         for (const auto& [key, value] : good.items()) {
             j = good;
             j.erase(key);
-            CHECK_MESSAGE(refused(j), key);
+            if (!later(key)) CHECK_MESSAGE(refused(j), key);
             for (const auto& inner : value.items()) {
                 if (!value.is_object()) break;
                 j = good;
                 j[key].erase(inner.key());
-                CHECK_MESSAGE(refused(j), (key + "/" + inner.key()));
+                if (!later(inner.key())) CHECK_MESSAGE(refused(j), (key + "/" + inner.key()));
             }
         }
         j = good, j["kind"] = anotherKind(kind);
@@ -430,6 +431,11 @@ TEST_CASE("robots: a damaged save is refused, and the robot left as it is") {
             j = good, j["chassis"]["legs"].erase(0);
             CHECK(refused(j));
         }
+        // An older one, without those.
+        Pit three(kind);
+        j = good, j.erase("headUp"), j.erase("headYaw");
+        if (j.contains("gantry")) j["gantry"].erase("look");
+        CHECK(three.it().load(three.ctx, j));
         // And the good one is taken all the same.
         CHECK(two.it().load(two.ctx, good));
         CHECK(two.it().save() == good);

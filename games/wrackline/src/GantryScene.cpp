@@ -78,6 +78,7 @@ void GantryScene::onEnter() {
     m_effects.marks().build(world(), r);
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
+    m_signs.build(r);
 
     m_tide.set(m_tide.chart().at(6.0f));
     m_sim->setTide(m_tide, true);
@@ -229,7 +230,9 @@ void GantryScene::render(Renderer& renderer, float alpha) {
     m_rocketView.draw(m_sim->rockets(), alpha);
     m_gantryView.draw(*m_sim, dt);
     Scene::render(renderer, alpha);
+    m_signs.update(*m_sim, world(), camera, alpha, dt);
     drawRobotModels(world(), renderer, alpha);
+    m_signs.draw(renderer, world(), alpha);
     m_effects.marks().draw(renderer, alpha);
 }
 
