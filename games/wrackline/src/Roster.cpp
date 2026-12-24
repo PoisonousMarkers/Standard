@@ -11,7 +11,6 @@ enum class Class { Small, Heavy, Flier, Other };
 Class classOf(RobotKind k) {
     switch (k) {
     case RobotKind::Drover:
-    case RobotKind::Picker:
     case RobotKind::Locker:
     case RobotKind::Lurcher:
     case RobotKind::Urchin:

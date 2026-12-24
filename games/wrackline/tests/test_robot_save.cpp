@@ -189,6 +189,12 @@ constexpr RobotKind kAll[] = {RobotKind::Drover, RobotKind::Lark, RobotKind::Pic
                               RobotKind::Bailiff, RobotKind::Heron, RobotKind::Gannet, RobotKind::Urchin, RobotKind::Conger};
 constexpr RobotKind kOthers[] = {RobotKind::Board, RobotKind::RackPlate, RobotKind::Dummy};
 vec3 room(const Pit& p) { return vec3(p.home.centre().x, 0.0f, p.home.centre().z) + vec3(8, 0, 8); }
+// Shut, nothing hurts an Urchin: it has to see you and open first.
+void open(Pit& p) {
+    if (p.it().kind() != RobotKind::Urchin) return;
+    p.me.feet = room(p);
+    REQUIRE(p.until([&] { return std::string(p.it().machine()->doing()) == "fires"; }, 40.0f));
+}
 } // namespace
 
 TEST_CASE("robots: saved on their round, they go on with it") {
@@ -250,6 +256,7 @@ TEST_CASE("robots: what was shot off is not there to be hit afterwards") {
         Pit one(kind), two(kind);
         const int whole = two.bodies();
         one.run(0.5f);
+        open(one);
         for (const BodyPart& p : std::vector<BodyPart>(one.it().body().parts))
             if (p.kind == PartKind::Part && !one.it().dead()) one.hit(one.it(), p.name.c_str(), 1000.0f);
         one.run(3.0f); // until nothing hangs any more
@@ -269,6 +276,7 @@ TEST_CASE("robots: a wreck lies where it lay, and stays there") {
         CAPTURE(std::string(robotName(kind)));
         Pit one(kind, true), two(kind, true);
         one.run(1.0f);
+        open(one);
         while (!one.it().dead()) one.hit(one.it(), one.it().body().parts[0].name.c_str(), 1000.0f, 1.0f);
         REQUIRE(one.until([&] { return one.it().finished(); }, 12.0f));
         REQUIRE(two.loadFrom(one));

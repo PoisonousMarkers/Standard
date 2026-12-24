@@ -82,7 +82,7 @@ const ComponentInfo& heronInfo();
 struct GannetTuning {
     float core = 620.0f, jet = 160.0f, fan = 130.0f, wing = 130.0f, root = 200.0f, door = 70.0f;
     float bomb = 45.0f, store = 60.0f, speed = 13.0f, patrol = 8.0f, high = 12.0f, turns = 48.0f;
-    float sees = 70.0f, warning = 0.7f, gap = 0.17f, bombDamage = 30.0f, bombRadius = 2.3f;
+    float sees = 70.0f, warning = 0.7f, gap = 0.17f, bombDamage = 36.0f, bombRadius = 2.3f;
     float every = 7.0f, onTwo = 0.7f;
     friend bool operator==(const GannetTuning&, const GannetTuning&) = default;
 };
@@ -92,7 +92,7 @@ const ComponentInfo& gannetInfo();
 struct UrchinTuning {
     float core = 300.0f, blade = 90.0f, guns = 160.0f, head = 70.0f, barrel = 45.0f, leg = 80.0f;
     float speed = 9.0f, patrol = 2.5f, sees = 36.0f, stops = 8.0f, warning = 0.9f, fires = 2.2f;
-    float rate = 9.0f, damage = 5.0f, stays = 1.6f, ram = 18.0f;
+    float rate = 9.0f, damage = 9.0f, stays = 1.6f, ram = 22.0f;
     friend bool operator==(const UrchinTuning&, const UrchinTuning&) = default;
 };
 const ComponentInfo& urchinInfo();

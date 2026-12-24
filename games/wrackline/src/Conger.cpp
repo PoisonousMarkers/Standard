@@ -10,6 +10,8 @@ namespace wl {
 
 namespace {
 const vec3 kAmber = color::hex(0xff8a14), kRed = color::hex(0xff2413), kArc = color::hex(0xbfe4ff);
+vec3 flat(const vec3& v) { return {v.x, 0.0f, v.z}; }
+
 constexpr size_t kPoints = 7;     // its joints: the neck, those between the sections, the tail and the end of it
 constexpr std::array<float, 6> kLong{0.74f, 0.72f, 0.66f, 0.60f, 0.478f, 0.30f}; // m from one to the next
 constexpr std::array<float, 6> kSag{0.0f, 0.0f, 0.005f, 0.023f, 0.047f, 0.073f}; // m each hangs lower than the neck, as built
@@ -88,7 +90,7 @@ private:
     std::array<bool, 5> m_cut{};
     std::array<float, 5> m_turns{}, m_rolls{};   // of each pair of screws; and how each section lies
     Does m_does = Does::Hunts;
-    float m_time = 0.0f, m_rest = 2.0f, m_sink = 0.0f, m_rear = 0.0f, m_open = 0.0f, m_arc = 0.0f, m_side = 1.0f, m_look = 0.0f, m_stir = 0.0f, m_prop = 0.0f;
+    float m_time = 0.0f, m_rest = 2.0f, m_sink = 0.0f, m_rear = 0.0f, m_open = 0.0f, m_arc = 0.0f, m_side = 1.0f, m_look = 0.0f, m_stir = 0.0f, m_prop = 0.0f, m_flinch = 0.0f;
     int m_now = 0;       // the gun that fires
     vec2 m_other{0.0f};  // how the other one stands
     bool m_hit = false;
@@ -136,6 +138,7 @@ void Conger::keep(Keeper& k) {
     k("side", m_side);
     k("look", m_look);
     k("stir", m_stir);
+    k("flinch", m_flinch);
     k("prop", m_prop);
     k("now", m_now, 0, 1);
     k("otherRound", m_other.x);
@@ -173,7 +176,7 @@ bool Conger::soft(RobotContext& c, const vec3& p) const {
 
 void Conger::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     const CongerTuning& t = c.tuning->conger;
-    const float fast = t.speed * pace(r);
+    const float fast = t.speed * pace(r) * (1.0f - 0.8f * m_flinch);
     const vec3 you = r.m_lastSeen, mouth = r.m_position + yawForward(r.m_yaw) * (kAhead + 0.7f);
     const float away = flatDistance(r.m_position, you), gap = flatDistance(mouth, c.player.feet);
     m_time += dt;
@@ -223,7 +226,8 @@ void Conger::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         }
         break;
     case Does::Bites: { // straight on, as far as it goes
-        m_way.go(r, c, r.m_position + yawForward(r.m_yaw) * 3.0f, 1.5f * t.speed);
+        if (flatDistance(m_at[0], c.player.feet) > 1.35f) m_way.go(r, c, r.m_position + yawForward(r.m_yaw) * 3.0f, 1.5f * t.speed);
+        else m_way.drive.stop(); // its jaws are on you
         const vec3 to = c.player.feet - mouth;
         if (!m_hit && glm::length(vec2(to.x, to.z)) < 0.95f && std::abs(to.y) < 1.1f && (glm::dot(to, yawForward(r.m_yaw)) > -0.5f)) {
             m_hit = true;
@@ -235,11 +239,17 @@ void Conger::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         if (m_time > 0.42f || (m_hit && m_time > 0.15f)) {
             does(Does::Off_);
             m_rest = t.every * c.random(0.85f, 1.25f);
-            m_side = c.random(0.0f, 1.0f) < 0.6f ? m_side : -m_side;
+            m_side = wrap(yawTo(c.player.feet - r.m_position) - r.m_yaw) > 0.0f ? -1.0f : 1.0f; // away on the side you are not
         }
         break;
     }
     case Does::Off_: { // on past you and away
+        const vec3 from = c.player.feet - m_at[0]; // not through you: its head goes round first
+        if (c.player.alive && glm::length(flat(from)) < 1.7f && std::abs(from.y) < 1.2f && std::abs(wrap(yawTo(from) - r.m_yaw)) < 0.9f && m_time < 1.0f) {
+            m_way.drive.stop();
+            m_way.drive.turn(2.6f * m_side);
+            break;
+        }
         const vec3 past = r.m_position + yawForward(r.m_yaw + 0.9f * m_side) * 4.0f;
         m_way.go(r, c, r.within(c, past, 1.0f, r.m_position), 0.9f * fast);
         if (m_time > 1.1f) does(Does::Hunts);
@@ -261,9 +271,15 @@ void Conger::follows(Robot& r, RobotContext& c, float dt) {
         d.y = 0.0f;
         const float now = glm::length(d) > 1.0e-4f ? yawTo(d) : ahead;
         const float yaw = ahead + math::clamp(wrap(now - ahead), -most, most);
-        const vec3 at = m_at[i - 1] - yawForward(yaw) * kLong[i - 1];
+        vec3 at = m_at[i - 1] - yawForward(yaw) * kLong[i - 1];
+        // Its side goes round your legs, not through them.
+        if (const vec3 you = flat(c.player.feet - m_at[i - 1]); c.player.alive && std::abs(c.player.feet.y - at.y) < 1.0f && glm::length(you) < kLong[i - 1] + 0.5f) {
+            const vec3 along = -yawForward(yaw), out = you - along * math::clamp(glm::dot(you, along), 0.0f, kLong[i - 1]);
+            const float off = glm::length(out);
+            if (off > 0.02f && off < 0.48f) at = m_at[i - 1] + glm::normalize(along * kLong[i - 1] - out / off * std::min(2.0f * (0.48f - off), 0.5f)) * kLong[i - 1];
+        }
         m_at[i] = onGround(c, at, m_at[i - 1]);
-        ahead = yaw;
+        ahead = yawTo(m_at[i - 1] - at);
     };
     const size_t last = own == 5 ? kPoints - 1 : own; // the last point that is still its own
     for (size_t i = 1; i <= last; ++i) pulls(i, kBends);
@@ -312,6 +328,10 @@ void Conger::step(Robot& r, RobotContext& c, float dt) {
     m_arc = up ? math::saturate(m_time / 0.5f) : m_does == Does::Bites ? 1.0f : math::damp(m_arc, 0.0f, 9.0f, dt);
     m_look = math::damp(m_look, r.m_mood == Mood::Hostile ? math::clamp(wrap(yawTo(r.m_lastSeen - m_at[0]) - r.m_yaw), -0.55f, 0.55f) : 0.30f * std::sin(0.8f * r.m_clock), 6.0f, dt);
     m_way.step(r, c, m_does == Does::Bites ? 20.0f : t.turns, m_does == Does::Bites ? 60.0f : 9.0f, dt);
+    m_flinch = math::damp(m_flinch, 0.0f, 3.5f, dt);
+    // It never lies through you: what is in front of its face stays there.
+    if (const vec3 to = c.player.feet - m_at[0]; c.player.alive && std::abs(to.y) < 1.0f && glm::length(flat(to)) < 0.8f && glm::dot(to, yawForward(r.m_yaw)) > 0.0f)
+        r.m_position -= flat(to) / std::max(glm::length(flat(to)), 0.05f) * std::min(0.8f - glm::length(flat(to)), 3.0f * dt);
     follows(r, c, dt);
     m_stir += std::abs(m_way.drive.speed()) * dt;
     if (m_stir > 1.6f) { // it stirs the ground up
@@ -331,9 +351,10 @@ void Conger::pose(Robot& r, RobotContext& c, float dt) {
     // The heads' own way: neck and root look the way the robot does.
     const quat facing = turnY(r.m_yaw);
     root.rotation = facing;
-    root.position = m_at[0] + vec3(0, 0.045f - sinks, 0) - facing * vec3(0, 0, -kNeck);
+    const std::array<float, 3> lifts{0.34f * m_rear, 0.10f * m_rear, 0.0f}; // it rears: its neck comes up off the ground
+    root.position = m_at[0] + vec3(0, 0.045f - sinks + lifts[0], 0) - facing * vec3(0, 0, -kNeck);
     const float snarl = m_arc > 0.05f ? 0.010f * std::sin(r.m_clock * 71.0f) * m_arc : 0.0f;
-    w.get<Transform>(joint("head")).rotation = turnY(m_look + snarl) * turnX(0.42f * m_rear + r.m_pitch) * turnZ(r.m_roll);
+    w.get<Transform>(joint("head")).rotation = turnY(m_look + snarl + 0.55f * m_flinch * std::sin(24.0f * r.m_clock)) * turnX(0.30f * m_rear + r.m_pitch) * turnZ(r.m_roll);
     // Each section between its joint and the next; where one is cut, it lies where it was left.
     mat4 parent = mat4(1.0f);
     {
@@ -347,14 +368,15 @@ void Conger::pose(Robot& r, RobotContext& c, float dt) {
         parent = glm::translate(mat4(1.0f), at) * glm::mat4_cast(turn);
     };
     for (size_t k = 0; k <= 5; ++k) {
-        const vec3 d = m_at[k] - m_at[k + 1];
+        const float lift = k < own ? lifts[std::min<size_t>(k, 2)] : 0.0f;
+        const vec3 d = m_at[k] - m_at[k + 1] + vec3(0, k < own ? lift - lifts[std::min<size_t>(k + 1, 2)] : 0.0f, 0);
         const bool loose = k < 5 ? k >= own : own < 5;
         const float roll = k < 5 ? m_rolls[k] : m_rolls[4];
         const float wag = k == 5 && !loose && !r.m_dead ? 0.16f * std::sin(5.0f * r.m_clock) * math::saturate(std::abs(m_way.drive.speed())) : 0.0f;
         const quat turn = turnY(yawTo(d) + wag) * turnX(std::atan2(d.y, kLong[k])) * turnZ(roll);
         const float low = loose ? kSink + 0.03f : sinks;
         // Its neck is carried a little higher than the rest: the first section comes up to it.
-        put(k < 5 ? joint("seg_" + num(k + 1)) : joint("tail"), m_at[k] + vec3(0, rest.y - kSag[k] - low + (k == 0 ? 0.045f : 0.0f), 0), turn);
+        put(k < 5 ? joint("seg_" + num(k + 1)) : joint("tail"), m_at[k] + vec3(0, rest.y - kSag[k] - low + (k == 0 ? 0.045f : 0.0f) + lift, 0), turn);
         if (k < 5) {
             const float a = m_turns[k];
             w.get<Transform>(joint("screw_" + num(k + 1) + "L")).rotation = turnZ(a);
@@ -412,6 +434,7 @@ void Conger::loses(Robot& r, RobotContext& c, int part) {
         forget(r, c, parts);
         const vec3 going = m_way.moved();
         for (size_t i = k + 1; i < kPoints; ++i) m_speed[i] = 0.55f * going + 0.5f * back + yawRight(r.m_yaw) * c.random(-0.35f, 0.35f);
+        m_flinch = 1.0f; // the whole of it jerks
         r.emit(c, Fx::PartBreak, m_at[k] + vec3(0, 0.3f, 0));
         r.m_disarmed = r.lost(m_guns[0]) && r.lost(m_guns[1]) && !bites(r);
         if (k == 0 && !r.m_dead) r.m_body.core = 0.0f, r.die(c); // a head alone does nothing

@@ -58,7 +58,7 @@ public:
     void stand(RobotContext& c, const vec3& at, float yaw, float spread = 1.0f); // every foot in its place, at once
     // `speed` over the ground and `turning` in radians a second, of the body. Returns how many feet came down.
     int step(RobotContext& c, const vec3& at, float yaw, const vec3& speed, float turning, const Numbers& n, float dt);
-    void bend(const Automaton& m, World& w, float yaw, float curl = 0.7f) const; // once the body is where it belongs
+    void bend(const Automaton& m, World& w, float yaw, float curl = 0.7f, float trails = 0.0f) const; // once the body is where it belongs; trails: rad its paws point back, in the air
     std::vector<Foot>& feet() { return m_feet; }
     const std::vector<Foot>& feet() const { return m_feet; }
     float cycle() const { return m_cycle; } // 0..1

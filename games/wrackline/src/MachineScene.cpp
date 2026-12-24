@@ -76,7 +76,10 @@ void MachineScene::fixedUpdate(float dt) {
             if (m_time >= s.at && m_time - dt < s.at) {
                 const std::string name = s.part == "core" ? "body" : s.part;
                 const int part = r->body().find(name);
-                const vec3 at = r->position() + vec3(0, 0.5f, 0), way = glm::normalize(at - m_sim->motor().feet());
+                vec3 at = r->position() + vec3(0, 0.5f, 0);
+                for (auto [e, shape] : world().registry().view<HitShape>().each())
+                    if (shape.robot == r->id() && shape.part == part) at = vec3(world().worldMatrix(e)[3]);
+                const vec3 way = glm::normalize(at - m_sim->motor().feet());
                 if (part >= 0) const_cast<Robot*>(r)->hit(m_sim->context(), kNullEntity, part, s.damage > 0.0f ? s.damage : r->body().parts[static_cast<size_t>(part)].health + 0.5f, 1.0f, at, way);
                 else SD_WARN("--shoot: it has no '{}'", name);
             }

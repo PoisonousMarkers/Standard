@@ -95,7 +95,8 @@ TEST_CASE("machines: at work they go about, and stay where they belong") {
             REQUIRE(p.x < home.max.x + out);
             REQUIRE(p.z > home.min.y - out);
             REQUIRE(p.z < home.max.y + out);
-            if (Automaton::airborne(k)) REQUIRE(p.y > 2.0f);
+            if (k == RobotKind::Heron) REQUIRE(p.y > -0.3f); // it comes down to stand
+            else if (Automaton::airborne(k)) REQUIRE(p.y > 2.0f);
             else REQUIRE(std::abs(p.y) < 0.6f);
         }
         CHECK(farthest > 5.0f);
@@ -556,36 +557,10 @@ TEST_CASE("roster: guests take the posts that suit them and leave the rest alone
         CHECK(all[i].kind == want[i]);
         CHECK(all[i].id == "post " + std::to_string(i));
     }
-    std::vector<Post> some = posts({RobotKind::Lark, RobotKind::Drover, RobotKind::Bulwark});
+    std::vector<Post> some = posts({RobotKind::Lark, RobotKind::Drover, RobotKind::Bulwark, RobotKind::Picker});
     enlist(some, {RobotKind::Urchin});
     CHECK(some[0].kind == RobotKind::Lark);
     CHECK(some[1].kind == RobotKind::Urchin);
     CHECK(some[2].kind == RobotKind::Bulwark);
-}
-
-//TRACE
-TEST_CASE("trace" * doctest::skip()) {
-    RobotKind k = RobotKind::Skua;
-    for (const RobotKind o : kNew) if (std::string(robotName(o)) == std::getenv("KIND")) k = o;
-    Ring f;
-    Robot& r = f.comes(k, true);
-    if (!std::getenv("CALM")) f.stand();
-    std::string shoot = std::getenv("SHOOT") ? std::getenv("SHOOT") : ""; // "S:part:damage;"
-    const float seconds = std::getenv("SECONDS_") ? std::stof(std::getenv("SECONDS_")) : 15.0f;
-    int i = 0;
-    for (float t = 0; t < seconds; t += kDt, ++i) {
-        while (!shoot.empty() && std::stof(shoot) <= t) {
-            const std::string one = shoot.substr(0, shoot.find(';'));
-            shoot = shoot.size() > one.size() ? shoot.substr(one.size() + 1) : "";
-            const size_t a = one.find(':'), b = one.rfind(':');
-            f.hit(r, one.substr(a + 1, b - a - 1).c_str(), std::stof(one.substr(b + 1)));
-            printf("   hit %s\n", one.c_str());
-        }
-        if (i % 30 == 0) printf("%5.1f %s %-14s at %5.1f %4.1f %5.1f yaw %4.0f v %4.1f core %4.0f bursts %d shots %zu hurt %.0f %s%s notice %.2f away %.1f\n", t, moodName(r.mood()), r.machine()->doing(), r.position().x, r.position().y, r.position().z, glm::degrees(r.yaw()), 0.0f, r.body().core, r.bursts(), f.shots.size(), f.hurt, r.warning() ? "WARN" : "", r.threatens() ? " THREAT" : "", r.notice(), flat(r.position(), f.me.feet));
-        f.step();
-    }
-    std::map<int, int> fx;
-    for (const auto& e : f.log) ++fx[static_cast<int>(e.second)];
-    for (const auto& [a, b] : fx) printf("fx%d:%d ", a, b);
-    printf("\n");
+    CHECK(some[3].kind == RobotKind::Picker); // nothing else fits into its rooms
 }

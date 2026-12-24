@@ -952,7 +952,8 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         ParticleSpray t = Impl::from(at, n, kCold, 0.13f);
         t.speed = 0.4f;
         b.emit(kTongues, t);
-        b.light(at + n * 0.1f, 14.0f, kColdGlow, 0.05f);
+        b.light(at + n * 0.1f, 14.0f * e.strength, // less for the pale ones, whose own plates it lights up
+                kColdGlow, 0.05f);
         break;
     }
     case Fx::Rail: {

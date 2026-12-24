@@ -1,4 +1,5 @@
 #include "RobotSigns.h"
+#include "Machine.h"
 #include "Sim.h"
 #include <algorithm>
 
@@ -14,7 +15,15 @@ float sizeOf(RobotKind k) { // the Drover is 1
     case RobotKind::Locker: return 0.85f;
     case RobotKind::Picker: return 0.6f;
     case RobotKind::Lark: return 0.6f;
-    case RobotKind::Skua: return 0.9f;
+    case RobotKind::Skua:
+    case RobotKind::Rookery: return 0.9f;
+    case RobotKind::Lurcher:
+    case RobotKind::Heron:
+    case RobotKind::Conger: return 0.75f;
+    case RobotKind::Urchin: return 0.65f;
+    case RobotKind::Mantlet: return 1.5f;
+    case RobotKind::Bailiff:
+    case RobotKind::Gannet: return 1.3f;
     default: return 1.0f;
     }
 }
@@ -132,6 +141,7 @@ void RobotSigns::lamp(const Robot& robot, Record& r, World& world, const vec3& e
     l.way = -glm::normalize(vec3(on[2]));
     l.away = glm::length(l.at - eye);
     l.size = sizeOf(robot.kind());
+    l.shines = Automaton::is(robot.kind()) ? 0.5f : 1.0f; // their paint is pale: with more they would be red all over
     l.id = r.id;
     l.low = robot.kind() == RobotKind::Picker;
     if (l.away < kHaloReach) m_lamps.push_back(l);
@@ -340,7 +350,7 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
             } else {
                 light.position = l.at + l.way * (0.34f + 0.25f * l.size) + vec3(0, 0.24f, 0); // high enough not to shine under it
                 light.radius = 3.0f + 2.0f * l.size + 1.2f * l.sign.power;
-                light.intensity = 2.2f * std::min(l.sign.power, 2.0f) * l.size * near;
+                light.intensity = 2.2f * l.shines * std::min(l.sign.power, 2.0f) * l.size * near;
                 if (l.low) {
                     light.direction = glm::normalize(l.way - vec3(0, 0.7f, 0));
                     light.spotAngle = 125.0f;

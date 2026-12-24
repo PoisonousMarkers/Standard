@@ -316,7 +316,7 @@
     "Sees You At": 70,
     "Bomb Warning": 0.7,
     "Bomb Gap": 0.17,
-    "Bomb Damage": 30,
+    "Bomb Damage": 36,
     "Bomb Radius": 2.3,
     "Run Every": 7,
     "On Two Engines": 0.7
@@ -335,9 +335,9 @@
     "Gun Warning": 0.9,
     "Fires For": 2.2,
     "Rounds": 9,
-    "Shot Damage": 5,
+    "Shot Damage": 9,
     "Stays Open": 1.6,
-    "Rolls Into You": 18
+    "Rolls Into You": 22
   },
   "Conger": {
     "Core": 520,

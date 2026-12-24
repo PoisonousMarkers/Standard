@@ -19,6 +19,7 @@ struct RocketKind {
     float speed = 45.0f;                 // m/s over the ground
     float height = 1.15f;                // m above the ground it flies at
     float arc = -1.0f;                   // m above the straight line, half way; below zero it flies flat
+    bool light = false;                  // no bigger than a Locker's rocket, though it comes in an arc
 };
 
 struct Rocket {

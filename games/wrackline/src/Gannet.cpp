@@ -333,7 +333,7 @@ void Gannet::loses(Robot& r, RobotContext& c, int part) {
             off.meshes = {name, "part_ail" + s, "part_jack_ail" + s + "0", "part_rod_ail" + s + "0", "part_store" + s};
             off.parts = {name, "part_store" + s};
             off.how = Tear::Droop;
-            off.push = 0.6f * r.m_velocity + 1.5f * out + vec3(0, 1.5f, 0);
+            off.push = 0.45f * r.m_velocity + 2.8f * out + vec3(0, 1.5f, 0);
             off.spin = {1.0f, 0.0f, -5.0f * side};
             r.m_roll -= 0.35f * side;
         } else if (part == m_doors[i]) off.on = joint("door" + s), off.push -= vec3(0, 1.5f, 0);
@@ -405,12 +405,14 @@ void Gannet::shutsDown(Robot& r, RobotContext& c, float dt) {
         if (fast > 0.2f)
             if (const RayHit hit = c.physics->raycast(Ray{r.m_position + vec3(0, 0.2f, 0), flat(r.m_velocity) / fast}, 1.6f + fast * dt, kLayerWorld); hit && hit.normal.y < 0.6f) r.m_velocity = vec3(0.0f), next = r.m_position;
         const float ground = over(c, next + vec3(0, 0.6f, 0));
-        r.m_position = {next.x, math::damp(r.m_position.y, (c.water() > c.groundAt(next, ground) + 0.4f ? c.water() - 0.2f : ground) + kBelly, 14.0f, dt), next.z};
-        r.m_velocity = flat(r.m_velocity) * std::max(1.0f - 2.2f * dt, 0.0f);
+        r.m_position = {next.x, math::damp(r.m_position.y, (c.water() > c.groundAt(next, ground) + 0.4f ? c.water() - 0.2f : ground + 0.45f * std::exp(-2.2f * since) * std::abs(std::sin(5.5f * since))) + kBelly, 14.0f, dt), next.z};
+        r.m_velocity = flat(r.m_velocity) * std::max(1.0f - 1.2f * dt, 0.0f);
         r.m_yaw = wrap(r.m_yaw + 0.14f * fast * m_side * dt);
         r.m_pitch = math::damp(r.m_pitch, 0.02f + 0.02f * fast * std::sin(23.0f * t), 9.0f, dt);
         r.m_roll = math::damp(r.m_roll, 0.05f * m_side + 0.012f * fast * std::sin(17.0f * t), 9.0f, dt);
-        if (since > 2.2f) r.m_finished = true;
+        for (const float thud : {0.55f, 1.12f, 1.65f}) // it comes down again, less each time
+            if (since >= thud && since - dt < thud && fast > 1.0f && c.fx) c.fx->push_back({Fx::RobotStep, r.m_position, math::kUp, static_cast<int>(r.m_kind), 1.2f - 0.5f * thud});
+        if (since > 2.2f && fast < 0.6f) r.m_finished = true;
     }
     pose(r, c, dt);
 }

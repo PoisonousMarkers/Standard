@@ -140,7 +140,7 @@ void Urchin::volley(Robot& r, RobotContext& c) {
         vec3 way = glm::normalize(flat(at - from) + vec3(0, 0, 1.0e-5f));
         way = glm::normalize(way + vec3(c.random(-0.012f, 0.012f), c.random(-0.012f, 0.012f), c.random(-0.012f, 0.012f)));
         c.shoot(at, way, t.damage);
-        if (c.fx && (r.m_bursts + i) % 2 == 0) r.emit(c, Fx::RobotMuzzle, at, way);
+        if (c.fx && (r.m_bursts + i) % 2 == 0) c.fx->push_back({Fx::RobotMuzzle, at, way, static_cast<int>(r.m_kind), 0.4f});
     }
     ++r.m_bursts;
     m_kick = 1.0f;
@@ -180,6 +180,9 @@ void Urchin::fights(Robot& r, RobotContext& c, float dt, bool sees) {
             c.hurtPlayer(t.ram, r.m_position);
             r.emit(c, Fx::Melee, r.m_position + vec3(0, 0.6f, 0));
             m_ram = 1.6f;
+            // Off you it goes the way it came, and comes again from there.
+            m_goal = r.within(c, r.m_position - 4.0f * glm::normalize(flat(c.player.feet - r.m_position) + vec3(0, 0, 1.0e-4f)), 1.0f);
+            m_way.drive.stop();
         }
         break;
     }
@@ -261,7 +264,7 @@ void Urchin::pose(Robot& r, RobotContext& c, float dt) {
     // Upright before it opens: whichever way it lay, it turns that way up as it rises.
     const quat yaw = turnY(r.m_yaw), world = glm::slerp(m_ball, yaw, between(s, 0.0f, 0.34f));
     if (m_open >= 1.0f) m_ball = yaw;
-    const quat tip = turnX(up * (0.16f * missing.z + m_lies)) * turnZ(up * -0.16f * missing.x);
+    const quat tip = turnX(up * (0.26f * missing.z + m_lies)) * turnZ(up * -0.26f * missing.x);
     Transform& body = w.get<Transform>(joint("body"));
     m_kick = math::damp(m_kick, 0.0f, 20.0f, dt);
     body.position = m_way.drive.lean() * vec3(0, m_high + hop * 0.2f - 0.006f * m_kick, 0);

@@ -115,7 +115,7 @@ vec3 Heron::roost(Robot& r, RobotContext& c, const vec3& you, float away) const 
     vec3 best = vec3(r.m_position.x, over(c, r.m_position + vec3(0, 0.8f, 0)), r.m_position.z);
     float least = 60.0f;
     const float now = std::atan2(r.m_position.z - you.z, r.m_position.x - you.x);
-    for (int i = 0; i < 22; ++i) {
+    for (int i = 0; i < 32; ++i) {
         const float a = now + c.random(-2.6f, 2.6f), far = away * c.random(0.5f, 1.25f);
         const vec3 p = r.m_home.clamp(you + vec3(std::cos(a), 0.0f, std::sin(a)) * far, 1.6f);
         const RayHit hit = c.physics->raycast(Ray{vec3(p.x, you.y + 45.0f, p.z), vec3(0, -1, 0)}, 90.0f, kLayerWorld);
@@ -130,9 +130,16 @@ vec3 Heron::roost(Robot& r, RobotContext& c, const vec3& you, float away) const 
                 level = level && foot && std::abs(foot.point.y - at.y) < 0.12f;
             }
         if (!level) continue;
+        // And for its body, and for its wings on the way down.
+        float tight = 0.0f;
+        for (int k = 0; k < 8; ++k) {
+            const vec3 side = yawForward(0.25f * math::kPi * static_cast<float>(k));
+            if (const RayHit wall = c.physics->raycast(Ray{at + vec3(0, 1.2f, 0), side}, 2.4f, kLayerWorld)) tight = std::max(tight, 2.4f - wall.distance);
+        }
+        if (tight > 1.3f) continue;
         const vec3 from = at + vec3(0, 1.3f, 0), to = you + vec3(0, 1.2f, 0) - from;
         const float length = std::max(glm::length(to), 0.01f);
-        float cost = 0.5f * std::abs(flatDistance(at, you) - away) - 2.2f * std::min(at.y - you.y, 14.0f) + c.random(0.0f, 4.0f);
+        float cost = 0.5f * std::abs(flatDistance(at, you) - away) - 2.2f * std::min(at.y - you.y, 14.0f) + 12.0f * tight + c.random(0.0f, 4.0f);
         if (flatDistance(at, r.m_position) < 6.0f) cost += 14.0f;
         if (c.physics->raycast(Ray{from, to / length}, length - 0.3f, kLayerWorld)) cost += 45.0f;
         if (cost < least) least = cost, best = at;
@@ -191,7 +198,7 @@ void Heron::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     }
     // Time to go: too many shots from here, too much of it back, or you are under it.
     const bool close = flatDistance(r.m_position, c.player.feet) < 8.0f && sees;
-    if (m_shots >= t.stays || m_took > t.leaves || (close && m_time > 2.0f) || (r.m_unseen > 5.0f && m_time > 4.0f) || (!armed && m_time > 5.0f)) {
+    if (m_shots >= t.stays || m_took > t.leaves || (close && m_time > 2.0f) || (r.m_unseen > 2.0f && m_time > 1.6f) || (!armed && m_time > 5.0f)) {
         if (canFly(r)) return leaves(r, c, r.m_lastSeen, armed ? t.keeps : 1.6f * t.keeps);
         m_shots = 0;
     }
@@ -353,12 +360,12 @@ void Heron::pose(Robot& r, RobotContext& c, float dt) {
         for (size_t i = 0; i < 2; ++i) {
             const vec3 foot = m_print->nodes[static_cast<size_t>(m_print->find(std::string("foot") + kSides[i]))].at - rest;
             Legs::Foot& f = m_legs.feet()[i];
-            f.at = vec3(on * vec4(foot + math::lerp(vec3(0, 0.62f, 0.86f), vec3(0, 0.05f, -0.03f), m_sink), 1.0f));
+            f.at = vec3(on * vec4(foot + math::lerp(vec3(0, 0.96f, 1.16f), vec3(0, 0.05f, -0.03f), m_sink), 1.0f));
             f.from = f.to = f.at;
             f.t = 1.0f;
         }
     }
-    m_legs.bend(*this, w, r.m_yaw, 0.6f);
+    m_legs.bend(*this, w, r.m_yaw, 0.6f, airborne ? 0.85f * (1.0f - m_sink) : 0.0f);
     aimRams(w);
     // The rail lights up from the body to the muzzle; the last one is the shot.
     const float lit = r.m_warn > 0.0f ? (1.0f - math::saturate((r.m_warn - 0.05f) / std::max(t.warning - 0.05f, 0.01f))) * static_cast<float>(kCoils) : 0.0f;

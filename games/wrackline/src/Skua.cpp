@@ -227,7 +227,7 @@ void Skua::shoots(Robot& r, RobotContext& c, float dt, bool sees) {
             const vec3 way = -glm::normalize(vec3(m[2]));
             const float off = math::radians(t.spread);
             c.shoot(vec3(m[3]), glm::normalize(way + yawRight(yawTo(way)) * c.random(-off, off) + vec3(0, c.random(-off, off), 0)), t.damage);
-            r.emit(c, Fx::RobotMuzzle, vec3(m[3]), way);
+            if (c.fx) c.fx->push_back({Fx::RobotMuzzle, vec3(m[3]), way, static_cast<int>(r.m_kind), 0.4f});
             m_kick = std::min(m_kick + 0.45f, 1.0f);
             --r.m_shotsLeft;
             r.m_shotTimer += t.burstTime / static_cast<float>(std::max(t.shots, 1));
@@ -287,6 +287,7 @@ void Skua::missiles(Robot& r, RobotContext& c, float dt, bool sees) {
     kind.radius = t.missileRadius;
     kind.mostHits = 2;
     kind.arc = 2.5f;
+    kind.light = true;
     for (int k = 0; k < kMissiles; ++k) {
         const float n = static_cast<float>(k);
         const vec3 at = from + along * (t.missileSpread * 0.62f * (n - 2.5f)) + aside * (t.missileSpread * (k % 2 ? 0.45f : -0.45f) + c.random(-0.3f, 0.3f));

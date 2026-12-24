@@ -131,7 +131,11 @@ void Mantlet::step(Robot& r, RobotContext& c, float dt) {
     if (was != Mood::Hostile && r.m_mood == Mood::Hostile) m_gun.rest = 0.8f;
     if (m_way.leaves(r, c, t.speed * 1.6f, kHull, dt)) m_gun.idles(r, dt);
     else if (r.m_mood == Mood::Hostile) fights(r, c, dt, seen > 0.0f);
-    else {
+    else if (m_tracks == 1) { // it cannot go its rounds: it looks to where it last knew something
+        if (r.m_mood != Mood::Working) m_way.drive.turn(math::clamp(1.5f * wrap(yawTo(r.m_lastSeen - r.m_position) - r.m_yaw), -1.0f, 1.0f) * math::radians(t.turns) * t.onOne);
+        else m_way.drive.stop();
+        m_gun.idles(r, dt);
+    } else {
         m_way.rounds(r, c, 0.7f * t.speed, t.speed, dt);
         m_gun.idles(r, dt);
     }
@@ -193,6 +197,8 @@ void Mantlet::loses(Robot& r, RobotContext& c, int part) {
     if (part == m_gunPart) {
         off.on = m_gun.gun;
         off.how = Tear::Droop;
+        off.push = yawForward(r.m_yaw) * 1.4f + right * 1.8f + vec3(0, 2.4f, 0); // clear of the plates, where you see it
+        off.spin = {5.0f, 1.0f, -4.0f};
         m_gun.stops(r);
         r.m_disarmed = true;
     } else if (part == m_visor) {

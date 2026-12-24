@@ -62,7 +62,7 @@ void MachineGun::step(Robot& r, RobotContext& c, const Numbers& n, bool sees, bo
             const vec3 way = -glm::normalize(vec3(m[2]));
             const float off = math::radians(n.spread);
             c.shoot(vec3(m[3]), glm::normalize(way + yawRight(yawTo(way)) * c.random(-off, off) + vec3(0, c.random(-off, off), 0)), n.damage);
-            r.emit(c, Fx::RobotMuzzle, vec3(m[3]), way);
+            if (c.fx) c.fx->push_back({Fx::RobotMuzzle, vec3(m[3]), way, static_cast<int>(r.m_kind), 0.4f});
             kick = std::min(kick + 0.45f, 1.0f);
             --r.m_shotsLeft;
             r.m_shotTimer += n.burstTime / static_cast<float>(std::max(n.shots, 1));
@@ -189,7 +189,7 @@ int Legs::step(RobotContext& c, const vec3& at, float yaw, const vec3& speed, fl
     return down;
 }
 
-void Legs::bend(const Automaton& m, World& w, float yaw, float curl) const {
+void Legs::bend(const Automaton& m, World& w, float yaw, float curl, float trails) const {
     const Blueprint& b = m.print();
     const auto entity = [&](int joint) { return m.joint(b.nodes[static_cast<size_t>(joint)].name); };
     for (size_t i = 0; i < m_rests.size(); ++i) {
@@ -203,7 +203,7 @@ void Legs::bend(const Automaton& m, World& w, float yaw, float curl) const {
         const vec3 behind = glm::inverse(turnY(yaw)) * (f.at - at);
         const float back = math::clamp((behind.z - r.foot.z + b.nodes[static_cast<size_t>(r.joints[0])].at.z) * 0.8f, -0.25f, 0.55f);
         const float fold = f.t < 1.0f ? curl * std::sin(math::kPi * std::min(f.t * 1.25f, 1.0f)) : 0.0f;
-        const quat paw = turnY(yaw) * turnX(-back * 0.7f - fold), toe = turnY(yaw) * turnX(-0.6f * fold);
+        const quat paw = turnY(yaw) * turnX(-back * 0.7f - fold - trails), toe = turnY(yaw) * turnX(-0.6f * fold - 1.1f * trails);
         const vec3 goal = glm::transpose(way) * (f.at - toe * r.d - paw * r.c - at); // the ankle, from the hip, on what the hip is on
         const float la = glm::length(r.a), lb = glm::length(r.b), rest = glm::length(r.a + r.b);
         const float d = math::clamp(glm::length(goal), std::abs(la - lb) + 0.02f, la + lb - 0.002f);

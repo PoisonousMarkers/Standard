@@ -183,7 +183,9 @@ void Bailiff::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         }
         // With both arms it comes on; with only the cannon it keeps off; with none it walks into you.
         const float stops = drives ? 2.4f : shoots ? 13.0f : 1.6f;
-        if (kneels || away < stops || std::abs(off) > 1.0f) {
+        if (!kneels && drives && sees && away < 1.9f && std::abs(off) < 1.0f) { // too close for its arm: a step back
+            m_way.go(r, c, r.m_position - yawForward(r.m_yaw) * 2.0f, 0.6f * t.speed, true);
+        } else if (kneels || away < stops || std::abs(off) > 1.0f) {
             m_way.drive.stop();
             turns_(1.0f);
         } else {
@@ -302,7 +304,7 @@ void Bailiff::pose(Robot& r, RobotContext& c, float dt) {
         return q;
     };
     const float fights = m_aim, calm = 1.0f - 0.8f * fights;
-    w.get<Transform>(joint("torso")).rotation = turnY(m_twist - 0.06f * std::sin(a) * run) * turnX(0.02f * breath + 0.05f * m_recoil - 0.24f * m_blow + 0.10f * m_back) * glm::slerp(quat(1, 0, 0, 0), posed("torso"), calm);
+    w.get<Transform>(joint("torso")).rotation = turnY(m_twist - 0.06f * std::sin(a) * run) * turnX(0.02f * breath + 0.05f * m_recoil - 0.24f * m_blow + 0.20f * m_back) * glm::slerp(quat(1, 0, 0, 0), posed("torso"), calm);
     const vec3 look = glm::transpose(mat3(w.worldMatrix(joint("torso")))) * (r.m_lastSeen + vec3(0, 1.2f, 0) - vec3(w.worldMatrix(joint("head"))[3]));
     const quat eyes = r.m_dead ? turnX(-0.35f) : r.m_mood == Mood::Working ? turnY(0.45f * std::sin(0.8f * r.m_clock)) : turnY(math::clamp(yawTo(look), -0.9f, 0.9f)) * turnX(math::clamp(std::atan2(look.y, glm::length(flat(look))), -0.6f, 0.3f));
     w.get<Transform>(joint("head")).rotation = eyes;
@@ -325,7 +327,7 @@ void Bailiff::pose(Robot& r, RobotContext& c, float dt) {
     }
     w.get<Transform>(joint("recoil")).position = restOf("recoil") + vec3(0, 0, 0.16f * m_recoil * m_recoil);
     // The other goes back over its shoulder, and down.
-    w.get<Transform>(joint("arm_L")).rotation = turnX(-swing - 0.95f * m_back + 0.75f * m_blow) * posed("arm_L");
+    w.get<Transform>(joint("arm_L")).rotation = turnX(-swing - 1.25f * m_back + 0.75f * m_blow) * posed("arm_L");
     w.get<Transform>(joint("driver")).rotation = turnX(0.65f * m_back - 0.75f * m_blow) * posed("driver");
     w.get<Transform>(joint("pile")).position = restOf("pile") + m_slides * (0.26f * m_drives - 0.10f * m_back);
     if (k < 1.0f || m_falls > 0.0f) m_legs.bend(*this, w, r.m_yaw, 0.45f);
