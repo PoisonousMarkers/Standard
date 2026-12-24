@@ -4,7 +4,7 @@
 places in RUNS (metres along), from RUN_TOP down: keelyard.py puts its scuppers and fairleads over them.
 """
 import numpy as np
-from textures import RUST, RUST_DARK, SHELL, Canvas, concrete, drowned, mix, rgbf, rusted, sat, save, smooth, spread
+from textures import RUST, RUST_DARK, Canvas, concrete, crusted, drowned, mix, rgbf, rusted, sat, save, smooth
 
 RUNS, RUN_TOP = (1.1, 4.0, 9.9, 12.0), 6.15
 
@@ -52,17 +52,10 @@ def barge():
         t = np.exp(-(d / .17) ** 2) * on * np.exp(-down / 2.0) * streaky
         rgb = mix(rgb, rgbf(.25, .228, .20), t * .38)
     r = .47 + smooth(rust, .15, .45) * .34 + cloud * .03 - run * .10 + fade * .12 + foot * .16
-    # the belt of barnacles: thick under the red, scattered on it, single ones above
-    thick = smooth(1.55 + .30 * c.noise(1.3) + .18 * c.noise(.4) - c.z, -.5, .5)
-    where = sat(thick * (.40 + .45 * c.noise(.45)) + .10 * smooth(2.8 - c.z, 0, 1.2) * smooth(c.noise(.5), .9, 1.8))
-    x, z = spread(c, np.broadcast_to(where, h.shape), 34); n = c.rng.integers(10, 170, len(x)); wide = c.rng.uniform(.04, .30, len(x)) * (n / 170) ** .5 + .02
-    i = np.repeat(np.arange(len(x)), n); sx, sz = c.rng.standard_normal((2, len(i))); lean = c.rng.normal(0, .8, len(x))[i]
-    d, own = c.dots(x[i] + (sx + sz * lean * .5) * wide[i], z[i] + sz * wide[i] * .7, c.rng.uniform(.004, .015, len(i)), False)
-    crust = smooth(d, .02, .16)
-    tone = SHELL * ((.62 + .55 * own) * (.72 + .5 * smooth(d, .05, .45)) * (1 - .82 * smooth(d, .62, .80)))[..., None]
-    rgb, h, r = mix(rgb, tone, crust), h + crust * .004 + smooth(d, 0, .6) * .010 * (1 - .8 * smooth(d, .62, .8)), r + (.78 - r) * crust
+    # the belt of barnacles: crusts under the red, thin tongues of them into it, hardly a loose one above
+    belt = 1 - smooth(c.z + .34 * c.noise(1.5) + .16 * c.noise(.4), 1.0, 2.0); rgb, h, r = crusted(c, rgb, h, r, sat(belt * sat(.50 + .26 * c.noise(1.0))), 2400, (.004, .012), .76, .010, .7)
     slime = smooth(.55 + .2 * c.noise(.9) + .1 * drip - c.z, -.2, .35)
-    rgb = mix(rgb, rgb * rgbf(.62, .66, .46), slime * .8 * (1 - crust * .5))
+    rgb = mix(rgb, rgb * rgbf(.62, .66, .46), slime * .8)
     save("barge", rgb, c.normal(h, False), sat(r), 0.0)
 
 
@@ -87,13 +80,14 @@ def riser():
     """A step of the dock, 1 m high and 8 m long: wrack on its lower half, shells at its foot. Rough, or the sky whitens it."""
     c = Canvas(91, 4096, 512, 8, 1); rgb, h, r = concrete(c, starts=(1,), damp=.25, spalls=1.5); rgb, h, r = drowned(c, rgb, h, r, 1.02, .60)
     dark = smooth(.20 - rgb.mean(-1), -.02, .05)            # wrack: counted as metal, which only means that it mirrors less of the white sky
-    save("riser", rgb * (1 - .25 * dark[..., None]), c.normal(h, False), .62 + .32 * sat(r), dark * .9)
+    save("riser", rgb * (1 - .25 * dark[..., None]), c.normal(h, False), .62 + .32 * sat(r), dark * .7)
 
 
 def frond():
-    """Single fronds of wrack: across u from the rim to the middle rib, 1 x 1 m."""
-    c = Canvas(93, 256, 256, 1, 1); s = c.noise(.04, .2, 1.0); rgb = mix(np.broadcast_to(rgbf(.075, .078, .040), (256, 256, 3)), rgbf(.125, .122, .058), sat(.3 + s * .3 + c.noise(.4) * .3))
-    save("frond", rgb, c.normal(s * .0012), .72 + s * .05, np.full_like(s, .85))
+    """Wrack in dark places, 1 x 1 m, the fronds along v: counted as metal, or the sky turns it white."""
+    c = Canvas(93, 512, 512, 1, 1); n = 1300; lie, who, far = c.strands(c.rng.uniform(0, 1, n), c.rng.uniform(0, 1, n), c.rng.normal(0, .16, n), c.rng.uniform(.16, .44, n), c.rng.uniform(.010, .024, n), .35); s = c.noise(.012, .06, .7)
+    rgb = mix(np.broadcast_to(rgbf(.036, .036, .020), lie.shape + (3,)), mix(rgbf(.062, .062, .032), rgbf(.128, .122, .056), sat(far * .9 + .3 * (who - .5))) * (.70 + .40 * lie + .05 * s)[..., None], (lie > 0) * 1.0)
+    save("frond", rgb, c.normal(lie * .0026 + who * .0020 * (lie > 0)), .72 + .06 * who, np.full_like(s, .85))
 
 
 if __name__ == "__main__":

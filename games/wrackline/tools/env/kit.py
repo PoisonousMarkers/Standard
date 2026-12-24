@@ -24,7 +24,7 @@ LOW = 4.0                       # metres of wall in each half of cast_low
 # name: metres the picture covers (u, v), then colour, roughness, metal, emissive where there is no picture
 MATERIALS = dict(cast=(8, 8), cast_low=(16, 8), floor=(8, 8), floor_in=(8, 8), top=(8, 8), drift=(4, 4), bits=(2, 2), steel=(4, 4), hull=(16, 8), cable=(1, 2), weed=(1, 1),
                  sand=(8, 8), silt=(8, 8), deep=(8, 8), road=(8, 8))
-PLAIN = dict(seal=dict(color=(.012, .013, .014), rough=.8), rubber=dict(color=(.02, .02, .022), rough=.55),
+PLAIN = dict(shell=dict(color=(.095, .088, .074), rough=.9), seal=dict(color=(.012, .013, .014), rough=.8), rubber=dict(color=(.02, .02, .022), rough=.55),
              lamp=dict(color=(.75, .78, .78), rough=.4, glow=(.86, .93, 1.0), strength=5.0),
              blue=dict(color=(.03, .17, .55), rough=.5))
 METAL = {"steel", "hull"}
@@ -97,10 +97,17 @@ class Mesh:
     def pop(s): s.stack.pop()
 
     def raw(s, pos, nrm, uv, idx, mat, near=False):
-        """A piece with its own normals and uvs (v up, 0..1 per repeat)."""
+        """A piece with its own normals and uvs (v up, 0..1 per repeat). What is drawn in weed only says where it hangs and how long, and
+        what is drawn in shells where they sit: `_comb` and `_crust` make fronds and crusts of it."""
         R, t = s.stack[-1]
         pos = np.asarray(pos, float) @ R.T + t
         nrm = np.asarray(nrm, float) @ R.T
+        if mat in ("weed", "frond"): pos, nrm, uv, idx = s._comb(pos, nrm, np.array(uv, float), np.asarray(idx).reshape(-1, 3), near)
+        elif mat == "shell": pos, nrm, uv, idx = s._crust(pos, nrm, np.asarray(idx).reshape(-1, 3)); mat = "bits"
+        if len(pos): s._raw(pos, nrm, uv, idx, mat, near)
+
+    def _raw(s, pos, nrm, uv, idx, mat, near=False):
+        """raw() for what is in the world's own coordinates and in its last shape."""
         c = pos.mean(0)
         key = (math.floor(c[0] / s.chunk), math.floor(c[2] / s.chunk), mat, near)
         P, N, U, I = s.parts[key]
@@ -108,6 +115,8 @@ class Mesh:
         uv[:, 1] = 1 - uv[:, 1]
         P.append(pos), N.append(nrm), U.append(uv), I.append(np.asarray(idx).reshape(-1) + s.counts[key])
         s.counts[key] += len(pos)
+
+    def _own(s, pos, nrm, uv, idx, mat, near=False): R, t = s.stack[-1]; s._raw(np.asarray(pos, float) @ R.T + t, np.asarray(nrm, float) @ R.T, uv, idx, mat, near)
 
     # --- Faces ---
     def face(s, pts, n, mat="concrete", base=0.0, style="wall", near=False):
@@ -150,7 +159,7 @@ class Mesh:
             if mat == "cast_low": uv[:, 1] = np.clip(uv[:, 1], .004, .496) + half
             if mat == "hull": uv[:, 1] = np.clip(uv[:, 1], .004, .996)
         k = len(pts)
-        s.raw(p, np.repeat(n[None], k, 0), uv, [i for j in range(1, k - 1) for i in (0, j, j + 1)], mat, near)
+        s._own(p, np.repeat(n[None], k, 0), uv, [i for j in range(1, k - 1) for i in (0, j, j + 1)], mat, near)
 
     def sheet(s, P, T, n, mat="concrete", base=0.0, style="wall", near=False, N=None, uvn=None, ref=None, down=None):
         """Triangles in (nearly) one plane at once. n: roughly the way they look. N: own normals. uvn, ref: a face whose picture they
@@ -185,7 +194,7 @@ class Mesh:
                 off = _hash(round(uvn[0], 1) + 0.0, round(uvn[2], 1) + 0.0, round(float(uvn @ ref) * 2 + .01)) if m in ("cast_low", "cast", "hull", "steel") else 0
                 uv = np.c_[p @ t / w + off, (p[:, 1] - b + dn) / h]
                 if m == "cast_low": uv[:, 1] = np.clip(uv[:, 1], .004, .496) + half
-            s.raw(p, nn, uv, [i for q in tri for i in q], m, near)
+            s._own(p, nn, uv, [i for q in tri for i in q], m, near)
 
     def bits(s, P, T, n, kind="broken", near=False, N=None, turn=0.0):
         """A small piece (under 0.9 m) in the picture of crumbs: broken, shell or stone."""
@@ -197,7 +206,7 @@ class Mesh:
         R, o = s.stack[-1]; g = at_random(*(R @ c + o)); r = np.abs(q).max() if len(q) else 0
         box = dict(broken=(0, 2, 0, 1), shell=(0, 1, 1, 2), stone=(1, 2, 1, 2))[kind]; k = min(1.0, .46 / max(r, 1e-6)); r = min(r, .46) + .02
         uv = (q * k + (g.uniform(box[0] + r, box[1] - r), g.uniform(box[2] + r, box[3] - r))) / 2
-        s.raw(P, np.repeat(n[None], len(P), 0) if N is None else N, uv, [i for t in T for i in t], "bits", near)
+        s._own(P, np.repeat(n[None], len(P), 0) if N is None else N, uv, [i for t in T for i in t], "bits", near)
 
     def _worn(s, lo, hi, c, base, style, gone, near):
         """A concrete box with used edges. Its faces stay where they are; only the edges are cut back, never out."""
@@ -257,10 +266,11 @@ class Mesh:
         """A box with 45 degree edges `c` wide. `skip` leaves out sides: b(ottom) t(op) w e n s. Edges next to those stay sharp."""
         lo, hi = np.minimum(lo, hi).astype(float), np.maximum(lo, hi).astype(float)
         base = lo[1] if base is None else base
-        c = min(c, *(.45 * (hi - lo)))
+        c = min(c, *(.45 * (hi - lo))) if mat == "concrete" or c > .0101 else 0.0      # a hand's breadth away you would see it
         names = {"w": (0, 0), "e": (0, 1), "b": (1, 0), "t": (1, 1), "n": (2, 0), "s": (2, 1)}
         gone = {names[k] for k in skip}
         if mat == "concrete" and s.wear and c >= .025 and min(hi - lo) >= .16 and max(hi - lo) >= .45 and (s.stack[-1][0] @ np.array([0, hi[1], 0]) + s.stack[-1][1])[1] < 5.6: return s.worn.append((s.stack[-1], s.wear, (lo, hi, c, base, style, gone, near)))
+        near = near or (mat != "concrete" and mat != "lamp" and max(hi - lo) < .18)
         ends = lambda ax, side, d: (hi[ax] - d) if side else (lo[ax] + d)
         inset = lambda ax, side: 0.0 if (ax, side) in gone else c
         kw = dict(mat=mat, base=base, style=style, near=near)
@@ -307,7 +317,13 @@ class Mesh:
 
     def tube(s, path, r, sides=8, mat="cable", near=False, closed=False, squash=1.0):
         """A round thing along points."""
-        P = np.asarray(path, float); n = len(P)
+        P = np.asarray(path, float); sides = min(sides, 3 if r < .013 else 4 if r < .028 else 5 if r < .055 else 6 if r < .085 else 8 if r < .16 else 12)      # no more than one can count from two metres
+        near = near or r < .022                                  # less than a pixel from where near things end
+        if len(P) > 2 and not closed:                            # points on a straight line say nothing
+            keep = [0]
+            for i in range(1, len(P) - 1): a = P[keep[-1]]; d = P[i + 1] - a; f = np.clip((P[i] - a) @ d / max(d @ d, 1e-12), 0, 1); keep += [i] if np.linalg.norm(P[i] - a - d * f) > .12 * r else []
+            P = P[keep + [len(P) - 1]]
+        n = len(P)
         T = np.array([unit(P[(i + 1) % n] - P[i - 1]) if closed else unit(P[min(i + 1, n - 1)] - P[max(i - 1, 0)]) for i in range(n)])
         if closed: P, T = np.vstack([P, P[:1]]), np.vstack([T, T[:1]]); n += 1
         ref = np.array([0, 1, 0]) if abs(T[0][1]) < .9 else np.array([1, 0, 0])
@@ -322,12 +338,12 @@ class Mesh:
         for i in range(n - 1):
             for k in range(sides):
                 a = i * (sides + 1) + k; b = a + sides + 1; idx += [a, a + 1, b + 1, a, b + 1, b]
-        s.raw(pos, nrm, uv, idx, mat, near)
+        s._own(pos, nrm, uv, idx, mat, near)
 
     def lathe(s, at, axis, profile, sides=20, mat="steel", near=False, base=0.0):
         """Turned round `axis` through `at`. profile: (along, radius) from one end to the other; every step keeps its own hard edge."""
         ax = {"x": 0, "y": 1, "z": 2}[axis]; e = np.eye(3); A = e[ax]; U, V = e[(ax + 1) % 3], e[(ax + 2) % 3]; w, h = MATERIALS.get(mat, (1, 1))
-        at = np.asarray(at, float)
+        at = np.asarray(at, float); sides = min(sides, max(6, round(5 + 16 * math.sqrt(max(q[1] for q in profile)))))
         for (a0, r0), (a1, r1) in zip(profile, profile[1:]):
             if abs(a1 - a0) + abs(r1 - r0) < 1e-6: continue
             pos, nrm, uv, idx = [], [], [], []
@@ -339,7 +355,7 @@ class Mesh:
                     uv.append((r * math.cos(t) / w, r * math.sin(t) / h) if abs(na) > .8 else (k / sides * max(1, round(math.tau * max(r0, r1) / w)), a / h))
             for k in range(sides):
                 q = 2 * k; idx += [q, q + 2, q + 3, q, q + 3, q + 1]
-            s.raw(pos, nrm, uv, idx, mat, near)
+            s._own(pos, nrm, uv, idx, mat, near)
 
     # --- Walls of panels ---
     def panel(s, axis, at, side, u0, u1, y0, y1, edges, c=.03, **kw):
@@ -364,7 +380,7 @@ class Mesh:
         for e, (i0, i1) in enumerate((((0, 0), (1, 0)), ((1, 0), (1, 1)), ((0, 1), (1, 1)), ((0, 0), (0, 1)))):
             along = 0 if e in (0, 2) else 1; a, b = ins(*i0), ins(*i1); s0, s1 = A0[e] + a[along], A0[e] + L[e] - b[along]; c0, c1 = a[1 - along], b[1 - along]
             if not d[(2, 1, 3, 0)[e]]: side.append([(s0, 0.0), (s1, 0.0)]); continue
-            high = e == 2 and y1 - base > 3.5; w = Wear(g, s1 - s0, c * 1.1, c0, c1, most, (.03 if high else .13) * s.wear, (.12 if high else .45) * s.wear); w.at += s0; w.a = np.maximum(w.a, c * .7); side.append(list(zip(w.at, w.a))); q = w
+            high = e == 2 and y1 - base > 3.5; w = Wear(g, s1 - s0, c * 1.1, c0, c1, most, (.02 if high else .11) * s.wear, (.05 if high else .26) * s.wear); w.at += s0; w.a = np.maximum(w.a, c * .7); side.append(list(zip(w.at, w.a))); q = w
             edge = {0: lambda u, k: put(u, y0 + k[0], k[1]), 1: lambda u, k: put(u1 - k[0], u, k[1]), 2: lambda u, k: put(u, y1 - k[0], k[1]), 3: lambda u, k: put(u0 + k[0], u, k[1])}[e]
             lip = np.array([edge(u, (x, 0)) for u, x in zip(q.at, q.a)], float); foot = np.array([edge(u, (0, c)) for u in q.at], float); foot[0], foot[-1] = edge(s0 - a[along], (0, c)), edge(s1 + b[along], (0, c)); m = len(lip)
             back = unit(foot[0] - lip[0] - ((foot[0] - lip[0]) @ n) * n + 1e-9 * n); back = unit(np.array(edge(0, (0, 0)), float) - np.array(edge(0, (1, 0)), float)); bitten = {i for x, y in q.bites for i in range(x, y)}
@@ -478,8 +494,8 @@ class Mesh:
             c = np.maximum(*(np.where(np.isfinite(s._hit(tri, at + o * .10 + (0, .35, 0), t * k, 1.1)), 1, 0) for k in (-1, 1)))      # an inner corner beside it
             ph = g.uniform(0, 6.28, 4); w = at @ t; patch = .5 + .32 * np.sin(w * 1.3 + ph[0]) * np.sin(w * .47 + ph[1]) + .20 * np.sin(w * 3.1 + ph[2]) + .10 * np.sin(w * .21 + ph[3])
             like = (patch + .30 * c + g.uniform(-.06, .06, n)) * np.clip(.7 + dense / 10, .75, 1.15) * (1 - .8 * np.array([s._way(a[0], a[2]) for a in at])) * np.isfinite(wall); cells.append((p, t, o, L / n, u, high, like, wall, tri, g, n))
-        cost = lambda like, high, step: step * (24 + 275 * like if high >= .4 else 14 + 70 * like); every = sorted(((v, c[5], c[3]) for c in cells for v in c[6]), reverse=True); bar_, spent = .30, 0.0
-        left -= sum(c[3] * c[10] * 10 for c in cells)
+        cost = lambda like, high, step: step * (10 + 330 * like if high >= .4 else 8 + 80 * like); every = sorted(((v, c[5], c[3]) for c in cells for v in c[6]), reverse=True); bar_, spent = .30, 0.0
+        left = max(left - sum(c[3] * c[10] * 3 for c in cells), 15000); left = min(left, 22000)
         for v, h, st in every:                                       # the best places first, until the triangles are gone: thick there, bare elsewhere
             spent += cost(v, h, st)
             if spent > left or v < .30: bar_ = v; break
@@ -487,47 +503,96 @@ class Mesh:
         for p, t, o, step, u, high, like, wall, tri, g, n in cells: s._wrack(p, t, o, step, u, high, np.where(like >= bar_, np.clip(.35 + (like - bar_) * 1.6, 0, 1.1), 0), wall, tri, g, n)
         s.stack.pop()
 
+    @staticmethod
+    def _beard(out, c, t, o, w, l, g, slope=0.0, off=(.004, .03, .008), floor=None, rich=True, tip=.034, sway=0.0, least=5):
+        """A clump of wrack: ribbons that hang side by side and over each other, long in the middle. c: its root on the wall, t: along
+        the wall, o: away from it, `slope`: how far the wall comes forward for each metre down, `off`: how far it stands off at the root, in the
+        middle and at the ends, or a function of the depth. What reaches the `floor` (a height) lies down on it."""
+        P, N, U, I = out; n = int(np.clip(round(w / tip * 1.5), least, 20)); up = np.array([0, 1.0, 0]); u0 = v0 = 0.0; stand = off if callable(off) else (lambda d: np.interp(d / l, (0, .45, 1), off) + slope * d)
+        def put(x, d, extra, turn, lift=0.0):
+            q = c + t * (x + sway * d * d / l); y = q[1] - d; e = stand(d) + extra; flat = floor is not None and y < floor + .012
+            if flat: e += (floor + .012 - y) * .8; y = floor + .007 + lift
+            P.append(q * (1, 0, 1) + up * y + o * e); N.append(unit(o * (.25 if flat else 1) + up * (1 if flat else .12) + t * turn)); U.append((u0 + x, v0 - d)); return len(P) - 1
+        for i in g.permutation(n):                               # ribbons side by side, not from one point: each with its own height, length and turn
+            x = ((i + g.uniform(.1, .9)) / n - .5) * w; e = 1 - .45 * (x / w * 2) ** 2; d0 = l * (g.uniform(-.03, .10) + (.28 * g.random() if g.random() < .45 else 0)); long = max(l * e * g.uniform(.66, 1.10) - d0, .25 * l); q = tip * g.uniform(.24, .50); turn = g.uniform(-.55, .55); bend = g.normal(0, .10) * long; h = g.uniform(-.002, .010); u0, v0 = g.uniform(0, 1, 2)
+            j = [put(x + bend * f * f + sg * q * k, d0 + long * f, h * f, turn + .3 * sg, .001 * (i % 5)) for f, k in (((0, .55), (.34, 1), (.72, .80)) if rich else ((0, .6), (.58, 1))) for sg in (-1, 1)]; z = put(x + bend, d0 + long, 0, turn, .001 * (i % 5))
+            for r in range(0, len(j) - 2, 2): I += [(j[r], j[r + 2], j[r + 3]), (j[r], j[r + 3], j[r + 1])]
+            I.append((j[-2], z, j[-1]))
+
+    def _comb(s, P, N, U, T, near):
+        """Tongues and strands of weed as a site drew them, made into clumps of fronds. What lies flat stays as it is."""
+        who = np.arange(len(P))
+        for _ in range(12):                                      # which triangles hang together
+            m = who[T].min(1); new = who.copy()
+            for k in range(3): np.minimum.at(new, T[:, k], m)
+            new = new[new]
+            if (new == who).all(): break
+            who = new
+        out = [], [], [], []; keep = []; jobs = []; up = np.array([0, 1.0, 0]); order = np.argsort(who[T[:, 0]], kind="stable"); T = T[order]; cut = np.flatnonzero(np.diff(who[T[:, 0]])) + 1
+        for tri in np.split(T, cut) if len(T) else []:
+            ids = np.unique(tri); V = P[ids]; n = N[ids].mean(0); h = np.ptp(V[:, 1])
+            if abs(n[1]) > .75 * np.linalg.norm(n) or h < .06: keep.append(tri); continue
+            o = unit((n[0], 0, n[2])); t = np.array([o[2], 0, -o[0]]); a, e, y = V @ t, V @ o, V[:, 1]; top = y > y.max() - .25 * h; low = y < y.max() - .6 * h; q = dict(o=o, t=t, a=a[top].mean(), w=np.ptp(a), y=y.max(), l=h, e=e[top].mean(), s=np.clip((e[low].mean() - e[top].mean()) / (.8 * h), -1, .12) if low.any() else 0.0, sw=(a[low].mean() - a[top].mean()) if low.any() else 0.0, k=1)
+            j = jobs[-1] if jobs else None
+            if j and j["o"] @ o > .95 and abs((a.mean()) - j["a"] - j["sw"]) < max(.10, .6 * j["w"]) and abs(q["y"] - (j["y"] - j["l"])) < .03: j["l"] += h; j["w"] = max(j["w"], q["w"]); continue      # goes on where the last one ended
+            if j and j["o"] @ o > .95 and max(j["w"] / j["k"], q["w"]) < .13 and abs(q["a"] - j["a"]) < .13 and abs(q["y"] - j["y"]) < .16 and abs(q["e"] - j["e"]) < .12:      # strands side by side
+                lo, hi = min(j["a"] - j["w"] / 2, q["a"] - q["w"] / 2), max(j["a"] + j["w"] / 2, q["a"] + q["w"] / 2); j.update(a=(lo + hi) / 2, w=hi - lo, y=max(j["y"], q["y"]), l=max(j["l"], h), k=j["k"] + 1); continue
+            jobs.append(q)
+        few = len(jobs) < 220; thin = s.ground_at is None      # ships out on the flats: many tongues, seen from farther away
+        each = np.clip(1.6 * len(T) / 3 / max(len(jobs), 1), 2, 6)
+        for j in jobs:
+            c = j["t"] * j["a"] + j["o"] * j["e"] + up * j["y"]; g = at_random(*c, j["l"]); w = max(j["w"] * 1.08, min(.30, .85 * j["l"]) if j["k"] > 1 else .10); l = j["l"] * 1.04; off = (0.0, .012, .0)
+            s._beard(out, c, j["t"], j["o"], w, l, g, j["s"], off, None, near and few and not thin and j["l"] > .42, max(w * 1.5 / each, .05) if thin else .029 if near and few else .040 if near else .06, np.clip(j["sw"], -.08, .08), 2 if thin else 5)
+        A, B, C, I = (np.array(v, float).reshape(-1, k) for v, k in zip(out, (3, 3, 2, 3))); I = I.astype(int)
+        if len(I): f = np.cross(A[I[:, 1]] - A[I[:, 0]], A[I[:, 2]] - A[I[:, 0]]); bad = (f * B[I[:, 0]]).sum(1) < 0; I[bad] = I[bad][:, ::-1]
+        if keep: K = np.concatenate(keep); ids, inv = np.unique(K, return_inverse=True); I = np.vstack([I, inv.reshape(-1, 3) + len(A)]); A, B, C = np.vstack([A, P[ids]]), np.vstack([B, N[ids]]), np.vstack([C, U[ids]])
+        return A, B, C, I
+
+    def _crust(s, P, N, T):
+        """Shells as a site scattered them, made into low crusts: where there was one, a few small ones sit against each other."""
+        n = 11; k = len(P) // n
+        if k * n != len(P): return P, N, np.c_[P[:, 0], P[:, 1]] % .4 / 2 + (.03, .55), T
+        c = P.reshape(k, n, 3)[:, 10]; o = N.reshape(k, n, 3)[:, 10]; o = o / np.linalg.norm(o, axis=1, keepdims=True); r = np.linalg.norm(P.reshape(k, n, 3)[:, 0] - c, axis=1); g = at_random(*c.mean(0), k); A, B, C, I = [], [], [], []
+        near_ = np.array([((np.abs(c - q) < .16).all(1)).sum() for q in c]); mid = np.array([c[(np.abs(c - q) < .16).all(1)].mean(0) for q in c])
+        for q, u, z, m, e in zip(c, o, r, near_, mid):
+            if m < 5: continue                                    # loners look like paint
+            a = unit(np.cross((0, 1, 0) if abs(u[1]) < .9 else (1, 0, 0), u)); b = np.cross(u, a); q = q + (e - q) * .5; z = min(z, .015); q = q - u * z * .5
+            for _ in range(3):
+                x, y = g.normal(0, 1.0 * z, 2); w = z * g.uniform(.35, .72); h = w * g.uniform(.45, .85); f = q + a * x + b * y; p = g.uniform(0, 6.28); d = [a * math.cos(p + i * math.tau / 5) + b * math.sin(p + i * math.tau / 5) for i in range(5)]; i0 = len(A); at = g.uniform(.03, .47), g.uniform(.03, .47) + .5
+                A += [f + v * w - u * .002 for v in d] + [f + u * h]; B += [unit(v + u * .55) for v in d] + [u]; C += [(at[0] + w / 2 * math.cos(p + i * math.tau / 5), at[1] + w / 2 * math.sin(p + i * math.tau / 5)) for i in range(5)] + [at]; I += [(i0 + i, i0 + (i + 1) % 5, i0 + 5) for i in range(5)]
+        if not A: return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros((0, 2)), np.zeros((0, 3), int)
+        return np.array(A), np.array(B), np.array(C), np.array(I)
+
     def _wrack(s, p, t, o, step, u, high, much, wall, tri, g, n):
-        """Mats that hang over each other like thatch, single fronds between them, heaps on the ground, and silt in the corner."""
-        up = np.array([0, 1.0, 0]); L = step * n; hang = high >= .4; P, N, U, I = [], [], [], []
-        jobs = []                                                    # (along, height it hangs from, width, length, frond?)
+        """Clumps that hang over each other like thatch, others at the foot with their ends on the ground, and silt in the corner."""
+        up = np.array([0, 1.0, 0]); L = step * n; hang = high >= .4; out = [], [], [], []; jobs = []      # (along, height it hangs from, width, length)
         for i in range(n):
             if not np.isfinite(wall[i]) or much[i] <= 0: continue
             k = much[i] * step
             if hang:
                 rim = high * (.55 + .95 * much[i] ** 1.5)
-                for _ in range(g.poisson(k * 48)): f = g.uniform(0, 1); jobs.append((u[i] + g.uniform(-.62, .62) * step, .10 + (rim - .10) * f * g.uniform(.85, 1.1), g.uniform(.028, .075), g.uniform(.20, .46) * (.75 + .4 * f), True))
-                for _ in range(g.poisson(k * 10)): jobs.append((u[i] + g.uniform(-.7, .7) * step, rim * g.uniform(.4, 1.35), g.uniform(.02, .045), g.uniform(.2, .5), True))
-            for _ in range(g.poisson(k * (9 if hang else 14))): jobs.append((u[i] + g.uniform(-.6, .6) * step, g.uniform(.02, .13), g.uniform(.03, .08), g.uniform(.16, .42), True))
+                for _ in range(g.poisson(k * 9)): f = g.uniform(0, 1) ** .8; jobs.append((u[i] + g.uniform(-.6, .6) * step, .12 + max(rim - .12, .05) * f * g.uniform(.85, 1.1), g.uniform(.12, .26), g.uniform(.24, .48) * (.7 + .5 * f)))
+            for _ in range(g.poisson(k * (4 if hang else 6))): jobs.append((u[i] + g.uniform(-.6, .6) * step, g.uniform(.06, .17), g.uniform(.14, .28), g.uniform(.18, .36)))
         jobs.sort(key=lambda q: q[1])                                # the upper over the lower
         if jobs:
-            J = np.array([q[:4] for q in jobs]); rows = 4; frac = np.array([0, .34, .7, 1.0]); J[:, 0] = np.clip(J[:, 0], .02, L - .02)
-            y = np.maximum(J[:, 1, None] - J[:, 3, None] * frac, .012); O = p + t * J[:, 0, None, None] + up * y[..., None] + o * .4
-            d = .4 - s._hit(tri, O.reshape(-1, 3), -o, .75).reshape(len(J), rows)       # where the wall is behind each row
-            for j, (x, h0, w, l, frond) in enumerate(jobs):
+            J = np.array(jobs); rows = 4; frac = np.array([0, .34, .7, 1.0]); J[:, 0] = np.clip(J[:, 0], .06, L - .06); y = np.maximum(J[:, 1, None] - J[:, 3, None] * frac, .012); O = p + t * J[:, 0, None, None] + up * y[..., None] + o * .4
+            d = .4 - s._hit(tri, O.reshape(-1, 3), -o, .75).reshape(len(J), rows)       # where the wall is behind each of them
+            for j, (x, h0, w, l) in enumerate(J):
                 if not np.isfinite(d[j, 0]): continue
-                x = J[j, 0]; e = np.where(np.isfinite(d[j]), d[j], d[j, 0]); e = np.maximum.accumulate(e) if h0 < .2 else e; thick = .003 + .006 * g.uniform(.3, 1.5) + .0008 * (j % 13); lean = g.normal(0, .26); row = []
-                way = unit(o + t * g.normal(0, .6))
-                for r in range(rows):
-                    fall = h0 - l * frac[r]; lie = max(0.0, .02 - fall); c = p + t * (x + lean * l * frac[r]) + up * max(fall, .010 + .008 * (rows - r) + .0008 * (j % 13)) + o * (e[r] + thick * (.4 + 1.1 * frac[r])) + way * lie
-                    row.append((c, lie > 0))
-                k = len(P); v0 = g.uniform(0, 1); u0 = g.uniform(0, 1)
-                if frond:
-                    for r, (c, low) in enumerate(row[:3]):
-                        a = t if not low else unit(np.cross(up, way)); a = a if a @ t > 0 else -a; z = w / 2 * (.55, 1, .75)[r]; nn = unit(o + up * (-.05 if not low else 1.3)); P += [c - a * z, c + a * z]; N += [unit(nn - a * .3), unit(nn + a * .3)]; U += [(u0, v0 + l * frac[r]), (u0 + w * .6, v0 + l * frac[r])]
-                    c = row[3][0]; P.append(c); N.append(unit(o + up * (.8 if row[3][1] else -.2))); U.append((u0 + w * .3, v0 + l)); I += [k, k + 1, k + 3, k, k + 3, k + 2, k + 2, k + 3, k + 5, k + 2, k + 5, k + 4, k + 4, k + 5, k + 6]
-        if P:
-            P, N, U = np.array(P), np.array(N), np.array(U); P[:, 1] = np.maximum(P[:, 1], p[1] + .004); I = np.array(I).reshape(-1, 3); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = (c * N[I[:, 0]]).sum(1) < 0; I[bad] = I[bad][:, ::-1]; s.raw(P, N, U, I, "weed", True)
+                e = np.where(np.isfinite(d[j]), d[j], d[j, 0]); e = np.maximum.accumulate(e) if h0 < .2 else e; w = min(w, 2 * min(x, L - x) + .04); base = .003 + .0012 * (j % 9)
+                s._beard(out, p + t * x + up * h0, t, o, w, l, g, off=lambda q, e=e, l=l, b=base: np.interp(q, frac * l, e) + b + .022 * min(1, q / l * 2.5) * (1 - .5 * q / l), floor=p[1], rich=False, tip=.024, sway=g.normal(0, .04))
+        if out[0]:
+            P, N, U = (np.array(v) for v in out[:3]); I = np.array(out[3]); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = (c * N[I[:, 0]]).sum(1) < 0; I[bad] = I[bad][:, ::-1]; s._own(P, N, U, I, "weed", True)
         # silt in the corner, trodden thin where the way is
         if not np.isfinite(wall).any(): return
-        m = int(L / .30) + 2; x = np.linspace(0, L, m); x[1:-1] += g.uniform(-.3, .3, m - 2) * L / m; at = p + t * x[:, None].clip(.01, L - .01); e = .4 - s._hit(tri, at + up * .05 + o * .4, -o, .75); soft = s._soft(*(p + t * L / 2 + o * .2)[[0, 2]], p[1]); ph = g.uniform(0, 6.28, 3); w0 = at @ t
-        w = .075 + .075 * np.sin(w0 * 1.1 + ph[0]) + .05 * np.sin(w0 * 2.7 + ph[1]) + .03 * np.sin(w0 * 7.1 + ph[2]) + g.uniform(-.03, .03, m) + .16 * g.random(m) ** 5 + .10 * np.interp(x, u, much); w *= np.clip(np.minimum(x, L - x) / .35, 0, 1); ok = np.isfinite(e) & (w > .012); e = np.where(ok, e, 0); w = np.maximum(w, .004)
+        m = int(L / .50) + 2; x = np.linspace(0, L, m); x[1:-1] += g.uniform(-.3, .3, m - 2) * L / m; at = p + t * x[:, None].clip(.01, L - .01); e = .4 - s._hit(tri, at + up * .05 + o * .4, -o, .75); soft = s._soft(*(p + t * L / 2 + o * .2)[[0, 2]], p[1]); ph = g.uniform(0, 6.28, 3); w0 = at @ t
+        w = .075 + .075 * np.sin(w0 * 1.1 + ph[0]) + .05 * np.sin(w0 * 2.7 + ph[1]) + .03 * np.sin(w0 * 7.1 + ph[2]) + g.uniform(-.03, .03, m) + .16 * g.random(m) ** 5 + .10 * np.interp(x, u, much); w *= np.clip(np.minimum(x, L - x) / .35, 0, 1); ok = np.isfinite(e) & (w > .045); e = np.where(ok, e, 0); w = np.maximum(w, .004)
         C = p + t * x[:, None] + o * e[:, None]; under = np.isfinite(s._hit(tri, C + o * (w + .02)[:, None] + up * .12, -up, .20))
         if s.ground_at is not None: under |= np.array([(lambda q: q is not None and abs(q[0] - p[1]) < .08)(s.ground_at(c[0] + o[0] * (d + .02), c[2] + o[2] * (d + .02))) for c, d in zip(C, w)])
-        ok &= under; rows = [(C - o * .01 + up * (w * .17 + .004)[:, None], unit(up + o * .35)), (C + o * (w * .5)[:, None] + up * (w * .05 + .003)[:, None], unit(up + o * .15)), (C + o * w[:, None] + up * .0015, up)]
-        P = np.vstack([r[0] for r in rows]); N = np.vstack([np.repeat(r[1][None], m, 0) for r in rows]); W, H = MATERIALS[soft]; I = [z for i in range(m - 1) if ok[i] or ok[i + 1] for r in (0, m) for z in (r + i, r + m + i, r + m + i + 1, r + i, r + m + i + 1, r + i + 1) if np.isfinite(e[i] + e[i + 1]) and under[i] and under[i + 1]]
+        ok &= under; rows = [(C - o * .01 + up * (w * .17 + .004)[:, None], unit(up + o * .35)), (C + o * w[:, None] + up * .0015, up)]
+        P = np.vstack([r[0] for r in rows]); N = np.vstack([np.repeat(r[1][None], m, 0) for r in rows]); W, H = MATERIALS[soft]; I = [z for i in range(m - 1) if ok[i] or ok[i + 1] for r in (0,) for z in (r + i, r + m + i, r + m + i + 1, r + i, r + m + i + 1, r + i + 1) if np.isfinite(e[i] + e[i + 1]) and under[i] and under[i + 1]]
         if not I: return
-        I = np.array(I).reshape(-1, 3); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = c[:, 1] < 0; I[bad] = I[bad][:, ::-1]; s.raw(P, N, np.c_[P[:, 0] / W, -P[:, 2] / H], I, soft, True)
+        I = np.array(I).reshape(-1, 3); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = c[:, 1] < 0; I[bad] = I[bad][:, ::-1]; s._own(P, N, np.c_[P[:, 0] / W, -P[:, 2] / H], I, soft, True)
 
     def _soft(s, x, z, y=0.0, mat="silt"):
         """What silt looks like here (x, z in the site's own coordinates): like what lies round it on open ground, dry and pale on a floor."""
@@ -536,7 +601,7 @@ class Mesh:
 
     def heap(s, x, z, rx, rz, h, y=0.0, mat="silt", yaw=0.0, sides=16, rings=4, near=False):
         """A low drift with an uneven edge. It thins out to nothing, in tongues, with crumbs round it."""
-        ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._soft(c[0], c[2], c[1], mat)
+        ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._soft(c[0], c[2], c[1], mat); near = near or (mat == "drift" and h < .3)
         w, k0 = MATERIALS[mat]; ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); big = max(rx, rz); hem = mat not in ("weed", "deep") and big > .3
         sides = int(np.clip(math.tau * (rx + rz) / 2 / .5, 9, 22)) if hem else sides; rings = 3 if big < 1.2 else rings; pool = mat == "deep" and big > .8 and h < .1
         if pool: sides, rings, q = max(sides, 44), 2, g.uniform(0, 6.28, 4)
@@ -550,7 +615,7 @@ class Mesh:
                 pos.append((X, y + h * (1 - f * f) ** 1.7 * (1 + .30 * f * math.sin(3 * a + ph[1]) + .22 * f * math.sin(7 * f + 2 * a + ph[2])) + (thin if hem else -.015) * (i == rings), Z)); uv.append((X / w, -Z / k0))
         n = rings + 1
         if hem:                                                  # tongues of it, down to nothing
-            M = int(np.clip(math.tau * (rx + rz) / 2 / .15, 14, 38)); q = g.uniform(0, 6.28, 5); amp = min(1.0, .5 / big) ** .5; lobes = [(k, q[i], h_) for i, (k, h_) in enumerate(((5, .075), (8, .055), (13, .040), (21, .025)))]
+            M = int(np.clip(math.tau * (rx + rz) / 2 / .19, 12, 30)); q = g.uniform(0, 6.28, 5); amp = min(1.0, .5 / big) ** .5; lobes = [(k, q[i], h_) for i, (k, h_) in enumerate(((5, .075), (8, .055), (13, .040), (21, .025)))]
             for j in range(M):
                 a = (j + g.uniform(-.25, .25)) * math.tau / M; f = shape(a, 1) * (1 + amp * (.13 + sum(h_ * math.sin(k * a + p_) for k, p_, h_ in lobes) + .10 * g.random() ** 4)); X, Z = put(a, max(f, shape(a, 1) * .97)); pos.append((X, y - .003, Z)); uv.append((X / w, -Z / k0))
         P = np.array(pos); N = np.zeros_like(P)
@@ -566,7 +631,7 @@ class Mesh:
             if np.linalg.norm(q) > 1e-9: idx += t
             for v in t: N[v] += q
         N += (0, 1e-6, 0); N /= np.linalg.norm(N, axis=1, keepdims=True); N[:sides] = unit(N[:sides].mean(0))
-        s.raw(P, N, uv, idx, mat, near)
+        s._own(P, N, uv, idx, mat, near)
         if not hem: return
         for _ in range(int(min(9, 1.5 + 1.8 * big))):               # crumbs and thin films that came apart from it
             a = g.uniform(0, math.tau); X, Z = put(a, shape(a, 1) * (1.06 + .5 * g.random() ** 2 * min(1, 1 / big))); r = g.uniform(.02, .10) * min(1.4, .6 + big * .4); s._crumb(X, y, Z, r, mat, g)
@@ -574,7 +639,7 @@ class Mesh:
     def _crumb(s, x, y, z, r, mat, g, sides=5, high=.12):
         """A thin flat piece of something soft, lying loose."""
         w, k = MATERIALS[mat]; a = np.arange(sides) * math.tau / sides + g.uniform(0, 6); q = r * g.uniform(.5, 1.15, sides); st = g.uniform(.6, 1.6); P = np.vstack([(x, y + min(.014, r * high), z), np.c_[x + np.cos(a) * q * st, np.full(sides, y - .001), z + np.sin(a) * q / st]])
-        N = np.vstack([(0, 1, 0), np.c_[np.cos(a) * .35, np.ones(sides), np.sin(a) * .35] / 1.06]); s.raw(P, N, np.c_[P[:, 0] / w, -P[:, 2] / k], [i for j in range(sides) for i in (0, 1 + (j + 1) % sides, 1 + j)], mat, True)
+        N = np.vstack([(0, 1, 0), np.c_[np.cos(a) * .35, np.ones(sides), np.sin(a) * .35] / 1.06]); s._own(P, N, np.c_[P[:, 0] / w, -P[:, 2] / k], [i for j in range(sides) for i in (0, 1 + (j + 1) % sides, 1 + j)], mat, True)
 
     def spall(s, at, n, r, bars=2):
         """A place where the skin of a wall came off: broken stones in a shallow hollow, and the bars that were behind it. `at` on the wall."""
@@ -605,7 +670,7 @@ class Mesh:
         for i in range(m):
             l, w = r * g.uniform(.5, 1.3), r * g.uniform(.10, .22); d = np.array([math.cos(a[i]), 0, math.sin(a[i])]); t = np.array([-d[2], 0, d[0]]); c = np.array([x, y, z]); bend = t * g.normal(0, .3) * l; k = len(P)
             P += [c + d * l * .5 - t * w + (0, .010, 0), c + d * l * .5 + t * w + (0, .012, 0), c + d * l + bend + (0, .003, 0)]; N += [unit((0, 1, 0) - t * .4), unit((0, 1, 0) + t * .4), unit((0, 1, 0) + d * .4)]; U += [U[0] + (0, l * .5), U[0] + (w * 2, l * .5), U[0] + (w, l)]; I += [0, k + 1, k, k, k + 1, k + 2]
-        P = np.array(P); I = np.array(I).reshape(-1, 3); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); I[c[:, 1] < 0] = I[c[:, 1] < 0][:, ::-1]; s.raw(P, N, U, I, "weed", True)
+        P = np.array(P); I = np.array(I).reshape(-1, 3); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); I[c[:, 1] < 0] = I[c[:, 1] < 0][:, ::-1]; s._own(P, N, U, I, "weed", True)
 
     def rebar(s, x, y, z, n, along, out, length=.6, r=.011):
         """Bent bars out of a broken edge: `n` of them along `along` (metres on x or z) toward `out` (x, y, z)."""

@@ -115,16 +115,26 @@ class Canvas:
         return n / np.linalg.norm(n, axis=-1, keepdims=True) * .5 + .5
 
 
+SMALLER = dict(top=2, deep=2, road=2, sand=2, bits=2)       # what nobody sees from close by, or only under water: so many times smaller
+
+
+def shrink(a, k):
+    h, w = a.shape[0] // k, a.shape[1] // k
+    return a.reshape(h, k, w, k, -1).mean((1, 3)) if k > 1 else a
+
+
 def save(name, colour=None, normal=None, rough=None, metal=0.0):
-    OUT.mkdir(parents=True, exist_ok=True)
+    """Writes the three files. Roughness is half as large as colour, which nobody sees: a picture of 2048 costs 22 MB of video memory."""
+    OUT.mkdir(parents=True, exist_ok=True); k = SMALLER.get(name, 1); mean = None if colour is None else (colour.reshape(-1, 3).mean(0) * 255).astype(int)
+    if colour is not None: colour = shrink(colour, k)
+    if normal is not None and k > 1: normal = shrink(normal, k) * 2 - 1; normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True) * .5 + .5
     put = lambda a, end, q: Image.fromarray((sat(a) * 255 + .5).astype(np.uint8)).save(OUT / f"{name}{end}.jpg", quality=q, subsampling=0 if end == "_n" else 2)
     if colour is not None: put(colour, "", 86)
     if normal is not None: put(normal, "_n", 80)
     if rough is not None:
         m = np.broadcast_to(np.asarray(metal, "f4"), rough.shape)
-        put(np.stack([np.ones_like(rough), rough, m], -1), "_mr", 82)
+        put(shrink(np.stack([np.ones_like(rough), rough, m], -1), max(2, k)), "_mr", 86)
     if colour is not None:
-        mean = (colour.reshape(-1, 3).mean(0) * 255).astype(int)
         print(f"{name:12s} mean #{mean[0]:02x}{mean[1]:02x}{mean[2]:02x}  roughness {rough.mean() if rough is not None else 0:.2f}")
 
 
@@ -153,7 +163,7 @@ rgbf = lambda *a: np.array(a, "f4")
 CONCRETE = rgbf(.385, .374, .345)
 STONE = rgbf(.33, .325, .31)
 SILT = rgbf(.240, .227, .206)
-WRACK_DARK, WRACK = rgbf(.056, .052, .032), rgbf(.192, .176, .090)       # bladderwrack, from the shade to the tips
+WRACK_DARK, WRACK = rgbf(.068, .065, .036), rgbf(.208, .198, .098)       # bladderwrack, from the shade to the tips
 SLIME = rgbf(.172, .176, .092)
 SHELL = rgbf(.415, .395, .355)
 RUST_DARK, RUST = rgbf(.125, .095, .078), rgbf(.255, .178, .128)
@@ -242,6 +252,18 @@ def barnacles(c, field, clusters, many, wrap_v=False):
     return c.dots(x[i] + d * np.cos(a), z[i] + d * np.sin(a) * 1.2, c.rng.uniform(.005, .013, len(i)) * (1.25 - d / wide[i] * .25), wrap_v)
 
 
+def crusted(c, rgb, h, r, field, many=2600, size=(.004, .0115), tone=1.0, loose=.012, blot=.55):
+    """Barnacles as they grow: shell against shell in low crusts with a ragged rim, thickest where `field` (0..1) is, old dirt between them, and a
+    few loose ones round about. Dull: the sea has only just left them, and most are covered with a film."""
+    field = np.broadcast_to(field, h.shape); lump = c.noise(blot, .8, 1.5) * .62 + c.noise(blot * .28, .9, 1.4) * .38
+    thick = smooth(lump + (field - .5) * 3.2, .55, .95) * sat(field * 6); near = smooth(lump + (field - .5) * 3.2, -.5, .9) * sat(field * 5)
+    x, z = spread(c, sat(thick + near * loose + near ** 3 * .05), many); q = c.rng.random(len(x)); d, own = c.dots(x, z, size[0] + (size[1] - size[0]) * q ** 1.6, False)
+    shell = smooth(d, .03, .22); mouth = smooth(d, .74, .92); film = sat(.5 + .32 * c.noise(.22) + .2 * c.noise(.05, slope=.8))
+    base = mix(rgb, SHELL * .40 * (1 + .12 * c.noise(.03, slope=.6))[..., None], thick * .62)                     # what the dead ones left on the wall
+    body = mix(SHELL * .80, rgbf(.27, .262, .205), film * .75) * (tone * (.66 + .40 * own) * (.62 + .52 * smooth(d, .04, .55)) * (1 - .55 * mouth))[..., None]
+    return mix(base, body, shell), h + thick * .0025 + np.sqrt(d) * .0075 * (1 - .45 * mouth), r + (.80 - r) * np.maximum(shell, thick * .7)
+
+
 def drowned(c, rgb, h, r, top, full):
     """What the sea left, from the ground up: silt, bladderwrack, barnacles, slime, and damp with old tide marks above it.
     `full`: the wrack is dense below this height, and the slime ends about `top`."""
@@ -261,33 +283,31 @@ def drowned(c, rgb, h, r, top, full):
     rgb = mix(rgb, mix(rgb * rgbf(.62, .66, .42), SLIME * (.82 + .16 * slick + .14 * c.noise(.45))[..., None], sat(film * 1.25 - .12)), film * .92)
     h = h + film * (.002 + slick * .0009)
     r = r + (.40 - r) * film
-    # bladderwrack, hanging, the upper over the lower
-    clump = c.noise(1.3, .7) * .30 + c.noise(.30, .7) * .17
+    # bladderwrack: whole curtains of it that hang from one rim, the upper over the lower; below that rim nothing grows alone
+    clump = c.noise(1.3, .9) * .30 + c.noise(.45, 1.1, 1.9) * .11
     stand = (edge - .16 - c.z) / max(top - full, .3) * .8 + clump - 1.6 * smooth(c.z, .72 * c.z.max(), .94 * c.z.max()) - .35 * smooth(c.z, top * .75, top * 1.05)
-    grow = sat(smooth(stand, .10, .55))
-    x, z = spread(c, np.broadcast_to(grow, h.shape), 1900)
-    order = np.argsort(z + c.rng.normal(0, .10, len(z))); x, z = x[order], z[order]
+    grow = sat(smooth(stand, .22, .36))
+    x, z = spread(c, np.broadcast_to(grow, h.shape), 2300)
+    order = np.argsort(z + c.rng.normal(0, .05, len(z))); x, z = x[order], z[order]
     size = sat(.45 + .55 * (top - z) / top) * min(1, .55 + top * .15)
-    lie, who, far = c.strands(x, z, c.rng.normal(0, .22, len(x)), c.rng.uniform(.12, .40, len(x)) * size, c.rng.uniform(.010, .026, len(x)), .50, False)
-    there = lie > 0
-    body = mix(np.broadcast_to(WRACK_DARK, rgb.shape), WRACK * (.65 + .7 * who)[..., None], sat(.12 + .70 * far ** 1.3 + .30 * (lie - .6)) * (.35 + .65 * who))
-    body = body * (.66 + .42 * lie + .13 * c.noise(.7))[..., None] * (.70 + .30 * smooth(c.z, .0, 1.0))[..., None]
-    rgb = mix(rgb, body, there * sat(.80 + .3 * grow))
-    h = h + there * (.002 + lie * .0011 + who * .0010)
+    lie, who, far = c.strands(x, z, c.rng.normal(0, .13, len(x)), c.rng.uniform(.16, .42, len(x)) * size, c.rng.uniform(.009, .021, len(x)), .30, False)
+    there = lie > 0; dense = smooth(c.noise(.05, .2, 1.0) * .5 + there * 2.0, .2, 1.4)
+    shade = np.maximum(there, smooth(stand, .24, .45) * .9)                                                      # between the fronds it is dark, not wall
+    body = mix(np.broadcast_to(WRACK_DARK, rgb.shape), WRACK * (.65 + .7 * who)[..., None], sat(.10 + .66 * far ** 1.2 + .30 * (lie - .6)) * (.30 + .60 * who ** 1.4))
+    body = body * (.66 + .40 * lie + .12 * c.noise(.7) + .10 * c.noise(2.0))[..., None] * (.74 + .26 * smooth(c.z, .0, 1.0))[..., None]
+    rgb = mix(rgb, np.where(there[..., None], body, WRACK_DARK * .55), shade * sat(.86 + .2 * grow))
+    h = h + there * (.0025 + lie * .0014 + who * .0014) * dense
     r = np.where(there, .74 - lie * .08 + who * .08, r)
-    # barnacles: dull crusts, thick at the foot and thinner upward
-    where = sat(c.noise(.8) * .55 + .30) * smooth(c.z, .02, .25) * sat((top * .92 - c.z) / (top * .92)) ** 1.6 * (1 - .75 * grow)
-    rim = np.exp(-((stand - .10) / .16) ** 2) * sat(.45 + .75 * c.noise(1.1)) * smooth(c.z, .05, .3)      # thickest along the rim of the weed
-    d, own = barnacles(c, np.broadcast_to(sat(where + 1.25 * rim), h.shape), 26, 46)
-    crust = smooth(d, .02, .16)
-    tone = SHELL * ((.50 + .42 * own) * (.70 + .5 * smooth(d, .05, .45)) * (1 - .80 * smooth(d, .62, .80)) * (.92 + .10 * c.noise(.04, slope=.6)))[..., None]
-    rgb, h, r = mix(rgb, tone, crust), h + crust * .004 + smooth(d, .0, .6) * .008 * (1 - .8 * smooth(d, .62, .8)), r + (.74 - r) * crust
+    # barnacles: dull crusts at the foot and along the rim of the weed, hardly any above the lowest third
+    foot = smooth(c.z, .03, .2) * (1 - smooth(c.z, top * .26, top * .60)) * (1 - .72 * grow) * sat(.50 + .30 * c.noise(1.4))
+    rim = np.exp(-((stand - .16) / .13) ** 2) * sat(.30 + .45 * c.noise(1.2)) * (1 - smooth(c.z, top * .55, top * .9)) * smooth(c.z, .05, .3)
+    rgb, h, r = crusted(c, rgb, h, r, sat(np.maximum(foot * .95, rim)), tone=.86)
     # silt at the foot, thrown up and left in the folds
-    ragged = c.noise(1.6) * .05 + c.noise(.3) * .035
-    silt = smooth(.17 + ragged - c.z, -.03, .13)
-    dust = sat(smooth(.7 - c.z + ragged * 4, 0, .7) * .22 * (1 - lie * .5))
-    rgb = mix(rgb, SILT * (.86 + .09 * c.noise(.4) + .05 * c.noise(.04, slope=.7))[..., None], sat(silt * .94 + dust))
-    return rgb, h * (1 - silt * .8), r + (.45 - r) * silt
+    ragged = c.noise(1.6) * .035 + c.noise(.3) * .018 + c.noise(.06, slope=1.4) * .006
+    silt = smooth(.04 + .025 * top + ragged - c.z, -.008, .022)
+    dust = sat(smooth(.45 - c.z + ragged * 4, 0, .5) * .13 * min(1, top / 1.6 - .5) * (1 - lie * .7))
+    rgb = mix(rgb, SILT * (.80 + .07 * c.noise(.4) + .07 * c.noise(.04, slope=.7))[..., None], sat(silt * .90 + dust))
+    return rgb, h * (1 - silt * .6), r + (.45 - r) * silt
 
 
 def cast_low():
@@ -373,12 +393,12 @@ def top():
 
 
 def drift():
-    """Silt that lies on floors: smooth, half dry, in the tone of the film on `floor`, with cracks as fine as hair, 4 x 4 m."""
-    c = Canvas(34, 1024, 1024, 4, 4)
-    grain, soft = c.noise(.03, slope=.6), c.noise(.6, slope=1.8); rgb = SILT * (1.04 + .05 * soft + .06 * np.clip(grain, -2, 2) * .6 + .04 * c.noise(1.6))[..., None]
-    vein = np.abs(c.noise(.30, slope=1.4)); crack = np.exp(-(vein / .035) ** 2) * smooth(c.noise(1.1), .5, 1.4); rgb = rgb * (1 - .30 * crack)[..., None]
-    grit, own = c.dots(*spread(c, sat(.4 + .5 * c.noise(.5)), 260), c.rng.uniform(.003, .010, 260 * 16)); rgb = mix(rgb, SHELL * (.45 + .6 * own)[..., None], smooth(grit, .05, .3) * .75)
-    save("drift", light(rgb, 0.0445), c.normal(soft * .0026 + grain * .0005 - crack * .003 + grit * .003 + c.noise(.12) * .0009), sat(.70 + .05 * soft))
+    """Silt that lies on floors: smooth, half dry, in the tone of the film on `floor`, settled in the lee of small things, 4 x 4 m."""
+    c = Canvas(34, 1024, 1024, 4, 4); grain, soft, mid = c.noise(.03, slope=.6), c.noise(.9, slope=1.8), c.noise(.16, slope=1.3)
+    rgb = mix(SILT, CONCRETE * .62, np.full_like(soft, .45)) * (1 + .055 * soft + .035 * mid + .05 * np.clip(grain, -2, 2) * .6)[..., None]
+    vein = np.abs(c.noise(.30, slope=1.4)); crack = np.exp(-(vein / .030) ** 2) * smooth(c.noise(1.1), .7, 1.6); rgb = rgb * (1 - .22 * crack)[..., None]
+    grit, own = c.dots(*spread(c, sat(.35 + .5 * c.noise(.5)), 300), c.rng.uniform(.003, .009, 300 * 16)); rgb = mix(rgb, STONE * (.45 + .7 * own)[..., None], smooth(grit, .05, .3) * .7)
+    save("drift", light(rgb, 0.0445), c.normal(soft * .0012 + mid * .0006 + grain * .0004 - crack * .0014 + grit * .0025), sat(.64 + .05 * soft + .03 * mid))
 
 
 def bits():
@@ -392,7 +412,7 @@ def bits():
     rust = smooth(c.noise(.5) + c.noise(.06) * .3, 1.5, 2.3); broken = mix(broken, RUST, rust * .55)
     # shells
     q = c.rng.random(5200); d2, own2 = c.dots(c.rng.uniform(0, 1, 5200), c.rng.uniform(1, 2, 5200), .004 + .009 * q); mouth = smooth(d2, .60, .80)
-    shell = mix(SILT[None, None] * (.55 + .05 * blot)[..., None], SHELL * ((.66 + .46 * own2) * (.72 + .45 * smooth(d2, .02, .4)) * (1 - .72 * mouth))[..., None], smooth(d2, .02, .10)); hs = np.sqrt(d2) * .007 * (1 - .75 * mouth)
+    shell = mix(SILT[None, None] * (.55 + .05 * blot)[..., None], mix(SHELL * .66, rgbf(.24, .232, .185), sat(.45 + .3 * blot)) * ((.42 + .30 * own2) * (.66 + .45 * smooth(d2, .02, .4)) * (1 - .60 * mouth))[..., None], smooth(d2, .02, .10)); hs = np.sqrt(d2) * .007 * (1 - .75 * mouth)
     # stone
     smoothed = rgbf(.262, .255, .240) * (1 + .20 * c.noise(.35) + .06 * c.noise(.03, slope=.8) + .10 * c.noise(.5, .15))[..., None]
     rgb = np.where(low[..., None] > 0, broken, np.where(left[..., None] > 0, shell, smoothed)); h = np.where(low > 0, hb, np.where(left > 0, hs, blot * .002 + grain * .0002))
@@ -449,8 +469,7 @@ def hull():
     rgb, h, r = drowned(c, rgb, h, r, 1.35, .30)
     keep = smooth(c.z + c.noise(.7) * .16 + c.noise(.12) * .05, .55, 1.05) * line * sat(.75 + .2 * c.noise(.5)); low = rgb.mean(-1)     # the red shows through the slime, not through what grows
     bare = keep * (low < .30) * (low > .085); rgb, r = mix(rgb, paint * .92, bare * .80), r + (painted - r) * bare * .7
-    d, own = barnacles(c, sat(np.exp(-((c.z - 1.25) / .55) ** 2) * sat(.25 + .75 * c.noise(1.2))), 24, 60); crust = smooth(d, .02, .16)      # and crusts on it, as high as they get
-    rgb = mix(rgb, SHELL * ((.50 + .42 * own) * (.70 + .5 * smooth(d, .05, .45)) * (1 - .80 * smooth(d, .62, .80)))[..., None], crust); h = h + crust * .004 + smooth(d, .0, .6) * .008; r = r + (.74 - r) * crust
+    belt = (1 - smooth(c.z + .22 * c.noise(1.3) + .10 * c.noise(.3), .80, 1.9)) * smooth(c.z, .1, .4) * sat(.42 + .26 * c.noise(.9)); rgb, h, r = crusted(c, rgb, h, r, sat(belt), 2400, (.004, .0115), .78)      # as high as they get
     save("hull", rgb, c.normal(h, False), sat(r), 0.0)
 
 
