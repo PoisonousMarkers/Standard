@@ -260,7 +260,7 @@ COAT = 0x2B4B36
 def r_(i): return (i * 37 % 11 - 5) * .5  # a little crooked
 
 
-@scene("end_owner", 2560, 1440, 160)
+@scene("end_owner", 2560, 1440, 112)
 def end_owner():
     world((.20, .27, .36), (.86, .74, .62), .85)
     sun((72, 0, -64), 3.0, (1.0, .84, .66), 3)
