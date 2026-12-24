@@ -4,8 +4,10 @@
 #include "TownFiles.h"
 #include "save/SaveSystem.h"
 #include <doctest/doctest.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 
 using namespace wl;
 namespace fs = std::filesystem;
@@ -317,6 +319,102 @@ TEST_CASE("campaign: a lost pack is there in the next raid, and given back if th
         a.game.finish(g.raid);
         CHECK_FALSE(a.game.profile.pack.has_value());
         CHECK(owned(a.game).count("halyard") == 0);
+    }
+}
+
+TEST_CASE("campaign: a raised gun that is lost for good leaves its level behind") {
+    Folder d("levels");
+    Start a(d);
+    outfit(a.game);
+    Stack& gun = a.game.home.pack.kit.slots[Pack::kGuns];
+    REQUIRE(gun.item == "halyard");
+    gun.level = 3;
+    const auto lost = [&] { return a.game.town.lostLevel("halyard"); };
+    const auto raid = [&](const std::function<void(Ground&)>& end) {
+        Ground g(a.game);
+        a.game.goOut(g.raid);
+        end(g);
+        const int before = lost();
+        const RaidReport r = a.game.finish(g.raid); // it tells of those, and of no other
+        CHECK(r.lostGuns.size() == (lost() > before ? 1u : 0u));
+        for (const Stack& s : r.lostGuns) CHECK((s.item == "halyard" && s.count == 1 && s.level == 3));
+    };
+    const auto fall = [](Ground& g) { g.fall(); };
+    const auto leave = [](Ground& g) { g.leave(); };
+    const auto fetch = [](Ground& g) {
+        g.raid.sim().motor().teleport(g.raid.raid()->lostPack()->at + vec3(0, 0.1f, 0));
+        g.raid.step({}, {true}, kDt);
+        REQUIRE_FALSE(g.raid.raid()->lostPack().has_value());
+    };
+
+    SUBCASE("brought home") {
+        raid(leave);
+        CHECK(lost() == 1);
+        CHECK(a.game.home.pack.kit.slots[Pack::kGuns].level == 3);
+    }
+    SUBCASE("dropped out there") {
+        raid([](Ground& g) {
+            g.raid.loot().pack.kit.slots[Pack::kGuns] = {};
+            g.leave();
+        });
+        CHECK(lost() == 3);
+    }
+    SUBCASE("Spring Tide: at once") {
+        a.game.profile.difficulty = Difficulty::Spring;
+        raid(fall);
+        CHECK_FALSE(a.game.profile.pack.has_value());
+        CHECK(lost() == 3);
+    }
+    SUBCASE("Calm Water: it comes home") {
+        a.game.profile.difficulty = Difficulty::Calm;
+        raid(fall);
+        CHECK(lost() == 1);
+    }
+    SUBCASE("Fair Tide: the pack waits") {
+        raid(fall);
+        REQUIRE(a.game.profile.pack.has_value());
+        CHECK(lost() == 1);
+        SUBCASE("fetched") {
+            raid([&](Ground& g) { fetch(g), g.leave(); });
+            CHECK(lost() == 1);
+        }
+        SUBCASE("fetched and lost again: it waits once more") {
+            raid([&](Ground& g) { fetch(g), g.fall(); });
+            REQUIRE(a.game.profile.pack.has_value());
+            CHECK(lost() == 1);
+            raid(leave);
+            CHECK(lost() == 3);
+        }
+        SUBCASE("called off") {
+            Ground g(a.game);
+            a.game.goOut(g.raid);
+            a.game.callOff();
+            CHECK(lost() == 1);
+            CHECK(a.game.profile.pack.has_value());
+        }
+        SUBCASE("left lying, then built again") {
+            {
+                Ground g(a.game);
+                a.game.goOut(g.raid);
+                g.leave();
+                a.game.finish(g.raid);
+                CHECK(a.game.finish(g.raid).lostGuns.empty()); // told twice
+            }
+            CHECK(a.game.town.save()["lost guns"] == Json{{"halyard", {3}}});
+            REQUIRE(a.game.save());
+            Start b(d);
+            CHECK(b.game.town.lostLevel("halyard") == 3);
+            Json j = b.game.town.save();
+            j["levels"]["gun_bench"] = 2;
+            REQUIRE(b.game.town.load(j));
+            const Recipe& r = *shipped().market.recipe("halyard");
+            for (const Amount& c : r.cost) b.game.home.add(c.item, c.count);
+            b.game.town.earn(r.money);
+            REQUIRE(b.game.town.build("halyard"));
+            const std::vector<Stack>& slots = b.game.home.storage.slots;
+            CHECK(std::count_if(slots.begin(), slots.end(), [](const Stack& s) { return s.item == "halyard" && s.level == 3; }) == 1);
+            CHECK(b.game.town.lostLevel("halyard") == 1);
+        }
     }
 }
 

@@ -165,6 +165,7 @@ key 2 the second. `wrackline --raid --guns gaff,donkey:3` puts a Gaff and a leve
 - **Levels** I to IV belong to one single gun and are in `gun_levels.json`. Order: the gun's numbers in `weapons.json`,
   every level up to its own, its parts, the limits in `gun_mods.json`. They are raised at the upgrade table, the last
   page of `--home`, which is bought first. A raised gun can't be sold or used up, and the free kit's can't be raised.
+  One that is lost for good leaves its level behind: the next one you build of its kind has it again, once.
 - **Models**: all twelve are drawn by `tools/guns/guns_c.py`, the source of the approved weapon sheet, and made into
   `assets/models/stage-03/<item id>.glb` by `tools/guns/export_guns.py` (it needs `pip install bpy numpy scipy pillow xatlas`). A gun without a file
   borrows the nearest one's model (`GunKinds.h`). A file needs the bones `grip`, `support`, `muzzle`, `magazine`, `slide` or

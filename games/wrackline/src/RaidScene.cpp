@@ -1,4 +1,5 @@
 #include "RaidScene.h"
+#include "GunLevels.h"
 #include "core/Profile.h"
 #include "HomeScene.h"
 #include "Machine.h"
@@ -424,6 +425,12 @@ void RaidScene::finish() {
                 deeds = {4, 2, 0, 1, 7, 2, 1, 3, 1, 1};
                 for (const Skill k : {Skill::Legs, Skill::Hands, Skill::Ears}) m_tried->set(k, m_tried->step(k), (k == Skill::Hands ? 0.95f : 0.4f) * m_tried->needed(k));
             }
+            if (m_raidShot == 54) { // what lay in the pack that was not fetched
+                Stack gun{"scupper", 1};
+                gun.level = 3;
+                m_report.lostGuns = {gun, gun};
+                m_report.lostGuns[1].item = "halyard", m_report.lostGuns[1].level = 2;
+            }
             m_report.skills = m_tried->earn(deeds, m_result->how == RaidEnd::Left);
             m_game->help.skills = m_tried->effects(); // for the next raid
         }
@@ -483,6 +490,13 @@ void RaidScene::openEnd() {
         e.notes.push_back("What you lost is gone for good.");
     }
     if (m_oldPackGone) e.notes.push_back("The pack you lost in raid " + std::to_string(m_oldPackRaid) + " was not fetched. It is gone.");
+    std::string guns; // all in one line, or the page grows past the screen
+    for (const Stack& s : m_report.lostGuns)
+        if (const ItemDef* d = m_data.find(s.item)) guns += (guns.empty() ? "" : ", ") + (s.count > 1 ? std::to_string(s.count) + " x " : "") + d->name + " " + levelName(s.level);
+    if (!guns.empty()) {
+        const bool one = m_report.lostGuns.size() == 1 && m_report.lostGuns[0].count == 1;
+        e.guns = "Gone for good: " + guns + (one ? ". The next one you build has that level again." : ". The next ones you build have their levels again.");
+    }
     if (m_report.pages > 0) e.contracts.push_back(m_report.pages == 1 ? "A page of Morrow's register. It lies on your table at home." : std::to_string(m_report.pages) + " pages of Morrow's register. They lie on your table at home.");
     for (const std::string& c : m_report.contracts) e.contracts.push_back("You have what a contract asks for: " + c);
     if (m_freeKit) e.notes.push_back("The free kit goes back. You can have it again for every raid.");

@@ -126,6 +126,7 @@ struct RaidEndInfo {
     std::vector<Thing> lost;
     std::string coins = "chits";
     std::string pack;                   // where your pack waits for you; empty: it does not
+    std::string guns;                   // the raised ones that are gone for good; empty: none
     std::vector<std::string> contracts; // that can be delivered now
     std::vector<std::string> notes;
     struct Skill { // of the three: how far it is now, and what this raid brought it
