@@ -513,7 +513,7 @@ def stores(t):
     m.plank((.2, .38, 3.0), (2.55, .46, 4.0), "wood", "x"); [m.plank((x - .04, .035, z - .04), (x + .04, .75 if x > 2 else .6, z + .04), "wood", "y") for x in (.25, 2.5) for z in (3.05, 3.95)]
     m.box((.27, .46, 3.06), (2.46, .60, 3.95), .05, "sail"); m.box((.24, .58, 3.03), (1.85, .66, 3.98), .035, "cloth_green"); m.box((1.95, .59, 3.2), (2.42, .74, 3.85), .06, "sail"); t.solid((.2, 0, 3), (2.6, .8, 4)); m.sign("map", (1.35, 1.85, 3.98), 1.1)
     t.prop("props/loot_case", -1.9, .035, 1.35, 90, solid=(.8, .8, 1.2)); t.prop("env/town_boots", 2.3, .035, 2.6, 160); table(t, 2.3, 1.5, 1.0, .55, .8, 90); t.prop("env/town_oil_lamp", 2.3, .8, 1.25, 0); t.item("ledger_page", 2.3, .8, 1.6, 90); t.lamp(-.6, 2.5, 2.4, 4.8, 6, 6.5, kind="room")
-    t.place("stores", "Your stores", "Storage", (0, 0, -.9), (.9, 1.72, -.7), (-1.0, 1.25, 3.3), 2.6, "")
+    t.place("stores", "Your stores", "Storage", (0, 0, -.9), (.9, 1.72, -.7), (-1.0, 1.25, 3.3), 2.6, ""); t.place("ledger", "Pages you found", "Ledger", (1.45, 0, 1.55), (1.15, 1.62, 1.15), (2.3, .85, 1.6), .8)
 
 
 def fitting(t):
@@ -607,7 +607,7 @@ def build():
     life(t)
     with t.at(-AISLE, 0, 17.2, -90): fitting(t)
     kit.TEXTURES = "../../textures/town/"
-    out = t.out; models = []
+    out = t.out; out["places"].sort(key=lambda p: p["key"] == "ledger"); models = []
     for since, m in t.groups.items():
         if not m.parts: continue
         name = "staithe" + ("_" + since.replace(" ", "_") if since else ""); m.write(GAME / f"assets/models/town/{name}.glb"); d = dict(model=f"models/town/{name}.glb")
