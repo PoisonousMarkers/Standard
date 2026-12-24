@@ -49,7 +49,8 @@ def ship(t):
     for x0, x1, y0, y1 in ((-1.12, -.95, 0, 2.5), (.95, 1.12, 0, 2.5), (-1.12, 1.12, 2.35, 2.52)): m.box((x0, y0, STERN - .08), (x1, y1, STERN + .05), .02, "hull_green")
     m.box((-.95, .06, STERN - .02), (.95, 2.35, STERN + .06), .04, "hull_green")
     m.plate((-.90, .10, STERN - .08), (-.02, 2.30, STERN - .02), "n", "shell", .16, (1, 0, 0, 1), 3, True); m.plate((.02, .10, STERN - .08), (.90, 2.30, STERN - .02), "n", "shell", .16, (0, 1, 1, 0), 0, True); m.bar((-.10, .95, STERN - .12), (.10, 1.40, STERN - .06)); m.strip((0, 1.02, STERN - .125), (0, 1.33, STERN - .125), "n", .02)
-    m.sign("staithe", (0, 3.5, STERN - .06), 5.2, frame="graphite")
+    for x0, x1, y0, y1, n, up in ((-9, -1.14, .02, HIGH - .06, 3, (1, 1.2, .9)), (1.14, 9, .02, HIGH - .06, 3, (1, 1.2, .9)), (-1.14, 1.14, 2.54, HIGH - .06, 1, (1,))): m.plates((x0, y0, STERN - .05), (x1, y1, STERN), "n", n, mats=("hull_in",), seed="stern", rows=up, cut=.16, slits=0)
+    m.sign("staithe", (0, 3.5, STERN - .08), 5.2, frame="graphite")
     # Bow: a wall round the opening, the ramp that is let down on the silt, its rams, and the visor folded up outside.
     W, H = 4.1, 4.3
     for k in (-1, 1):

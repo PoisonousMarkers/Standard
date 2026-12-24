@@ -1,7 +1,7 @@
 """The pictures of High Staithe: python textures.py [name ...]    (NumPy and Pillow; the noise is that of tools/env)
 
-Wood, paint and cloth, against the wet concrete of the Flats. Everything repeats in both directions. `signs` is the one
-picture that does not: a sheet of painted boards, papers and dials, cut up by SIGNS below.
+Shell, graphite and cloth, against the wet concrete of the Flats. Everything repeats in both directions. `signs` is the one
+picture that does not: a sheet of lit boards, notices and dials, cut up by SIGNS below.
 """
 from pathlib import Path
 import sys
@@ -16,57 +16,6 @@ from textures import Canvas, mix, sat, smooth  # noqa: E402
 env.OUT = OUT = HERE.parents[2] / "assets/textures/town"
 FONTS = HERE.parents[2] / "assets/fonts"
 rgb = lambda h: np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], "f4") / 255
-
-
-def boards(c, n, gap=.006):
-    """n upright boards across: which one (a random number each), and how deep the joint between them is."""
-    u = c.x / c.width * n
-    i = np.floor(u).astype(int) % n
-    d = np.minimum(u % 1, 1 - u % 1) * c.width / n
-    who = c.rng.random(n).astype("f4")[i]
-    return np.broadcast_to(who, (c.h, c.w)), np.broadcast_to(1 - smooth(d, gap * .4, gap), (c.h, c.w))
-
-
-def grain(c, who, n):
-    """Fibres along the board, and the wider bands of the year rings; every board has its own."""
-    fine = np.zeros((c.h, c.w), "f4"); wide = np.zeros((c.h, c.w), "f4")
-    a, b = c.noise(.10, .07, 1.1), c.noise(.6, .11, 1.7)
-    step = c.w // n
-    for i in range(n):
-        s, v = slice(i * step, (i + 1) * step), int(c.rng.integers(c.h))
-        fine[:, s], wide[:, s] = np.roll(a[:, s], v, 0), np.roll(b[:, s], v // 2, 0)
-    return fine, wide
-
-
-def nails(c, n, rows):
-    x = np.repeat((np.arange(n) + .5) * c.width / n, 2) + np.tile([-.055, .055], n)
-    return c.dots(np.tile(x, len(rows)), np.repeat(rows, 2 * n), np.full(2 * n * len(rows), .0065))[0]
-
-
-def wood():
-    c = Canvas(11, 1024, 1024, 2, 2); n = 8
-    who, joint = boards(c, n); fine, wide = grain(c, who, n)
-    t = sat(.45 + .16 * wide + .10 * fine + .45 * (who - .5))
-    col = mix(rgb("#4a2f1d"), rgb("#8a6040"), t)
-    worn = sat(c.noise(.6) * .35 + .1) * sat(.5 + fine * .3)
-    col = mix(col, rgb("#a58058"), worn * .45)
-    k = sat(nails(c, n, [.18, 1.18]) * 3)
-    col = mix(col, rgb("#2a2422"), k); col = col * (1 - .78 * joint[..., None]); col *= (1 - .18 * sat(c.noise(.9)))[..., None]
-    h = -.006 * joint + .0006 * fine + .0008 * wide + .0012 * k + .0025 * (who - .5)
-    env.save("wood", col, c.normal(h), sat(.72 - .06 * fine + .1 * joint))
-
-
-def paint(name, seed, body, dark, bare, much, n=8):
-    """Boards somebody painted, years ago."""
-    c = Canvas(seed, 1024, 1024, 2, 2)
-    who, joint = boards(c, n); fine, wide = grain(c, who, n)
-    col = mix(rgb(dark), rgb(body), sat(.55 + .22 * (who - .5) * 2 + .10 * wide + .08 * fine + .12 * c.noise(1.0)))
-    off = smooth(c.noise(.5, .35, 1.2) * .6 + fine * .55 + .8 * joint, 2.1 - much, 2.4 - much)
-    woodc = mix(rgb("#5b412c"), rgb(bare), sat(.5 + .2 * fine + .2 * wide))
-    k = sat(nails(c, n, [.32, 1.32]) * 3)
-    col = col * (1 - off[..., None]) + woodc * off[..., None]
-    col = mix(col, rgb("#33302c"), k * .8); col = col * (1 - .72 * joint[..., None])
-    env.save(name, col, c.normal(-.006 * joint + .0005 * fine * (.4 + off) - .0008 * off + .001 * k + .002 * (who - .5)), sat(.62 + .2 * off - .03 * fine))
 
 
 def plate(name, seed, body, dark, rust, plank=(4.0, 1.3333), low=None):
@@ -107,7 +56,7 @@ def shell():
 def graphite():
     """The frame under the shell: a dark, dense composite, a little polished on the edges by use."""
     c = Canvas(93, 512, 512, 1, 1); blot, fine = c.noise(.5), c.noise(.012, 1, .7)
-    env.save("graphite", mix(rgb("#25292b"), rgb("#3b4043"), sat(.45 + .15 * blot + .10 * fine)), c.normal(.00025 * fine + .0004 * blot), sat(.56 + .05 * blot + .04 * fine), .25)
+    env.save("graphite", mix(rgb("#25292b"), rgb("#3b4043"), sat(.45 + .05 * blot + .10 * fine)), c.normal(.00025 * fine + .0004 * blot), sat(.56 + .05 * blot + .04 * fine), .25)
 
 
 def deck():
@@ -122,36 +71,11 @@ def deck():
     env.save("deck", col, c.normal(-.004 * seam - .0012 * groove + .0002 * fine), sat(.50 - .10 * worn + .25 * seam + .06 * blot), .15 * worn)
 
 
-def weave(c, size=.004):
-    k = 2 * np.pi / size
-    return (np.sin(c.x * k) * np.sin(c.z * k)).astype("f4")
-
-
-def canvas(name, seed, stripes):
-    """Sailcloth for awnings and curtains; the stripes run down."""
-    c = Canvas(seed, 512, 1024, 1, 2)
-    cream, green = rgb("#cfc5ab"), rgb(stripes)
-    u = c.x % .5
-    edge = smooth(u, .118, .124) * (1 - smooth(u, .376, .382))
-    col = mix(cream, green, np.broadcast_to(edge, (c.h, c.w)))
-    col = col * (1 + .05 * c.noise(.05, .4)[..., None]) * (1 - .22 * sat(c.noise(1.0, .5) * .5)[..., None])
-    col = mix(col, rgb("#6b604a"), c.runs([1.95], .5, .05, .4) * .35)
-    fold = c.noise(1.5, .16, 2.2)
-    env.save(name, col, c.normal(.0035 * fold + .00015 * c.noise(.008, 1, .6)), sat(.86 + .03 * c.noise(.1)))
-
-
 def cloth():
     """Plain and pale: whatever is made of it gives the colour."""
     c = Canvas(51, 512, 512, .5, .5)
     v = .80 + .045 * c.noise(.006, 1, .7) + .035 * c.noise(.12) - .05 * sat(c.noise(.2))
     env.save("cloth", sat(np.repeat(v[..., None], 3, -1)), c.normal(.00035 * c.noise(.005, 1, .6) + .0016 * c.noise(.10, 2, 2.2)), sat(.88 + .02 * c.noise(.05)))
-
-
-def rope():
-    c = Canvas(61, 256, 256, .25, .25)
-    lay = (c.x * 4 + c.z * 12) % 1
-    h = np.sqrt(sat(1 - (2 * lay - 1) ** 2)); f = c.noise(.006, 3, .8)
-    env.save("rope", mix(rgb("#4d3f29"), rgb("#b39c70"), sat(.15 + .6 * h + .12 * f)), c.normal(.004 * h + .0003 * f), sat(.9 + .03 * f))
 
 
 # --- The sheet of signs: name, place in 2048 x 2048 pixels ---
@@ -224,8 +148,6 @@ def signs():
     Image.fromarray((sat(a * lit[..., None]) * 255).astype("u1")).save(OUT / "signs_e.jpg", quality=92)
 
 
-ALL = dict(wood=wood, green=lambda: paint("green", 21, "#4c6a5f", "#2f463f", "#9a7a54", .15), cream=lambda: paint("cream", 22, "#c9c0a6", "#a89d82", "#8a6a48", .25),
-           hull_in=lambda: plate("hull_in", 41, "#8f9594", "#767c7b", "#6b5a4c"), hull_green=lambda: plate("hull_green", 42, "#33403c", "#262f2d", "#5a4638"), shell=shell, graphite=graphite,
-           deck=deck, awning=lambda: canvas("awning", 81, "#3a6653"), awning2=lambda: canvas("awning2", 82, "#4d6d80"), cloth=cloth, rope=rope, signs=signs)
+ALL = dict(hull_green=lambda: plate("hull_green", 42, "#33403c", "#262f2d", "#5a4638"), shell=shell, graphite=graphite, deck=deck, cloth=cloth, signs=signs)
 if __name__ == "__main__":
     for k in sys.argv[1:] or ALL: ALL[k]()

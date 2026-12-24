@@ -18,13 +18,11 @@ AISLE = 4.7                                      # half the width that stays fre
 POSTS = {1: (13.9, 7.3, .7, -5.9, -13.2, -20.9), -1: (13.9, 7.3, .7, -6.2, -15.4, -21.4)}  # where one stall ends and the next begins
 FRAME = 3.2                                      # from one of the ship's frames to the next
 
-# name: (picture, metres it covers, colour over it, metal). Boards run along `s.grain`, or upright.
-WOODEN = {"wood": ("wood", 2), "green": ("green", 2), "cream": ("cream", 2)}
+# name: (picture, metres it covers, colour over it, metal).
 STEEL = {"hull_in": ("shell", 4, 0, "#c9c4b6"), "hull_green": ("hull_green", 4), "deck": ("deck", 4),
          "shell": ("shell", 2), "shell_old": ("shell", 2, 0, "#cfc8b8"), "shell_green": ("shell", 2, 0, "#6e857b"), "graphite": ("graphite", 1)}
-CLOTH = {"awning": ("awning", 1, 2), "awning2": ("awning2", 1, 2), "rope": ("rope", .25, .25),
-         "sail": ("cloth", .5, .5, "#d8ccb0"), "cloth_green": ("cloth", .5, .5, "#3f6a57"), "cloth_blue": ("cloth", .5, .5, "#5d7f92"),
-         "cloth_red": ("cloth", .5, .5, "#8d5a48"), "cloth_straw": ("cloth", .5, .5, "#b39c70"), "leaf": ("cloth", .5, .5, "#6f8f55")}
+CLOTH = {"sail": ("cloth", .5, .5, "#d8ccb0"), "cloth_green": ("cloth", .5, .5, "#3f6a57"), "cloth_blue": ("cloth", .5, .5, "#5d7f92"),
+         "cloth_red": ("cloth", .5, .5, "#8d5a48"), "cloth_straw": ("cloth", .5, .5, "#b39c70"), "leaf": ("cloth", .5, .5, "#567a48")}
 FLAT = dict(black=("#1f2526", .55, 0), iron=("#3b3f40", .5, .7), brass=("#94723a", .35, .9), zinc=("#8c9390", .42, .8), soil=("#3a2d22", .95, 0),
             white=("#d9d6cb", .5, 0), slate=("#2b3336", .6, 0), water=("#39474a", .08, 0), toy=("#a3392c", .55, 0), mirror=("#c4cccb", .06, 1),
             gunmetal=("#6d7276", .38, .9), rubber=("#1c1f21", .9, 0), glass=("#0c1114", .08, 0), mark=("#4fa8dc", .5, 0))
@@ -37,32 +35,24 @@ class Shape(Mesh):
 
     def __init__(s, seed=1):
         super().__init__(seed, chunk=8.0)
-        s.grain = "y"
 
     def _put(s, pts, n, mat, base, near, half=0.0):
         p = np.array(pts)
-        if mat in WOODEN:
-            w = WOODEN[mat][1]
-            g = {"x": np.array([1., 0, 0]), "y": np.array([0, 1., 0]), "z": np.array([0, 0, 1.])}[s.grain]
-            if abs(g @ n) > .8: g = np.array([1., 0, 0]) if abs(n[0]) < .8 else np.array([0, 0, 1.])
-            v = unit(g - n * (g @ n)); u = np.cross(v, n)
-            off = kit._hash(*(round(float(a), 2) for a in p[0]))       # not every plank starts alike
-            uv = np.c_[p @ u / w + round(off * 8) / 8, p @ v / w + off]
-        else:
-            w = STEEL[mat][1] if mat in STEEL else CLOTH[mat][1] if mat in CLOTH else 1
-            h = CLOTH[mat][2] if mat in CLOTH else w
-            if abs(n[1]) > .72: uv = np.c_[p[:, 0] / w, -p[:, 2] / h]
-            else: uv = np.c_[p @ unit((n[2], 0, -n[0])) / w, p[:, 1] / h]
+        w = STEEL[mat][1] if mat in STEEL else CLOTH[mat][1] if mat in CLOTH else 1
+        h = CLOTH[mat][2] if mat in CLOTH else w
+        if abs(n[1]) > .72: uv = np.c_[p[:, 0] / w, -p[:, 2] / h]
+        else: uv = np.c_[p @ unit((n[2], 0, -n[0])) / w, p[:, 1] / h]
         k = len(pts)
         s.raw(p, np.repeat(n[None], k, 0), uv, [i for j in range(1, k - 1) for i in (0, j, j + 1)], mat, near)
 
     def look(s, m, tex):
-        if m in WOODEN or m in STEEL or m in CLOTH:
-            q = (WOODEN.get(m) or STEEL.get(m) or CLOTH[m]); f = q[0]
+        if m in STEEL or m in CLOTH:
+            q = STEEL.get(m) or CLOTH[m]; f = q[0]
             pbr = dict(baseColorTexture=tex(f + ".jpg"), metallicRoughnessTexture=tex(f + "_mr.jpg"), metallicFactor=0, roughnessFactor=1)
             if len(q) > 3: pbr["baseColorFactor"] = [*lin(q[3]), 1]
             d = dict(name=m, pbrMetallicRoughness=pbr, normalTexture=tex(f + "_n.jpg"))
-            if m in CLOTH and m != "rope": d["doubleSided"] = True
+            if m == "sail" or m == "leaf" or m.startswith("cloth_"): d["emissiveFactor"] = [round((.03 if m == "leaf" else .12) * c, 4) for c in lin(q[3])]     # thin: a little of the light behind them comes through
+            if m in CLOTH: d["doubleSided"] = True
             if m == "hull_in": d.update(emissiveFactor=[.075, .070, .060], emissiveTexture=tex(f + ".jpg"))      # what the floor sends back to the deck above: no lamp shines upwards
             return d
         if m == "signs": return dict(name=m, pbrMetallicRoughness=dict(baseColorTexture=tex("signs.jpg"), metallicRoughnessTexture=tex("signs_mr.jpg"), metallicFactor=0, roughnessFactor=1), normalTexture=tex("signs_n.jpg"),
@@ -127,18 +117,14 @@ class Shape(Mesh):
         for u, v in ((0, 0), (1, 0), (1, 1), (0, 1)): z = p.copy(); z[o[0]] = q[o[0]] if u else p[o[0]]; z[o[1]] = q[o[1]] if v else p[o[1]]; pts.append(z)
         n = np.zeros(3); n[ax] = side; s.face(pts, n, mat)
 
-    # --- Pieces of joinery ---
-    def plank(s, lo, hi, mat="wood", grain="x", c=.012, skip=""):
-        was, s.grain = s.grain, grain
-        s.box(lo, hi, c, mat, skip=skip); s.grain = was
-
-    def beam(s, a, b, w=.09, mat="wood", c=.01):
-        """A square timber from a to b, at any angle."""
+    # --- Beams, cloth, bodies, signs ---
+    def beam(s, a, b, w=.09, mat="graphite", c=.01):
+        """A square beam from a to b, at any angle."""
         a, b = np.asarray(a, float), np.asarray(b, float); d = unit(b - a); up = np.array([0, 1., 0]) if abs(d[1]) < .9 else np.array([0, 0, 1.])
-        x = unit(np.cross(up, d)); y = np.cross(d, x); L = np.linalg.norm(b - a); k = WOODEN[mat][1] if mat in WOODEN else 1
+        x = unit(np.cross(up, d)); y = np.cross(d, x); L = np.linalg.norm(b - a)
         for n, t in ((x, y), (y, x), (-x, y), (-y, x)):
             q = [a + n * w / 2 - t * w / 2, a + n * w / 2 + t * w / 2, b + n * w / 2 + t * w / 2, b + n * w / 2 - t * w / 2]
-            uv = [(.03, 0), (.03 + w / k, 0), (.03 + w / k, L / k), (.03, L / k)]
+            uv = [(.03, 0), (.03 + w, 0), (.03 + w, L), (.03, L)]
             idx = (0, 1, 2, 0, 2, 3) if np.cross(q[1] - q[0], q[2] - q[0]) @ n > 0 else (0, 2, 1, 0, 3, 2)
             s.raw(q, [n] * 4, uv, idx, mat)
         for e, n in ((a, -d), (b, d)):
@@ -165,7 +151,7 @@ class Shape(Mesh):
         du = np.gradient(P, axis=1); du[:, 0] = du[:, -1] = (P[:, 1] - P[:, -2]) / 2; N = np.cross(du, np.gradient(P, axis=0)); n = np.linalg.norm(N, axis=-1, keepdims=True)
         N = np.where(n > 1e-9, N / np.maximum(n, 1e-9), 0); mid = P - C[:, None]; N *= np.sign((N * mid).sum(-1).sum()) or 1
         for j, e in ((0, -1), (-1, 1)): N[j][n[j, :, 0] < 1e-6] = unit(d[j]) * e                # a closed end
-        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; w, h = ([q / 3 for q in CLOTH[mat][1:3]] if mat in CLOTH else (WOODEN[mat][1],) * 2 if mat in WOODEN else (1, 1))
+        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; w, h = ([q / 3 for q in CLOTH[mat][1:3]] if mat in CLOTH else (1, 1))
         uv = np.stack([np.broadcast_to(a / (2 * math.pi) * round(max(1, 2 * math.pi * R[:, 3].max() / w) * 4) / 4, P.shape[:2]), np.broadcast_to((long / h)[:, None], P.shape[:2])], -1)
         k = sides + 1; idx = [q for j in range(len(R) - 1) for i in range(sides) for q in ((j * k + i, j * k + i + 1, (j + 1) * k + i + 1), (j * k + i, (j + 1) * k + i + 1, (j + 1) * k + i))]
         P, N, idx = P.reshape(-1, 3), N.reshape(-1, 3), np.array(idx); f = np.cross(P[idx[:, 1]] - P[idx[:, 0]], P[idx[:, 2]] - P[idx[:, 0]])
@@ -192,13 +178,6 @@ class Shape(Mesh):
         a = np.linspace(0, math.tau, sides, endpoint=False); at = np.asarray(at, float)
         e = {"x": lambda t: (0, math.cos(t), math.sin(t)), "y": lambda t: (math.cos(t), 0, math.sin(t)), "z": lambda t: (math.cos(t), math.sin(t), 0)}[axis]
         s.tube([at + R * np.array(e(t)) for t in a], r, thick, mat, closed=True)
-
-    def coil(s, at, R=.28, r=.022, turns=5, layers=1, mat="rope"):
-        """A rope laid down in a ring."""
-        rng = random.Random(repr(at)); pts = []
-        for i in range(turns * layers * 14):
-            t = i / 14; k = R + r * 1.6 * math.sin(t * 2.1 + rng.random() * .3); pts.append((at[0] + k * math.cos(t * math.tau), at[1] + r + 2 * r * t / layers * .8, at[2] + k * math.sin(t * math.tau)))
-        s.tube(pts, r, 6, mat)
 
     def bottle(s, x, y, z, h=.22, r=.035, mat="cloth_green"):
         s.lathe((x, y, z), "y", [(0, 0), (0, r), (h * .6, r), (h * .75, r * .4), (h, r * .4), (h, 0)], 10, mat)
@@ -276,7 +255,7 @@ def shelf(m, x0, x1, y, z, deep=.32, light=False):
 
 def crate(m, x, y, z, w=.6, h=.38, d=.42, yaw=0, mat="shell"):
     """A sealed case: two halves of shell round a dark seam, with latches."""
-    mat = {"wood": "shell_old", "green": "shell_green", "cream": "shell"}.get(mat, mat); c = min(.05, h * .16)
+    mat = "shell_green" if mat == "green" else mat; c = min(.05, h * .16)
     m.push(x, y, z, yaw); m.box((-w / 2 + .012, .012, -d / 2 + .012), (w / 2 - .012, h - .006, d / 2 - .012), .01, "graphite")
     m.box((-w / 2, .02, -d / 2), (w / 2, h * .60, d / 2), c, mat, skip=""); m.box((-w / 2, h * .60 + .014, -d / 2), (w / 2, h, d / 2), c, mat, skip="")
     for k in (-1, 1):
@@ -287,7 +266,7 @@ def crate(m, x, y, z, w=.6, h=.38, d=.42, yaw=0, mat="shell"):
 
 def table(t, x, z, w, d, h=.78, yaw=0, mat="shell", solid=True):
     """A shell top on a dark frame with folded legs."""
-    mat = {"wood": "shell", "green": "shell_green", "cream": "shell"}.get(mat, mat); m = t.m; m.push(x, 0, z, yaw)
+    mat = "shell_green" if mat == "green" else mat; m = t.m; m.push(x, 0, z, yaw)
     m.box((-w / 2 + .03, h - .055, -d / 2 + .03), (w / 2 - .03, h - .02, d / 2 - .03), .006, "graphite"); m.plate((-w / 2, h - .028, -d / 2), (w / 2, h, d / 2), "u", mat, .06)
     for i in (-1, 1):
         for j in (-1, 1): m.beam((i * (w / 2 - .07), 0, j * (d / 2 - .05)), (i * (w / 2 - .13), h - .05, j * (d / 2 - .12)), .045, "graphite")
@@ -296,7 +275,7 @@ def table(t, x, z, w, d, h=.78, yaw=0, mat="shell", solid=True):
     if solid: r = (w, d) if yaw % 180 == 0 else (d, w); t.solid((x - r[0] / 2, 0, z - r[1] / 2), (x + r[0] / 2, h, z + r[1] / 2))
 
 
-def stall(t, wide, back, sign, cloth, deep=4.1, walls=2.35, front="cream", gap=0.0, board=2.1):
+def stall(t, wide, back, sign, cloth, deep=4.1, walls=2.35, front="shell", gap=0.0, board=2.1):
     """Counter, back wall, sides, a canopy of three lames and a lit board. `gap`: metres at the +x end where the counter leaves a way through.
     back, front: the colour most of its plates have (shell, shell_old, shell_green); cloth: what hangs along the canopy's edge."""
     m = t.m; a = wide / 2; b = a - gap; of = lambda k: (k,) * 3 + ("shell",) * 4 + ("shell_old",) * 2
@@ -336,7 +315,7 @@ def room(t, wide, back, sign, deep=4.1, walls=2.5, board=1.7):
     m.bar((-a, .0, .0), (a, .02, deep - .06), "rubber", .004); n = max(3, int(wide / 1.1))
     for i in range(n):                                                 # a raised floor of plates
         for j in range(3): m.plate((-a + .02 + (wide - .04) * i / n + .006, .012, .03 + (deep - .15) * j / 3 + .006), (-a + .02 + (wide - .04) * (i + 1) / n - .006, .035, .03 + (deep - .15) * (j + 1) / 3 - .006), "u", "graphite", .07, tuple(int((i + j + k) % 3 == 0) for k in range(4)))
-    m.strip((-a + .2, .018, -.004), (a - .2, .018, -.004), "n", .014)
+    for k in (-1, 1): m.strip(*((k * q, .018, -.004) for q in (a - .95, a - .2)), "n", .014)                                      # only its corners shine
     for k in (-1, 1):
         x0, x1 = sorted((k * a - .035, k * a + .035)); m.bar((x0 + .02, 0, .5), (x1 - .02, walls, deep))
         for f, p, q in (("w", x0, x0 + .02), ("e", x1 - .02, x1)): m.plates((p, .02, .52), (q, walls - .01, deep - .02), f, 2, 2, mats=of(back), seed=sign + f, thick=.02, frame=None, rows=(1, .8))
@@ -351,8 +330,8 @@ def plant(m, x, y, z, r=.15, n=26, long=.6, hang=0.0, line=0.0):
     """Leaves from a pot whose earth is at y. r: how wide they start; line: half the length of a trough along z; hang: how far they fall over its edge."""
     g = random.Random(repr((round(x, 2), round(z, 2))))
     for i in range(n):
-        a, l = g.uniform(0, 6.28), g.uniform(.45, 1) * long; e = np.array([math.cos(a), 0, math.sin(a)]); p = np.array([x, y - .02, z + g.uniform(-line, line)]) + e * r * g.random(); mid = p + e * l * .22 + np.array([0, l * (.62 if g.random() > hang else .22), 0]); q = p + e * l * .50 + np.array([0, l if mid[1] - p[1] > .4 * l else -l * .9, 0])
-        s = np.array([-e[2], 0, e[0]]) * (.03 + .035 * l); f = unit(e * .6 + (0, .8, 0)); uv = [(0, 0), (.1, .1), (0, .2), (-.1, .1)]
+        a, l = g.uniform(0, 6.28), g.uniform(.35, 1) * long; e = np.array([math.cos(a), 0, math.sin(a)]); p = np.array([x, y - .02, z + g.uniform(-line, line)]) + e * r * g.random(); mid = p + e * l * .22 + np.array([0, l * (.62 if g.random() > hang else .22), 0]); q = p + e * l * .50 + np.array([0, l if mid[1] - p[1] > .4 * l else -l * .9, 0])
+        s = np.array([-e[2], 0, e[0]]) * (.03 + .035 * l); f = unit(e * g.uniform(-.5, 1.1) + (0, g.uniform(.35, .9), 0)); uv = [(0, 0), (.1, .1), (0, .2), (-.1, .1)]
         for k, idx in ((1, (0, 1, 2, 0, 2, 3)), (-1, (0, 2, 1, 0, 3, 2))): m.raw([p, mid + s, q, mid - s], [f] * 4, uv, idx, "leaf")
 
 
