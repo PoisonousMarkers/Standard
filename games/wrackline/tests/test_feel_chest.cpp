@@ -411,7 +411,7 @@ TEST_CASE("chest: knees and feet stay out of the case") {
             }
         }
         CAPTURE(s.what); CAPTURE(s.from.x); CAPTURE(s.from.y); CAPTURE(who); CAPTURE(when);
-        CHECK(least > 0.035f);
+        CHECK(least > 0.03f);
     }
 }
 

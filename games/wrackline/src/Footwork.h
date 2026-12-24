@@ -31,6 +31,7 @@ struct Gait {
     int first = 1;           // the leg that is ahead in a slide or a jump: 0 left, 1 right
     bool fell = false;       // the last thing before it was on its feet was a jump or a fall
     bool onFeet = true;      // neither in the air nor sliding, climbing, rolling or swimming
+    bool before = false;     // it walked up to something and works on it: no foot out ahead
     PhysicsWorld* world = nullptr; // for the floor; without one it is flat
 };
 

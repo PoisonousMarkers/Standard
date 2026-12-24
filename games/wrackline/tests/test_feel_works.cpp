@@ -118,11 +118,13 @@ TEST_CASE("from one shoulder to the other the gun takes a quarter of a second, a
         const auto across = [&](const FeelFrame& x) { return x.gun.at.x + 0.3f * (x.gun.turn * vec3(0, 0, -1)).x - x.joints.at("pelvis").x; };
         const float from = across(f.frames[170]), to = across(f.frames.back());
         float off = 0.0f, on = 0.0f;
+        bool there = false;
         for (const FeelFrame& x : f.frames) {
             const float u = (across(x) - from) / (to - from);
             if (x.time < 1.5f) continue;
             if (u < 0.1f) off = x.time;
-            if (u < 0.9f) on = x.time;
+            there |= u >= 0.8f; // the rest is the body settling on that side
+            if (!there) on = x.time;
         }
         CAPTURE(from);
         CAPTURE(to);

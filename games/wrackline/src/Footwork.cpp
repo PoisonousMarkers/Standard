@@ -280,7 +280,7 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
 
     // The foot that took the end of the run stays the one in front. Behind a gun it is the one on the other side of it.
     if (m_sinceStop == 0.0f) m_front = m_brakeFoot;
-    const bool stays = !m_going && m_brake > 0.0f && m_sinceStop <= kStays;
+    const bool stays = !g.before && !m_going && m_brake > 0.0f && m_sinceStop <= kStays;
     if ((g.aim > 0.3f || g.crouch > 0.3f) && !stays) m_front = g.lead > 0.0f ? 0 : 1;
 
     // --- Standing: turn on the spot by stepping round ---
