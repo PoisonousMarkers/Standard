@@ -82,7 +82,7 @@ void StepUp::step(PlayerInput& in, const PlayerMotor& body, PhysicsWorld& world,
     m_stuck = m_time > 0.15f && glm::length(vec2(feet.x - m_was.x, feet.z - m_was.z)) < 0.25f * dt ? m_stuck + dt : 0.0f;
     m_was = feet;
     if (!floor || floor.point.y > feet.y + kRise || m_stuck > 0.10f) {
-        m_active = false;
+        m_active = false, m_told = true; // nor another try once it is open
         return;
     }
     const vec3 goes = body.velocity();

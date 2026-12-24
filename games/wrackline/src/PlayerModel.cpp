@@ -7,10 +7,7 @@
 #include "Arms.h"
 #include "Contact.h"
 #include "ReloadBody.h"
-#include <cstdio>
-#include <map>
 #include <string>
-#include "Tune_private.h"
 #include <cstdlib>
 #include <algorithm>
 #include <array>
@@ -1885,16 +1882,6 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                         if (ahead > 0.0f && ahead < kMost)
                             for (step *= 0.5f; step > 0.0015f; step *= 0.5f) ahead -= ahead > step && free1(ahead - step) ? step : 0.0f;
                         b.aheadFound = ahead = std::min(ahead, kMost);
-                        if (std::getenv("DBG3")) for (const float by : {0.03f, 0.08f, 0.13f}) { // PRIVATE
-                            s.moveAll(at * glm::translate(mat4(1.0f), vec3(0.0f, 0.0f, -(ahead - by))));
-                            std::map<std::string, std::pair<float, vec3>> deep;
-                            for (const Shape::Point& q : s.shape()->skin) for (const Obstacle& o : behind) {
-                                const Solid::Touch t = o.solid->touch(s.world(q), 0.0f);
-                                if (t.bone == Shape::kNoBone || (!o.counts.empty() && !o.counts[size_t(t.bone)])) continue;
-                                auto& d = deep[o.solid->shape()->names[size_t(t.bone)] + (o.solid == &b.flesh ? "" : "*")]; if (-t.distance > d.first) d = {-t.distance, q.at};
-                            }
-                            std::fprintf(stderr, "D3 g%d t%.2f ahead %.3f less %.2f:", held, b.clock, ahead, by); for (auto& [n, d] : deep) std::fprintf(stderr, " %s %.0f (%.2f %.2f %.2f)", n.c_str(), d.first * 1000, d.second.x, d.second.y, d.second.z); std::fprintf(stderr, "\n");
-                        }
                     }
                     if (starting) b.comesAhead.put(ahead);
                     ahead = b.comesAhead.to(ahead, 32.0f, 1.0f, dt) * line;
@@ -1914,7 +1901,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const float holds = (1.0f - smooth(math::saturate(6.0f * b.outEased[i].at))) * std::abs(p.side) * (1.0f - std::max(tuck, close)) * (1.0f - smooth(b.stowed)), both = holds * (1.0f - smooth(math::saturate(4.0f * handling)));
                     const float out = front ? -1.0f : 1.0f;
                     if (both > 0.0f && !isPistol(g)) arms.push_back({chest.point(b.shoulderAtChest[front]), mirrored(gunGrasps(g).front, out).at, 0.63f + 0.5f * (1.0f - both), 0.0f});
-                    if (holds > 0.0f) arms.push_back({chest.point(b.shoulderAtChest[1 - front]), mirrored(gunGrasps(g).grip, out).at, 0.63f + 0.5f * (1.0f - holds), tune(7, 0.30f) * holds});
+                    if (holds > 0.0f) arms.push_back({chest.point(b.shoulderAtChest[1 - front]), mirrored(gunGrasps(g).grip, out).at, 0.63f + 0.5f * (1.0f - holds), 0.30f * holds});
                 }
                 const std::vector<uint8_t> parts = magazineOff ? withoutMagazine(g) : std::vector<uint8_t>{};
                 gives.move = glm::inverse(fromChest) * gives.move, gives.turn = glm::inverse(fromChest) * gives.turn;
@@ -1952,7 +1939,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     s.moveAll(on);
                     gives.move = fromThere * gives.move, gives.turn = fromThere * gives.turn;
                     const Yield came = gives;
-                    float deep = yield(s, parts, on, about, in, willing, gives, step == steps ? static_cast<int>(tune(0, 3.0f)) : 2, arms);
+                    float deep = yield(s, parts, on, about, in, willing, gives, step == steps ? 3 : 2, arms);
                     // In the middle of a limb there is no way out that is shorter than another: it looks for one from further off.
                     if (inHandsNow && step == steps && deep > 0.025f && line < 0.5f)
                         for (const vec3& off : {vec3(0.0f, 0.0f, -0.14f), vec3(0.0f, 0.14f, -0.04f), vec3(0.14f * p.side, 0.04f, -0.06f), vec3(-0.12f * p.side, 0.04f, -0.06f)}) {
@@ -2308,18 +2295,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.08f;
             }
             if (solid) ask.solid = &gunsNow, ask.upperThick = b.upperThick[s], ask.foreThick = b.foreThick[s];
-            if (std::getenv("DBG")) { // PRIVATE
-                const vec3 c = glm::inverse(lookTurn) * (chest.turn * vec3(1, 0, 0)); const Yield& gv = b.gunYields[hand0];
-                std::fprintf(stderr, "DBG %d g%d t%.2f far %.3f of %.3f chestyaw %.0f ahead %.3f give %.3f %.3f %.3f turn %.2f sho %.3f %.3f %.3f lift %.2f fwd %.2f loose %.2f\n", int(s), held, b.clock, glm::length(hand.at - shoulder), kUpperArm + kForearm + 0.07f, glm::degrees(std::atan2(c.z, c.x)), b.comesAhead.at, gv.move.x, gv.move.y, gv.move.z, glm::length(gv.turn),
-                    (glm::inverse(chest.turn) * (shoulder - chest.at)).x, (glm::inverse(chest.turn) * (shoulder - chest.at)).y, (glm::inverse(chest.turn) * (shoulder - chest.at)).z, b.shoulderUp[s].at, b.shoulderForward[s].at, loose);
-            }
             if (starting) b.arms[s].fresh = true;
-            if (std::getenv("DBG2")) { // PRIVATE
-                const auto L = [&](const vec3& v) { return glm::inverse(lookTurn) * (v - p.feet); };
-                const auto P = [&](const char* n, const vec3& v) { const vec3 q = L(v); std::fprintf(stderr, " %s %.2f %.2f %.2f", n, q.x, q.y, q.z); };
-                std::fprintf(stderr, "D2 %d g%d t%.2f", int(s), held, b.clock); P("shoulder", shoulder); P("hand", hand.at); P("butt", j[kGun0 + held].point(b.models[hand0].origin) + j[kGun0 + held].turn * vec3(0, -0.03f, b.gunSolid[hand0].shape() ? b.gunSolid[hand0].shape()->bounds.max.z : 0.4f)); P("head", j[kHeadJ].at); P("chest", chest.at); P("eye", p.gun.grip);
-                std::fprintf(stderr, " ahead %.3f\n", b.comesAhead.at);
-            }
             const ArmPose arm1 = solveArm(ask, b.arms[s], dt);
             j[s ? kArmR : kArmL] = {(shoulder + arm1.elbow) * 0.5f, arm1.upper};
             j[s ? kForeR : kForeL] = {(arm1.elbow + arm1.wrist) * 0.5f, arm1.fore};

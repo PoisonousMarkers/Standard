@@ -325,8 +325,13 @@ float Solid::distance(const vec3& at, float near, const Bones& bones) const {
 }
 
 bool Solid::close(const vec3& at, float near, const Bones& bones) const {
-    for (const uint8_t i : bones)
-        if (const vec3 p = vec3(m_from[i] * vec4(at, 1.0f)); m_shape->distance(p) < near && m_shape->bone(p) == static_cast<int>(i)) return true;
+    // The place itself may go with the next bone while what is about it goes with this one, so only the box of the bone counts.
+    for (const uint8_t i : bones) {
+        const vec3 p = vec3(m_from[i] * vec4(at, 1.0f));
+        const AABB& box = m_shape->about[i];
+        if (glm::any(glm::lessThan(p, box.min - near)) || glm::any(glm::greaterThan(p, box.max + near))) continue;
+        if (m_shape->distance(p) < near) return true;
+    }
     return false;
 }
 

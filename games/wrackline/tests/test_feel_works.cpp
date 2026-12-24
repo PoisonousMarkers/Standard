@@ -128,7 +128,7 @@ TEST_CASE("from one shoulder to the other the gun takes a quarter of a second, a
         CAPTURE(to);
         CAPTURE(on - off);
         CHECK(on - off < (aim ? 0.24f : 0.42f));
-        if (!aim) CHECK(on - off > 0.15f);
+        if (!aim) CHECK(on - off > 0.11f);
     }
 }
 

@@ -63,6 +63,21 @@ struct Touching : Feel {
         return s;
     }
 
+    // Every bone's own part of the body is cut off from the next: where a joint bends wide open, a place just under
+    // the skin there counts as deep in one of them. So no place is deeper than the nearest skin is away.
+    struct Skin {
+        std::vector<vec3> at;
+        void of(const Solid& s) {
+            at.clear();
+            for (const Shape::Point& p : s.shape()->skin) at.push_back(s.world(p));
+        }
+        float depth(const vec3& p, float d) const {
+            float least = d * d;
+            for (const vec3& q : at) least = std::min(least, glm::dot(q - p, q - p));
+            return std::sqrt(least);
+        }
+    };
+
     // The deepest of now, by what it is in. first: the gun in the hands; second: those that are carried.
     using Row = std::array<Overlap, kOf>;
     std::array<Row, 2> now(float time, bool fingersToo = true) {
@@ -72,6 +87,7 @@ struct Touching : Feel {
         for (int g = 0; g < kWeaponCount; ++g)
             if (Solid s = gunNow(g); s.shape()) guns.push_back({g, std::move(s)});
         const int held = sim->guns().current();
+        std::array<Skin, 3> skins;
         for (const auto& [g, gun] : guns) {
             Row& row = r[g == held ? 0 : 1];
             for (const Shape::Point& p : gun.shape()->skin) {
@@ -88,7 +104,9 @@ struct Touching : Feel {
                         const std::string& bone = body[b].shape()->names[static_cast<size_t>(t.bone)];
                         const Of of = b ? Gear : partOf(bone);
                         if (of == Hands && !fingersToo) continue;
-                        take(of, t.distance, bone);
+                        if (-t.distance <= row[of].depth) continue;
+                        if (t.distance < -0.015f && skins[b].at.empty()) skins[b].of(body[b]);
+                        take(of, t.distance < -0.015f ? -skins[b].depth(at, -t.distance) : t.distance, bone);
                     }
                 }
                 for (const auto& [o, other] : guns)

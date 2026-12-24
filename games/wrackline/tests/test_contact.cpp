@@ -123,8 +123,10 @@ TEST_CASE("contact time" * doctest::skip()) { // PRIVATE: one gun in the hands, 
             before = t;
             const Solid body = f.worn(f.art.player, f.bodyShape), gun = f.gunNow(g);
             std::map<std::string, float> deep;
+            Touching::Skin skin;
+            skin.of(body);
             for (const Shape::Point& p : gun.shape()->skin)
-                if (const Solid::Touch t1 = body.touch(gun.world(p), 0.0f); t1.bone != Shape::kNoBone) { float& v = deep[body.shape()->names[static_cast<size_t>(t1.bone)]]; v = std::max(v, -t1.distance * 1000.0f); }
+                if (const Solid::Touch t1 = body.touch(gun.world(p), 0.0f); t1.bone != Shape::kNoBone) { float& v = deep[body.shape()->names[static_cast<size_t>(t1.bone)]]; if (-t1.distance * 1000.0f > v) v = std::max(v, skin.depth(gun.world(p), -t1.distance) * 1000.0f); }
             std::printf("T %.3f", double(t));
             for (const auto& [n, v] : deep) if (v > 12.0f) std::printf("  %s %.0f", n.c_str(), double(v));
             std::printf("\n");
