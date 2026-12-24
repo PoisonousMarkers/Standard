@@ -96,10 +96,31 @@ const Prop* Props::find(const std::string& name) const {
 }
 
 std::optional<Prop> propOf(const Art& art, const std::string& item, const std::vector<std::string>& mods) {
-    if (art.props)
-        if (const Prop* p = art.props->find("item_" + item)) return *p;
-    if (!art.gunArt) return {};
     Prop out;
+    if (art.props) {
+        for (const std::string& name : {"item_" + item, "gadget_" + item})
+            if (const Prop* p = art.props->find(name)) return *p;
+        if (const Prop* p = art.props->find(item + "_roll")) { // a bandage: the roll, without what is round the arm already
+            const mat4 larger = glm::scale(mat4(1.0f), vec3(1.6f)); // or nobody sees it on the ground
+            for (const PropPart& part : p->parts) {
+                if (part.name != "roll") continue;
+                include(out.bounds, part.mesh->bounds(), larger * part.rest, out.parts.empty());
+                out.parts.push_back({part.name, part.mesh, part.material, larger * part.rest});
+            }
+            if (!out.parts.empty()) return out;
+        }
+    }
+    // What you wear, as it hangs on nobody: laid down with its outer side up, so that it doesn't stand by itself.
+    for (const auto& [id, model] : {std::pair{"small_pack", art.smallPack}, {"pack", art.pack}, {"big_pack", art.bigPack}, {"vest_50", art.vest50}, {"vest_75", art.vest75}, {"quiet_boots", art.quietBoots}}) {
+        if (item != id || !model || model->parts.empty()) continue;
+        const mat4 lay = glm::mat4_cast(glm::angleAxis(item == "quiet_boots" ? 0.0f : (item.starts_with("vest") ? 0.5f : -0.5f) * math::kPi, vec3(1, 0, 0)));
+        for (const ModelPart& p : model->parts) {
+            include(out.bounds, p.mesh->bounds(), lay * p.transform, out.parts.empty());
+            out.parts.push_back({p.name, p.mesh, p.material, lay * p.transform});
+        }
+        return out;
+    }
+    if (!art.gunArt) return {};
     const auto add = [&](const GunPieces& pieces, const mat4& at) {
         for (const GunPiece& p : pieces) {
             include(out.bounds, p.mesh->bounds(), at, out.parts.empty());

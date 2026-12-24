@@ -279,7 +279,7 @@ its own way: lids, doors, drawers, a drum's ring. A paper tag hangs on every one
 light back from a few metres. What you find lies in it to be seen, up to six things. What a kind is called, its size, how
 it moves and where hands go is in `assets/data/containers.json`; its model is `assets/models/props/<kind>.glb`, with one mesh
 for each part that moves, `seal` for the tag and `lamp` for a light. Plain boxes stand in for a model that is missing.
-`tools/containers/build.py` makes all twelve, shape and paint; run it again after a change to a hinge, a grip or the space inside.
+`tools/containers/build.py` makes all twelve, shape and paint, and the rounds that lie about; run it again after a change to a hinge, a grip or the space inside.
 The movement and shooting test without `--loot` has none of this, and no weight on the legs.
 
 | | Keyboard and mouse | Gamepad |

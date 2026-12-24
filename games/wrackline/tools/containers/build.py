@@ -1,4 +1,4 @@
-"""The twelve kinds of containers as game models: assets/models/props/<kind>.glb.
+"""The twelve kinds of containers, and three kinds of rounds, as game models: assets/models/props/<kind>.glb.
 
   python tools/containers/build.py OUT_FOLDER [kind ...]     (a Python with bpy 5, numpy, scipy and Pillow)
 
@@ -6,7 +6,7 @@ Shapes are built from bevelled pieces in game axes (metres, +Y up, the front is 
 assets/data/containers.json: where a lid turns, where a hand holds it and what space inside stays free. Each part that
 moves is a mesh of its own, named like its "node" there, and drawn shut. "seal" or "seal_on_<part>" is the pale tag of
 one that nobody has opened, "lamp" the light of the sealed case. All parts share one baked picture of 1024 (the cargo
-box: 2048) in colour, roughness and relief. paint.py makes the worn paint; here is what differs from kind to kind.
+box: 2048, rounds: 512) in colour, roughness and relief. paint.py makes the worn paint; here is what differs from kind to kind.
 """
 import io, json, math, os, struct, sys
 import bpy, bmesh
@@ -588,6 +588,49 @@ def safe(k):
     k.tag(.14, .22, -.3225, 'door')
 
 
+# --- Rounds, as on their icons ------------------------------------------------------------------
+
+def rounds(k, X, Z, tray, nx, nz, step, r, neck, top, case, band=None):
+    """A tray without a lid, and in it nx by nz rounds, tips up."""
+    k.shell((-X, X), (0, tray), (-Z, Z), .006, SKIN, b=.0025)
+    k.box(-X + .006, X - .006, .006, .010, -Z + .006, Z - .006, BLACK, 0)
+    for i in range(nx):
+        for j in range(nz):
+            at = ((i - (nx - 1) / 2) * step, (j - (nz - 1) / 2) * step)
+            up = .0016 * math.sin(i * 2.3 + j * 4.1)                                       # they don't all sit alike
+            k.lathe([(0, .010), (r, .010), (r, neck + up - .003), (r * .84, neck + up), (0, neck + up)], case, 14, at)
+            if band:
+                k.lathe([(r * .9, band[0] + up), (r * 1.035, band[0] + up), (r * 1.035, band[1] + up), (r * .9, band[1] + up)], ACCENT, 14, at)
+            h = top - neck
+            k.lathe([(0, neck + up - .001), (r * .78, neck + up - .001), (r * .70, neck + up + h * .35), (r * .42, neck + up + h * .78), (r * .15, top + up), (0, top + up)], COPPER, 14, at)
+
+
+def pistol_rounds(k):
+    rounds(k, .068, .053, .030, 4, 3, .0305, .0118, .040, .058, PALE)
+
+
+def rifle_rounds(k):
+    rounds(k, .080, .051, .056, 5, 3, .0285, .0110, .082, .122, BOLT, (.062, .071))
+
+
+def shells(k):
+    def shell(at, lying=False):
+        n = len(k.pieces)
+        k.lathe([(0, 0), (.0195, 0), (.0195, .004), (.0180, .005), (.0180, .024), (0, .024)], BOLT, 20)
+        k.lathe([(0, .020), (.0172, .020), (.0172, .073), (.0155, .076), (0, .076)], ACCENT, 20)
+        k.lathe([(0, .070), (.0150, .070), (.0150, .0772), (0, .0772)], PALE, 20)
+        for t in (0, 90):                                                                  # the folds of the crimp
+            c, s = math.cos(math.radians(t + 20)), math.sin(math.radians(t + 20))
+            k.pipe([(-.0115 * c, .0772, -.0115 * s), (.0115 * c, .0772, .0115 * s)], .0014, ACCENT, 6)
+        m = Matrix.Translation(at)
+        if lying:
+            m = Matrix.Translation((at[0], .0195, at[2])) @ Matrix.Rotation(math.radians(38), 4, 'Y') @ Matrix.Rotation(math.radians(88.6), 4, 'X')
+        for bm, *_ in k.pieces[n:]:
+            bm.transform(m)
+    shell((-.030, 0, .020)), shell((.016, 0, .034)), shell((.002, 0, -.010))
+    shell((.020, 0, -.062), True)
+
+
 # --- How each is painted -----------------------------------------------------------------------
 # Colours: under a grey sky everything loses some, so these are a little stronger than on a photograph.
 WOOD = {WX: ('#806444', '#a58a63', .80, 0, .5, 'wood_x'), WY: ('#7a5f41', '#a08660', .80, 0, .5, 'wood_y'), WZ: ('#7d6243', '#a28861', .80, 0, .5, 'wood_z'),
@@ -626,6 +669,10 @@ KINDS = {
                          marks=[('+', (.02, 1.455), .32, '#2f6b4c', .92), ('FIRST AID', (.02, 1.285), .046, '#2f6b4c', .9)]),
     'safe': dict(make=safe, M=coat('#1f2b25', '#62635d', .42, .9, '#333f38'), look=dict(rust=.25, wear=.9),
                  marks=[('KESTER & SON', (.02, .6325), .027, '#0b0a08', 1.)]),
+    'item_bodkin_round': dict(make=pistol_rounds, size=512, M=coat('#343c42', '#6d7072', .55, .8) | {COPPER: ('#a3553a', '#bd7a54', .40, .55, .4, 'copper')}, look=dict(rust=.10, wear=.8, outdoor=.4), marks=[]),
+    'item_halyard_round': dict(make=rifle_rounds, size=512, M=coat('#5f7350', '#8a8a7c', .58, .9) | {COPPER: ('#a3553a', '#bd7a54', .40, .55, .4, 'copper'), ACCENT: ('#2f5f49', '#6d7a70', .5, 0, .4, 'paint')},
+                               look=dict(rust=.15, wear=.9, outdoor=.4), marks=[]),
+    'item_scupper_round': dict(make=shells, size=512, M=coat('#2b5a47') | {ACCENT: ('#2b5a47', '#5d7a6c', .50, 0, .4, 'paint')}, look=dict(rust=.10, wear=.7, outdoor=.4), marks=[]),
 }
 
 
