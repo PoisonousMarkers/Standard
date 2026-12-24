@@ -491,9 +491,6 @@ void HomeScene::stage() {
                 m_town->earn(next->money);
                 if (!m_town->upgrade(w.id)) break;
             }
-        Json grown = m_town->save();
-        grown["morale"] = 60;
-        m_town->load(grown);
         for (const char* item : {"halyard", "scupper", "pack", "vest_50", "bandage", "decoy_bell", "fog_pot", "halyard_round"})
             for (int i = 0; i < static_cast<int>(m_home->storage.slots.size()); ++i)
                 if (m_home->storage.slots[static_cast<size_t>(i)].item == item) {
@@ -539,6 +536,9 @@ void HomeScene::stageTown() {
                 m_town->earn(next->money);
                 if (!m_town->upgrade(w.id)) break;
             }
+        Json grown = m_town->save();
+        grown["morale"] = 60;
+        m_town->load(grown);
         m_town->news.clear();
     }
     m_staithe.grown();
