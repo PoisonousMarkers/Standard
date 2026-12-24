@@ -108,6 +108,24 @@ class Shape(Mesh):
         P, N, uv = P.reshape(-1, 3), N.reshape(-1, 3), uv.reshape(-1, 2)
         s.raw(P, N, uv, idx, mat); s.raw(P - N * .004, -N, uv, np.array(idx).reshape(-1, 3)[:, ::-1].reshape(-1), mat)
 
+    def limb(s, rings, mat, sides=20, half=0.0):
+        """A rounded body along a line: rings of (x, y, z, half its width, half its depth), depth along z. `half`: 1 for a flatter back."""
+        R = np.array(rings, float); C = R[:, :3]; d = np.gradient(C, axis=0); z = np.array([0, 0, 1.0]); a = np.linspace(0, 2 * math.pi, sides + 1)
+        side = np.cross(d, z); side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9); deep = np.cross(side, d); deep /= np.linalg.norm(deep, axis=1, keepdims=True)
+        out = np.sin(a) * np.where(np.sin(a) * deep[0, 2] > 0, 1 - .2 * half, 1)
+        P = C[:, None] + side[:, None] * (np.cos(a)[None, :, None] * R[:, 3, None, None]) + deep[:, None] * (out[None, :, None] * R[:, 4, None, None])
+        du = np.gradient(P, axis=1); du[:, 0] = du[:, -1] = (P[:, 1] - P[:, -2]) / 2; N = np.cross(du, np.gradient(P, axis=0)); n = np.linalg.norm(N, axis=-1, keepdims=True)
+        N = np.where(n > 1e-9, N / np.maximum(n, 1e-9), 0); mid = P - C[:, None]; N *= np.sign((N * mid).sum(-1).sum()) or 1
+        for j, e in ((0, -1), (-1, 1)): N[j][n[j, :, 0] < 1e-6] = unit(d[j]) * e                # a closed end
+        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; w, h = ([q / 3 for q in CLOTH[mat][1:3]] if mat in CLOTH else (WOODEN[mat][1],) * 2 if mat in WOODEN else (1, 1))
+        uv = np.stack([np.broadcast_to(a / (2 * math.pi) * round(max(1, 2 * math.pi * R[:, 3].max() / w) * 4) / 4, P.shape[:2]), np.broadcast_to((long / h)[:, None], P.shape[:2])], -1)
+        k = sides + 1; idx = [q for j in range(len(R) - 1) for i in range(sides) for q in ((j * k + i, j * k + i + 1, (j + 1) * k + i + 1), (j * k + i, (j + 1) * k + i + 1, (j + 1) * k + i))]
+        P, N, idx = P.reshape(-1, 3), N.reshape(-1, 3), np.array(idx); f = np.cross(P[idx[:, 1]] - P[idx[:, 0]], P[idx[:, 2]] - P[idx[:, 0]])
+        if (f * N[idx].sum(1)).sum() < 0: idx = idx[:, ::-1]
+        s.raw(P, N, uv.reshape(-1, 2), idx.reshape(-1), mat)
+
+    def ball(s, at, r, mat="wood", sides=14): s.limb([(at[0], at[1] + r * -math.cos(b), at[2], r * math.sin(b), r * math.sin(b)) for b in np.linspace(0, math.pi, 9)], mat, sides)
+
     def sign(s, name, at, wide, facing="n", thick=.04, lean=0.0, frame="wood"):
         """A piece of the sheet of signs on a board, its middle at `at`. facing: n (to -z), s, or u (lying, read from -z)."""
         x, y, w, h = SIGNS[name]; high = wide * h / w; S = 2048
@@ -416,6 +434,36 @@ def gun_bench(t):
     t.place("gun_bench", "Gun bench", "Build", (0, 0, -.9), (.75, 1.75, .35), (-1.0, 1.25, 3.1), 2.6, "gun_bench"); t.place("upgrade_table", "Gun levels", "Upgrades", (1.45, 0, 1.6), (.35, 1.72, 1.35), (1.4, 1.05, 3.4), 1.5, "")
 
 
+def torso(m, x, y, z):
+    """A cloth-covered one, stuffed, to the measure of the player's body, so that the player's vests fit it. y: of its soles."""
+    m.limb([(x, y + a, z + c, w, d) for a, w, d, c in ((.93, 0, 0, -.01), (.932, .10, .07, -.01), (.96, .150, .100, -.01), (1.02, .158, .108, -.01), (1.10, .143, .100, -.015), (1.18, .140, .100, -.02),
+            (1.28, .160, .118, -.02), (1.36, .172, .120, -.02), (1.42, .165, .105, -.01), (1.47, .115, .080, 0), (1.505, .070, .066, 0), (1.55, .058, .060, -.005), (1.552, 0, 0, -.005))], "cloth_straw", 28)
+    m.lathe((x, y + 1.545, z - .005), "y", [(0, .066), (.006, .07), (.018, .07), (.024, .062), (.024, 0)], 20, "wood")
+    for k in (-1, 1): m.tube([(x + k * w, y + a, z - .01) for a, w in ((.96, .151), (1.02, .159), (1.10, .144), (1.18, .141), (1.28, .161))], .003, 5, "cloth_red")    # its seams
+
+
+def lay_figure(t, x, z, arms, legs, vest):
+    """A turned wooden one with a cloth body on a round foot, wearing real parts: models/looks and the player's vests, which
+    are drawn as they were made, on a body with its arms held out. So its joints are where the player's are."""
+    m = t.m; y = .035 + .055
+    m.lathe((x, .035, z), "y", [(0, 0), (0, .33), (.012, .34), (.036, .34), (.055, .32), (.055, 0)], 32, "wood")
+    m.tube([(x, y, z + .20), (x, y + 1.02, z + .20), (x, y + 1.06, z + .17), (x, y + 1.06, z + .06)], .012, 8, "iron"); m.lathe((x, y, z + .20), "y", [(0, 0), (0, .035), (.012, .035), (.016, .014)], 14, "iron")
+    torso(m, x, y, z); by = lambda rings: [(x + a, y + b, z + c, w, d) for a, b, c, w, d in rings]
+    m.limb(by([(0, 1.565, -.005, .045, .045), (0, 1.585, -.02, .040, .042), (0, 1.60, -.03, .052, .060), (0, 1.63, -.035, .070, .082), (0, 1.68, -.035, .079, .094), (0, 1.73, -.03, .076, .092), (0, 1.77, -.025, .060, .074), (0, 1.79, -.025, .036, .046), (0, 1.797, -.025, 0, 0)]), "wood", 24)
+    for k in (-1, 1):
+        joint = lambda a, b, c, r: (m.ball((x + k * a, y + b, z + c), r), [m.lathe((x + k * a, y + b, z + c - r - .002 if e < 0 else z + c + r - .004), "z", [(0, 0), (0, .010), (.006, .010), (.006, 0)], 10, "brass") for e in (-1, 1)])
+        joint(.206, 1.414, 0, .052); joint(.434, 1.218, 0, .037); joint(.67, 1.015, 0, .026); joint(.105, .925, 0, .060); joint(.105, .507, 0, .046); joint(.105, .085, .018, .030)
+        bar = lambda a, b, f: m.limb([(x + k * (a[0] + (b[0] - a[0]) * u), y + a[1] + (b[1] - a[1]) * u, z + a[2] + (b[2] - a[2]) * u, r, r) for u, r in f], "wood", 18)
+        bar((.206, 1.414, 0), (.434, 1.218, 0), ((.12, 0), (.121, .032), (.2, .043), (.5, .044), (.8, .035), (.879, .028), (.88, 0)))
+        bar((.434, 1.218, 0), (.67, 1.015, 0), ((.09, 0), (.091, .028), (.2, .036), (.45, .035), (.8, .025), (.919, .021), (.92, 0)))
+        bar((.67, 1.015, 0), (.79, .905, -.005), ((.10, 0), (.101, .018), (.3, .027), (.6, .030), (.85, .024), (.97, .012), (1.0, 0)))
+        bar((.105, .925, 0), (.105, .507, 0), ((.10, 0), (.101, .050), (.2, .066), (.45, .064), (.8, .049), (.919, .040), (.92, 0)))
+        bar((.105, .507, .008), (.105, .085, .018), ((.08, 0), (.081, .034), (.2, .040), (.4, .040), (.75, .029), (.939, .024), (.94, 0)))
+        m.limb([(x + k * .105, y + b, z + c, w, d) for b, c, w, d in ((0, -.055, 0, 0), (.001, -.055, .040, .118), (.02, -.055, .045, .125), (.04, -.043, .042, .106), (.056, -.005, .034, .060), (.068, .014, .026, .032), (.0685, .014, 0, 0))], "wood", 20)
+    for part in (f"looks/arms_{arms}", f"looks/legs_{legs}", f"stage-03/{vest}"): t.prop(part, x, y, z)
+    t.solid((x - .72, 0, z - .3), (x + .72, 1.9, z + .3))
+
+
 def net_loft(t):
     room(t, 5.6, "wood", "net_loft"); m = t.m
     for k, (x0, x1, y, z) in enumerate(((-2.6, 1.4, 4.35, 1.2), (-1.0, 2.6, 4.5, 2.4))):               # nets drying under the deck above
@@ -431,7 +479,7 @@ def net_loft(t):
     t.prop("env/town_stool", -1.1, .035, 2.45, 0); t.lamp(-.3, 2.5, 2.5, 4.8, 4.2, 6.5, kind="room")
     t.when("net_loft 1"); t.prop("env/hall_oilskins", 1.4, .13, 3.35, 180)
     t.when("net_loft 2"); m = t.m                                     # a tailor's dummy with a vest on it
-    m.lathe((2.15, .035, 2.35), "y", [(0, 0), (0, .2), (.03, .2), (.05, .025), (.95, .025), (.95, .13), (1.1, .16), (1.35, .14), (1.55, .17), (1.62, .08), (1.72, .05), (1.72, 0)], 16, "sail"); m.lathe((2.15, 1.05, 2.35), "y", [(0, .15), (.08, .178), (.3, .165), (.46, .19), (.5, .12)], 16, "cloth_green"); t.solid((1.9, 0, 2.1), (2.4, 1.8, 2.6))
+    m.lathe((2.15, .035, 2.35), "y", [(0, 0), (0, .2), (.02, .205), (.035, .19), (.05, .035), (.12, .028), (.40, .022), (.44, .032), (.48, .022), (.99, .022)], 22, "wood"); torso(m, 2.15, .085, 2.35); t.prop("stage-03/vest_50", 2.15, .085, 2.35); t.solid((1.9, 0, 2.1), (2.4, 1.8, 2.6))
     t.when("net_loft 3"); t.prop("env/town_net_rack", -2.3, .035, 1.35, 90, solid=(.6, 1.9, 2.4)); t.prop("env/town_boots", .6, .035, 2.9, 170); t.prop("env/town_boots", 1.05, .035, 2.95, 190)
     t.when("")
     t.person("netmaker", -1.2, 2.6, 0, "bench", y=.035, role="net_loft"); t.place("net_loft", "Net loft", "Workshops", (0, 0, -.9), (.8, 1.75, .3), (-.9, 1.3, 3.0), 2.6, "net_loft")
@@ -517,26 +565,19 @@ def stores(t):
 
 
 def fitting(t):
-    """Somebody else's armour on a wooden figure, and a mirror: where you would change how you look."""
+    """Armour to choose from on two wooden figures, helmets on a shelf, and a mirror: where you would change how you look."""
     room(t, 5.0, "green", "fitting"); m = t.m
-    def figure(x, z, plates):
-        m.lathe((x, .035, z), "y", [(0, 0), (0, .24), (.04, .24), (.05, .03), (.86, .03)], 18, "iron")
-        m.lathe((x, .86, z), "y", [(0, 0), (.0, .13), (.10, .165), (.24, .135), (.42, .175), (.56, .185), (.64, .12), (.68, .055), (.76, .05), (.78, .075), (.86, .098), (.96, .09), (1.02, .05), (1.04, 0)], 22, "cloth_straw")
-        for k in (-1, 1): m.lathe((x + k * .20, 1.46, z), "y", [(-.05, 0), (-.03, .055), (.02, .055), (.05, 0)], 12, "wood")
-        if plates:                                                                          # plates of robot shell, strapped on
-            m.box((x - .155, 1.18, z - .225), (x + .155, 1.46, z - .165), .03, "hull_green"); m.box((x - .13, .98, z - .205), (x + .13, 1.15, z - .15), .025, "hull_green"); m.box((x - .16, 1.14, z + .15), (x + .16, 1.46, z + .215), .03, "hull_green")
-            for k in (-1, 1): m.box((x + k * .225 - .06, 1.38, z - .08), (x + k * .225 + .06, 1.52, z + .08), .05, "hull_green"); m.tube([(x + k * .10, 1.45, z - .20), (x + k * .11, 1.535, z - .05), (x + k * .11, 1.535, z + .06), (x + k * .10, 1.45, z + .19)], .012, 6, "black")
-        t.solid((x - .3, 0, z - .3), (x + .3, 1.9, z + .3))
-    figure(-1.35, 2.55, True); figure(-.45, 3.05, False)
+    lay_figure(t, -1.55, 2.45, "heavy", "heavy", "vest_75"); lay_figure(t, -.10, 3.10, "light", "light", "vest_50")
     # The mirror: a cabin's, in a frame of its own
     m.plank((.75, .12, 3.52), (.84, 2.12, 3.60), "wood", "y"); m.plank((1.66, .12, 3.52), (1.75, 2.12, 3.60), "wood", "y"); m.plank((.75, 2.12, 3.50), (1.75, 2.22, 3.62), "wood", "x"); m.plank((.75, .12, 3.52), (1.75, .22, 3.60), "wood", "x")
     m.box((.84, .22, 3.55), (1.66, 2.12, 3.575), .004, "mirror"); [m.plank((x - .05, .035, 3.2), (x + .05, .12, 3.95), "wood", "z") for x in (.80, 1.70)]; t.solid((.7, 0, 3.3), (1.8, 2.2, 3.9))
     shelf(m, -2.3, .3, 1.95, 4.02, .32)
-    for i, mat in enumerate(("white", "cloth_green", "white", "cloth_blue")): m.lathe((-2.0 + i * .62, 1.985, 3.82), "y", [(0, 0), (0, .115), (.07, .13), (.15, .12), (.21, .08), (.235, 0)], 18, mat)
+    for i, name in enumerate(("runner", "rigger", "breacher", "watcher")):                      # each on a turned block; a helmet's own height is where it is worn
+        x = -2.0 + i * .66; m.lathe((x, 1.985, 3.82), "y", [(0, 0), (0, .085), (.012, .09), (.022, .085), (.032, .03), (.07, .026), (.085, .05), (.13, .066), (.19, .066), (.22, 0)], 18, "wood"); t.prop(f"looks/helmet_{name}", x, 2.05 - 1.53, 3.84, (-14, -5, 6, 14)[i])
     table(t, 2.0, 1.7, 1.2, .6, .82, 90)
     for i, mat in enumerate(("cloth_green", "sail", "cloth_blue", "cloth_straw")): m.lathe((1.98, .82, 1.32 + i * .24), "y", [(0, 0), (0, .06), (.10, .06), (.10, .05), (.095, 0)], 14, "zinc"); m.lathe((1.98, .905, 1.32 + i * .24), "y", [(0, .05), (.006, .048), (.006, 0)], 14, mat)
-    t.lamp(-1.9, 2.5, 1.6, 4.8, 3.2, 6, kind="room"); t.lamp(1.2, 2.5, 2.0, 4.8, 3.8, 6, kind="room")
-    t.place("fitting", "Fitting stand", "Looks", (0, 0, .9), (1.0, 1.72, -.5), (-.75, 1.15, 2.8), 2.6, "")
+    t.lamp(-1.0, 3.05, 1.9, 4.8, 5.5, 6.5, kind="room"); t.lamp(1.3, 2.6, 1.8, 4.8, 3.4, 6, kind="room")
+    t.place("fitting", "Fitting stand", "Looks", (0, 0, .9), (-.75, 1.66, -1.35), (-1.36, 1.30, 2.6), 2.6, "")
 
 
 def notices(t):
