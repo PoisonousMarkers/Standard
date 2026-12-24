@@ -23,6 +23,34 @@ TEST_CASE("a shape knows what is inside of it") {
     CHECK(s->skin.size() > 200);
 }
 
+TEST_CASE("the gun in the hands stays out of the body, whatever it does") {
+    // The Donkey is the thickest, the Keelson the longest. Eight millimetres go unseen in cloth and between plates; an arm
+    // on its way past may be touched for a moment.
+    Touching f;
+    for (const auto& [g, what] : std::initializer_list<std::pair<int, const char*>>{{kDonkey, "sprint"}, {kDonkey, "aim left shoulder"}, {kKeelson, "jump"}, {kKeelson, "sprint"}})
+        for (const Doing& d : doings()) {
+            if (std::string(d.name) != what) continue;
+            CAPTURE(g);
+            CAPTURE(what);
+            Touching::Row worst;
+            int n = 0;
+            f.run(kOpen, kEast, 60.0f, d.to, [&](float t) {
+                if (t < 0.001f) f.give({g, kHalyard, kBodkin}, g);
+                if (t > d.from && n++ % 6 == 0) {
+                    const auto now = f.now(t);
+                    for (size_t o = 0; o < Touching::kOf; ++o)
+                        if (now[0][o].depth > worst[o].depth) worst[o] = now[0][o];
+                }
+                d.play(f, t);
+            });
+            f.in = {};
+            CHECK(worst[Touching::Legs].depth < 0.025f);
+            CHECK(worst[Touching::Head].depth < 0.025f);
+            CHECK(worst[Touching::Trunk].depth < 0.045f);
+            CHECK(worst[Touching::Gear].depth < 0.025f);
+        }
+}
+
 // Not a check: prints how deep every gun is in the body, in millimetres. CONTACT_GUN, CONTACT_DO: only these.
 TEST_CASE("contact table" * doctest::skip()) {
     Touching f;
@@ -110,7 +138,8 @@ TEST_CASE("contact spots" * doctest::skip()) {
     }
 }
 
-TEST_CASE("contact time" * doctest::skip()) { // PRIVATE: one gun in the hands, picture by picture
+// Prints what the gun in the hands touches, picture by picture: CONTACT_GUN, CONTACT_DO.
+TEST_CASE("contact time" * doctest::skip()) {
     Touching f;
     const int g = std::atoi(std::getenv("CONTACT_GUN"));
     for (const Doing& d : doings()) {

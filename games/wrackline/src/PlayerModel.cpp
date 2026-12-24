@@ -1973,6 +1973,12 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     vec3 along = glm::normalize(vec3(on[2]));
                     if (along.y < 0.0f) along = -along;
                     if (under > 0.0f) f.at += along * std::min(under / std::max(along.y, 0.35f), 0.15f) * smooth(b.slide), s.moveAll(b.ofGun(g, f));
+                    if (under > 0.0f) { // past the shoulder, not into it
+                        Yield aside;
+                        const mat4 up = b.ofGun(g, f);
+                        yield(s, {}, up, about, in, {vec3(1.0f, 1.0f, 0.1f), vec3(0.35f), 0.15f, 0.5f}, aside, 3);
+                        f = b.gunFrom(g, yielded(up, about, aside));
+                    }
                 }
                 gunsNow.push_back({&s, magazineOff ? withoutMagazine(g) : std::vector<uint8_t>{}, 0.003f});
             }
