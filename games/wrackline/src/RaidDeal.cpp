@@ -1,4 +1,6 @@
 #include "RaidDeal.h"
+#include "Machine.h"
+#include "Roster.h"
 #include "SiteFile.h"
 #include "Weather.h"
 #include <Standard.h>
@@ -15,6 +17,7 @@ constexpr float kBusy = 1.4f, kQuiet = 0.55f;    // times the danger that a site
 constexpr float kLeast = 0.8f, kMost = 1.1f;     // the same of all the others, which make up for those
 constexpr float kOff = 0.08f;                    // so far may the whole raid be from its usual danger
 constexpr float kFromYou = 40.0f;                // m: nobody stands nearer than that when you set out
+constexpr float kVisitorFromYou = 80.0f;         // m: and no visitor nearer than that
 constexpr int kQuietSites = 2, kBusyCases = 2, kQuietCases = -2;   // cases more at the busy one; each quiet one has fewer
 constexpr float kApart = 2.5f;                   // m between the rounds of two that drive and are too big to pass
 constexpr float kShut = 0.6f;                    // how often a skip is out of order
@@ -197,6 +200,15 @@ std::optional<DealPool> DealPool::read(const RaidLand& land, const std::string& 
     try {
         const Json j = Json::parse(text, nullptr, true, true);
         for (const auto& [name, w] : j.at("danger").items()) pool.danger[kindFrom(name)] = w.get<float>();
+        if (const auto v = j.find("visitors"); v != j.end()) {
+            pool.visitorsFrom = v->at("from").get<int>();
+            for (const Json& group : v->at("one of each")) {
+                std::vector<RobotKind>& kinds = pool.visitors.emplace_back();
+                for (const Json& k : group)
+                    if (!Automaton::is(kinds.emplace_back(kindFrom(k)))) wrong("a " + k.get<std::string>() + " is no visitor");
+                if (kinds.empty()) wrong("a group of visitors is empty");
+            }
+        }
         std::vector<std::string> stays;
         for (const Json& s : j.value("stays", Json::array())) stays.push_back(s.get<std::string>());
         for (const Json& s : j.value("never busy", Json::array())) pool.neverBusy.push_back(nameAt(siteOf(s.get<std::string>())));
@@ -288,6 +300,7 @@ struct Dealer {
     const DealPool& pool;
     const DealAsk& ask;
     RaidDeal d;
+    std::vector<std::string> seen{}; // visitors
 
     // One bag for so many raids: each comes out once before any comes again, and never twice in a row.
     template <class T> T fromBag(const std::string& what, std::vector<T> all) const {
@@ -370,6 +383,26 @@ struct Dealer {
             }
             all += s.has;
         }
+        // Visitors: they count for what they are, so the others make room for them.
+        std::map<const DealPool::Round*, RobotKind> visits;
+        const auto away = [&](const Post& p) {
+            const auto far = [&](const vec3& at) { return glm::length(at - land.start().position) > kVisitorFromYou; };
+            return far(p.at.position) && std::all_of(p.route.begin(), p.route.end(), far);
+        };
+        if (ask.number >= pool.visitorsFrom)
+            for (size_t g = 0; g < pool.visitors.size(); ++g) {
+                const RobotKind who = fromBag("visitor " + std::to_string(g), pool.visitors[g]);
+                std::vector<const DealPool::Round*> posts;
+                for (const auto& [name, s] : sites)
+                    for (const DealPool::Round* r : s.taken)
+                        if (!r->stays && !visits.count(r) && suits(who, r->post.kind) && away(r->post)) posts.push_back(r);
+                if (posts.empty()) continue;
+                Dice dice(ask.seed, "visitor " + std::to_string(g));
+                const DealPool::Round* post = oneOf(posts, dice);
+                visits[post] = who;
+                all += pool.weight(who) - pool.weight(post->post.kind);
+                seen.push_back(robotName(who));
+            }
         // The sum of it all is about the same in every raid. What is over or missing is taken from the usual sites.
         Dice dice(ask.seed, "machines");
         for (int tries = 0; tries < 60 && std::abs(all - usual) > kOff * usual; ++tries) {
@@ -381,7 +414,7 @@ struct Dealer {
             if (all > usual) {
                 if (s.taken.size() < 3) continue;
                 const size_t i = static_cast<size_t>(dice.between(0, static_cast<int>(s.taken.size()) - 1));
-                if (s.taken[i]->stays || pool.weight(s.taken[i]->post.kind) > 2.0f * (all - usual)) continue;
+                if (s.taken[i]->stays || visits.count(s.taken[i]) || pool.weight(s.taken[i]->post.kind) > 2.0f * (all - usual)) continue;
                 all -= pool.weight(s.taken[i]->post.kind);
                 s.maybe.push_back(s.taken[i]);
                 s.taken.erase(s.taken.begin() + static_cast<ptrdiff_t>(i));
@@ -398,6 +431,7 @@ struct Dealer {
             std::sort(s.taken.begin(), s.taken.end(), [](const auto* a, const auto* b) { return a->post.id < b->post.id; });
             for (const DealPool::Round* r : s.taken) {
                 Post p = r->post;
+                if (const auto v = visits.find(r); v != visits.end()) p.kind = v->second;
                 if (p.route.size() > 1 && !r->stays) { // the same round from another corner, or the other way round
                     Dice turn(ask.seed, "round/" + p.id);
                     if (turn.between(0, 1) == 1) std::reverse(p.route.begin(), p.route.end());
@@ -574,6 +608,7 @@ struct Dealer {
         }
         if (!busy.empty()) d.word.push_back(listed(busy) + ": more machines than usual, and more to find");
         if (!quiet.empty()) d.word.push_back("Quiet: " + listed(quiet));
+        if (!seen.empty()) d.word.push_back("Seen out there: " + listed(seen));
         if (!shut.empty()) d.word.push_back(listed(shut) + " is out of order");
         if (!hatches.empty()) d.word.push_back("Hatches that open: " + listed(hatches));
     }

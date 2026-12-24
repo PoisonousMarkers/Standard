@@ -41,6 +41,7 @@ public:
     std::string siteAt(const vec3& p) const override { return m_on->siteAt(p); }
     std::vector<Low> sites() const override { return m_on->sites(); }
     Sea sea() const override { return m_on->sea(); }
+    std::string chart() const override { return m_on->chart(); }
     bool ownObstacles() const override { return m_on->ownObstacles(); }
 
 private:
@@ -67,6 +68,8 @@ std::vector<RobotKind> guestsIn(const std::string& names) {
     }
     return out;
 }
+
+bool suits(RobotKind guest, RobotKind post) { return classOf(post) != Class::Other && classOf(guest) == classOf(post); }
 
 void enlist(std::vector<Post>& posts, const std::vector<RobotKind>& guests) {
     std::array<size_t, 3> turn{};

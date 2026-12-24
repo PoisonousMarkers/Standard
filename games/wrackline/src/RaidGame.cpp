@@ -152,6 +152,8 @@ void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::ve
         posts.insert(posts.end(), more.begin(), more.end());
         m_sim.plan(m_land->start(), std::move(posts));
     }
+    if (expects)
+        for (const Post& p : m_sim.field()->posts) expects(p.kind);
     m_happenings.start(m_deal ? m_deal->happenings : std::vector<Happening>{});
     Tuning t = tuningFor(m_base, m_rules.rules(d));
     t.controls = m_tuning.controls; // the menu's

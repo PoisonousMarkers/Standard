@@ -64,6 +64,10 @@ struct DealPool {
     struct Flight { std::string to; std::vector<vec3> way; };
     std::vector<Flight> flights;
     std::vector<std::string> neverBusy;   // sites
+    // The second set of machines (Machine.h): from this raid on, one of each of these groups takes over the post of a
+    // machine of the first set that suits it (Roster.h). No groups: none of them come.
+    int visitorsFrom = 2;
+    std::vector<std::vector<RobotKind>> visitors;
 
     static std::optional<DealPool> load(const RaidLand& land, std::string* error = nullptr); // none, without an error: there is no file
     static std::optional<DealPool> read(const RaidLand& land, const std::string& text, std::string* error);

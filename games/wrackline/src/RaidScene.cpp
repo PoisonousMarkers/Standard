@@ -93,6 +93,9 @@ Sim& RaidScene::makeSim(u32) {
     const std::vector<RobotKind> guests = guestsIn(m_how.robots);
     for (const RobotKind k : guests) m_art.loadMachine(app().renderer(), Automaton::fileOf(k));
     m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art, withGuests(m_land, guests));
+    m_game->expects = [this](RobotKind k) {
+        if (Automaton::is(k)) m_art.loadMachine(app().renderer(), Automaton::fileOf(k));
+    };
     if (land) {
         m_sites = std::make_unique<SiteView>(world(), app().renderer(), *land);
         m_effects.standing(land->files());
@@ -131,6 +134,7 @@ std::optional<RaidDeal> RaidScene::dealt(const std::function<bool(RaidDeal&)>& t
     if (!pool) return {};
     for (int n = std::max(m_how.deal, 1), end = n + 400; n < end; ++n) {
         RaidDeal d = dealRaid(*m_land, *pool, {.seed = static_cast<u32>(Dice(1, "raid " + std::to_string(n)).next()), .game = 1, .number = n, .length = 60.0 * static_cast<double>(m_rules.rules(m_profile.difficulty).minutes)});
+        enlist(d.posts, guestsIn(m_how.robots));
         if (!take || take(d)) return d;
     }
     return {};

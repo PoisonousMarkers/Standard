@@ -4,7 +4,11 @@
 // `wrackline_deal_lab --check` walks every round with the machine that goes it, `--deals 2000` says how fair it is.
 {
   // PLACEHOLDER: how much one of them adds to a site. A raid keeps to about the same sum.
-  "danger": {"Picker": 2, "Lark": 2, "Drover": 4, "Locker": 6, "Bulwark": 9, "Gantry": 20},
+  "danger": {"Picker": 2, "Lark": 2, "Drover": 4, "Locker": 6, "Bulwark": 9, "Gantry": 20,
+             "Skua": 8, "Rookery": 7, "Heron": 7, "Gannet": 7, "Lurcher": 6, "Urchin": 5, "Conger": 7, "Mantlet": 10, "Bailiff": 12},
+  // From this raid of a game on, one machine of each line takes over a post that suits it: a Lark's, a Drover's or a Locker's,
+  // a Bulwark's. All nine have been out after four raids. Without this entry none of them come.
+  "visitors": {"from": 2, "one of each": [["Skua", "Rookery", "Heron", "Gannet"], ["Lurcher", "Urchin", "Conger"], ["Mantlet", "Bailiff"]]},
   "stays": ["keelyard gantry"],
   "never busy": ["causeway"],
 

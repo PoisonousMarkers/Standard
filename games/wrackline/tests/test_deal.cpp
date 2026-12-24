@@ -5,6 +5,7 @@
 #include "RaidDeal.h"
 #include "RaidGame.h"
 #include "assets/Assets.h"
+#include "Machine.h"
 #include <map>
 #include <set>
 
@@ -135,7 +136,7 @@ TEST_CASE("deal: every raid is fair, and says what is different") {
         for (const Post& p : d.posts) {
             CHECK(ids.insert(p.id).second);
             gantries += p.kind == RobotKind::Gantry;
-            if (p.kind != RobotKind::Lark) CHECK(flat(p.at.position, start) > 36.0f);
+            if (p.kind != RobotKind::Lark) CHECK(flat(p.at.position, start) > (Automaton::is(p.kind) ? 75.0f : 36.0f));
             for (const vec3& q : p.route) CHECK(p.home.contains(q));
         }
         CHECK(gantries == 1);
@@ -185,6 +186,30 @@ TEST_CASE("deal: every raid is fair, and says what is different") {
                     if (e.name == h.site) CHECK_FALSE(e.shut);
         }
     }
+}
+
+TEST_CASE("deal: machines of the second set come out from the second raid on, all nine within four raids") {
+    REQUIRE(pool().visitors.size() == 3);
+    for (u32 game = 1; game <= 20; ++game) {
+        std::set<RobotKind> met;
+        for (int n = 1; n <= 9; ++n) {
+            CAPTURE(game), CAPTURE(n);
+            const RaidDeal d = deal(n, game);
+            std::vector<RobotKind> here;
+            for (const Post& p : d.posts)
+                if (Automaton::is(p.kind)) here.push_back(p.kind);
+            CHECK(here.size() <= (n == 1 ? 0u : 3u));
+            if (n > 1) CHECK(here.size() >= 2u); // some raids have no post for a heavy one
+            for (const RobotKind k : here) {
+                met.insert(k);
+                CHECK(std::any_of(d.word.begin(), d.word.end(), [&](const std::string& w) { return w.find(robotName(k)) != std::string::npos; }));
+            }
+        }
+        CHECK(met.size() == 9);
+    }
+    DealPool none = pool(); // it is easy to do without them
+    none.visitors.clear();
+    for (const Post& p : dealRaid(*flats(), none, {.seed = 7, .game = 1, .number = 7}).posts) CHECK_FALSE(Automaton::is(p.kind));
 }
 
 TEST_CASE("deal: two raids in a row are not alike") {

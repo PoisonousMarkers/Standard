@@ -38,6 +38,7 @@ public:
     // `deal`: what is different this time (RaidDeal.h). Null: the ground as it is written down, and nothing happens on it.
     void begin(RaidProfile& p, Kit kit, u32 seed, const RaidDeal* deal = nullptr);
     void begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal = nullptr); // with what Home::setOut gave
+    std::function<void(RobotKind)> expects; // called for each machine of a raid before it is built, so that its model can be there
     TownHelp help; // set it before begin() or resume(); without a town there is none
     // Goes on where the profile's checkpoint was made. False: it could not be, and there is no raid.
     bool resume(const RaidProfile& p, std::string* error = nullptr);
