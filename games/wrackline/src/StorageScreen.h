@@ -26,6 +26,7 @@ public:
     void openParts(const Slot& gun); // the parts of a gun, in the place of the pack
     void close(); // what was in the hand stays where it was; does not run `closed`
     bool visible() const;
+    bool ownBack() const; // Esc puts back what you hold, or closes the parts of a gun
     void dataChanged(); // items.json or loot.json was read again
     // Every frame: keys, the held stack, and what the slots show.
     void update(Input& input, float dt);

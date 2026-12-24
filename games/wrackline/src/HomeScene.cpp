@@ -101,7 +101,7 @@ void HomeScene::onEnter() {
     buildSigns(); // under the pages
 
     m_screen.addPage({"Storage", [this](UiNode& parent) { m_storage.build(*this, *m_home, m_tuning, &parent, &app().renderer()); },
-                      [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }});
+                      [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }, false, [this] { return m_storage.ownBack(); }});
     m_screen.addPage({"Upgrades", [this](UiNode& parent) { m_upgrades.build(*this, *m_home, *m_town, m_tuning, parent); },
                       [this](bool shown) { m_upgrades.show(shown); }, [this](Input&, float) { m_upgrades.update(); }, true});
     m_upgrades.changed = [this] { save(); };

@@ -1506,7 +1506,7 @@ struct HomeScreen::Impl {
             line = tab() && tab()->hints ? tab()->hints(pad) : "";
             // "Esc back" stands in the page's own part already when that is what it would do.
             const bool inside = line.find(pad ? "B  back" : "Esc  back") != std::string::npos;
-            if (!inside) line += (line.empty() ? "" : "     ") + std::string(pad ? "View  to Go out     B  close" : "G  to Go out     Esc  close");
+            if (!inside) line += (line.empty() ? "" : "     ") + std::string(pad ? "View  to Go out" : "G  to Go out") + (tab() && tab()->page.ownBack && tab()->page.ownBack() ? "" : pad ? "     B  close" : "     Esc  close");
         }
         // With the mouse there is no step back, see back().
         if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");

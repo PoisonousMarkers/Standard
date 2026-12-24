@@ -28,6 +28,7 @@ public:
         std::function<void(bool shown)> show;
         std::function<void(Input&, float)> update;
         bool last = false; // after the pages of this screen
+        std::function<bool()> ownBack; // Esc is the page's own at the moment, and it says so itself
     };
     void addPage(Page page); // before build; these come first among the tabs, unless they are to be last
 

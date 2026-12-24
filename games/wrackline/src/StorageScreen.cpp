@@ -729,6 +729,7 @@ void StorageScreen::open() {
     m->ui->setFocus(m->listSlots.front());
 }
 
+bool StorageScreen::ownBack() const { return visible() && (m->held.count > 0 || m->sheet.visible()); }
 void StorageScreen::openParts(const Slot& gun) {
     if (visible()) m->openParts(gun);
 }
