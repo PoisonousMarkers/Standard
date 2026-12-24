@@ -9,9 +9,6 @@ namespace {
 
 const vec3 kAmberGlow = color::hex(0xffa326), kPale = color::hex(0xf2f4f5), kBrass = color::hex(0xc8963c), kDark = color::hex(0x26292b), kCloth = color::hex(0xe9e4d4);
 constexpr float kFogFades = 1.5f; // s after the cloud is gone
-// Codex's puff is thin (its alpha ends at 0.37) and a little greyer than the one drawn in code, which the cloud was
-// tuned with: this much more makes one puff hide as much, and as pale, as before.
-constexpr float kPuffAlpha = 3.3f, kPuffPale = 1.06f;
 constexpr int kDots = 40;
 constexpr float kTicks[] = {0.0f, 0.3f, 0.55f, 0.75f, 0.875f, 0.95f}; // of the fuse: when Gadgets.cpp has the charge beep
 
@@ -23,9 +20,9 @@ quat upTo(const vec3& normal) {
 
 // The puffs of one cloud, in a ball of radius 1: the cloud's own size stretches it. They come and go all
 // the time, so it seems to roll, but there are always the same number of them.
-ParticleEmitter makeFog(const TextureRef& puff, int seed) {
+ParticleEmitter makeFog(int seed) {
     ParticleEmitter e = ParticleEmitter::preset("smoke");
-    constexpr float kAlive = 210.0f; // half of them are under the ground and never drawn
+    constexpr float kAlive = 170.0f; // half of them are under the ground and never drawn
     e.space = ParticleSpace::Local;
     e.shape = EmitterShape::Sphere;
     e.radius = 0.93f;
@@ -34,18 +31,20 @@ ParticleEmitter makeFog(const TextureRef& puff, int seed) {
     e.drag = 0.0f;
     e.lifetime = {4.0f, 6.5f};
     e.rate = kAlive / 5.25f;
-    e.maxParticles = 280;
+    e.maxParticles = 220;
     e.duration = 7.0f; // and as long to fill it before it is first drawn
     e.prewarm = true;
-    e.size = {0.52f, 0.74f};
+    e.size = {0.62f, 1.05f};
     e.sizeOverLife = FloatCurve{};
-    e.angularVelocity = {-14.0f, 14.0f};
-    e.colorOverLife = ColorGradient{{0.0f, vec4(0.88f, 0.89f, 0.90f, 0.0f)}, {0.2f, vec4(0.88f, 0.89f, 0.90f, 0.78f)}, {0.8f, vec4(0.88f, 0.89f, 0.90f, 0.78f)}, {1.0f, vec4(0.88f, 0.89f, 0.90f, 0.0f)}};
-    e.softness = 0.5f;
-    e.lit = 0.75f;
-    e.intensity = 1.35f; // pale: it must not pass for a wall
+    e.angularVelocity = {-9.0f, 9.0f};
+    e.mirror = e.blendFrames = true;
+    e.flipbookColumns = e.flipbookRows = 8; // the simulated smoke that Effects.cpp has
+    e.gas = true;
+    e.colorOverLife = ColorGradient{{0.0f, vec4(0.90f, 0.90f, 0.89f, 0.0f)}, {0.2f, vec4(0.90f, 0.90f, 0.89f, 1.0f)}, {0.75f, vec4(0.90f, 0.90f, 0.89f, 1.0f)}, {1.0f, vec4(0.90f, 0.90f, 0.89f, 0.0f)}};
+    e.softness = 0.7f;
+    e.lit = 1.0f;
+    e.intensity = 1.15f; // pale: it must not pass for a wall
     e.seed = seed;
-    e.loadedTexture = puff; // made when the game starts: there is no file to name
     return e;
 }
 
@@ -75,8 +74,7 @@ struct GadgetView::Impl {
     std::vector<Entity> dots;
     Entity landing = kNullEntity, wide = kNullEntity, stick = kNullEntity, middle = kNullEntity;
     std::vector<Fog> fogs;
-    TextureRef puff; // Codex's, or the one drawn in code
-    bool painted = false;
+    TextureRef puff;
     int seed = 1;
 
     void show(Entity e, bool on) {
@@ -282,7 +280,7 @@ struct GadgetView::Impl {
             for (Fog& f : fogs)
                 if (!mine && !f.seen && f.gone < 0.0f && f.cloud.at == c.at && f.cloud.age <= c.age) mine = &f;
             if (!mine) {
-                fogs.push_back({c, makeFog(art.puff, seed++), -1.0f, true});
+                fogs.push_back({c, makeFog(seed++), -1.0f, true});
                 mine = &fogs.back();
             }
             mine->cloud = c;
@@ -325,14 +323,9 @@ void GadgetView::update(const Sim& sim, float alpha, float dt) {
 // from edge to edge, and nothing outside the ball that would hide you when they still see you.
 void GadgetView::drawFog(Renderer& renderer) {
     if (!m || m->fogs.empty()) return;
-    if (!m->puff) {
-        m->puff = renderer.loadTexture("fx/fx_fog_puff.png");
-        m->painted = m->puff != nullptr;
-        if (!m->painted) m->puff = m->art.puff;
-    }
+    if (!m->puff) m->puff = renderer.loadTexture("fx/fx_gas_smoke.png", false);
     const Camera& cam = renderer.camera();
     const vec3 ahead = cam.forward();
-    const vec3 sunward = glm::normalize(vec3(0.45f, 0.72f, 0.38f)); // YardScene::look()
     std::vector<ParticleInstance> all, one;
     AABB bounds{vec3(1.0e9f), vec3(-1.0e9f)};
     for (const Impl::Fog& f : m->fogs) {
@@ -346,18 +339,20 @@ void GadgetView::drawFog(Renderer& renderer) {
             const vec3 at(p.positionSize), out = at - f.cloud.at;
             const float half = 0.5f * p.positionSize.w, off = glm::length(out);
             if (out.y < -0.6f * half) continue; // under the ground
-            const float edge = r + 0.5f - 0.75f * half; // so it ends half a metre outside the ball
-            float a = left * (1.0f - glm::smoothstep(edge - 0.3f, edge, off));
+            // Its edge is ragged and moves: tongues reach out of it, further along the ground, and never in, so that it
+            // hides what the ball hides (Smoke.h).
+            const float turn = std::atan2(out.z, out.x), high = math::saturate(out.y / r), t = f.cloud.age;
+            const float tongue = 0.5f + 0.27f * std::sin(3.0f * turn + 0.31f * t) + 0.23f * std::sin(7.0f * turn - 0.47f * t + 5.0f * high);
+            const float edge = r + 0.35f + tongue * math::lerp(1.1f, 0.35f, high) - 0.55f * half;
+            float a = left * (1.0f - glm::smoothstep(edge - 0.6f, edge, off));
             // One right before your eyes would fill the picture and be gone with your next step. Those a few steps
             // off are thin too: inside a cloud you still see yourself and what is close. Across all of it nobody does.
             const float depth = glm::dot(at - cam.position, ahead);
             a *= glm::smoothstep(0.1f, 1.3f, depth) * math::lerp(0.18f, 1.0f, glm::smoothstep(1.5f, 5.0f, depth));
             if (a * p.color.a < 0.01f) continue;
-            p.color.a *= a * (m->painted ? kPuffAlpha : 1.0f);
-            // They have no shape of their own: lighter where the sun comes from, darker below.
-            // Every puff has a tone of its own as well, or they would melt into one smooth dome.
-            const float light = 0.5f + 0.5f * glm::dot(out / std::max(r, off), sunward), tone = m->painted ? 1.0f + 0.30f * std::sin(9.0f * p.velocityRotation.w) : 1.0f;
-            p.color = vec4(vec3(p.color) * (tone * math::lerp(0.50f, 1.05f, light) * (m->painted ? kPuffPale : 1.0f)), p.color.a);
+            p.color.a *= a;
+            // The cloud shades itself: what is deep in it and low gets less of the sky.
+            p.color = vec4(vec3(p.color) * math::lerp(0.45f, 1.0f, math::saturate(0.35f + 0.65f * out.y / r + 0.35f * math::saturate(off / r - 0.6f))), p.color.a);
             all.push_back(p);
         }
         if (all.size() == before) continue;
@@ -375,7 +370,10 @@ void GadgetView::drawFog(Renderer& renderer) {
     params.softness = look.softness;
     params.lit = look.lit;
     params.texture = m->puff;
-    params.roundness = m->painted ? 1.0f : 0.0f;
+    params.gas = true;
+    params.flipbookColumns = look.flipbookColumns;
+    params.flipbookRows = look.flipbookRows;
+    params.blendFrames = true;
     params.bounds = bounds;
     renderer.drawParticles(all, params);
 }
