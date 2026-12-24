@@ -287,7 +287,7 @@
     {"at": [-7.2, 2.44, 3.7], "power": 4.2, "radius": 6.5, "kind": "room"},
     {"at": [-7.2, 2.44, -3.5], "power": 6, "radius": 6.5, "kind": "room"},
     {"at": [-6.4, 2.64, -11.1], "power": 7, "radius": 7.5, "kind": "room"},
-    {"at": [0.0, 3.19, 8.7], "power": 9, "radius": 8, "kind": "lamp"},
+    {"at": [0.0, 3.19, 8.7], "power": 3.5, "radius": 8, "kind": "lamp"},
     {"at": [0.0, 3.19, 11.7], "power": 9, "radius": 8, "kind": "lamp"},
     {"at": [0.0, 0.4, 17.95], "power": 1.1, "radius": 3.5, "kind": "stove"},
     {"at": [-2.1, 2.44, 16.8], "power": 7, "radius": 8, "kind": "lamp"},

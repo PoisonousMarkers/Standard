@@ -548,7 +548,7 @@ def notices(t):
     m.sign("notices", (0, 2.32, -.05), .9, thick=.03); m.sign("notices", (0, 2.32, .05), .9, "s", thick=.03); r = random.Random(4)
     for side, f in ((-1, "n"), (1, "s")):
         for i in range(8): m.sign(f"paper{(i * 3 + (side > 0)) % 4}", (-.82 + (i % 4) * .54 + r.uniform(-.05, .05), 1.78 - (i // 4) * .52 + r.uniform(-.05, .05), side * (.036 + .002 * i)), .30 + .04 * r.random(), f, thick=.004)
-    t.solid((-1.25, 0, -.25), (1.25, 2.6, .25)); t.lamp(0, 3.25, -1.5, None, 9, 8); t.lamp(0, 3.25, 1.5, None, 9, 8)
+    t.solid((-1.25, 0, -.25), (1.25, 2.6, .25)); t.lamp(0, 3.25, -1.5, None, 3.5, 8); t.lamp(0, 3.25, 1.5, None, 9, 8)
     t.place("notices", "What the town asks for", "Contracts", (0, 0, -1.2), (-.5, 1.62, -2.7), (0, 1.55, 0), 2.4); t.place("notices_back", "What the town asks for", "Contracts", (0, 0, 1.2), (.5, 1.62, 2.7), (0, 1.55, 0), 2.4)
 
 
