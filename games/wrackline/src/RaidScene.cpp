@@ -701,6 +701,7 @@ void RaidScene::stage() {
         setOut(RaidGame::Kit::Own);
         give({{"hatch_key", 1}});
         m_game->skipAhead(static_cast<float>(m_game->raid()->window(i).from) + 60.0f);
+        for (int n = 0; kind == ExitKind::Hatch && n < 60 && m_game->raid()->water() > board.y - 0.1f; ++n) m_game->skipAhead(20.0f); // to a dry one
         const auto from = [&](const vec3& what, float away) {
             vec3 at = what + side * away;
             at.y = std::max({kind == ExitKind::Boat ? m_game->raid()->water() - 1.0f : what.y, m_land->height(at.x, at.z)});
