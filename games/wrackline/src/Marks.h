@@ -8,7 +8,7 @@ namespace wl {
 
 class Footwork;
 
-enum class Ground { Concrete, Steel, Shell, Silt };
+enum class Ground { Concrete, Steel, Shell, Silt, Wood }; // Wood shows the marks of concrete
 
 // What the ground is made of there. The one place that decides it: the grey test ground has no materials,
 // so in a raid the bare ground is silt and what stands on it concrete. A real site can be asked here.

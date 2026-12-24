@@ -30,7 +30,12 @@ SD_TEXTURE2D(EmissiveMap, 4);
 SD_TEXTURECUBEARRAY(ShadowMaps, 5);
 SD_TEXTURECUBE(EnvProbe, 6);
 SD_TEXTURE2DARRAY(SunShadow, 7);
+SD_TEXTURE2D(SkyMap, 8);
+SD_TEXTURE3D(RoomLight, 9);
+#include "rooms.hlsli"
 #include "sun.hlsli"
+#include "skymap.hlsli"
+#include "haze.hlsli"
 #elif !defined(PREPASS)
 SD_TEXTURE2D(SsaoTex, 5);
 SD_TEXTURECUBEARRAY(ShadowMaps, 6);
@@ -41,7 +46,12 @@ SD_TEXTURE2DARRAY(SunShadow, 10);
 // Baked lighting (render/BakedLighting.h): local reflection probes and light probe volumes.
 SD_TEXTURECUBEARRAY(BakedProbes, 11);
 SD_TEXTURE3D(LightVolume, 12);
+SD_TEXTURE2D(SkyMap, 13);  // the live sky in all directions (skymap.hlsli)
+SD_TEXTURE3D(RoomLight, 14);
+#include "rooms.hlsli"
 #include "sun.hlsli"
+#include "skymap.hlsli"
+#include "haze.hlsli"
 #define MAX_LOCAL_PROBES 8
 #define MAX_LIGHT_VOLUMES 8
 // Probe boxes and volumes are oriented boxes: a centre, half extents along the box's own axes
@@ -241,7 +251,9 @@ Surface readSurface(PSInput input) {
 #else
         float flatness = input.wet.z < 0.0 ? 0.0 : 1.0;  // below 0: the mesh moves, puddles would swim over it
 #endif
-        applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, flatness);
+        // Lower parts of a surface are darker: gaps, cracks.
+        float relief = saturate(luminance(texel.rgb) * 1.6);
+        applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, flatness, relief);
     }
 #endif
 
@@ -489,58 +501,13 @@ float3 probeColor(int i) {
 #endif
 
 #ifndef PROBE
-// --- Screen-space reflections: march the depth buffer, read last frame's image ---
-float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, out float confidence) {
-    confidence = 0.0;
-    float3 R = reflect(-V, N);
-    float steps = Options.w;
-    float maxDist = 14.0;
-    float3 prevRay = P;
-    float prevDiff = -1.0;
-    float2 hitUv = 0.0;
-    bool hit = false;
-    // Seen at a low angle one pixel covers metres of ground: without this it would mirror itself.
-    float bias = 0.0008 * length(CameraPos.xyz - P) / max(dot(N, V), 0.01);
+#include "ssr.hlsli"
+#endif
 
-    [loop] for (float i = 0.0; i < steps; i += 1.0) {
-        float t = (i + noise) / steps;
-        float dist = maxDist * t * t + 0.02;
-        float3 ray = P + R * dist;
-        float3 proj = projectToUv(ray, ViewProj);
-        if (any(proj.xy < 0.0) || any(proj.xy > 1.0) || proj.z <= 0.0 || proj.z >= 1.0) break;
-        float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy, 0).r);
-        float rayZ = linearDepth(proj.z);
-        float diff = rayZ - sceneZ;
-        float thickness = 0.15 + dist * 0.08;
-        if (diff > bias && diff < thickness + bias) {
-            // Refine between the last two samples.
-            float3 a = prevRay, b = ray;
-            [unroll] for (int k = 0; k < 5; ++k) {
-                float3 m = (a + b) * 0.5;
-                float3 mp = projectToUv(m, ViewProj);
-                float mz = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, mp.xy, 0).r);
-                if (linearDepth(mp.z) > mz) b = m; else a = m;
-            }
-            hitUv = projectToUv(b, ViewProj).xy;
-            hit = true;
-            break;
-        }
-        prevRay = ray;
-        prevDiff = diff;
-    }
-    if (!hit) return 0.0;
-
-    float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
-    float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
-    if (any(prevUv < 0.0) || any(prevUv > 1.0)) return 0.0;
-
-    float2 edge = saturate(min(hitUv, 1.0 - hitUv) * 8.0);
-    confidence = edge.x * edge.y;
-    confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);  // fade out on rough surfaces
-    confidence *= saturate(dot(R, -normalize(CameraPos.xyz - hitWorld)) * 4.0 + 1.0);
-    float3 c = PrevColor.SampleLevel(PrevColorSampler, prevUv, 0).rgb;
-    return min(c, 64.0);  // tame fireflies
-}
+#ifdef TERRAIN
+static const float kSelfBias = 0.999;  // open ground: nothing is made up beyond the edge of the picture (ssr.hlsli)
+#else
+static const float kSelfBias = 1.0;
 #endif
 
 // Contact shadows: march a short way towards the light through the depth buffer; a hit
@@ -552,7 +519,10 @@ float contactShadow(float3 P, float3 N, float3 L, float noise) {
     if (ContactParams.x < 0.5) return 1.0;
     int steps = (int)ContactParams.z;
     float len = ContactParams.y;
-    float3 start = P + N * 0.015 + L * 0.01;
+    // Along a face that the light only brushes, the face would shade itself, pixel by pixel.
+    float brushes = smoothstep(0.03, 0.22, dot(N, L));
+    if (brushes <= 0.0) return 1.0;
+    float3 start = P + N * (0.015 + 0.0015 * linearDepth(projectToUv(P, ViewProj).z)) + L * 0.01;
     [loop] for (int i = 0; i < steps; ++i) {
         float t = (i + noise) / steps * len;
         float3 ray = start + L * t;
@@ -562,9 +532,17 @@ float contactShadow(float3 P, float3 N, float3 L, float noise) {
         float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy, 0).r);
         float diff = rayZ - sceneZ;
         if (diff > 0.004 + rayZ * 0.002 && diff < ContactParams.w) {
+            // A ceiling or floor seen nearly edge on gets metres nearer from pixel to pixel: a ray that runs along
+            // under it is not behind it when the next pixel over is already beyond the ray.
+            float2 next = 1.5 * RenderSize.zw;
+            float beyond = max(max(linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy + float2(0.0, next.y), 0).r),
+                                   linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy - float2(0.0, next.y), 0).r)),
+                               max(linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy + float2(next.x, 0.0), 0).r),
+                                   linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy - float2(next.x, 0.0), 0).r)));
+            if (beyond > rayZ - 0.03) continue;
             // Fade at the screen edges, where off-screen occluders would pop.
             float2 edge = saturate(min(proj.xy, 1.0 - proj.xy) * 10.0);
-            return 1.0 - edge.x * edge.y;
+            return 1.0 - edge.x * edge.y * brushes;
         }
     }
     return 1.0;
@@ -609,6 +587,12 @@ float4 main(PSInput input) : SV_Target0 {
         float3 f0 = lerp(0.04, s.albedo, s.metallic);
         float2 ab = envBRDFApprox(s.roughness, NoV);
         float3 specWeight = f0 * ab.x + ab.y;
+#if defined(TERRAIN)
+        const float shine = 1.0;  // silt keeps its film
+#else
+        const float shine = gShine;
+#endif
+        specWeight *= shine;
         // Energy compensation for multiple scattering on rough metals.
         float3 energy = 1.0 + f0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0);
 
@@ -634,7 +618,7 @@ float4 main(PSInput input) : SV_Target0 {
             float atten = lightFalloff(dist, light.positionRadius.w, Ambient.w) * spotFactor(light, l);
             if (atten <= 0.0) continue;
             float shadow = sampleShadow(light, input.worldPos, normalize(input.normal), noise, 16);
-            if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
+            if (shadow > 0.0 && dist > 0.8) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
             debugShadow = min(debugShadow, shadow);
             if (shadow <= 0.0) continue;
 
@@ -648,11 +632,12 @@ float4 main(PSInput input) : SV_Target0 {
             float aLight = saturate(a + light.params.w / (2.0 * max(dist, 0.05)));
             float normalization = pow2(a / max(aLight, 1e-4));
             float3 F = F_Schlick(f0, VoH);
-            float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy;
+            float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy * shine;
             float3 diff = diffuseColor * INV_PI * (1.0 - F);
             direct += (diff + spec) * radiance * NoL;
         }
 
+        RoomDay day = roomDay(input.worldPos + normalize(input.normal) * 0.5);
         // Sun: a directional light with a small angular size.
         if (SunDirection.w > 0.5) {
             float3 l = SunDirection.xyz;
@@ -661,6 +646,11 @@ float4 main(PSInput input) : SV_Target0 {
                 float shadow = sampleSunShadow(input.worldPos, normalize(input.normal), noise, 16);
                 if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
                 if (shadow > 0.0) shadow *= cloudShadow(input.worldPos);
+                // Its shadows end some way off, and a far wall in a hall would stand in full sun.
+                if (day.inside > 0.0) {
+                    float beyond = saturate(length(CameraPos.xyz - input.worldPos) / max(CascadeSplits[max((int)SunParams.x - 1, 0)], 1.0) * 4.0 - 2.6);
+                    shadow *= 1.0 - day.inside * beyond * (1.0 - saturate(day.amount * 2.0 - 0.5));
+                }
                 debugShadow = min(debugShadow, shadow);
                 if (shadow > 0.0) {
                     float3 h = normalize(l + v);
@@ -669,7 +659,7 @@ float4 main(PSInput input) : SV_Target0 {
                     float aLight = saturate(a + SunParams.z * 0.5);
                     float normalization = pow2(a / max(aLight, 1e-4));
                     float3 F = F_Schlick(f0, VoH);
-                    float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy;
+                    float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy * shine;
                     float3 diff = diffuseColor * INV_PI * (1.0 - F);
                     direct += (diff + spec) * SunColor.rgb * shadow * NoL;
                 }
@@ -690,6 +680,11 @@ float4 main(PSInput input) : SV_Target0 {
             // The probe already contains the ambient light falling on the surroundings, so it
             // replaces the constant term (which would wash every reflection out evenly).
             reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
+        }
+        if (SkyLight.x > 0.0) {  // outdoors: the sky as it is now, cool from above, the ground's own colour from below
+            ambient = lerp(ambient, SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb, SkyLight.x);
+            bounce *= 1.0 - SkyLight.x;
+            reflection = lerp(reflection, SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x, SkyLight.x);
         }
 #if !defined(PROBE)
         // Baked reflection probe of this mesh: box projected, fading into the camera probe.
@@ -712,20 +707,38 @@ float4 main(PSInput input) : SV_Target0 {
             }
         }
 #endif
-        if (RoomParams.x > 0.0) {  // rooms the sky does not reach
+        if (RoomParams.x > 0.0 && SkyLight.x <= 0.0) {  // rooms the sky does not reach
             float dim = 1.0 - roomAt(input.worldPos, normalize(input.normal)).y;
             ambient *= dim;
             bounce *= dim;
             reflection *= dim;
+        } else if (RoomParams.x > 0.0) {
+            if (day.inside > 0.0) {
+                float3 sky = SkyMap.SampleLevel(SkyMapSampler, float2(0.5, 0.5), SkyMapParams.y).rgb;
+                ambient = lerp(ambient, sky * roomOnto(day, n), day.inside);
+                reflection = lerp(reflection, sky * roomSeen(day, r) * ProbeParams.x, day.inside);
+            }
         }
         float3 ambientDiffuse = (ambient + bounce) * diffuseColor * ao;
 
 #ifndef PROBE
+        float4 found = 0.0;
         if (Options.y > 0.5 && s.roughness < 0.6) {
             float conf;
-            float3 ssr = traceReflection(input.worldPos, n, v, s.roughness, noise, conf);
-            reflection = lerp(reflection, ssr, conf);
+            // A grain that is not a mirror itself would send each pixel's ray somewhere else, and the picture sparkle.
+            float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), 0.85 * smoothstep(0.06, 0.25, s.roughness)));
+            // Each frame another ray out of the lobe of a surface this rough: what is mirrored goes soft with its
+            // distance and is drawn out towards the eye, and a reflection has no edge like a stencil.
+            float2 dice = fourOf(pixel, frameIndex());
+            float turn = dice.x * 6.2831853, wide = dice.y;
+            float spread = min(s.roughness * s.roughness, 0.16) * 0.9 * sqrt(wide / (1.02 - wide)) * 0.6;
+            float3 side = normalize(cross(traced, abs(traced.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+            traced = normalize(traced + (side * cos(turn) + cross(traced, side) * sin(turn)) * min(spread, 0.25));
+            float3 ssr = traceReflection(input.worldPos, traced, v, s.roughness, noise, kSelfBias, conf);
+            found = float4(ssr, 1.0) * conf;
         }
+        found = sharedByFour(found, pixel);
+        reflection = reflection * (1.0 - found.a) + max(found.rgb, 0.0);
 #endif
         float specAO = saturate(pow(NoV + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao);
         float3 ambientSpec = reflection * specWeight * energy * specAO;
@@ -736,8 +749,14 @@ float4 main(PSInput input) : SV_Target0 {
 
     if (FogParams.z > 0.5 && FogParams.z < 1.5) {
         float dist = length(CameraPos.xyz - input.worldPos);
-        float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
-        result = result * t + FogColor.rgb * (1.0 - t);
+        if (SkyLight.y > 0.5) {
+            float3 dir = (input.worldPos - CameraPos.xyz) / max(dist, 1e-4);
+            float left = hazeLeft(CameraPos.xyz, dir, dist);
+            result = result * left + SKY_HAZE(dir) * (1.0 - left);
+        } else {
+            float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
+            result = result * t + FogColor.rgb * (1.0 - t);
+        }
     }
 
     if (dbg == 1) result = s.albedo;

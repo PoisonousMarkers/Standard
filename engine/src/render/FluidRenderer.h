@@ -14,6 +14,7 @@
 // transparent meshes, particles, fog, TAA, depth of field) treats liquid as scene.
 #include "render/Liquid.h"
 #include "render/Renderer.h"
+#include "render/SeaWaves.h"
 #include <SDL3/SDL_gpu.h>
 #include <unordered_map>
 #include <vector>
@@ -37,6 +38,10 @@ public:
     void draw(SDL_GPUCommandBuffer* cmd);
     // The render targets follow the renderer's resolution: dropped here, remade on demand.
     void releaseTargets();
+    // World height of the open sea in this frame; far below everything without one.
+    float seaLevel() const;
+    // The camera was inside a volume in the last draw(): the water's own murk is all there is between it and things.
+    bool underWater() const { return m_underWater; }
     const FluidRenderStats& stats() const { return m_stats; }
 
 private:
@@ -56,11 +61,13 @@ private:
     void copyScene(SDL_GPUCommandBuffer* cmd);
     void drawWaters(SDL_GPUCommandBuffer* cmd);
     void drawFluid(SDL_GPUCommandBuffer* cmd, const FluidItem& fluid);
+    void prepareSea(SDL_GPUCommandBuffer* cmd);
     SDL_GPUTexture* rippleTexture(const WaterDraw& water) const;
 
     Renderer& m_renderer;
     SDL_GPUDevice* m_device = nullptr;
     bool m_ok = false;
+    bool m_underWater = false;
 
     SDL_GPUGraphicsPipeline* m_waterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_underwaterPipeline = nullptr;
@@ -78,6 +85,13 @@ private:
     u32 m_targetWidth = 0, m_targetHeight = 0;
 
     TextureRef m_detail;       // tiling slopes of small ripples + a foam pattern
+    TextureRef m_foam;         // tiling lace, bubbles and blotches of foam
+    // Open water: the tiles of short waves, new each frame, and the ground under it.
+    std::unique_ptr<SeaWaves> m_sea;
+    SDL_GPUTexture* m_seaTiles = nullptr;
+    SDL_GPUTexture* m_seaBed = nullptr;
+    std::shared_ptr<const WaterBed> m_seaBedOf;
+    vec2 m_seaBedRange{0.0f}; // lowest ground, metres to the highest
     SDL_GPUTexture* m_flatRipple = nullptr; // 1x1, height 0: bound when a volume has no ripples
     std::unordered_map<u64, RippleTexture> m_ripples;
     SDL_GPUBuffer* m_particleBuffer = nullptr;

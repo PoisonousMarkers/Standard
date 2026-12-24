@@ -163,6 +163,7 @@ Renderer::~Renderer() {
     releaseTarget(m_probeRaw);
     releaseTarget(m_probe);
     releaseTarget(m_probeDepth);
+    for (Target* t : {&m_skyMap, &m_skyMapNext, &m_skyLight, &m_cloudNoise, &m_roomLight}) releaseTarget(*t);
     releaseBakedLighting();
     releaseTarget(m_cascades);
     releaseTarget(m_previewColor);
@@ -190,10 +191,10 @@ void Renderer::createPipelines() {
     // Skinned meshes: the same shader with joint indices / weights from a second vertex
     // buffer and the frame's skin matrices in a second storage buffer.
     SDL_GPUShader* skinVS = m_device.loadShader({"mesh_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
-    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 13, 2, 0, 0});
+    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 15, 2, 0, 0});
     SDL_GPUShader* prepassFS = m_device.loadShader({"prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* shadowFS = m_device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
-    SDL_GPUShader* probeFS = m_device.loadShader({"probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 1, 0, 0});
+    SDL_GPUShader* probeFS = m_device.loadShader({"probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 10, 1, 0, 0});
     SDL_GPUShader* sunShadowFS = m_device.loadShader({"sun_shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0, 0});
     SDL_GPUShader* ovVS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
     SDL_GPUShader* ovFS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
@@ -429,8 +430,8 @@ void Renderer::createPipelines() {
     // buffers), blended into the HDR target, depth-tested against the scene without
     // writing depth.
     {
-        SDL_GPUShader* vs = m_device.loadShader({"particle", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
-        SDL_GPUShader* fs = m_device.loadShader({"particle", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2, 0, 0});
+        SDL_GPUShader* vs = m_device.loadShader({"particle", SDL_GPU_SHADERSTAGE_VERTEX, 4, 2, 1, 0});
+        SDL_GPUShader* fs = m_device.loadShader({"particle", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 2, 0, 0});
         if (vs && fs) {
             SDL_GPUColorTargetDescription target{};
             target.format = m_hdrFormat;
@@ -461,13 +462,18 @@ void Renderer::createPipelines() {
     const auto hdr = m_hdrFormat;
     m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
     m_ssaoBlurPipeline = makeFullscreenPipeline("ssao_blur", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
-    m_fogPipeline = makeFullscreenPipeline("fog", 3, hdr);
+    m_fogPipeline = makeFullscreenPipeline("fog", 5, hdr);
     m_fogBlurPipeline = makeFullscreenPipeline("fog_blur", 2, hdr);
+    SDL_GPUColorTargetBlendState fogOver = particleBlend(true); // what the fog adds, and the picture times what it lets through
+    fogOver.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    fogOver.enable_color_write_mask = true;
+    fogOver.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
+    m_fogOverPipeline = makeFullscreenPipeline("fog_over", 2, hdr, fogOver);
     m_probeFilterPipeline = makeFullscreenPipeline("probe_filter", 1, hdr);
     {
         // Sky: fullscreen, drawn first inside the lit passes (which have a depth target).
         SDL_GPUShader* vs = m_device.loadShader({"fullscreen", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0, 0});
-        SDL_GPUShader* fs = m_device.loadShader({"sky", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
+        SDL_GPUShader* fs = m_device.loadShader({"sky", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0, 0});
         if (vs && fs) {
             SDL_GPUColorTargetDescription target{};
             target.format = hdr;
@@ -487,6 +493,8 @@ void Renderer::createPipelines() {
         if (vs) SDL_ReleaseGPUShader(dev, vs);
         if (fs) SDL_ReleaseGPUShader(dev, fs);
     }
+    m_skyMapPipeline = makeFullscreenPipeline("skymap", 1, hdr);
+    m_skyLightPipeline = makeFullscreenPipeline("skylight", 1, hdr);
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
     m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 3, hdr);
     m_paintTensorPipeline = makeFullscreenPipeline("paint_tensor", 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
@@ -498,7 +506,7 @@ void Renderer::createPipelines() {
     m_dofPrefilterPipeline = makeFullscreenPipeline("dof_prefilter", 2, hdr);
     m_dofGatherPipeline = makeFullscreenPipeline("dof_gather", 1, hdr);
     m_bloomDownPipeline = makeFullscreenPipeline("bloom_down", 1, hdr);
-    m_bloomUpPipeline = makeFullscreenPipeline("bloom_up", 1, hdr, true);
+    m_bloomUpPipeline = makeFullscreenPipeline("bloom_up", 1, hdr, lerpBlend());
     m_lumPipeline = makeFullscreenPipeline("lum", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_lumDownPipeline = makeFullscreenPipeline("lum_down", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_exposurePipeline = makeFullscreenPipeline("exposure", 2, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
@@ -506,7 +514,7 @@ void Renderer::createPipelines() {
     createLinePipeline();
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
-                                      m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline, m_skyPipeline,
+                                      m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_fogOverPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline, m_skyPipeline,
                                       m_taaPipeline,      m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
                                       m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline,
                                       m_skinnedOpaquePipeline, m_skinnedTransparentPipeline, m_skinnedPrepassPipeline,
@@ -522,7 +530,7 @@ void Renderer::createPipelines() {
 }
 
 SDL_GPUGraphicsPipeline* Renderer::makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
-                                                          bool additive) {
+                                                          const SDL_GPUColorTargetBlendState& blend) {
     SDL_GPUDevice* dev = m_device.handle();
     // Every fullscreen fragment shader takes (at most) one uniform buffer.
     SDL_GPUShader* vs = m_device.loadShader({"fullscreen", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0, 0});
@@ -534,7 +542,7 @@ SDL_GPUGraphicsPipeline* Renderer::makeFullscreenPipeline(const char* fragName, 
     }
     SDL_GPUColorTargetDescription target{};
     target.format = format;
-    if (additive) target.blend_state = lerpBlend();
+    target.blend_state = blend;
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vs;
     info.fragment_shader = fs;
@@ -552,7 +560,7 @@ SDL_GPUGraphicsPipeline* Renderer::makeFullscreenPipeline(const char* fragName, 
 void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
-                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
+                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_fogOverPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline, &m_skyMapPipeline, &m_skyLightPipeline,
                                        &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_paintGuidePipeline, &m_paintFlatPipeline, &m_paintDabsPipeline, &m_painterlyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
@@ -1644,6 +1652,7 @@ void Renderer::renderFrame() {
     setupCascades(casters);
     updateFrameConstants();
     passDone("Upload");
+    passSkyMap(pc);
     // With ray tracing, shadow maps and the probe are only for what is still rasterized:
     // transparent meshes, lit particles, liquids and the fog.
     const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });
@@ -1666,7 +1675,7 @@ void Renderer::renderFrame() {
     passSSAO(pc);
     passDone("SSAO");
     // Liquids go between the opaque and the transparent half of the lighting pass: they
-    // refract the lit opaque scene, and glass and particles in front of them blend on top.
+    // refract the lit opaque scene, and glass in front of them blends on top. Particles come after the fog.
     const bool liquids = !m_fluid->empty();
     if (m_rtOn) {
         passLighting(pc, opaqueBatches, transparentBatches, 3);
@@ -1682,7 +1691,7 @@ void Renderer::renderFrame() {
             m_fluid->draw(pc);
             passDone("Liquids");
         }
-        if (!transparentBatches.empty() || !m_particleBatches.empty()) {
+        if (!transparentBatches.empty()) {
             passLighting(pc, opaqueBatches, transparentBatches, 2);
             passDone("Transparent");
         }
@@ -1698,8 +1707,11 @@ void Renderer::renderFrame() {
     } else {
         passLighting(pc, opaqueBatches, transparentBatches);
     }
+    // The fog goes under the particles: they stand somewhere in it and know how much of it is in front of them.
     passFog(pc);
     passDone("Fog");
+    passParticles(pc);
+    passDone("Particles");
     // The painting goes under the temporal pass: its strokes are fixed to the world, so TAA and
     // DLSS smooth and follow them like any texture, and with DLSS there are fewer pixels to
     // paint. Ray Reconstruction wants the raw traced picture, so there it comes after.
@@ -1762,6 +1774,7 @@ void Renderer::renderFrame() {
     m_historyIndex ^= 1u;
     m_exposureIndex ^= 1u;
     m_frameIndex++;
+    m_sinceReset = m_resetHistory ? 1u : m_sinceReset + 1u;
     m_resetHistory = false;
 
     SD_PROFILE_SCOPE("Submit");

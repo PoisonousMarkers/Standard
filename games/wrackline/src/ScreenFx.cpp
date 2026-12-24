@@ -27,7 +27,7 @@ constexpr float kDownFollows = 2.4f, kDownColour = 0.95f, kDownContrast = 0.10f,
 // --- Under water ---
 // The engine's water_under pass tints, veils and sways what is in the water already. This is only what the eye does.
 constexpr float kUnderFollows = 9.0f, kUnderColour = 0.75f, kUnderGreen = 0.35f, kUnderWarm = 0.12f, kUnderDark = 0.8f, kUnderBloom = 0.22f, kUnderShade = 0.35f, kUnderSways = 0.35f;
-constexpr float kWetTime = 1.9f;                    // that the drops need to run off after coming up
+constexpr float kWetTime = 1.5f;                    // that the water needs to run off the glass after coming up
 
 // --- A blast ---
 constexpr float kBlastTime = 0.42f, kBlastReach = 16.0f, kBlastAgain = 0.25f; // s, m, and s before the next one shows
@@ -179,7 +179,7 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
         p.bloomIntensity = math::lerp(p.bloomIntensity, kUnderBloom, i.under); // light in water is a glow, not a point
         p.sharpen *= 1.0f - i.under;
         p.lensWobble = kUnderSways * i.under;
-        p.lensWater = wet;
+        p.lensWater = 0.6f * wet;
 
         // Dark edges: all round for those that last, from its side for a hit. No side is lost in the other.
         const float beat = 0.5f - 0.5f * std::cos(2.0f * math::kPi * i.pulse);
@@ -192,7 +192,7 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
         p.shock = shaken;
         p.shockAt = i.blastAt;
         p.shockRadius = shaken > 0.0f ? 0.05f + kRingGrows * i.blast : 0.0f;
-        p.radialBlur = kBlastSmear * shaken;
+        p.radialBlur = kBlastSmear * shaken * i.blastStrength; // far off you are not thrown, and want to see what it hit
     }
     i.shown = p;
     i.changed = true;

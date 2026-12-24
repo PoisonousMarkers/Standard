@@ -76,6 +76,7 @@ Surface readSurface(PSInput input) {
     float3 albedo = 0.0;
     float3 normal = 0.0;
     float roughness = 0.0;
+    float relief = 0.0;
     float total = 0.0;
     [loop] for (int i = 0; i < TERRAIN_LAYERS; ++i) {
         float w = weights[i];
@@ -127,6 +128,7 @@ Surface readSurface(PSInput input) {
         albedo += a.rgb * LayerTint[i].rgb * b;
         normal += worldN * b;
         roughness += params.y * n.a * b;
+        relief += a.a * b;
         total += b;
     }
     if (total <= 0.0) {
@@ -150,7 +152,7 @@ Surface readSurface(PSInput input) {
         s.albedo *= lerp(1.0, 0.7 + 0.6 * m, TerrainOptions.z);
     }
 #ifdef WEATHER
-    applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, 1.0);
+    applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, 1.0, saturate(relief / total));
 #endif
 
     float3 dndu = ddx(s.normal), dndv = ddy(s.normal);

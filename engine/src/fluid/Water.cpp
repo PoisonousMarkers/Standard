@@ -123,7 +123,11 @@ void RippleGrid::disturb(vec2 xz, float radius, float depth) {
             const float d = std::sqrt(dx * dx + dz * dz) / r;
             if (d >= 1.0f) continue;
             const float falloff = 0.5f + 0.5f * std::cos(d * math::kPi);
-            m_height[static_cast<size_t>(z * n + x)] -= depth * falloff;
+            // Moved now and before alike: a dent at rest. In the new height alone it would be a speed as
+            // well, and the whole surface inside the ring would go on rising or sinking as one plate.
+            const size_t at = static_cast<size_t>(z * n + x);
+            m_height[at] -= depth * falloff;
+            m_previous[at] -= depth * falloff;
             touched = true;
         }
     if (touched) {

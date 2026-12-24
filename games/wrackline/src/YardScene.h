@@ -1,6 +1,7 @@
 #pragma once
 // The playable test: reads the devices, runs the simulation and shows it.
 #include "Effects.h"
+#include "GroundMist.h"
 #include "GadgetView.h"
 #include "GantryView.h"
 #include "GunBench.h"
@@ -115,6 +116,7 @@ protected: // for scenes that add to this one
     Weather m_weather;
     ScreenFx m_screenFx;
     Effects m_effects;
+    GroundMist m_mist;
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     float m_healHold = 0.0f; // and D-pad down
