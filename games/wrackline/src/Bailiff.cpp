@@ -182,8 +182,8 @@ void Bailiff::fights(Robot& r, RobotContext& c, float dt, bool sees) {
             return m_way.drive.stop();
         }
         // With both arms it comes on; with only the cannon it keeps off; with none it walks into you.
-        const float stops = drives ? 2.4f : shoots ? 13.0f : 1.6f;
-        if (!kneels && drives && sees && away < 1.9f && std::abs(off) < 1.0f) { // too close for its arm: a step back
+        const float stops = drives ? (m_pileRest > 0.9f ? 5.6f : 2.4f) : shoots ? 13.0f : 1.6f;
+        if (!kneels && drives && sees && away < (m_pileRest > 0.9f ? 5.2f : 1.9f) && std::abs(off) < 1.0f) { // it gives its arm room, and comes again when that is ready
             m_way.go(r, c, r.m_position - yawForward(r.m_yaw) * 2.0f, 0.6f * t.speed, true);
         } else if (kneels || away < stops || std::abs(off) > 1.0f) {
             m_way.drive.stop();
