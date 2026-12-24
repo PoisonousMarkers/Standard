@@ -101,7 +101,9 @@
     {"lo": [-7.45, 0.0, 14.93], "hi": [-6.85, 1.9, 16.37]},
     {"lo": [-8.1, 0.0, 16.38], "hi": [-7.5, 1.9, 17.82]},
     {"lo": [-8.6, 0.0, 17.9], "hi": [-8.0, 2.2, 19.0]},
-    {"lo": [-7.0, 0.0, 18.9], "hi": [-5.8, 0.82, 19.5]}
+    {"lo": [-7.0, 0.0, 18.9], "hi": [-5.8, 0.82, 19.5]},
+    {"lo": [3.84, 0.0, -10.88], "hi": [4.2, 0.6, -10.36]},
+    {"lo": [-1.45, 0.0, 18.55], "hi": [-1.05, 0.45, 18.95]}
   ],
   "props": [
     {"model": "models/env/prop_skiff.glb", "at": [-8.5, -1.9, -41.0], "yaw": 65, "tilt": [0, 8]},
@@ -282,7 +284,8 @@
     {"model": "models/looks/helmet_runner.glb", "at": [-8.54, 0.52, 15.2], "yaw": 256},
     {"model": "models/looks/helmet_rigger.glb", "at": [-8.54, 0.52, 15.86], "yaw": 265},
     {"model": "models/looks/helmet_breacher.glb", "at": [-8.54, 0.52, 16.52], "yaw": 276},
-    {"model": "models/looks/helmet_watcher.glb", "at": [-8.54, 0.52, 17.18], "yaw": 284}
+    {"model": "models/looks/helmet_watcher.glb", "at": [-8.54, 0.52, 17.18], "yaw": 284},
+    {"model": "models/env/town_stool.glb", "at": [-1.25, 0, 18.75], "yaw": 128}
   ],
   "lamps": [
     {"at": [7.6, 2.39, 11.2], "power": 5.5, "radius": 6.5, "kind": "room"},
@@ -347,7 +350,9 @@
     {"who": "mother", "at": [2.88, 0.0, 16.7], "yaw": 270, "does": "sit", "since": "morale 25"},
     {"who": "lad", "at": [2.88, 0.0, 15.8], "yaw": 270, "does": "sit", "since": "morale 25"},
     {"who": "singer", "at": [1.3, 0.0, 13.6], "yaw": 200, "does": "talk", "since": "morale 50"},
-    {"who": "sitter2", "at": [-2.88, 0.0, 16.0], "yaw": 90, "does": "sit", "since": "morale 50"}
+    {"who": "sitter2", "at": [-2.88, 0.0, 16.0], "yaw": 90, "does": "sit", "since": "morale 50"},
+    {"who": "cass", "at": [3.96, 0.0, -11.26], "yaw": 0, "does": "talk"},
+    {"who": "ames", "at": [-1.25, 0.0, 18.75], "yaw": 128, "does": "sit", "since": "act 3"}
   ],
   "models": [
     {"model": "models/town/staithe.glb"},

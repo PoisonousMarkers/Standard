@@ -35,7 +35,7 @@ CLOTH = {"awning": ("awning", 1, 2), "awning2": ("awning2", 1, 2), "rope": ("rop
          "sail": ("cloth", .5, .5, "#d8ccb0"), "cloth_green": ("cloth", .5, .5, "#3f6a57"), "cloth_blue": ("cloth", .5, .5, "#5d7f92"),
          "cloth_red": ("cloth", .5, .5, "#8d5a48"), "cloth_straw": ("cloth", .5, .5, "#b39c70"), "leaf": ("cloth", .5, .5, "#6f8f55")}
 FLAT = dict(black=("#1f2526", .55, 0), iron=("#3b3f40", .5, .7), brass=("#94723a", .35, .9), zinc=("#8c9390", .42, .8), soil=("#3a2d22", .95, 0),
-            white=("#d9d6cb", .5, 0), slate=("#2b3336", .6, 0), water=("#39474a", .08, 0), mirror=("#c4cccb", .06, 1))
+            white=("#d9d6cb", .5, 0), slate=("#2b3336", .6, 0), water=("#39474a", .08, 0), toy=("#a3392c", .55, 0), mirror=("#c4cccb", .06, 1))
 lin = lambda h: [((int(h[i:i + 2], 16) / 255 + .055) / 1.055) ** 2.4 for i in (1, 3, 5)]
 
 
@@ -637,6 +637,29 @@ def life(t):
     m.sign("ways_out", (-3.3, 3.0, BOW + .2), 1.1, "s"); m.sign("ways_out", (3.3, 3.0, BOW + .2), 1.1, "s")
 
 
+def toy_boat(m, x, y, z, yaw=0):
+    """PERHAPS, 40 cm of her: Cass Tully's, whittled from one piece and painted with what was left in the tin. x along her, the bow at +x."""
+    m.push(x, y, z, yaw); a = np.linspace(-1, 1, 15); wide = .062 * np.clip(1 - np.clip((a + .25) / 1.25, 0, 1) ** 2.4, 0, 1) * np.where(a < -.25, 1 - .28 * ((-.25 - a) / .75) ** 2, 1); rail = .078 + .016 * a ** 2 + .008 * a; keel = .012 + .030 * np.clip(a, 0, 1) ** 3
+    rows = [np.c_[a * .2, h * rail + (1 - h) * keel, side * w * wide] for side, hs in ((1, (1, .75, .4, .1, 0)), (-1, (0, .1, .4, .75, 1))) for h, w in zip(hs, (1, .97, .80, .42, 0) if side > 0 else (0, .42, .80, .97, 1))]
+    P = np.array(rows); du, dv = np.gradient(P, axis=1), np.gradient(P, axis=0); N = np.cross(du, dv); N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-9); N[:, :, :] = np.where((N * (P - [0, .07, 0])).sum(-1, keepdims=True) < 0, -N, N)
+    k = len(a); f = np.array([q for j in range(len(P) - 1) for i in range(k - 1) for q in ((j * k + i, j * k + i + 1, (j + 1) * k + i + 1), (j * k + i, (j + 1) * k + i + 1, (j + 1) * k + i))]); V, n = P.reshape(-1, 3), N.reshape(-1, 3)
+    def put(V, n, f, mat): c = np.cross(V[f[:, 1]] - V[f[:, 0]], V[f[:, 2]] - V[f[:, 0]]); back = (c * n[f].sum(1)).sum(1) < 0; f = f.copy(); f[back] = f[back][:, ::-1]; m.raw(V, n, V[:, :2] * 2, f.reshape(-1), mat)
+    put(V, n, f, "toy")
+    stern = P[:, 0]; put(np.r_[stern, [[-.2, .055, 0]]], np.tile([-1., 0, 0], (len(P) + 1, 1)), np.array([(i, i + 1, len(P)) for i in range(len(P) - 1)] + [(len(P) - 1, 0, len(P))]), "toy")
+    D = np.concatenate([np.c_[a * .2, rail - .006, wide], np.c_[a * .2, rail - .006, -wide]]); put(D, np.tile([0, 1., 0], (2 * k, 1)), np.array([q for i in range(k - 1) for q in ((i, i + 1, k + i + 1), (i, k + i + 1, k + i))]), "sail")
+    for side in (1, -1): m.tube([(x_, y_, side * w) for x_, y_, w in zip(a * .2, rail, wide)], .004, 6, "white")
+    m.box((-.12, .070, -.030), (-.04, .118, .030), .006, "white"); m.box((-.127, .116, -.036), (-.033, .124, .036), .003, "toy"); m.tube([(.035, .07, 0), (.035, .33, 0)], .0045, 7, "brass"); m.tube([(.033, .115, 0), (-.115, .135, 0)], .003, 6, "brass")
+    m.sheet(lambda u, v: (.030 - u * .14 * (1 - v), .145 + .17 * v + .012 * (1 - v) * u, .016 * math.sin(math.pi * u) * (1 - v)), 6, 6, "sail", .14, .17); m.tube([(.035, .325, 0), (.185, .10, 0)], .0015, 4, "rope"); m.pop()
+
+
+def more(t):
+    """Those who came later. They stand at the end of the list, so that nobody before them changes."""
+    with t.at(AISLE, 0, -9.4, 90):                                     # at her grandmother's, between the barrel and her boat
+        crate(t.m, 1.22, 0, -.68, .50, .42, .34, 4); t.m.plank((.96, .42, -.86), (1.48, .438, -.50), "wood", "x", .004); toy_boat(t.m, 1.22, .432, -.68, -6); t.solid((.96, 0, -.86), (1.48, .6, -.50)); t.person("cass", 1.86, -.74, 270, "talk")
+    t.when("act 3"); t.person("ames", -1.25, 18.75, 128, "sit"); t.when("")
+    t.prop("env/town_stool", -1.25, 0, 18.75, 128, solid=(.4, .45, .4))
+
+
 def build():
     t = Town(); ship(t); outside(t)
     # Right side (x > 0), from the stern to the bow, then the left. yaw turns a stall's customers' side to the aisle.
@@ -647,6 +670,7 @@ def build():
     with t.at(0, 0, 17.0): mess(t)
     life(t)
     with t.at(-AISLE, 0, 17.2, -90): fitting(t)
+    more(t)
     kit.TEXTURES = "../../textures/town/"
     out = t.out; out["places"].sort(key=lambda p: p["key"] == "ledger"); models = []
     for since, m in t.groups.items():
