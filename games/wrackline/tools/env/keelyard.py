@@ -497,7 +497,7 @@ def barge(m, s):
             if z > 20 or kind == 4: bar(m, (-5.6, T - .3, z - .03), (5.6, T, z + .03)); bar(m, (-5.6, T - .32, z - .1), (5.6, T - .3, z + .1)); continue
             for sg in (-1, 1):
                 L = m.rng.uniform(1.0, 4.2); d = L * m.rng.uniform(.1, .45); e = sg * 5.6; pts = [(e, T - .3), (e, T), (e - sg * L * .55, T - d * .2), (e - sg * L * .55, T - d * .2 - .3)]
-                m.prism(pts, "z", z - .03, z + .03, "steel"); m.prism([pts[3], pts[2], (e - sg * L, T - d - .05), (e - sg * L * .96, T - d - .3)], "z", z - .03, z + .03, "steel")
+                m.prism(pts, "z", z - .045, z + .045, "steel"); m.prism([pts[3], pts[2], (e - sg * L, T - d - .05), (e - sg * L * .96, T - d - .3)], "z", z - .045, z + .045, "steel")
     for sg, w in ((-1, sides[-5.8]), (1, sides[5.8])):
         for y in (3.9, 5.5):
             for a, b in ((-15.6, -9), (-9, -3.2), (-2.8, .5), (3.5, 8.8), (9.2, 16), (16, 23.6)): bar(m, (min(sg * 5.6, sg * 5.5), y, a), (max(sg * 5.6, sg * 5.5), y + .1, b))
@@ -776,7 +776,7 @@ def stowage(m, s):
     r = m.rng; H = {(-1 if w["at"] < 0 else 1): [(h[0], h[1]) for h in w["holes"] if h[2] < 1] for w in s.hull if w["name"] == "barge_side"}
     K.sparring(m, H, -15.4, -3.4); K.sparring(m, H, -2.6, 8.6); K.sparring(m, H, 9.4, 23.4)
     for k in range(3):                                       # the cable that ran off it, in loops, then away through the port side
-        c = np.array([(.4, 19.4)]); t = np.linspace(0, math.tau * 1.9, 48); R = 1.25 + .16 * k + .06 * t; P = [(.4 + a * math.cos(q + k) * 1.12, .05 + .012 * k + .004 * math.sin(3 * q), 19.4 - a * math.sin(q + k) * .95) for a, q in zip(R, t)]; m.tube([p for p in P if p[0] < 3.55 and p[2] < 22.6], .042, 6, "cable") if k == 0 else None
+        c = np.array([(.4, 19.4)]); t = np.linspace(0, math.tau * 1.9, 72); R = 1.25 + .16 * k + .06 * t; P = [(.4 + a * math.cos(q + k) * 1.12, .05 + .012 * k + .004 * math.sin(3 * q), 19.4 - a * math.sin(q + k) * .95) for a, q in zip(R, t)]; m.tube([p for p in P if p[0] < 3.55 and p[2] < 22.6], .042, 6, "cable") if k == 0 else None
     soft = lambda P, n=5: [tuple(.5 * (2 * np.array(b) + (np.array(c) - a) * u + (2 * np.array(a) - 5 * np.array(b) + 4 * np.array(c) - d) * u * u + (3 * np.array(b) - a - 3 * np.array(c) + d) * u ** 3)) for a, b, c, d in zip([P[0], *P], P, P[1:], [*P[2:], P[-1]]) for u in np.arange(n) / n] + [P[-1]]
     m.tube(soft([(-1.1, .05, 18.6), (-1.6, .05, 17.2), (-.6, .05, 15.9), (-1.9, .05, 14.6), (-3.4, .05, 14.0), (-4.2, .05, 12.6), (-5.4, .05, 12.0), (-6.4, .04, 11.8), (-8.4, .03, 11.4), (-9.6, .03, 11.2)]), .042, 6, "cable")
     m.tube(soft([(-1.3, .05, 19.8), (-2.3, .05, 18.2), (-1.4, .05, 16.4), (.2, .05, 15.7), (1.0, .05, 16.8), (.0, .05, 17.7), (-1.0, .05, 16.9), (-.7, .05, 15.4), (.7, .05, 13.2), (.2, .05, 11.4)]), .042, 6, "cable")
@@ -797,7 +797,7 @@ def stowage(m, s):
     with W.Clean(m, 22) as k:                                # pale liners bolted over the bulkheads, where somebody made rooms of her holds
         for z, sd, spans in ((-3.2, -1, ((-2.55, -.7, .35, 2.45), (-.6, 1.3, .35, 2.45), (1.45, 5.0, .35, 1.7), (-5.0, -3.1, 3.3, 5.5), (-3.0, -.2, 3.3, 5.5), (-.1, 2.6, 3.3, 5.5))), (-2.8, 1, ((-2.55, -.5, .35, 2.45), (-.4, 2.6, .35, 2.45), (-5.0, -1.6, 3.4, 5.5), (-1.5, 2.6, 3.4, 5.5))), (8.8, -1, ((-2.55, 0, .35, 2.45), (.1, 2.6, .35, 2.45), (-2.6, 2.6, 3.3, 5.4))), (9.2, 1, ((-2.6, 0, .35, 2.45), (.1, 2.7, .35, 2.45), (-2.7, 0, 3.0, 5.2), (.1, 5.0, 3.0, 5.2)))):
             for i, (a, b, y0, y1) in enumerate(spans):
-                for u, v in D.segments(a, b, 1.4): e = .12; k.plate([(u + .01, y0, z + sd * .015), (v - .01, y0, z + sd * .015), (v - .01, y1 - e, z + sd * .015), (v - .01 - e, y1, z + sd * .015), (u + .01, y1, z + sd * .015)], (0, 0, sd), .05, .02, "slate" if (i * 5 + int(u * 3)) % 6 == 1 else "shell")
+                for u, v in D.segments(a, b, 1.4): e = .12; k.plate([(u + .01, y0, z + sd * .015), (v - .01, y0, z + sd * .015), (v - .01, y1 - e, z + sd * .015), (v - .01 - e, y1, z + sd * .015), (u + .01, y1, z + sd * .015)], (0, 0, sd), .05, .02, "shell" if (i * 5 + int(u * 3)) % 6 == 1 else "slate")
     with W.On(m, -2.8, "S") as o:                             # the forehold's far side is what you see from the middle deck: a rack of long gear on the bulkhead
         for y in (4.1, 5.0): [m.box((o.u(x) - .03, y - .05, -.15), (o.u(x) + .03, y, .0), 0, "steel", skip="s") for x in (-4.6, -2.8, -1.0)]
         for y, q in ((4.13, .05), (4.13, .035), (5.03, .045)): m.tube([(o.u(-5.0), y, -.08), (o.u(-.6), y + .01, -.08)], q, 7, "steel")
@@ -912,7 +912,7 @@ def extras(s, m):
         rut(m, [(39.5, 7), (42.1, 1.5), (42.1, -6.5), (41.1, -10), (41.1, -24), (41.6, -30), (43.5, -37), (43.5, -46)], .5, d, lip=.03); rut(m, [(62, 8), (54, 10.5), (44, 9.4), (36, 5.5), (29.5, 9), (24, 11.6)], .5, d, lip=.03)
     for d in (-.6, .6):
         rut(m, [(-44, -30), (-44.4, -12), (-41, 0), (-42, 17), (-38, 32), (-40, 46)], .32, d, lip=.025); rut(m, [(1, 49.5), (1.2, 47.4)], .32, d, lip=.03); rut(m, [(53, 46), (53, 38), (57, 26), (55.5, 2), (56.5, -20), (53, -29), (53, -46)], .36, d, lip=.04)
-    grate(m, 36.4, -40, 42); turntable(m, 40.6, 4.7, 4.0)
+    grate(m, 36.4, -40, .2); grate(m, 36.4, 9.2, 42); turntable(m, 40.6, 4.7, 4.0)
     for x, z, rx, rz, h, a in ((30, -10, 5, 3, .06, 20), (44, -24, 4, 6, .07, 0), (24, 20, 5, 3.4, .06, -15), (43, 28, 6, 3, .07, 10), (20.5, -10, 2, 6, .07, 0), (36, 37, 5, 2.4, .06, 0), (-38, 3, 4, 3, .05, 0), (-44, -20, 3, 5, .06, 0), (-22, 28, 3, 4, .06, 20)): m.heap(x, z, rx, rz, h, 0, "silt", a, 20)
     # hollows that hold water, silt drifts, rubble
     for x, z, rx, rz, a in ((-37, 10.5, 1.7, 1.0, 20), (-43, 30, 2.2, 1.2, 70), (-20, 1, 1.0, 2.4, 0), (-33, -26, 1.2, 2.2, 10), (24, -31, 2.6, 1.2, 15), (36, 2.5, 1.6, 1.0, 40), (29, 27, 1.6, 2.4, 0), (44, 34, 2.2, 1.2, 0), (56, -8, 1.8, 3.2, 10), (53, 34, 2.4, 1.3, 40), (73, -9, 2.4, 1.5, 30), (96, 8, 2.8, 1.8, 60), (70, 9, 1.7, 2.6, 0), (84, 16, 1.8, 3, 0), (12, -40, 2.6, 1.2, 0)): puddle(m, x, z, rx, rz, a)

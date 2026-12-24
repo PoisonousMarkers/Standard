@@ -143,14 +143,14 @@ def hull(m, s):
         for _ in range(round(n * .25)):                       # a colony: a thick heart, daughters crowded round it, most of them below it
             q0, y0 = r.uniform(a + .5, b - .5), -.02 + 1.75 * r.uniform(0, 1) ** 1.5; big = r.uniform(.6, 1.25)
             for c in range(int(r.integers(4, 9))):
-                q, y = q0 + r.normal(0, .30 * big), y0 + r.normal(-.04, .17 * big); w = r.uniform(.16, .30) * big * (1.0 if c else 1.35); S.append(((lambda u, v, q=q, y=y: None if y + v < FOOT + .12 or shut(q + u, y + v) else skin_at(q + u, y + v, .002)), w, w * r.uniform(.6, .95), int(7 * (w / .25) ** 1.3 * r.uniform(.8, 1.3)) + 3))
+                q, y = q0 + r.normal(0, .19 * big), y0 + r.normal(-.04, .12 * big); w = r.uniform(.16, .30) * big * (1.0 if c else 1.35); S.append(((lambda u, v, q=q, y=y: None if y + v < FOOT + .12 or shut(q + u, y + v) else skin_at(q + u, y + v, .002)), w, w * r.uniform(.6, .95), int(7 * (w / .25) ** 1.3 * r.uniform(.8, 1.3)) + 3))
         for _ in range(round(n * .08)):
             q = r.uniform(a, b); y = -.22 + 2.3 * r.uniform(0, 1) ** 1.9; w = r.uniform(.14, .40) * (1.25 - .3 * max(y, 0)); S.append(((lambda u, v, q=q, y=y: None if y + v < FOOT + .12 or shut(q + u, y + v) else skin_at(q + u, y + v, .002)), w, w * r.uniform(.45, .9), int(11 * (w / .4) ** 1.3 * r.uniform(.7, 1.4)) + 4))
     W.crust(m, S, (.017, .046), hollow=.038)
     mouths = [(q, y, 6, .17, .36, .40, 2.9) for q, y in good] + [((a + b) / 2 + f * (b - a) / 2, c, 4, .12, .30, .02, 2.2) for a, b, c, d in holes if c > 1.5 for f in (-.8, -.1, .7)] + [(q, 4.40, 3, .10, .2, .02, 2.6) for q in np.arange(1.7, L, 4.3) if not any(a - .6 < q < b + .6 for a, b, c, d in holes)]
     for q, y, many, spread, far, drop, longest in mouths:
         for k in range(many):
-            u = q + float(np.clip(r.normal(0, spread), -far, far)); w0 = r.uniform(.010, .024) * (1.5 if k < 2 else 1); y0 = y - drop - r.uniform(0, .05); y1 = max(y0 - r.choice((.5, 1.1, 1.9, 2.9)) / 2.9 * longest * r.uniform(.7, 1.3), .9); ph = r.uniform(0, 6)
+            u = q + float(np.clip(r.normal(0, spread), -far, far)); w0 = r.uniform(.016, .036) * (1.5 if k < 2 else 1); y0 = y - drop - r.uniform(0, .05); y1 = max(y0 - r.choice((.5, 1.1, 1.9, 2.9)) / 2.9 * longest * r.uniform(.7, 1.3), .9); ph = r.uniform(0, 6)
             hs = sorted({y0, y1, *[v for v in (4.61, 4.59, 4.41, 4.39) if y1 < v < y0], *np.linspace(y0, y1, 5)}, reverse=True); out = lambda v: .106 if 4.40 < v < 4.60 else .009; side_ = lambda v: u + .012 * math.sin(v * 2.2 + ph)
             wd = lambda v: w0 * (.55 + .45 * math.sin(v * 5 + ph) ** 2) * (1 - .8 * ((y0 - v) / (y0 - y1)) ** 2)
             for v0, v1 in zip(hs, hs[1:]):
