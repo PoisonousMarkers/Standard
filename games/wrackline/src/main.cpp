@@ -56,6 +56,7 @@
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
 #include "GantryScene.h"
+#include "FightFilm.h"
 #include "FlatsBench.h"
 #include "FlatsTest.h"
 #include "FxScene.h"
@@ -133,6 +134,7 @@ int main(int argc, char** argv) {
     std::optional<wl::BenchOptions> bench;
     wl::BenchOptions benchHow;
     std::optional<wl::FlatsBenchOptions> flatsBench;
+    wl::FightFilmOptions fightFilm;
     bool sized = false;
     int benchStops = 0;
     std::string benchAt;
@@ -221,7 +223,13 @@ int main(int argc, char** argv) {
         } else if (!std::strcmp(a, "--bench-flats")) {
             flatsBench.emplace();
             if (more && argv[i + 1][0] != '-') flatsBench->file = argv[++i];
-        } else if (!std::strcmp(a, "--bench-stops") && more) benchStops = std::max(std::atoi(argv[++i]), 0);
+        } else if (!std::strcmp(a, "--fight-film") && more) fightFilm.folder = argv[++i];
+        else if (!std::strcmp(a, "--film-at") && more) fightFilm.site = argv[++i];
+        else if (!std::strcmp(a, "--film-plan") && more) fightFilm.plan = argv[++i];
+        else if (!std::strcmp(a, "--film-seconds") && more) fightFilm.seconds = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--film-every") && more) fightFilm.every = std::max(std::atoi(argv[++i]), 1);
+        else if (!std::strcmp(a, "--film-eyes")) fightFilm.eyes = true;
+        else if (!std::strcmp(a, "--bench-stops") && more) benchStops = std::max(std::atoi(argv[++i]), 0);
         else if (!std::strcmp(a, "--bench-at") && more) benchAt = argv[++i];
         else if (!std::strcmp(a, "--bench-frames") && more) benchHow.frames = std::clamp(std::atoi(argv[++i]), 1, 100000);
         else if (!std::strcmp(a, "--bench-short")) benchHow.features = false;
@@ -257,6 +265,13 @@ int main(int argc, char** argv) {
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
         if (!opt.graphics) opt.graphics = wl::withQuality({}, sd::Quality::High);
     }
+    const bool filming = !fightFilm.folder.empty();
+    if (filming) { // the same: nobody plays it
+        raid = flats = setOut = scripted = true;
+        cfg.vsync = false;
+        cfg.maxFrames = 1 << 30;
+        cfg.appName = "Wrackline-film";
+    }
     if (!bakeWays.empty()) {
         sd::assets::setRoot(sd::assets::baseDir() + "wrackline_assets/");
         const bool ok = wl::FlatsLand::bakeWays(bakeWays);
@@ -280,12 +295,12 @@ int main(int argc, char** argv) {
     if (flatsBench) cfg.appName = "Wrackline-bench";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench && !flatsBench)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench && !flatsBench && !filming)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench && !flatsBench)
+    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench && !flatsBench && !filming)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -302,6 +317,10 @@ int main(int argc, char** argv) {
             app.saves().remove(wl::RaidStore::kSlot); // the raid of the last time
             app.attachLayer(wl::makeFlatsBench(*flatsBench));
         }
+        if (filming) {
+            app.saves().remove(wl::RaidStore::kSlot);
+            app.attachLayer(wl::makeFightFilm(fightFilm));
+        }
         wl::FlatsTest* walker = nullptr;
         if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
         tideOptions.selftest = opt.selftest;
@@ -317,7 +336,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage, .seed = flatsBench || filming ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

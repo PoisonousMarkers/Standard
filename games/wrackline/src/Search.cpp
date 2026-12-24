@@ -81,7 +81,8 @@ void Search::done() {
 
 void Search::sees(const vec3& eye, const vec3& facing, float cone, float range, const std::function<bool(const vec3&, const vec3&)>& clear) {
     const float edge = std::cos(math::radians(0.5f * cone));
-    for (Spot& s : m_spots) {
+    for (size_t i = 1; i < m_spots.size(); ++i) { // where it lost you it goes itself
+        Spot& s = m_spots[i];
         if (s.done) continue;
         const vec3 to = flat(s.at - eye);
         const float d = glm::length(to);

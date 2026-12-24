@@ -337,7 +337,7 @@ void Robot::larkPose(RobotContext& c, float dt) {
 bool Robot::larkSearches(RobotContext& c, float dt) {
     Wits& w = m_wits;
     w.searched += dt;
-    if (!w.began) beginSearch(c, 5);
+    if (!w.began) beginSearch(c, 4);
     const auto clear = [&c](const vec3& a, const vec3& b) {
         const float length = glm::length(b - a);
         return length < 0.05f || !c.physics->raycast(Ray{a, (b - a) / length}, length, kLayerWorld);

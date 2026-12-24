@@ -7,6 +7,7 @@ namespace wl {
 namespace {
 const vec3 kAmber = color::hex(0xffa326);
 const vec3 kPlate = color::hex(0x8c8f86), kFrame = color::hex(0x3a3d3c);
+constexpr float kComesAfter = 45.0f; // s it follows you out of its area. PLACEHOLDER
 constexpr float kDroverEye = 1.427f; // the sensor drum: where it sees from
 
 float wrap(float a) {
@@ -278,6 +279,7 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     m_lastPush = direction;
     m_burst = r.kind == PartKind::Weak;
     m_wits.sinceHit = 0.0f;
+    m_wits.after = kComesAfter;
     m_wits.way = vec3(0.0f);
     m_flinch = std::min(m_flinch + (r.damage > 0.0f ? 0.5f : 0.25f), 1.0f);
     const vec3 back = -direction;
@@ -381,6 +383,8 @@ void Robot::setMood(RobotContext& c, Mood mood) {
         return;
     }
     const Mood old = m_mood;
+    // Whoever gets away and is only found again doesn't wind this up again.
+    if (old == Mood::Working || (old == Mood::Curious && mood == Mood::Hostile)) m_wits.after = kComesAfter;
     m_mood = mood;
     m_moodTime = 0.0f;
     m_searchStop = 0;
@@ -416,6 +420,7 @@ void Robot::step(RobotContext& c, float dt) {
     c.nav = usual;
     m_attends = false;
     m_wits.sinceHit = std::min(m_wits.sinceHit + dt, 1.0e3f);
+    if (m_mood != Mood::Working) m_wits.after = std::max(m_wits.after - dt, 0.0f);
     m_wits.wary = std::max(m_wits.wary - dt, 0.0f);
 }
 

@@ -15,6 +15,7 @@ constexpr float kStops = 1.3f;     // s it looks round at a place
 constexpr float kLooksFar = 16.0f, kLooksWide = 100.0f; // m and degrees in which it can tell that nobody is at a place
 constexpr float kRemembers = 25.0f; // s it is quicker to notice you after a search
 constexpr float kDucks = 4.0f;     // s it stays behind something
+constexpr float kTurnsBack = 8.0f; // s in which it draws back to its area
 constexpr float kBeyond = 6.0f;    // m over what its gun reaches
 
 float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
@@ -47,7 +48,8 @@ Mate Robot::mate() const {
 Zone Robot::range(const RobotContext& c) const {
     Zone z = m_home;
     if (c.chase > 0.0f && m_mood != Mood::Working) {
-        const float more = m_kind == RobotKind::Bulwark ? 0.5f * c.chase : c.chase;
+        // It goes back to what it guards in the end, unless you go on shooting at it.
+        const float more = (m_kind == RobotKind::Bulwark ? 0.5f : 1.0f) * c.chase * math::saturate(m_wits.after / kTurnsBack);
         z.min -= vec2(more);
         z.max += vec2(more);
     }
@@ -83,11 +85,11 @@ std::function<std::optional<vec3>(const vec3&)> Robot::standsFor(RobotContext& c
 
 void Robot::beginSearch(RobotContext& c, int places) {
     Search::Ask ask;
-    ask.lost = guess(c);
+    ask.lost = within(c, guess(c), 1.2f, m_lastSeen); // out of its range: from as near as it may go
     ask.way = m_wits.way;
     ask.from = eye();
     ask.since = m_unseen + m_wits.searched;
-    ask.most = places;
+    ask.most = m_wits.after > 0.0f ? places : 1; // after a long hunt it only goes where it lost you
     ask.id = m_id;
     ask.crew = c.crew;
     ask.stands = standsFor(c, 1.2f);
@@ -104,6 +106,8 @@ void Robot::beginSearch(RobotContext& c, int places) {
 bool Robot::looksForYou(RobotContext& c, float dt, float speed, int places) {
     Wits& w = m_wits;
     w.searched += dt;
+    // Whoever has been after you for long has had enough of it sooner.
+    if (m_moodTime > c.tuning->robots.searchTime * (w.after > 0.0f ? 1.0f : 0.5f)) return false;
     if (!w.began) beginSearch(c, places);
     w.search.sees(eye(), facing(), kLooksWide, kLooksFar, [&c](const vec3& a, const vec3& b) {
         const float length = glm::length(b - a);
@@ -115,7 +119,10 @@ bool Robot::looksForYou(RobotContext& c, float dt, float speed, int places) {
     }
     const Search::Spot* s = w.search.next(m_position);
     if (!s) {
-        if (w.searched > 0.6f * c.tuning->robots.searchTime) return false;
+        if (w.after <= 0.0f) { // it only waits there for a while
+            w.stop = kStops;
+            return true;
+        }
         beginSearch(c, places); // further round
         s = w.search.next(m_position);
         if (!s) return false;
@@ -128,7 +135,8 @@ bool Robot::looksForYou(RobotContext& c, float dt, float speed, int places) {
         return true;
     }
     m_moveTime += dt;
-    if (flatDistance(m_position, s->at) < 1.6f || arrived() || m_moveTime > 9.0f) { // or as near as it comes
+    const float most = s == w.search.spots().data() ? 20.0f : 9.0f; // s; a shot can be far off
+    if (flatDistance(m_position, s->at) < 1.6f || arrived() || m_moveTime > most) { // or as near as it comes
         w.search.done();
         m_moving = false;
         w.stop = kStops;

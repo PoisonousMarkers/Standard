@@ -153,7 +153,7 @@ TEST_CASE("wits: a search begins where it lost you, goes on where you went, and 
     // A place is done when it was looked at, and not when something is in the way or it lies behind.
     s.begin(ask, rng);
     s.sees({0, 1, 0}, {0, 0, 1}, 100.0f, 16.0f, ask.clear);
-    CHECK(s.spots()[0].done);
+    CHECK_FALSE(s.spots()[0].done); // where it lost you it goes itself
     for (const Search::Spot& p : s.spots())
         if (p.at.z > 5.0f) CHECK_FALSE(p.done);
     CHECK_FALSE(s.over());
@@ -222,6 +222,27 @@ TEST_CASE("wits: a Drover that lost you looks at more than one place, gives up, 
     CHECK_FALSE(r.wary());
 }
 
+TEST_CASE("wits: it follows you out of its area for a while, then goes back, and a shot brings it after you again") {
+    Crowd f;
+    f.ctx.chase = 20.0f;
+    const Zone home{{-45, -45}, {-25, -25}};
+    Robot& r = f.add(RobotKind::Drover, {-35, 0, -35}, kEast, home, {{-40, 0, -35}, {-30, 0, -35}});
+    f.me.feet = {0, 0, -35};
+    REQUIRE(f.until([&] { return r.mood() == Mood::Hostile; }, 8.0f) >= 0.0f);
+    float out = 0.0f;
+    const auto outside = [&] { return flat(r.position(), home.clamp(r.position(), 0.0f)); };
+    for (float t = 0.0f; t < 30.0f; t += kDt) {
+        f.me.feet = {std::min(-10.0f + t, 5.0f), 0, -35};
+        f.step();
+        out = std::max(out, outside());
+    }
+    CHECK(out > 2.0f);
+    CHECK(out < 20.5f);
+    f.me.feet = {5, 0, -35};
+    f.run(45.0f);
+    CHECK(outside() < 1.0f);
+}
+
 // --- Choosing ground ------------------------------------------------------------------------
 
 TEST_CASE("wits: a place with a clear shot from behind something, on a side of you that is free") {
@@ -271,7 +292,7 @@ TEST_CASE("wits: hiding is behind a wall and not far") {
     ask.clear = [&](const vec3& a, const vec3& b) { return walls.clear(a, b); };
     std::mt19937 rng(2);
     for (int i = 0; i < 20; ++i) {
-        const auto p = bestPlace(ask, rng, 32);
+        const auto p = bestPlace(ask, rng, 120);
         REQUIRE(p);
         CHECK_FALSE(p->sees);
         CHECK(p->at.x > 3.0f);
@@ -350,7 +371,7 @@ TEST_CASE("wits: a Gantry hears a shot, comes along its round to where that was 
     Robot& r = f.add(RobotKind::Gantry, {18, 0, -66}, 0.0f, home, {{18, 0, -66}, {44, 0, -66}});
     f.run(0.5f);
     CHECK(r.hears());
-    const auto noise = [&](const vec3& at, float radius, bool gunfire) { f.ctx.noises.push_back({at, radius, gunfire, gunfire ? Sound::Gunfire : Sound::Body}); };
+    const auto noise = [&](const vec3& at, float radius, bool gunfire) { f.ctx.noises.push_back({at, radius, gunfire, gunfire ? wl::Sound::Gunfire : wl::Sound::Body}); };
     noise({30, 0, -50}, 10.0f, true); // too far off for it
     f.step();
     CHECK(r.mood() == Mood::Working);

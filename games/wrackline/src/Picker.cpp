@@ -278,7 +278,7 @@ void Robot::stepPicker(RobotContext& c, float dt) {
         }
         break;
     case Mood::Searching: // in and out between the things you could sit behind
-        if (m_moodTime > t.searchTime || !looksForYou(c, dt, m_crippled ? pace : kSearches, 4)) givesUp(c);
+        if (m_moodTime > t.searchTime || !looksForYou(c, dt, m_crippled ? pace : kSearches, 3)) givesUp(c);
         break;
     default: // has heard something: goes to look
         m_chassis->go(*c.nav, m_position, within(c, m_lastSeen, 1.0f), 2.0f * pace, false);

@@ -422,18 +422,20 @@ void Robot::stepDrover(RobotContext& c, float dt) {
             }
         }
         break;
-    case Mood::Curious:
+    case Mood::Curious: {
+        const vec3 there = within(c, m_lastSeen, 1.2f);
         status(c, kLamp, 3.5f + 2.5f * std::sin(m_clock * 6.0f));
         if (m_moodTime < 1.0f) {
             halt();
             look(toLast);
         } else {
-            drive(within(c, m_lastSeen, 1.2f), n.patrol);
+            drive(there, n.patrol);
             look(flatDistance(m_lastSeen, m_position) > 2.0f ? toLast + 0.5f * std::sin(m_clock * 1.6f) : m_yaw + 1.2f * std::sin(m_clock * 0.9f));
         }
         // Its patience runs from when it is there, or as near as it comes.
-        if (m_moodTime > t.curiousTime && (arrived() || flatDistance(m_position, m_lastSeen) < 3.0f || m_moodTime > t.curiousTime + kGoes)) givesUp(c);
+        if (m_moodTime > t.curiousTime && (arrived() || flatDistance(m_position, there) < 3.0f || m_moodTime > t.curiousTime + kGoes)) givesUp(c);
         break;
+    }
     case Mood::Hostile:
         status(c, kRed, m_warn > 0.0f || m_ramWarn > 0.0f ? 14.0f : 6.0f);
         if (m_disarmed && stranded()) droverAims(c, m_lastSeen + vec3(0, 0.9f, 0), dt);

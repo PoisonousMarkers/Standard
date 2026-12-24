@@ -192,6 +192,7 @@ public:
     Mate mate() const; // as the others see it
     const Search& search() const { return m_wits.search; }
     bool wary() const { return m_wits.wary > 0.0f; }
+    const Zone& home() const { return m_home; }
     bool inCover() const { return m_wits.ducks > 0.0f; }
     mat4 mouth(const World& world, float alpha) const { return world.interpolatedWorldMatrix(m_muzzle, alpha); } // of its gun, with the way it points
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
@@ -330,6 +331,7 @@ private:
         float stop = 0.0f, searched = 0.0f;       // s it stands there; s it has looked for you
         float wary = 0.0f;                        // s after that it still notices you sooner
         float ducks = 0.0f, sinceHit = 1.0e3f;    // s behind something; s since you hit it
+        float after = 0.0f;                       // s it still comes after you out of its area
     };
     void saw(const RobotContext& c);              // you, where and how you go
     vec3 guess(RobotContext& c) const;            // where you may be by now

@@ -272,6 +272,17 @@ private:
     bool seenAt(const vec3& p) {
         return std::any_of(sim().robots().begin(), sim().robots().end(), [&](const auto& r) { return !r->dead() && r->mood() != Mood::Working ? open(r->eye(), p + vec3(0, 1.0f, 0)) && flat(r->position(), p) < 45.0f : false; });
     }
+    // Writes down who found you, how, and how long after.
+    bool finder(float since, const char* what) {
+        for (const auto& r : sim().robots())
+            if (!r->dead() && r->mood() == Mood::Hostile && open(r->eye(), m_player.feet() + vec3(0, 0.8f, 0))) {
+                char line[140];
+                std::snprintf(line, sizeof(line), "%s after %.1f s by %s %d from %.0f m, %.0f m from its area", what, static_cast<double>(since), robotName(r->kind()), r->id(), static_cast<double>(flat(r->position(), m_player.feet())), static_cast<double>(flat(r->home().clamp(m_player.feet(), 0.0f), m_player.feet())));
+                m_all.notes.push_back(line);
+                return true;
+            }
+        return false;
+    }
     void hide(bool vanish) {
         m_player.put(place(12.0f));
         const float limit = m_o.seconds;
@@ -309,7 +320,7 @@ private:
         if (vanish) m_player.put(away());
         while (m_time < limit && calm < 0.0f) {
             if (!vanish && !m_player.going() && (m_time - sat < 0.1f || hostiles() > 0) && std::any_of(sim().robots().begin(), sim().robots().end(), [&](const auto& r) { return !r->dead() && r->mood() == Mood::Hostile && open(r->eye(), m_player.feet() + vec3(0, 0.8f, 0)); })) {
-                found += m_time - sat > 2.0f;
+                if (m_time - sat > 2.0f) ++found, finder(m_time - sat, "found again");
                 m_player.crouch = false;
                 m_player.sprint = true;
                 m_player.go(away());
@@ -317,15 +328,7 @@ private:
             if (!m_player.going()) m_player.crouch = true;
             else sat = m_time;
             step();
-            if (vanish && m_time > from + 7.0f && found == 0)
-                for (const auto& r : sim().robots())
-                    if (!r->dead() && r->mood() == Mood::Hostile && open(r->eye(), m_player.feet() + vec3(0, 1.0f, 0))) {
-                        char line[120];
-                        std::snprintf(line, sizeof(line), "found after %.1f s by %s %d from %.0f m", static_cast<double>(m_time - from), robotName(r->kind()), r->id(), static_cast<double>(flat(r->position(), m_player.feet())));
-                        m_all.notes.push_back(line);
-                        found = 1;
-                        break;
-                    }
+            if (vanish && m_time > from + 7.0f && found == 0) found = finder(m_time - from, "found");
             const bool all = std::all_of(sim().robots().begin(), sim().robots().end(), [&](const auto& r) { return r->dead() || r->mood() == Mood::Working || flat(r->position(), m_player.feet()) > 90.0f; });
             if (all) calm = m_time - from;
         }

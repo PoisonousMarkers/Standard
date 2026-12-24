@@ -5,7 +5,7 @@ namespace wl {
 
 namespace {
 // PLACEHOLDERS, the design has no numbers for these. Points:
-constexpr float kShot = 6.0f, kCover = 2.5f, kHidden = 8.0f, kFriend = 3.0f, kTaken = 4.0f, kSameSide = 3.0f;
+constexpr float kShot = 6.0f, kCover = 2.5f, kHidden = 8.0f, kFriend = 3.0f, kTaken = 4.0f, kSameSide = 5.0f;
 constexpr float kAside = math::kPi * 0.33f; // radians round you between two machines, better more
 
 float wrap(float a) { return std::remainder(a, math::kTau); }

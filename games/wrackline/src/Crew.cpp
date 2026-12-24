@@ -40,7 +40,7 @@ vec3 keepsClear(std::span<const Mate> crew, int id, const vec3& at, float radius
         for (size_t i = 0; i < count; ++i) {
             const Mate& m = *near[i];
             // It does its share of the turning out of the way, and counts on the other for the rest.
-            const float share = m.dead || glm::length(flat(m.velocity)) < 0.1f ? 1.0f : math::clamp(m.weight / (weight + m.weight), 0.3f, 1.0f);
+            const float share = m.dead || glm::length(flat(m.velocity)) < 0.1f ? 1.0f : math::clamp(m.weight / (weight + m.weight), 0.12f, 1.0f);
             const vec2 mine = flat(now) + (v - flat(now)) / share;
             least = std::min(least, touches(flat(m.at - at), mine - flat(m.velocity), radius + m.radius + room));
         }
@@ -49,7 +49,7 @@ vec3 keepsClear(std::span<const Mate> crew, int id, const vec3& at, float radius
     if (soonest(flat(want)) > ahead) return want;
     vec2 best(0.0f);
     float least = 1.0e9f;
-    constexpr std::array<float, 11> kTurns{0.0f, 20.0f, -20.0f, 40.0f, -40.0f, 60.0f, -60.0f, 85.0f, -85.0f, 120.0f, -120.0f};
+    constexpr std::array<float, 13> kTurns{0.0f, 8.0f, -8.0f, 20.0f, -20.0f, 40.0f, -40.0f, 60.0f, -60.0f, 85.0f, -85.0f, 120.0f, -120.0f};
     for (const float turn : kTurns)
         for (const float speed : {1.0f, 0.55f}) {
             const vec3 way = glm::angleAxis(math::radians(turn), math::kUp) * want * speed;

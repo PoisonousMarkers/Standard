@@ -234,6 +234,7 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v.later("wary", s.m_wits.wary);
     v.later("ducks", s.m_wits.ducks);
     v.later("sinceHit", s.m_wits.sinceHit);
+    v.later("after", s.m_wits.after);
     v("firstHitAt", s.firstHitAt);
     // Drover, and what the others share with it
     v("nextBurst", s.m_nextBurst);
