@@ -26,7 +26,7 @@ float chance(int step, int what) {
 }
 constexpr float kStopping = 13.0f;    // a body that lets go of the keys goes on for its speed over this, metres
 constexpr float kBrakeAhead = 0.36f;  // metres from under the body, the foot that takes it
-constexpr float kStays = 0.95f;       // s a foot stays out there
+constexpr float kStays = 0.95f;       // s it stays out there; the other one comes up behind it
 } // namespace
 
 Footwork::Floor Footwork::floorAt(const Gait& g, const vec3& p) const {
@@ -185,8 +185,10 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
         if (m_feet[0].swinging || m_feet[1].swinging) {
             first = m_feet[0].swinging ? 0 : 1; // one is on its way: it goes on
             const Foot& on = m_feet[static_cast<size_t>(first)];
-            // Only just lifted, it may as well make the whole first step.
-            place = math::lerp(place, 1.0f - math::clamp(on.left * speed / (2.0f * m_go.step), 0.05f, 1.0f - m_share), smooth(on.u));
+            // Only just lifted, or still behind the other one, it may as well make the whole first step. Well
+            // ahead it comes down, and the other one makes it.
+            const float past = glm::dot(on.now.at - m_feet[static_cast<size_t>(1 - first)].now.at, v) / speed;
+            place = math::lerp(place, 1.0f - math::clamp(on.left * speed / (2.0f * m_go.step), 0.05f, 1.0f - m_share), std::max(smooth(on.u) * smooth(past / 0.20f + 1.0f), smooth(10.0f * past - 1.0f)));
         } else {
             // The one behind comes through. To the side it is the one on that side, or the legs would cross.
             const float ahead0 = glm::dot(m_feet[0].now.at - m_feet[1].now.at, v) / speed;
@@ -297,7 +299,7 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
     const vec3 way = m_go.way;
     // The end of a run: a foot out ahead, and there it stays; it only comes in when the body has long come to rest.
     const float out0 = stays ? m_brakeAt : 0.0f;
-    const auto rest = [&](int s) { return restAt(g, s, m_stand) + (s == m_brakeFoot ? m_brakeWay * out0 : vec3(0.0f)); };
+    const auto rest = [&](int s) { return restAt(g, s, m_stand) + m_brakeWay * (s == m_brakeFoot ? out0 : 0.5f * out0); };
     const float hurry = 1.0f + 0.8f * math::saturate((std::abs(off) - 0.8f) / 1.2f);
     const bool brakes = m_was > speed + 1.0f; // slows down hard
     float early = 0.0f;                       // of the two steps, that a foot was down before its time
