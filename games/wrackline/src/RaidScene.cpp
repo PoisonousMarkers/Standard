@@ -524,7 +524,7 @@ void RaidScene::stepChart(float dt) {
     const Input& in = app().input();
     const bool view = m_viewHeld >= kViewHold, asked = in.pressed(SDL_SCANCODE_M) || (view && !m_viewWas);
     m_viewWas = view;
-    const bool can = m_page == Page::Play && !menuOpen() && !m_bench.visible() && m_sim->alive();
+    const bool can = m_page == Page::Play && !menuOpen() && !m_partsPage.visible() && m_sim->alive();
     if (m_chart.visible()) {
         if (asked || !can || m_sim->health() < m_chartHealth - 0.01f) {
             m_chart.close();
