@@ -35,6 +35,7 @@ struct HomeBench {
 
     explicit HomeBench(bool build = true) {
         std::string why;
+        REQUIRE_MESSAGE(items.parseContainers(file("containers.json"), &why), why);
         REQUIRE_MESSAGE(items.parseItems(file("items.json"), &why), why);
         REQUIRE_MESSAGE(items.parseLoot(file("loot.json"), &why), why);
         REQUIRE_MESSAGE(data.parse(file("market.json"), file("workshop.json"), items, &why), why);

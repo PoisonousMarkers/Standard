@@ -9,6 +9,7 @@
 #include "Robots.h"
 #include "Rockets.h"
 #include "Smoke.h"
+#include "StepUp.h"
 #include <memory>
 #include <unordered_map>
 
@@ -97,6 +98,7 @@ public:
     void step(PlayerInput in, float dt); // yaw and pitch are filled in here
 
     const PlayerMotor& motor() const { return *m_motor; }
+    StepUp stepUp;             // to a container the player opens; whoever steps the loot tells it
     PlayerMotor& motor() { return *m_motor; }
     const GunRack& guns() const { return *m_guns; }
     const Tuning& tuning() const { return m_t; }

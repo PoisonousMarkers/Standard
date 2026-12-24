@@ -14,7 +14,7 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
     for (auto& [id, site] : all.sites) {
         if (id == "yard" || id.starts_with("raid_")) continue; // a test area, and the small copies on the grey raid ground
         if (site.places.empty())
-            for (int i = 0; i < 10; ++i) site.places.push_back({vec3(4.0f * static_cast<float>(i), 0.0f, 0.0f), 0.0f});
+            for (int i = 0; i < 10; ++i) site.places.push_back({{vec3(4.0f * static_cast<float>(i), 0.0f, 0.0f), 0.0f}});
         ids.push_back(id);
     }
     std::vector<Loot::Site> sites;

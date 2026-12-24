@@ -23,15 +23,22 @@ void include(AABB& all, const AABB& mesh, const mat4& at, bool first) {
 
 void Props::load(Renderer& r) {
     m_props.clear();
-    // All of these carry the same small picture of the palette, so it goes to the graphics card once.
-    std::vector<std::pair<Image, TextureRef>> pictures;
-    const auto texture = [&](const ModelData& data, int image) -> TextureRef {
+    // Many of these carry the same picture, the small one of the palette above all, so each goes to the graphics card
+    // once. Colours and numbers (which way a surface faces, how rough it is) are not the same there.
+    struct Picture {
+        Image image;
+        bool colour;
+        TextureRef texture;
+    };
+    std::vector<Picture> pictures;
+    const auto texture = [&](const ModelData& data, int image, bool colour) -> TextureRef {
         if (image < 0 || static_cast<size_t>(image) >= data.images.size()) return nullptr;
         const Image& own = data.images[static_cast<size_t>(image)];
-        for (const auto& [seen, t] : pictures)
-            if (seen.width == own.width && seen.height == own.height && seen.pixels == own.pixels) return t;
-        pictures.emplace_back(own, r.createTexture(own));
-        return pictures.back().second;
+        if (own.pixels.empty()) return nullptr;
+        for (const Picture& p : pictures)
+            if (p.colour == colour && p.image.width == own.width && p.image.height == own.height && p.image.pixels == own.pixels) return p.texture;
+        pictures.push_back({own, colour, r.createTexture(own, colour)});
+        return pictures.back().texture;
     };
     std::error_code none;
     std::vector<std::filesystem::path> files;
@@ -45,7 +52,10 @@ void Props::load(Renderer& r) {
         for (const ModelData::Part& p : data->parts) {
             if (solidOnly(p.name)) continue;
             Material m = p.material;
-            m.albedo = texture(*data, p.albedoImage);
+            m.albedo = texture(*data, p.albedoImage, true);
+            m.normalMap = texture(*data, p.normalImage, false);
+            m.metallicRoughness = texture(*data, p.metallicRoughnessImage, false);
+            m.occlusion = texture(*data, p.occlusionImage, false);
             include(prop.bounds, p.mesh.bounds(), p.transform, prop.parts.empty());
             prop.parts.push_back({p.name, r.createMesh(p.mesh), m, p.transform});
         }

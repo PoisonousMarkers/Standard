@@ -13,7 +13,7 @@ constexpr int kSettle = 90, kPress = 12; // steps before the pictures; the step 
 
 struct Part {
     const char* name;
-    const char* what;     // "case", "bag" or a machine
+    const char* what;     // "bag", a machine, or a kind of container
     vec2 from;            // metres from its nearest side: to its right as you stand before it, and out from its front
     float seconds;
     float walk = -1.0f;   // seconds in: walks off backwards
@@ -23,18 +23,32 @@ struct Part {
     int gun = kHalyard;
 };
 const Part kParts[] = {
-    {"Case, from the front", "case", {0.0f, 1.1f}, 4.6f, -1.0f, 4.0f},
-    {"Case, from as far as it goes", "case", {-0.5f, 1.8f}, 2.4f},
-    {"Case, from the side", "case", {1.35f, -0.35f}, 3.0f},
-    {"Case, from behind", "case", {0.3f, -1.5f}, 2.6f},
-    {"Case, close to it, at an angle", "case", {-0.4f, 0.4f}, 2.4f, -1.0f, -1.0f, 35.0f},
-    {"Case, left shoulder, pistol", "case", {0.2f, 0.9f}, 2.4f, -1.0f, -1.0f, 0.0f, true, kBodkin},
-    {"Case, off again half way", "case", {0.0f, 1.1f}, 1.8f, 0.85f},
-    {"Case, off again while searching", "case", {0.0f, 1.1f}, 2.8f, 1.9f},
+    {"Case, from the front", kSealedCase, {0.0f, 1.1f}, 4.6f, -1.0f, 4.0f},
+    {"Case, from as far as it goes", kSealedCase, {-0.5f, 1.8f}, 2.4f},
+    {"Case, from the side", kSealedCase, {1.35f, -0.35f}, 3.0f},
+    {"Case, from behind", kSealedCase, {0.3f, -1.5f}, 2.6f},
+    {"Case, close to it, at an angle", kSealedCase, {-0.4f, 0.4f}, 2.4f, -1.0f, -1.0f, 35.0f},
+    {"Case, left shoulder, pistol", kSealedCase, {0.2f, 0.9f}, 2.4f, -1.0f, -1.0f, 0.0f, true, kBodkin},
+    {"Case, off again half way", kSealedCase, {0.0f, 1.1f}, 1.8f, 0.85f},
+    {"Case, off again while searching", kSealedCase, {0.0f, 1.1f}, 2.8f, 1.9f},
     {"Wreck of a Lark", "lark", {0.1f, 1.0f}, 3.2f},
     {"Wreck of a Drover", "drover", {0.2f, 1.1f}, 3.4f},
     {"Wreck of a Bulwark", "bulwark", {0.0f, 1.2f}, 3.8f},
     {"A lost pack", "bag", {0.1f, 0.9f}, 2.4f},
+    {"Sealed case", "sealed_case", {0.1f, 1.1f}, 3.0f},
+    {"Wooden crate", "wood_crate", {-0.1f, 1.1f}, 3.0f},
+    {"Stores box", "stores_box", {0.0f, 1.1f}, 3.0f},
+    {"Cargo box", "cargo_box", {0.3f, 1.3f}, 3.0f},
+    {"Crew locker", "crew_locker", {0.0f, 1.1f}, 3.0f},
+    {"Switch cabinet", "switch_cabinet", {0.0f, 1.2f}, 3.0f},
+    {"Tool drawers", "tool_drawers", {0.0f, 1.1f}, 3.0f},
+    {"Chart drawers", "chart_drawers", {0.0f, 1.2f}, 3.0f},
+    {"Steel drum", "steel_drum", {0.0f, 1.0f}, 3.0f},
+    {"Wall box", "wall_box", {0.1f, 1.1f}, 3.0f},
+    {"Medicine cabinet", "medicine_box", {0.0f, 1.1f}, 3.0f},
+    {"Ship's safe", "safe", {0.0f, 1.1f}, 3.0f},
+    {"Crew locker, off again half way", "crew_locker", {0.0f, 1.1f}, 1.8f, 0.80f},
+    {"Tool drawers, from the side", "tool_drawers", {1.15f, 0.1f}, 2.6f},
 };
 
 } // namespace
@@ -49,7 +63,6 @@ void OpeningReel::onEnter() {
     std::string error;
     if (!m_data.load(&error)) throw std::runtime_error("the loot files: " + error);
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, 1u);
-    m_loot = std::make_unique<Loot>(world(), physics(), m_art, m_data, nullptr);
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art, m_player);
     begin(static_cast<size_t>(std::max(m_how.only, 0)));
@@ -66,11 +79,15 @@ void OpeningReel::begin(size_t part) {
     const Part& p = kParts[part];
     SD_INFO("reel: picture {}  {}", m_pictures, p.name);
     m_sim->start(Area::Course);
-    m_loot->start(3, {{"yard", vec3(0.0f)}});
     const std::string what = p.what;
     const Spot lane{{-46.0f, 0.0f, 8.0f}, 0.5f * math::kPi};
-    vec3 half(0.6f, 0.4f, 0.4f);
-    if (what == "case") m_case = 0;
+    const Container* kind = m_data.container(what);
+    m_loot.reset();
+    m_loot = std::make_unique<Loot>(world(), physics(), m_art, m_data, nullptr);
+    if (kind) m_loot->start(5, {{"yard", vec3(0.0f), {{lane, what, "", 3}}}});
+    else m_loot->start(3, {{"yard", vec3(0.0f)}});
+    vec3 half(0.0f);
+    if (kind) m_case = 0, half = kind->half();
     else if (what == "bag") m_case = m_loot->leaveBag("Your lost pack", lane, {{"copper_cable", 3}, {"medicine", 2}}), half = {0.275f, 0.17f, 0.19f};
     else {
         m_loot->machineBroke({what, what + " in the lane", lane.position, lane.yaw, true});
@@ -115,6 +132,7 @@ void OpeningReel::fixedUpdate(float dt) {
     in.feet = m_sim->motor().feet(), in.eye = c.eye, in.forward = c.forward(), in.looking = m_looking;
     in.able = m_looking < 0;
     m_loot->step(in, dt);
+    m_sim->stepUp.at(*m_loot, in.looking, in.feet, physics(), dt);
     m_loot->noises.clear();
     for (const LootEvent& e : m_loot->events)
         if (e.type == LootEvent::Type::CaseOpened || e.type == LootEvent::Type::CaseLooked) m_looking = e.index;
@@ -125,7 +143,7 @@ void OpeningReel::fixedUpdate(float dt) {
 void OpeningReel::render(Renderer& renderer, float alpha) {
     const CameraPose c = m_sim->camera(alpha);
     PlayerPose p = playerPose(*m_sim, alpha);
-    p.search = searchView(world(), *m_loot, m_looking, alpha);
+    p.search = searchView(*m_loot, m_looking, alpha);
     if (m_how.side) {
         camera.position = m_eye;
         camera.lookAt(m_look);

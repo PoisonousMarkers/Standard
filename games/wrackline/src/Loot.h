@@ -1,8 +1,13 @@
 #pragma once
-// Loot in the world and in the hands: things lying on the ground, sealed supply cases, the wrecks of
+// Loot in the world and in the hands: things lying on the ground, containers to open and search, the wrecks of
 // broken machines, and the pack. No devices and no screen, so tests can run it alone. It knows
-// nothing of the raid or the robots: whoever runs it says where cases can stand, which machine broke,
+// nothing of the raid or the robots: whoever runs it says where containers can stand, which machine broke,
 // and passes on the noise it makes and the weight it adds.
+//
+// Two things are kept apart. What a container looks like and how it opens is its kind, "crew_locker", out of
+// containers.json. What it gives is up to its place: at a supply place there is only something in some raids, more
+// often the higher its tier, with more in it and sometimes a gun mod; the rest is there every time.
+#include "ContainerView.h"
 #include "Pack.h"
 #include "Robots.h" // Noise
 
@@ -13,7 +18,7 @@ struct LootInput {
     bool use = false;     // pressed in this step
     bool able = true;     // alive, with your hands free
     int looking = -1;     // the case whose page is open: it is searched as long as that lasts
-    bool afloat = false;  // one hand to swim: things can be picked up, cases need both
+    bool afloat = false;  // one hand to swim: things can be picked up, containers need both
 };
 
 struct LootEvent {
@@ -44,19 +49,18 @@ public:
     struct Site {
         std::string id; // as in loot.json
         vec3 origin{0.0f}; // where that site's own ground is in this world
-        // On a real layout: furniture to search, in the world's coordinates, instead of the places in loot.json.
-        // Some of the supply cases are there, the higher tiers more often, and all of the rest.
+        // On a real layout: what there is to search, in the world's coordinates, instead of the places in loot.json.
         struct Place {
             Spot spot;
-            std::string piece; // "loot_case", "loot_cabinet", "loot_crate", "loot_drawer"
+            std::string piece; // its kind: "crew_locker"
             std::string label; // what is in it mostly: names from "labels" in loot.json, with commas
             int tier = 1;
+            bool supply = false; // only some of these are there in a raid
         };
         std::vector<Place> places = {};
     };
-    static vec3 pieceSize(const std::string& piece); // m, x y z; a supply case for one it doesn't know
-    // A new raid: takes away what lies about and puts out the cases. The same seed and sites give the
-    // same cases in the same places with the same things in them. The pack stays as it is.
+    // A new raid: takes away what lies about and puts out the containers. The same seed and sites give the
+    // same ones in the same places with the same things in them. The pack stays as it is.
     void start(u64 seed, const std::vector<Site>& sites);
 
     void step(const LootInput& in, float dt);
@@ -67,22 +71,23 @@ public:
     using Slot = wl::Slot;
 
     // --- The world ---
-    struct Case {
+    struct Case { // a container, a bag or a wreck
         std::string site, name;
         Spot spot;
-        bool sealed = true;   // shut; on a supply case the white light is on
-        bool bag = false;     // left behind by someone, not a company case
+        bool sealed = true;   // nobody has opened it yet
+        bool bag = false;     // left behind by someone
         std::string machine;  // the wreck of one, as in loot.json; empty for the rest
         bool body = false;    // of a wreck: drawn here, because nothing else shows it
-        std::string piece = "loot_case"; // or another box to open: a cabinet, a crate, a drawer
+        std::string piece;    // of a container: its kind in containers.json
+        bool supply = false;  // it stands at a supply place, and counts in the report
         Store holds;
         float progress = 0.0f; // s of opening, then of looking for the next thing
         int searched = 0;      // that many of its slots have been looked through
         // drawing
-        Entity root = kNullEntity, lid = kNullEntity, lamp = kNullEntity; // lamp: of a wreck, its core
-        Entity glow = kNullEntity;
-        std::array<Entity, 2> doors{kNullEntity, kNullEntity}; // of a cabinet: left, right
-        float lift = 0.0f; // 0 shut .. 1 up
+        Entity root = kNullEntity;
+        Entity core = kNullEntity, glow = kNullEntity; // of a wreck, and the light of it
+        ContainerView view; // of a container
+        float lift = 0.0f;  // how far it is open: 0 shut .. 1
         bool shown = true; // near enough, see show()
         u32 obstacle = 0;
     };
@@ -95,6 +100,8 @@ public:
     const std::vector<Case>& cases() const { return m_cases; }
     const std::vector<Item>& ground() const { return m_ground; }
     vec3 position(const Item& i) const;
+    const Container* kindOf(const Case& c) const; // null: a bag or a wreck
+    vec3 middle(int index) const; // of a case, in the world
 
     struct Target {
         enum class Type { None, Item, Case } type = Type::None;
@@ -147,7 +154,7 @@ private:
     void put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice) const;
     void putMod(Case& c, const std::array<float, 4>& shares, Dice& dice) const;
     std::vector<const ItemDef*> labelled(const std::string& label) const;
-    void build(Case& c);  // body, look and light
+    void build(Case& c);  // body and look
     void buildWreck(Case& c);
     void showCore(Case& c);
     Entity addBox(const Case& c, const vec3& at, const vec3& size, const quat& turn, u32 colour);
@@ -155,15 +162,14 @@ private:
     const Machine* machineOf(const Case& c) const; // null: not a wreck
     vec3 halfOf(const Case& c) const;
     float timeFor(const Case& c) const; // s to open it
-    bool fromModel(Case& c, const struct Prop& model);
-    void shine(Case& c);  // the light that falls out of its lamp
-    void dress(Case& c);  // lamp and lid as they should be now
+    void dress(Case& c);  // parts, tag and lamp as they should be now
     void spawn(Item& i, const Transform& where, const vec3& velocity);
     void pickUp(int index);
     void stopOpening();
     void search(float dt);
     void skipEmpty(Case& c) const; // nobody looks for nothing
     Target find(const LootInput& in) const;
+    std::pair<vec3, Entity> aimAt(const Case& c, const LootInput& in) const; // and its own body, if that is not in the way
     bool clear(const vec3& from, const vec3& to, Entity except) const;
 
     World& m_world;

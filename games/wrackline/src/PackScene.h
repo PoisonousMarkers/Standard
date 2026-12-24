@@ -17,7 +17,7 @@ protected:
     void buildPack(Loot& loot); // it must outlive the scene's last frame
     bool keysTaken() const override { return m_screen.visible(); } // G drops a stack there
     bool handsFull() const override { return m_screen.visible(); }
-    void dressPose(PlayerPose& p, float alpha) override { if (m_loot) p.search = searchView(world(), *m_loot, m_screen.openCase(), alpha); }
+    void dressPose(PlayerPose& p, float alpha) override { if (m_loot) p.search = searchView(*m_loot, m_screen.openCase(), alpha); }
     void read();      // once a frame: what the pack changes about the devices
     bool tapOpens() const; // a tap of X is enough for the case ahead
     void busyHands(); // before each step: what you can't do with the pack open or a hand on a case

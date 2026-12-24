@@ -246,36 +246,42 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
 | `--reel <folder> --reloads [--old] [--side] [--every N] [--part N] [--mods ID,ID]` | the same for the reloads, seven short parts, with these gun parts on; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
-| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 (5: a Drover's wreck with its core, 6: a Bulwark's, searched; give 6 some 240 `--frames`) |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 (5: a Drover's wreck with its core, 6: a Bulwark's, searched; give 6 some 240 `--frames`). Containers: 20 one of each kind, shut, 21 half open, 22 open and searched; 30 to 41 one kind by itself, in the order of `containers.json`: it opens after half a second and is searched (`--frames 330`, or `--capture-from` for all of it) |
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 15; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
-## Loot, the pack and supply cases (`--loot`)
+## Loot, the pack and containers (`--loot`)
 
-Three to five white cases stand in the yard. Press E once to open one: the lid takes a second, and
+Three to five containers stand in the yard. Press E once to open one: that takes a second, and
 then its things turn up one after another while the page is open, half a second each. Machines hear both from 15 m.
 Walking off stops it.
+
+There are twelve kinds, from the sealed case and the wooden crate to a safe and a cabinet on the wall, and each opens
+its own way: lids, doors, drawers, a drum's ring. A paper tag hangs on every one that is still shut and throws a little
+light back from a few metres. What you find lies in it to be seen, up to six things. What a kind is called, its size, how
+it moves and where hands go is in `assets/data/containers.json`; its model is `assets/models/props/<kind>.glb`, with one mesh
+for each part that moves, `seal` for the tag and `lamp` for a light. Plain boxes stand in for a model that is missing.
 The movement and shooting test without `--loot` has none of this, and no weight on the legs.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
-| Open a case, search a wreck | E | X |
+| Open a container, search a wreck | E | X |
 | Pick up | E | hold X |
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
-| to or from the case, or else its place on you or the pouch | E | RB |
+| into the container or out of it, or else its place on you or the pouch | E | RB |
 | drop it on the ground | G, or drag it off the panels | Y |
 | put back, close | Esc | B |
 | Save the loot, load it | F6, F7 | |
-| New cases from the next seed | F8 | |
+| New containers from the next seed | F8 | |
 | The wreck of a broken machine ahead of you (a stand-in, another kind each time) | F9 | |
 
 The game goes on behind the pack, and you can walk with W A S D. Items are in `assets/data/items.json`, the
-limits, the cases' places and what is in them in `assets/data/loot.json`; both apply while the game runs.
+limits, the places of the containers and what is in them in `assets/data/loot.json`; all apply while the game runs.
 
 A broken machine is searched where it lies. The bigger it is the longer that takes, and machines hear it from 20 m.
 There is always something in it, and sometimes its core, which nothing else has: then the wreck glows violet until you
@@ -336,7 +342,7 @@ climb.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
   (1 to 31) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks, 30 and 31 a hall without sky;
   40 to 42 marks and tracks.
-- `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
+- `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for containers (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, and loose pieces
@@ -399,7 +405,7 @@ It is saved after every change; the test town in `home-test.save` in the player'
 `assets/data/gun_levels.json`; all apply while the game runs, and
 a mistake in one leaves the old numbers in place and says where it is.
 
-Robot cores come only out of the wreck of their robot: no case holds one, and a trader that sells one is refused as a
+Robot cores come only out of the wreck of their robot: no container holds one, and a trader that sells one is refused as a
 mistake. The breaker buys them, two contracts ask for one, and the third level of every workshop and the tier 4 gun
 parts need them. They are violet on every page, and nothing else is.
 
@@ -412,7 +418,11 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Tuning`: every number, described once with the engine's reflection.
 - `PlayerMotor`: the body, on the engine's `CharacterController`. `Guns`: ammunition, rhythm, spread, recoil,
   and what a hit does to plates, weak points and parts. `Camera`: the shoulder camera and the gun's line.
-- `Footwork`: where the drawn feet stand and step. `PlayerModel` poses the rest of the body over them.
+- `Footwork`: where the drawn feet stand and step. `PlayerModel` poses the rest of the body over them: `Trunk` the spine and
+  the hips, `Arms` arms and hands on the guns, `Roll` and `StepUp` those two moves, `ReloadBody` what the body does in a reload.
+- `Contact`: the figure, what it wears and the guns as solid shapes, read from their model files, so a new body or gun brings
+  its own along. A gun is pushed out of the body, arms go round the gun, and the ground pushes both.
+- `Searching`: the body and the hands at a container, a wreck or a bag; `SearchView` is what they need to know of it.
 - `GunLevels`: the levels of guns. `GunKinds.h`: whose model, sounds and reload a gun without its own takes. `UpgradeScreen`
   is the page of the upgrade table; its rules are in `Town`.
 - `GunMods`: the parts, what they change and which are fitted. `SimMods`: fitting them. `GunBench` is the screen,
@@ -427,7 +437,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   `Distractions`: clouds, what you throw and place, and what there is to break. `GadgetView` shows them. On in the demo and in a raid; off in screenshots, self-tests and `--pass-02` without `--gadgets`.
 - `Sim`: all of that together, without a screen. The tests run it. `SimField`: the same on a raid's ground, and saving it.
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
-  `PackScreen` shows them. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
+  `Containers`: the kinds, and how things lie in them; `Opening`: how their parts move, for the picture and for hands alike.
+  `ContainerView` draws one, `ItemModel` a thing. `PackScreen` shows the slots. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
 - `Home`: the storage, the kit you get ready, going out and coming back; and `HomeFile`, one file with a section for
   each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
   `StorageScene` runs it for `--storage`, and `ItemUi` is the look of all menus: ceramic plates, dark glass, slots,
@@ -439,7 +450,7 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
-- `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
+- `Props`: the small models of `assets/models/props`: loot (`item_<id>`), containers (`<kind>`), gadgets, bandages. Without one a box
   stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `shot_rocket` and
   `shot_missile` fly in `RocketView`, `gear_holster` (`tools/guns/export_holster.py`) sits on the hip.
 - `ThreatFx`: the paint of rings, beams and what else warns you; `tools/warn_ring.py` and `tools/beam_mouth.py` make its pictures.
@@ -449,7 +460,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, the machines talking, shells coming down, the
   heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 - `RaidSounds`: the raid on top of that: the air of each site, the horns, the ways out, what High Staithe says and the
-  company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands.
+  company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands;
+  a container that has `open_<sound>` and `end_<sound>` in the bank sounds like that, the others like a case.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
@@ -457,6 +469,8 @@ bullet with speed and drop. If something close is in the gun's way, an amber cro
 `tests/Feel.h` plays moves at any frame rate and measures the drawn figure: how far feet glide, what jumps, how deep
 soles sink. `wrackline_tests -tc="feel table" --no-skip` prints it for every move.
 `-tc="reload table" --no-skip` does that for the reloads (`WL_OLD=1` for the old ones).
+`-tc="contact table" --no-skip` prints how many millimetres every gun is in the body in every move (`CONTACT_GUN=3,8`: only
+those); run it before and after changing a gun's or the player's model. `--reel <folder> --openings` films every container.
 
 `ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_raid`, `gameplay: wrackline_loot`,
 `gameplay: wrackline_storage` and `gameplay: wrackline_home` are the self-tests (need `SD_RENDER_TESTS`).

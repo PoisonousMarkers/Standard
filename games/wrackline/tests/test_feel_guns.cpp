@@ -64,12 +64,12 @@ TEST_CASE("aimed, the elbow at the grip hangs under the gun") {
         const vec3 down = x.joints.at("hand_R") - x.joints.at("fore_R");
         CAPTURE(down.x);
         CAPTURE(down.y);
-        CHECK(down.y > 0.0f);
-        CHECK(std::abs(down.x) < 0.6f * down.y); // seen from behind
+        CHECK(down.y > -0.05f); // the forearm level at most: the breast plate holds the elbow up
+        CHECK(std::abs(down.x) < 0.13f); // metres of the 0.31 of a forearm: not out to the side
     }
 }
 
-TEST_CASE("in a sprint a long gun is carried across the chest, muzzle up; in a jog it hangs low") {
+TEST_CASE("in a sprint a long gun is carried across the chest; in a jog it hangs low") {
     Feel f;
     for (const int gun : {kHalyard, kScupper}) {
         CAPTURE(gun);
@@ -84,8 +84,8 @@ TEST_CASE("in a sprint a long gun is carried across the chest, muzzle up; in a j
             CAPTURE(sprint);
             CAPTURE(up.first);
             CAPTURE(up.second);
-            CHECK(left.first > 0.2f);
-            CHECK((sprint ? up.first > 0.12f : up.second < -0.2f));
+            CHECK(left.first > (sprint ? 0.18f : 0.05f));
+            CHECK(up.second < (sprint ? 0.36f : -0.2f)); // the muzzle never goes up past the shoulder
             CHECK(height.second - height.first > 0.02f); // every step is in it
         }
     }
@@ -94,15 +94,15 @@ TEST_CASE("in a sprint a long gun is carried across the chest, muzzle up; in a j
 TEST_CASE("in a jump the gun floats up, and sinks when the boots are down again") {
     Feel f;
     f.run(kOpen, kEast, 60.0f, 3.0f, [&](float t) { f.in.jumpPressed |= once(t, 1.0f); });
-    float before = 0.0f, high = -1.0f, low = 1.0f;
+    float before = 0.0f, stood = 0.0f, high = -1.0f, low = 1.0f;
     const auto over = [](const FeelFrame& x) { return x.gun.at.y - x.joints.at("chest").y; };
     bool flew = false;
     for (const FeelFrame& x : f.frames) {
-        if (x.time < 1.0f) before = over(x);
+        if (x.time < 1.0f) before = over(x), stood = x.gun.at.y - x.feet.y;
         else if (x.state == MoveState::Air) flew = true, high = std::max(high, over(x) - before);
-        else if (flew) low = std::min(low, over(x) - before);
+        else if (flew) low = std::min(low, x.gun.at.y - x.feet.y - stood);
     }
     CHECK(flew);
     CHECK(high > 0.03f);
-    CHECK(low < -0.015f);
+    CHECK(low < -0.04f); // with the whole of the body, down to the bent legs and no further
 }

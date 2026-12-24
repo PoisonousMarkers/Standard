@@ -316,7 +316,7 @@ struct PackScreen::Impl {
         plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
-        const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "to or from the case" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
+        const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "into it or out of it" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
         if (held.count > 0)
             setText(*hints, pad ? "A  put here     X  half     Y  drop\nB  put back"
                                 : "Enter or click  put here     F or right click  half     G  drop\nEsc  put back");

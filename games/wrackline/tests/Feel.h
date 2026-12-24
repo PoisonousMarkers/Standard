@@ -4,6 +4,9 @@
 // two ways to move (MotionTuning in Tuning.h).
 #include "PlayerModel.h"
 #include "Skeletons.h"
+#include "Rig.h"
+#include <fstream>
+#include <iterator>
 #include <functional>
 #include <map>
 
@@ -51,7 +54,9 @@ public:
 
     Feel() {
         art.player = bonesFile("wracker");
+        if (std::ifstream file(std::string(WL_DATA_DIR) + "/../models/stage-03/" + "wracker.json"); file) art.playerPlates = readPlates(std::string(std::istreambuf_iterator<char>(file), {}));
         for (int g = 0; g < kWeaponCount; ++g) art.guns[static_cast<size_t>(g)] = bonesFile(weaponItem(g));
+        art.shapes = figureShapes();
         sim = std::make_unique<Sim>(world, physics, nav, tuning, art, 7);
         for (auto [e, m] : world.registry().view<RobotModel>().each()) m_others.push_back(e);
     }

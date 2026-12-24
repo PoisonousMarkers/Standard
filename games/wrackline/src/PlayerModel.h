@@ -11,6 +11,7 @@ namespace wl {
 
 struct PlayerPose {
     vec3 feet{0.0f}, velocity{0.0f}; // interpolated for the frame
+    float rising = 0.0f;             // m/s up, at the end of this step
     float yaw = 0.0f, pitch = 0.0f;  // where the player looks
     MoveState state = MoveState::Ground;
     bool sprinting = false, gunLowered = false, alive = true;
@@ -33,6 +34,7 @@ struct PlayerPose {
     GunLine gun;                     // where the gun must be when it is ready to fire
     MotionTuning motion;             // how it carries its weight
     SearchView search;               // a case, a wreck or a bag it opens or looks through
+    bool stepsUp = false;            // on the few steps up to it
     PhysicsWorld* world = nullptr; // for the floor under the feet; without one it is flat
 };
 

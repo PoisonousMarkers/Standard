@@ -1,4 +1,6 @@
 #include "Rig.h"
+#include <nlohmann/json.hpp>
+#include <algorithm>
 #include <string>
 
 namespace wl {
@@ -12,6 +14,7 @@ const quat kStraight(1, 0, 0, 0);
 
 quat between(const quat& a, const quat& b, float t) { return glm::slerp(a, glm::dot(a, b) < 0.0f ? -b : b, t); }
 quat part(const quat& turn, float t) { return between(kStraight, turn, t); }
+constexpr std::string_view kFingerNames[HandBends::kFingers] = {"index", "grip", "ring", "little", "thumb"};
 } // namespace
 
 std::string_view Rig::name(More j) { return kMoreNames[j]; }
@@ -37,7 +40,120 @@ bool Rig::take(const Skeleton& skeleton) {
         if (!find(kMainNames[i], m_main[i])) return false;
     for (size_t i = 0; i < m_more.size(); ++i)
         if (!find(kMoreNames[i], m_more[i])) return false;
+    for (const size_t s : {size_t(0), size_t(1)}) {
+        const auto at1 = [&](More j) { return m_more[static_cast<size_t>(j) + s]; };
+        const vec3 lower = glm::normalize(m_main[HandL + s] - m_main[ForeL + s]);
+        const std::array<std::array<vec3, 2>, 5> known{{{at1(Index1L), at1(Index2L)}, {at1(Grip1L), at1(Grip2L)}, {at1(Grip1L), at1(Grip2L)}, {at1(Grip1L), at1(Grip2L)}, {at1(Thumb1L), at1(Thumb2L)}}};
+        for (size_t f = 0; f < known.size(); ++f) m_fingers[s][f] = {known[f][0], known[f][1], known[f][1] + lower * 0.028f}, m_ownFinger[s][f] = {-1, -1, -1};
+    }
     return m_ready = true;
+}
+
+void Rig::takeOwn(const Skeleton& skeleton, const std::vector<PlateRule>& rules) {
+    m_ownNames.clear(), m_plates.clear();
+    if (!m_ready) return;
+    std::vector<mat4> at;
+    computeJointMatrices(skeleton, skeleton.restPose(), at);
+    const auto take = [&](const std::string& name) {
+        const int j = skeleton.find(name);
+        if (j < 0) return std::pair<int, vec3>{-1, vec3(0.0f)};
+        m_ownNames.push_back(name);
+        return std::pair<int, vec3>{static_cast<int>(m_ownNames.size()) - 1, vec3(at[static_cast<size_t>(j)][3])};
+    };
+    for (const size_t s : {size_t(0), size_t(1)})
+        for (size_t f = 0; f < std::size(kFingerNames); ++f)
+            for (size_t n = f == 2 || f == 3 ? 0 : 2; n < 3; ++n) {
+                const auto [own, rest] = take(std::string(kFingerNames[f]) + std::to_string(n + 1) + (s ? "_R" : "_L"));
+                m_ownFinger[s][f][n] = own;
+                if (own >= 0) m_fingers[s][f][n] = rest;
+            }
+    const auto known = [&](const std::string& n) {
+        if (const auto m = std::find(std::begin(kMainNames), std::end(kMainNames), n); m != std::end(kMainNames)) return static_cast<int>(m - std::begin(kMainNames));
+        if (const auto m = std::find(std::begin(kMoreNames), std::end(kMoreNames), n); m != std::end(kMoreNames)) return static_cast<int>(kMain) + static_cast<int>(m - std::begin(kMoreNames));
+        return -1;
+    };
+    for (const PlateRule& r : rules) {
+        const int follows = known(r.follows), against = known(r.against);
+        if (follows < 0 || against < 0) continue;
+        if (const auto [own, rest] = take(r.joint); own >= 0) m_plates.push_back({static_cast<size_t>(own), rest, r, follows, against});
+    }
+}
+
+HandBends HandBends::from(const HandShape& shape) {
+    HandBends b;
+    const float one = math::radians(80.0f), two = math::radians(105.0f), three = math::radians(66.0f);
+    b.of[0] = {one * shape.index, two * shape.index, three * shape.index};
+    for (size_t f = 1; f < 4; ++f) b.of[f] = {one * shape.grip, two * shape.grip, three * shape.grip};
+    b.of[kThumb] = {math::radians(35.0f) * shape.thumb, math::radians(50.0f) * shape.thumb, math::radians(45.0f) * shape.thumb};
+    return b;
+}
+
+std::array<JointFrame, 3> Rig::bones(int which, size_t s, const JointFrame& hand, const std::array<float, 3>& bends) const {
+    // Fingers close towards the palm, which looks down in the file; the thumb comes across.
+    const std::array<vec3, 3>& rest = m_fingers[s][static_cast<size_t>(which)];
+    const float out = s ? 1.0f : -1.0f;
+    vec3 axis(0.0f, 0.0f, -out);
+    if (which == HandBends::kThumb) {
+        const vec3 lower = glm::normalize(m_main[HandL + s] - m_main[ForeL + s]), along = glm::normalize(rest[1] - rest[0]), palm = glm::normalize(glm::cross(lower, vec3(0, 0, out)));
+        axis = glm::normalize(glm::cross(along, palm)); // bends it down over the palm
+    }
+    std::array<JointFrame, 3> b;
+    b[0] = {hand.point(rest[0] - m_main[HandL + s]), hand.turn * glm::angleAxis(bends[0], axis)};
+    b[1] = {b[0].point(rest[1] - rest[0]), b[0].turn * glm::angleAxis(bends[1], axis)};
+    b[2] = {b[1].point(rest[2] - rest[1]), b[1].turn * glm::angleAxis(bends[2], axis)};
+    return b;
+}
+
+std::array<vec3, 4> Rig::finger(int which, size_t side, const JointFrame& hand, const std::array<float, 3>& bends) const {
+    const std::array<JointFrame, 3> b = bones(which, side, hand, bends);
+    const std::array<vec3, 3>& rest = m_fingers[side][static_cast<size_t>(which)];
+    return {b[0].at, b[1].at, b[2].at, b[2].point((rest[2] - rest[1]) * 0.8f)};
+}
+
+std::vector<JointFrame> Rig::solveOwn(const std::array<JointFrame, kMain>& main, const std::array<JointFrame, kMore>& more, const RigLife& life) const {
+    std::vector<JointFrame> out(m_ownNames.size());
+    for (const size_t s : {size_t(0), size_t(1)})
+        for (int f = 0; f < HandBends::kFingers; ++f) {
+            const std::array<int, 3>& own = m_ownFinger[s][static_cast<size_t>(f)];
+            if (own[0] < 0 && own[1] < 0 && own[2] < 0) continue;
+            const std::array<JointFrame, 3> b = bones(f, s, main[HandL + s], life.hands[s].of[static_cast<size_t>(f)]);
+            for (size_t n = 0; n < 3; ++n)
+                if (own[n] >= 0) out[static_cast<size_t>(own[n])] = b[n];
+        }
+    const auto frame = [&](int j) -> const JointFrame& { return j < kMain ? main[static_cast<size_t>(j)] : more[static_cast<size_t>(j - kMain)]; };
+    const auto restOf = [&](int j) { return j < kMain ? m_main[static_cast<size_t>(j)] : m_more[static_cast<size_t>(j - kMain)]; };
+    for (const Plate& p : m_plates) {
+        const JointFrame &limb = frame(p.follows), &base = frame(p.against);
+        quat turn = glm::inverse(base.turn) * limb.turn;
+        if (!p.rule.twist) {
+            // The limb's own line: to the next joint of it.
+            const int next = p.follows == ArmL || p.follows == ArmR ? p.follows + 2 : p.follows == ThighL || p.follows == ThighR || p.follows == ShinL || p.follows == ShinR || p.follows == ForeL || p.follows == ForeR ? p.follows + 2 : -1;
+            if (next >= 0) turn = turn * glm::inverse(twistAbout(turn, glm::normalize(restOf(next) - restOf(p.follows))));
+        }
+        if (turn.w < 0.0f) turn = -turn;
+        const float angle = glm::degrees(glm::angle(turn)), share = angle > 1e-3f ? std::min(p.rule.share, p.rule.most / angle) : p.rule.share;
+        out[p.name] = {base.point(p.rest - restOf(p.against) + p.rule.slide * math::saturate(angle / std::max(p.rule.slideAt, 1.0f))), base.turn * part(turn, share)};
+    }
+    return out;
+}
+
+std::vector<PlateRule> readPlates(const std::string& text) {
+    std::vector<PlateRule> all;
+    const auto j = nlohmann::json::parse(text, nullptr, false, true);
+    if (!j.is_object() || !j.contains("plates") || !j["plates"].is_array()) return all;
+    for (const auto& p : j["plates"]) {
+        if (!p.is_object() || !p.contains("joint") || !p["joint"].is_string() || !p.contains("follows") || !p["follows"].is_string() || !p.contains("against") || !p["against"].is_string()) continue;
+        PlateRule r;
+        r.joint = p["joint"], r.follows = p["follows"], r.against = p["against"];
+        const auto number = [&](const char* n, float& to) { if (p.contains(n) && p[n].is_number()) to = p[n].get<float>(); };
+        number("share", r.share), number("most", r.most), number("slideAt", r.slideAt);
+        if (p.contains("twist") && p["twist"].is_boolean()) r.twist = p["twist"];
+        if (p.contains("slide") && p["slide"].is_array() && p["slide"].size() == 3)
+            for (int i = 0; i < 3; ++i)
+                if (p["slide"][static_cast<size_t>(i)].is_number()) r.slide[i] = p["slide"][static_cast<size_t>(i)].get<float>();
+        all.push_back(r);
+    }
+    return all;
 }
 
 std::array<JointFrame, Rig::kMore> Rig::solve(const std::array<JointFrame, kMain>& main, const RigLife& life) const {
@@ -74,23 +190,10 @@ std::array<JointFrame, Rig::kMore> Rig::solve(const std::array<JointFrame, kMain
         out[k(ElbowL)] = {fore.at, between(arm.turn, fore.turn, 0.5f)};
         out[k(KneeL)] = {shin.at, between(thigh.turn, shin.turn, 0.5f)};
 
-        // Fingers close towards the palm, which looks down in the file; the thumb comes across.
-        const float out1 = s ? 1.0f : -1.0f;
-        const HandShape& shape = life.hands[s];
-        const auto finger = [&](More first, More second, float closed, float a, float b) {
-            const quat one = glm::angleAxis(-out1 * a * closed, vec3(0, 0, 1)), two = glm::angleAxis(-out1 * b * closed, vec3(0, 0, 1));
-            JointFrame &f = out[k(first)], &g = out[k(second)];
-            f = {hand.point(m_more[k(first)] - m_main[m(HandL)]), hand.turn * one};
-            g = {f.point(m_more[k(second)] - m_more[k(first)]), f.turn * two};
-        };
-        finger(Index1L, Index2L, shape.index, math::radians(80.0f), math::radians(105.0f));
-        finger(Grip1L, Grip2L, shape.grip, math::radians(80.0f), math::radians(105.0f));
-        {
-            const vec3 along = glm::normalize(m_more[k(Thumb2L)] - m_more[k(Thumb1L)]), palm = glm::normalize(glm::cross(lower, vec3(0, 0, out1)));
-            const vec3 across = glm::normalize(glm::cross(along, palm)); // bends it down over the palm
-            JointFrame &f = out[k(Thumb1L)], &g = out[k(Thumb2L)];
-            f = {hand.point(m_more[k(Thumb1L)] - m_main[m(HandL)]), hand.turn * glm::angleAxis(math::radians(35.0f) * shape.thumb, across)};
-            g = {f.point(m_more[k(Thumb2L)] - m_more[k(Thumb1L)]), f.turn * glm::angleAxis(math::radians(50.0f) * shape.thumb, across)};
+        const std::array<std::pair<int, More>, 3> fingers{{{0, Index1L}, {1, Grip1L}, {HandBends::kThumb, Thumb1L}}};
+        for (const auto& [which, first] : fingers) {
+            const std::array<JointFrame, 3> b = bones(which, s, hand, life.hands[s].of[static_cast<size_t>(which)]);
+            out[k(first)] = b[0], out[k(static_cast<More>(first + 2))] = b[1];
         }
 
         out[k(ToeL)] = {foot.point(m_more[k(ToeL)] - m_main[m(FootL)]), foot.turn * glm::angleAxis(life.toe[s], vec3(1, 0, 0))};
