@@ -293,3 +293,48 @@ TEST_CASE("a Bulwark model without tiles on the turret's front has none to shoot
     f.hit(*f.robot, "plate_turret_L", 10);
     CHECK(f.robot->tilesLeft() == 9);
 }
+
+TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount shows once its piece is off, a wreck once it blew up") {
+    const auto bones = [](const ModelData& d) {
+        std::vector<int> on;
+        for (const ModelData::Part& p : d.parts) on.push_back(p.mesh.skin.empty() ? -1 : static_cast<int>(p.mesh.skin.front().joints[0]));
+        return on;
+    };
+    struct Row { RobotKind kind; std::string name, part, blows; };
+    for (const Row& row : {Row{RobotKind::Drover, "drover", "part_gun", "body_turret"}, Row{RobotKind::Lark, "lark", "part_fan_L", ""},
+                           Row{RobotKind::Picker, "picker", "part_emitter_R", "weak_battery"}, Row{RobotKind::Gantry, "gantry", "part_leg_FR", "weak_core"}}) {
+        CAPTURE(row.name);
+        Fitted f(row.kind, row.name);
+        RobotModel& model = f.world.get<RobotModel>(f.root);
+        const ModelData damage = modelFile(row.name + "_damage");
+        REQUIRE(damage.skeleton.joints.size() == f.file.skeleton.joints.size());
+        for (size_t j = 0; j < damage.skeleton.joints.size(); ++j) CHECK(damage.skeleton.joints[j].name == f.file.skeleton.joints[j].name);
+        std::vector<std::string> names;
+        for (const ModelData::Part& p : damage.parts) names.push_back(p.name);
+        model.ruins = ruinsOf(model, bones(f.file), names, bones(damage));
+        const auto shows = [&](bool thrown) {
+            std::vector<std::string> now;
+            for (const int i : model.ruined(thrown)) now.push_back(names[static_cast<size_t>(i)]);
+            return now;
+        };
+        for (size_t i = 0; i < names.size(); ++i) {
+            CAPTURE(names[i]);
+            CHECK(!model.ruins[i].body.empty()); // on something that is left
+            CHECK((model.ruins[i].is == RobotModel::Ruin::Is::Turret || !model.ruins[i].of.empty()));
+        }
+        CHECK(shows(false).empty());
+        model.hide(row.part);
+        CHECK(shows(false) == std::vector<std::string>{"scar_" + row.part});
+        CHECK(model.scarred(model.partsOf(row.part).front()));
+        if (row.blows.empty()) continue;
+        if (row.kind == RobotKind::Drover) {
+            CHECK(shows(true) == std::vector<std::string>{"wreck_turret"});
+            model.hide("part_mast"); // its wreck has one
+            CHECK(shows(true) == std::vector<std::string>{"scar_part_gun", "scar_part_mast"});
+        }
+        model.hide(row.blows);
+        const std::vector<std::string> wreck = shows(false);
+        CHECK(std::count(wreck.begin(), wreck.end(), "wreck_hull") == 1);
+        for (const std::string& name : wreck) CHECK((name == "wreck_hull" || name.starts_with("scar_part_leg") || name.starts_with("scar_part_wheel")));
+    }
+}

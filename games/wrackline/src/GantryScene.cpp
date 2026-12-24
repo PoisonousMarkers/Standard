@@ -19,7 +19,7 @@ const Picture kPictures[] = {
     {{4.0f, 0, -7.0f}, {17.0f, 26.0f, -22.0f}, {0.0f, 2.5f, 0.0f}, false, 56.0f}, // 4 eighteen in the air
     {{2.0f, 0, 12.0f}, {5.0f, 2.3f, 17.5f}, {-0.3f, 4.4f, 0.0f}, false, 56.0f}, // 5 on its knees
     {{9.0f, 0, -14.0f}, {14.0f, 4.5f, -16.0f}, {0.0f, 2.6f, 0.0f}, false, 54.0f}, // 6 the wreck
-    {{7.0f, 0, 14.0f}, {11.0f, 4.5f, 16.0f}, {0.0f, 2.6f, 0.0f}, false, 56.0f},  // 7 the wreck after a kill through the core
+    {{7.0f, 0, 14.0f}, {7.5f, 7.0f, -12.0f}, {0.0f, 4.6f, 0.0f}, false, 50.0f},   // 7 the wreck after a kill through the core
     {{6.0f, 0, -30.0f}, {-1.4f, 2.4f, 5.2f}, {0.0f, 1.8f, -6.0f}, true, 60.0f},  // 8 its far missiles
     {{0.8f, 0, 0.6f}, {1.6f, 1.5f, 5.5f}, {0.0f, 4.2f, -4.0f}, false, 74.0f},    // 9 under it
     {{1.0f, 0, -4.0f}, {0.9f, 1.9f, 3.2f}, {0.0f, 1.0f, -9.0f}, true, 70.0f},    // 10 from in the circle, looking under it
