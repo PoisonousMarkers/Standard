@@ -96,7 +96,7 @@ def layout():
     # the screens that kept weed and wood out of the tunnels: taken down and stood along the eastern yard. They are what you see of it from afar
     for z, n, h in ((-27, 5.6, 5.8), (-11, 6.4, 6.6), (30, 5.6, 5.8)): s.at("screen_foot", "concrete", 76.2, z, 1.4, n, 1.2); s.at("screen", "thin", 76.2, z, .5, n, h - 1.2, 1.2)
     stand(s, "prop_grille", 72.4, -14.6, 60); stand(s, "prop_wave_breaker", 60.6, 41.8, 50); stand(s, "old_gantry_wheel", 72.6, -2.4, 30)
-    stand(s, "prop_anchor", -1.4, -28.3, 24); stand(s, "prop_sinker_b", 8.2, -28.1, 70)      # at the head of the ramp, before the mouths
+    stand(s, "prop_anchor", -2.0, -28.3, 24); stand(s, "prop_sinker_b", 8.2, -28.1, 70)      # at the head of the ramp, before the mouths
     # in the basin: what came down the tunnels and what the tide brought up to the sill
     stand(s, "site_outfall_flap", 38.6, -11.6, 96, LOW); stand(s, "prop_channel_buoy", -36.8, -17.8, 200, LOW); stand(s, "prop_skiff", 25.6, -17.6, 62, LOW, .16); stand(s, "prop_tyres", 6.4, -11.4, 40, LOW); stand(s, "prop_barrel_b", -19.4, -17.0, 20, LOW); stand(s, "prop_grille", -40.6, -7.8, 84, LOW)
     # traces
@@ -110,7 +110,7 @@ def layout():
     s.box("trash_rack", "thin", 48, 49.4, 19.6, 19.9, LOW, .5); s.box("trash_rack", "thin", 40.6, 40.9, 28.8, 30, LOW, .5)      # what is left of two screens in the covered drain; the rest was carried off
     # --- In the tunnels ---
     Q = dict(drift=.16, sink=.02); wall(s, "broken", -30.5, 14, "x", 2); stand(s, "prop_pump", -25.6, 21, 4, **Q); K.stoplogs(s, -30.6, 31.6, "x", 2.4); stand(s, "hall_duct_covers", -15.5, 13, 6, **Q); wall(s, "course", -11.2, 26.6, "x", 2); stand(s, "prop_valve", -17.6, 22.6, 90, **Q); wall(s, "rib", 16.2, 14.5, "x", 2); stand(s, "prop_junction_box", 11, 22, 184, **Q); K.standpipes(s, 17.4, 25, "z", 2); stand(s, "hall_valve_block", 12.6, 32.6, 90, **Q)
-    K.stoplogs(s, -2.6, 19.6, "x", 2.4, LOW); stand(s, "prop_pipe_bend", 2.8, 26, 20, LOW, **Q); wall(s, "broken", 30.2, 20.2, "z", 2, True, LOW); stand(s, "prop_slab", 25.0, 27.6, 4, LOW, **Q); K.spare_valve(s, -25, 26.4, "x")
+    K.stoplogs(s, -2.6, 19.6, "x", 2.4, LOW); stand(s, "prop_pipe_bend", 3.3, 26, 20, LOW, **Q); wall(s, "broken", 30.2, 20.2, "z", 2, True, LOW); stand(s, "prop_slab", 25.0, 27.6, 4, LOW, **Q); K.spare_valve(s, -25, 26.4, "x")
     J = dict(drift=0, sink=0)
     for q in (("trace_lamp_stand", -9.2, 25.0, 40), ("trace_workbench", 17.6, 17.8, 88), ("trace_tool_cart", -17.8, 19.0, 80)): stand(s, *q, **J)
     for q in (("trace_waders", 24.0, 31.4, 0, LOW), ("trace_ladder", -31.6, 19.4, 84, 0), ("trace_plate_tally", -9.4, 38.2, 0, LOW + .1), ("trace_meal", 15.4, 42.6, 10, 0)): stand(s, *q, solid=False, **J)

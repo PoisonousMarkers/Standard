@@ -92,11 +92,11 @@ def layout():
     K.trestle(s, 43.4, -15, 4.2, "x", 1.1)
     for z in (-23.6, -31.6): K.trestle(s, 43.4, z, 4.2, "z", 1.0, .6)
     # the bank side, and the side to the sea
-    wall(s, "course", -30, -46.6); stand(s, "prop_pipe_straight", -16, -46, 6, sink=.1); stand(s, "prop_slab", 8.6, -46.4, 80); shelter(s, "torn", 20, -46.4, 5, 5); stand(s, "site_causeway_barrier", 32, -47, 4); shelter(s, "ribbed", -44, -46.6, 5, 5)
+    wall(s, "course", -30, -46.6); stand(s, "prop_pipe_straight", -16, -46, 6, sink=.1); stand(s, "prop_slab", 8.6, -46.4, 80); shelter(s, "torn", 20, -46.4, 5, 5); stand(s, "site_causeway_barrier", 32, -47.5, 4); shelter(s, "ribbed", -44, -46.6, 5, 5)
     stand(s, "prop_sinker_a", -28, 46, 12); wall(s, "sunk", -14, 46.4); stand(s, "prop_pipe_broken", 10, 45.4, 170); wall(s, "broken", 25, 46); shelter(s, "vault", -42.6, 46.6, 5, 5)
     # What high water carried in and low water left in the basins: a boat, a container, a buoy. And the arms of the scrapers, where they broke off
     stand(s, "prop_container_open", 27, -39.4, 6, -2.0, .12); stand(s, "prop_wreck_keel", -36.6, 21.4, 12, -2.0, .1); stand(s, "prop_channel_buoy", -35.4, -21.8, 30, -1.2, .1); stand(s, "prop_skiff", -9.6, -39.6, 160, -1.6, .1)
-    stand(s, "site_ponds_scraper", -26, -8.8, 8, -1.6, .1); stand(s, "site_ponds_scraper", 30.6, -8, -22, -1.2, .08); stand(s, "prop_tyres", 5.4, -10, 30, -2.0); stand(s, "prop_barrel_b", 17.2, 20.6, 60, -1.6); stand(s, "prop_grille", 21.6, 19.2, 176, -1.6); stand(s, "prop_sluice_plate", -5.6, 22.6, 100, -1.6)
+    stand(s, "site_ponds_scraper", -26, -8.8, 8, -1.6, .1); stand(s, "site_ponds_scraper", 30.6, -8, -22, -1.2, .08); stand(s, "prop_tyres", 5.4, -10, 30, -2.0); stand(s, "prop_barrel_b", 17.2, 20.6, 60, -1.6); stand(s, "prop_grille", 21.6, 19.2, 176, -1.6); stand(s, "prop_sluice_plate", -6.1, 22.6, 100, -1.6)
     for q in (("trace_waders", 3.0, 36.6, 200, -1.6), ("trace_ladder", -36.6, -39.6, 80, -1.2), ("trace_stakes", -1.8, 36, 86, -1.6), ("trace_stakes", -1.6, 24, 96, -1.6), ("prop_net_heap", 34, -21.4, 0, -2.0), ("prop_net_heap", -23.4, 24.6, 60, -2.0), ("trace_plate_arrow", -6.6, -47.2, 262), ("trace_plate_water", -.2, 46.8, 180), ("trace_plate_tally", -14.8, -12.6, 200), ("trace_meal", -18.6, -13.8, 100), ("prop_chain_pile", 11, -12.4, 0)): stand(s, *q, solid=False, drift=0)
     stand(s, "trace_tool_cart", 38.2, 32.6, 250, drift=0); stand(s, "trace_lamp_stand", 38.6, 28.0, 90, drift=0)
     # --- The filter hall: beds on both sides, the backwash gallery under the middle ---
@@ -384,6 +384,14 @@ def walks(m):
     for z in (10.3, 15.7): K.flap(m, 44.0, 1.25, z, W, .36, m.rng.uniform(3, 14), .05); K.leak(m, 43.985, .95, z, W, .8, .22)
     K.band(m, (44.0, 8.6), (44.0, 17.4), (-1, 0), 1.7, .22, "weed", .2, .6, beard=.9); K.band(m, (47.4, 18.0), (56, 18.0), (0, 1), 1.75, .22, "weed", .2, .6, beard=.8); K.band(m, (47.4, 17.4), (56, 17.4), (0, -1), 1.75, .22, "weed", .2, .9)
     for x in (48.0, 50.2, 53.2, 55.6): K.rib(m, "x", x, 18.0, 1, 0, 2.05, .34, .10, 0, .36)
+    # where the walks cross and before the hut: the drain with its grids, one lifted out and left; the hose they washed the walks with; spare weir boards
+    for a, b in (((9.1, 21.6), (9.1, 12.6)), ((7.6, 14.9), (-12.6, 14.9)), ((41.3, 21.4), (41.3, 7.4))): K.grating(m, a, b, .5, .012)
+    m.push(10.2, .03, 17.3, 24, ); m.box((-.55, 0, -.25), (.55, .04, .25), .006, "steel"); [m.box((-.5, .035, z - .012), (.5, .05, z + .012), 0, "steel", near=True) for z in np.arange(-.2, .21, .08)]; m.pop()
+    for x, z, k in ((10.9, 15.7, 1), (42.6, 18.6, -1)):
+        u = np.arange(0, 13.2, .44); R_ = .36 + .022 * u + .05 * np.sin(u * 1.37 + 1); P = np.c_[x + R_ * np.cos(u), .035 + .02 * (np.sin(u * .5) > .3) + .012 * np.sin(u * 1.1), z + k * R_ * np.sin(u)]; e = P[-1]
+        v = np.linspace(0, 1, 17)[1:]; Q = np.c_[e[0] - 1.4 * v - .5 * np.sin(v * 5.2), np.full(16, .035), e[2] + k * 3.8 * v]; Q[:, 0] += .5 * np.sin(5.2) * v; m.tube([*P, *Q], .03, 6, "rubber", True); e = Q[-1] + (1.4, 0, -k * 3.8)
+        m.lathe((e[0] - 1.4, .05, e[2] + k * 3.8), "z", [(-.09, .0), (-.09, .05), (.09, .05), (.09, 0)], 8, "steel", True)
+    for i, (dx, dz, a) in enumerate(((0, 0, 0), (.05, .02, 1.5), (-.04, .03, -1), (.10, -.03, 6))): K.plank(m, 43.2 + dx, .035 + .055 * i, 13.0 + dz, 2.6 - .2 * (i == 3), .3, .05, 90 + a)
     # the gallery: a tray of cables, droppers with their cocks, wrack over the main, boards to walk on
     K.band(m, (-59.6, -23.6), (-59.6, -9.2), (1, 0), -1.15, .24, "weed", .15, .5, beard=.9); K.band(m, (-55.4, -23.6), (-55.4, -11.2), (-1, 0), -1.55, .2, "weed", .2, .5, beard=.9); K.band(m, (-59.6, -23.6), (-59.6, -9.2), (1, 0), -.72, .10, "drift", .3, .9); K.drape(m, (-55.7, -1.1, -23), (-55.7, -1.1, -12), .22, 9, (.25, .8))
     F.bundle(m, [[(-59.5, -.62 - .085 * k, -23.7), (-59.5, -.62 - .085 * k, -9.3)] for k in range(3)], .032, [((-59.52, -.72, z), (.07, .17, .02)) for z in np.arange(-23, -9.4, 1.7)])

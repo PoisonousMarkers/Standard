@@ -101,7 +101,7 @@ def road(s, pts, across=2, w=3.7, l=4.3, seed=3, keep=.9, clear=()):
         for i in range(n):
             for j in range(across):
                 p = a + t * (i + .5) * L / n + np.array([t[1], -t[0]]) * ((j - (across - 1) / 2) * (w + .1) + r.uniform(-.05, .05)); jit = r.uniform(-1.8, 1.8); up = r.uniform(.012, .05); go = r.uniform() < keep
-                if go and not any(c[0] < p[0] < c[1] and c[2] < p[1] < c[3] for c in clear): s.turn("road_slab", "ground", p[0], p[1], w, l, .3, yaw + jit, up - .3)
+                if go and not any(c[0] < p[0] < c[1] and c[2] < p[1] < c[3] for c in clear): s.turn("road_slab", "ground", p[0], p[1], w, l, .16, yaw + jit, up - .16)
 
 
 @D.look("road_slab")
