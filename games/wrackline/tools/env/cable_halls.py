@@ -5,6 +5,8 @@ from place import Site
 from kit import unit
 import dress as D
 import pieces
+import kit
+kit.PLAIN["iron"] = dict(color=(.036, .030, .026), rough=.8)      # under the open sky the common tone turned pink
 import halls_kit as W
 from pieces import spin
 from props import put
@@ -180,11 +182,12 @@ def layout():
     for x, y, z in HANGING: s.lamp(x, y, z, 9, 17)           # on rods between the racks, where their light reaches the floor and the racks' ends
     for z in (-26, -14, 1, 12, 24): s.lamp(-22, 7.4, z + 4, 5, 10)
     for z in (-14, -5): s.lamp(29, 7.9, z, 9, 16)
-    s.lamp(32.6, 2.86, 30.0, 5, 9, mount="none"); s.lamp(37.4, 2.9, 27.2, 3, 7, mount="none"); s.lamp(24, 7.9, 28, 9, 15); s.lamp(41.7, 2.98, 20.5, 3, 6)
+    s.lamp(32.6, 3.04, 30.0, 7, 10); s.lamp(37.4, 2.9, 27.2, 3, 7, mount="none"); s.lamp(24, 7.9, 28, 9, 15); s.lamp(41.7, 2.98, 20.5, 3, 6)
     for f, at, u, w, h, o, sd in PORTALS:                   # the strips on their reveals
         d = .55; x, z = {"E": (at + d, u - w / 2 + .5), "W": (at - d, u + w / 2 - .5), "S": (u + w / 2 - .5, at + d)}[f]; s.lamp(x, h - .7, z, 7, 13, mount="none")
     for x, z, y, w in ((-20 + .47, -17.6, 3.1, E), (-20 + .47, 10.6, 3.1, E), (16 - .47, -14.4, 3.1, W), (16 - .47, 20.6, 3.1, W), (-29.6, -32.47, 3.1, N), (32.4, -20.47, 3.1, N), (21.6, 36.47, 3.1, S), (-35.6, 32.47, 3.1, S), (9, 19.95, -.5, N), (-39.5, -6.42, 3.1, N), (-26.4, -5.58, 3.1, S)):
         s.lamp(x, y, z, 3, 8, down=False, mount="wall", yaw=w)
+    for x, y, z, w in ((-38.05, 2.75, 8.2, E), (-35.25, 2.75, 8.7, W), (-32.2, 2.75, 20.65, S), (-37.5, 2.75, -9.35, S), (-28.7, 2.75, -19.35, S), (-36.7, 2.75, -23.35, S), (33.0, 2.62, 35.66, N)): s.lamp(x, y, z, 3.6, 10, down=False, mount="wall", yaw=w)      # on the piers, at the ends of the aisles, and one in the switch room
     # --- For check.py ---
     s.routes = [("open", "Quick and open", [(-13, -47), (-12, -30), (-1, -22.6), (6.5, -15), (6, 8), (-2, 20), (2, 33), (0, 47)]),
                 ("covered", "Covered and slow", [(-32, -47), (-32, -30), (-25.9, -29, 1.2), (-22, -27, 3.6), (-22.6, -7.5, 3.6), (-22.6, -4.5, 3.6), (0, -4, 3.6), (18, -4, 3.6), (18.2, 17, 3.6), (17.6, 20.6, 1.2), (24, 24), (25, 37), (26, 47)]),
@@ -270,7 +273,7 @@ def duct_stack(m, lo, hi, q):
     for x in (-L * .7, L * .1, L * .75): m.box((x - .07, 0, -d + .06), (x + .07, .1, d - .06), .01, "timber")
     for i in range(cols):
         for j in range(rows):
-            x, y = -L + (i + .5) * w, .1 + j * H_; e = r.uniform(-.03, .03) if j else 0; a, b = w / 2 - .008, H_ - .012; m.box((x - a, y, -d + .05 + e), (x + a, y + b, d - .05 + e), 0, base=0, skip="ns")
+            x, y = -L + (i + .5) * w, .1 + j * H_; e = r.uniform(-.008, .008) if j else 0; a, b = w / 2 - .008, H_ - .006; m.box((x - a, y, -d + .05 + e), (x + a, y + b, d - .05 + e), 0, base=0, skip="ns" if j == rows - 1 else "nst")
             for sg in (-1, 1):
                 f = sg * (d - .05) + e
                 for o in (-1, 1):                            # half a face with a round way through it
@@ -467,6 +470,7 @@ def shells(m, s):
 
 def fallen_roof(m):
     """The middle of Hall B: the frames that carried its raised roof still stand over the walls, broken at different lengths."""
+    for z in (-1, 19): m.box((16.35, H - .05, z - .16), (39.65, H + .05, z + .16), 0, style="clean", skip="")      # no daylight through the seam
     X = lambda z: (lambda a, y, k: (a, y, z + k)); r = m.rng
     for z, pts, e in ((0, [(15.75, 8.6), (15.75, 11.3), (17.2, 12.75), (20.6, 13.35)], 9), (8, [(15.75, 8.6), (15.75, 11.6), (17.4, 13.1), (21.2, 13.7), (24.6, 13.6)], 10), (16, [(15.75, 8.6), (15.75, 11.2), (16.7, 12.3)], 9)): W.beam(m, pts, .95, .9, X(z), bars=e, long=1.2)
     for z, pts, e in ((0, [(40.25, 8.6), (40.25, 11.4), (38.8, 12.8), (34.6, 13.4)], 10), (8, [(40.25, 8.6), (40.25, 11.0)], 8), (16, [(40.25, 8.6), (40.25, 11.5), (38.8, 12.9), (36.4, 13.3)], 9)): W.beam(m, pts, .95, .9, X(z), bars=e, long=1.1)
@@ -555,11 +559,8 @@ def cable_store(m):
 
 
 def switch_room(m):
-    """The ring lamp, the ladder of cables under the ceiling, the open floor with its props and wiring."""
-    r = m.rng; x, y, z = 32.6, 2.93, 30.0; ring = lambda a, b, q, mat, n=10: m.tube([(x + .44 * math.cos(t), y - .12, z + .44 * math.sin(t)) for t in np.linspace(a, b, n)], q, 8, mat)
-    m.lathe((x, 3.2, z), "y", [(-.05, 0), (-.05, .5), (0, .5)][::1], 24, "steel"); m.lathe((x, 3.15, z), "y", [(-.16, .0), (-.16, .10), (0, .14)], 14, "steel"); ring(.25, 3.9, .034, "lamp", 16); ring(3.98, 6.45, .034, "seal", 12)
-    for t in (.1, 2.2, 4.3): m.tube([(x + .1 * math.cos(t), 3.0, z + .1 * math.sin(t)), (x + .47 * math.cos(t), y - .12, z + .47 * math.sin(t))], .012, 4, "iron")
-    m.tube([(x + .42, y - .13, z - .2), (x + .5, y - .5, z - .24), (x + .47, y - .9, z - .2)], .008, 4, "cable", True)
+    """The ladder of cables under the ceiling, the open floor with its props and wiring."""
+    r = m.rng
     for z_, x0, x1 in ((32.6, 28.3, 39.6), (28.4, 28.9, 38.6)):   # ladders under the ceiling, one end down
         for e in (-.25, .25): m.box((x0, 2.86, z_ + e - .02), (x1, 2.94, z_ + e + .02), 0, "steel", skip="")
         for u in np.arange(x0 + .2, x1, .4): m.box((u - .02, 2.86, z_ - .25), (u + .02, 2.89, z_ + .25), 0, "steel", skip="ns", near=True)
@@ -761,7 +762,7 @@ def extras(s, m):
             for y, q in ((-.60, .062), (-.76, .062), (-.91, .05), (-1.03, .05)): m.tube([(o.u(u), y - .02 * abs(math.sin(u * 2.2)), -.072) for u in us], q, 8, "cable")
             for u in np.arange(a + .5, b, 2.16): m.box((o.u(u) - .05, -1.12, -.142), (o.u(u) + .05, -.50, -.0), .018, "steel", skip="s"); m.box((o.u(u) - .08, -.5, -.05), (o.u(u) + .08, -.4, 0), .01, "steel", skip="s")
     for x0, x1, z0, z1 in ((-13.42, -13.0, 12, 29.2), (-8.56, -8.2, 17.0, 29.2), (-8.56, -8.2, 4, 14), (-13.42, -13.0, 32.4, 37), (-8.56, -8.2, 32.4, 37), (-11.86, -11.44, 4, 12)):      # kerbs, low enough to step over
-        for a, b in D.segments(z0, z1, 3.0): m.box((x0, -.16, a + .012), (x1, .09 + m.rng.uniform(-.012, .012), b - .012), .045, style="clean", skip="b")
+        for a, b in D.segments(z0, z1, 3.0): m.box((x0, -.16, a + .012), (x1, .09 + m.rng.uniform(-.012, .012), b - .012), .045, "floor", skip="b")
     for x, o, a, b in ((-8.5, -1, 4.3, 13.8), (-8.5, -1, 17.2, 40.5), (-11.5, 1, 4.3, 12)):      # wrack at the foot of the trench, shells over it
         m.weed((x, a), (x, b), (o, 0), -1.6, .7, 9); W.barnacles(m, (x, -1.55, a), (x, -1.0, b), (o, 0, 0), int(4.5 * (b - a)), (.014, .038), .16)
     # the cables that go from the splice vault up into the racks and drums
@@ -778,4 +779,14 @@ def extras(s, m):
         with W.On(m, at, f) as o:
             for e in (-1, 1): c = o.u(u) + e * (w / 2 + sd / 2); W.barnacles(m, (c - sd * .45, .02, -.92), (c + sd * .45, .7, -.92), (0, 0, -1), 50, (.012, .036), .14); m.weed((c - sd * .55, -.92), (c + sd * .55, -.92), (0, -1), 0, .9, 9); m.weed((c - e * sd * .5, -.9), (c - e * sd * .5, 0), (-e, 0), 0, .9, 9); m.weed((c + e * sd * .5, -.9), (c + e * sd * .5, 0), (e, 0), 0, .9, 9)
     m.traffic = [w for w in m.traffic if not (-12 < w[0][0] < -8 and w[0][1] > 4)]      # nobody drives in the trench: it grows there right to the way
-    W.by_the_way(m, s.routes, 5.5, .10, 20000)
+    # the yard: a slot drain along the foot of either hall, wrack and shells thick at their walls and at the trench
+    W.drain(m, -17.75, -8.8, 8.9, gone=(4,)); W.drain(m, -17.75, 11.1, 30.2, gone=(7,)); W.drain(m, 12.9, -18.6, 13.6, gone=(3, 15)); W.drain(m, 12.9, 17.4, 34.6, gone=(6,))
+    for x, sg, a, b in ((-19.7, 1, 7.7, 13.0), (-19.7, 1, 18.9, 22.0), (-19.7, 1, 23.2, 28.8), (-19.7, 1, .0, 6.4), (15.7, -1, 8.6, 15.4), (15.7, -1, 16.6, 20.9), (15.7, -1, 27.1, 30.4), (15.7, -1, 31.6, 34.4), (15.7, -1, .6, 7.4)): W.crusts_on(m, (x, 0, a), (x, 0, b), (sg, 0, 0), int(2.4 * (b - a)), .06, .85, .36, 18)
+    for z in (.6, 7, 22.6, 29.4): W.crusts_on(m, (-18.8, 0, z - .6), (-18.8, 0, z + .6), (1, 0, 0), 5, .05, .8, .3, 20)
+    for z in (0, 8, 16, 31): W.crusts_on(m, (14.8, 0, z - .6), (14.8, 0, z + .6), (-1, 0, 0), 5, .05, .8, .3, 20)
+    for x, o, a, b in ((-8.5, -1, 17.4, 40), (-13.1, 1, 12.2, 29)): W.crusts_on(m, (x, -1.6, a), (x, -1.6, b), (o, 0, 0), int(1.5 * (b - a)), .05, .5, .34, 18)
+    for x, sg, a, b in ((-19.62, 1, 7.6, 12.6), (-19.62, 1, 19.2, 28.8), (15.62, -1, 8.6, 21), (15.62, -1, 27.2, 34.4)): m.weed((x, a), (x, b), (sg, 0), 0, .95, 9)
+    for x, sg, a, b in ((-19.7, 1, 18.9, 22.0), (-19.7, 1, 23.2, 28.8), (-19.7, 1, 7.7, 12.8), (15.7, -1, 9.0, 15.2), (15.7, -1, 27.1, 30.4)):      # over it, hanging from the wall
+        for y, l in ((1.35, .5), (.95, .55), (.55, .5)): W.hanging(m, (x, a), (x, b), (sg, 0), y, l, 13)
+    yard = [("", "", [(-16.5, 31), (-16.5, 0)]), ("", "", [(12.5, 34), (12.5, 0)])]
+    W.by_the_way(m, [*s.routes, *yard], 5.0, .08, 18000)

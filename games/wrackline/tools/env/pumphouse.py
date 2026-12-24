@@ -6,6 +6,8 @@ from place import Site
 import dress as D
 from pieces import drifts, links, shelter, stand, wall
 import works as K
+import fittings as F
+import halls_kit as H_
 from causeway import W, E, N, S, bend, cast_tower, cowl, flange, hollow, litter, loft, octagon, rail, road, stairs, big_roof
 
 PUMPS = (-7.6, 0.0, 7.6)                                    # z of the three pumps and their pipes
@@ -66,6 +68,9 @@ def layout():
     I = dict(drift=0, sink=0); stand(s, "site_pump_impeller", 2.0, 6.0, 12, **I); stand(s, "site_pump_housing", 14.4, -3.2, 90, **I); stand(s, "hall_winch", .8, -7.6, 4, **I); stand(s, "hall_duct_covers", -13.8, 3.8, 8, **I)
     for q in (("hall_valve_block", 9.4, -11.4, 0), ("hall_oilskins", 9.8, -9.3, 180), ("trace_tool_cart", -1.6, 7.4, 200), ("trace_workbench", 8.4, 3.9, 0), ("prop_barrel_a", 16.0, -5.6, 0)): stand(s, *q, **I)
     for q in (("trace_ladder", -13.6, 6.9, 78), ("trace_lamp_stand", -4.2, 5.2, 150), ("trace_plate_water", 12.7, -.2, 180), ("trace_meal", 14.6, .5, 70)): stand(s, *q, solid=q[0].endswith("stand"), **I)
+    # the control room and the valve room, as they were left; two cabinets of switches against the block's north side
+    for q in (("hall_switch_cabinet_a", 10.1, 5.5, 180, 3.6), ("hall_switch_cabinet_b", 11.4, 5.5, 180, 3.6), ("hall_switch_cabinet_a", 12.2, 4.28, 0, 0), ("hall_switch_cabinet_a", 13.44, 4.28, 0, 0), ("prop_barrel_a", 7.4, 5.7, 20, 0), ("town_stool", 11.0, 10.3, 30, 3.6)): stand(s, *q, **I)
+    for q in (("town_radio", 12.8, 9.2, 10, 4.8), ("town_kettle", 9.7, 9.2, 60, 4.8)): stand(s, *q, solid=False, **I)
     stand(s, "hall_test_desk", 13.75, 12.2, 0, 3.6, **I); K.gauges(s, 11.2, 12.4, "x", 3.6); stand(s, "trace_waders", -3.4, 2.4, 40, -3.6, solid=False, **I); stand(s, "prop_barrel_b", 3.2, 4.8, 80, -3.6, drift=0)
 
     # --- The surge tower: a shaft open to the sky ---
@@ -95,9 +100,9 @@ def layout():
     stand(s, "prop_pipe_straight", 40.4, 5, 4, sink=.12); wall(s, "course", 41, 12, "z")
     # south and west: pipes that were never laid, and what the water left at the outlet
     stand(s, "prop_pipe_broken", 18.4, 17.2, 172); stand(s, "prop_pipe_broken", 24.0, 33, 84, sink=.16); K.standpipes(s, -22, 14.6, "x", 3); stand(s, "prop_valve", -16, 18, 30); wall(s, "course", -19, 24, "z"); wall(s, "sunk", -30, 35); stand(s, "prop_sinker_a", -39, 28, 70); wall(s, "broken", -39, 15); stand(s, "prop_pipe_bend", -41, -5, 100); stand(s, "prop_pipe_straight", -28.6, 28.6, -14, sink=.1); stand(s, "prop_pipe_straight", -29.6, 30.6, -9, sink=.42)
-    stand(s, "prop_grille", 11.25, 24.2, 82); stand(s, "prop_skiff", 12.6, 30.4, 100, sink=.12); stand(s, "prop_sluice_plate", -12, 21.6, 96); stand(s, "prop_anchor", 40.6, 27.8, 140); stand(s, "prop_cable_end", -36, -6.4, 160)
+    stand(s, "prop_grille", 11.25, 24.2, 82); stand(s, "prop_skiff", 20.4, 29.6, 64, sink=.12); stand(s, "prop_sluice_plate", -12, 21.6, 96); stand(s, "prop_anchor", 40.6, 27.8, 140); stand(s, "prop_cable_end", -36, -6.4, 160)
     # who was here since
-    for q in (("trace_tool_cart", -23.4, -14.6, 20), ("trace_lamp_stand", -29.4, -2.4, 40), ("trace_meal", -15.2, 31.4, 15), ("trace_waders", -16.0, 32.8, 200), ("trace_plate_arrow", -20.6, -32.6, 262), ("trace_plate_water", 10.8, 26.8, 90), ("trace_plate_tally", -13.6, -22.0, 180), ("trace_stakes", -24.8, 25.4, 60), ("prop_chain_pile", 6.4, -22.0, 0), ("prop_net_heap", 14.4, 28.4, 30), ("old_shells", 22.2, 9.8, 0), ("trace_cairn", 33.2, -32.6, 0)): stand(s, *q, solid=q[0] in ("trace_tool_cart", "trace_lamp_stand", "trace_cairn"), drift=0)
+    for q in (("trace_tool_cart", -23.4, -14.6, 20), ("trace_lamp_stand", -29.4, -2.4, 40), ("trace_meal", -15.2, 31.4, 15), ("trace_waders", -16.0, 32.8, 200), ("trace_plate_arrow", -20.6, -32.6, 262), ("trace_plate_water", 10.8, 26.8, 90), ("trace_plate_tally", -13.6, -22.0, 180), ("trace_stakes", -24.8, 25.4, 60), ("prop_chain_pile", 6.4, -22.0, 0), ("prop_net_heap", 17.2, 28.2, 30), ("old_shells", 22.2, 9.8, 0), ("trace_cairn", 33.2, -32.6, 0)): stand(s, *q, solid=q[0] in ("trace_tool_cart", "trace_lamp_stand", "trace_cairn"), drift=0)
     open_ = [(43.5, -40), (28.5, -25), (28.5, 14), (24, 24), (27, 40)]
     road(s, open_, seed=8, across=1, w=4.4, keep=.85, clear=[(24, 31, 7, 14)])
 
@@ -121,7 +126,7 @@ def layout():
     # --- Rooms, lamps ---
     s.room("Pump hall", -16.7, 16.7, -12.7, 12.7, 0, 10); s.room("Control room", 6.8, 16.7, 5.1, 12.7, 3.6, 6.6); s.room("Valve room", 6.8, 16.7, 5.1, 12.7, 0, 3.1); s.room("Cellar", -12, 12, -9, 9, -3.6, -.3); s.room("Outlet west", -8.4, -4.4, 9, 16, -3.6, -.3); s.room("Outlet east", 4, 8, 9, 16, -3.6, -.3); s.room("Surge tower", 18, 24.5, -12.6, -5.4, 0, 19, "dim")
     for x, z in ((-13.4, -4), (-13.4, 9.6), (8.6, -6.4), (9.4, 2)): s.lamp(x, 8.4, z, 17, 19)
-    s.lamp(-2.6, 8.4, 0, 17, 17); s.lamp(-2.4, 8.4, -8.4, 17, 17); s.lamp(-2, 8.4, 8, 15, 17); s.lamp(11.6, 2.95, 7, 6, 9); s.lamp(11.6, 6.45, 7.4, 7, 10); s.lamp(-10.8, -.42, 4.6, 10, 10); s.lamp(-6.6, -.42, -3.4, 10, 11); s.lamp(4, -.42, -6.2, 10, 11); s.lamp(9, -.42, 7, 8, 9); s.lamp(6, -.42, 11, 5, 8)
+    s.lamp(-2.6, 8.4, 0, 17, 17); s.lamp(-2.4, 8.4, -8.4, 17, 17); s.lamp(-2, 8.4, 8, 15, 17); s.lamp(11.6, 2.95, 7, 6, 9); s.lamp(11.6, 6.45, 6.9, 7, 10); s.lamp(9.4, 6.45, 10.8, 6, 9); s.lamp(14.6, 2.95, 10.4, 5, 8); s.lamp(-10.8, -.42, 4.6, 10, 10); s.lamp(-6.6, -.42, -3.4, 10, 11); s.lamp(4, -.42, -6.2, 10, 11); s.lamp(9, -.42, 7, 8, 9); s.lamp(6, -.42, 11, 5, 8)
     s.lamp(-17, 2.8, -24, 3, 7); s.lamp(35, 2.8, 33, 3, 7)
     for x, y, z, w in ((-11.1, 3.2, -13.47, N), (2.2, 3.2, 13.47, S), (17.47, 3.2, 3.2, E), (-17.47, 3.2, -2.2, W), (25.4, 3.1, -7.6, E), (6.6, 3.1, -13.47, N), (9.2, 3.0, -12.6, S), (22.6, 3.1, -12.53, S), (-1, -1, 16.06, S), (-16.64, 3, -9.9, E)): s.lamp(x, y, z, 3, 8, down=False, mount="wall", yaw=w)
 
@@ -341,8 +346,8 @@ def works(s, m):
     # the cellar: the suction header along the west wall, risers under every pump, the sump's gates, a tray of cables
     for z in PUMPS: m.tube(bend([(PX, -.3, z), (PX, -.8, z), (-11.3, -.8, z)], .42, 4), .4, 16, "steel"); K.flange(m, (PX - 1.2, -.8, z), "x", .4, bolts=False); m.lathe((-8.6, -.8, z), "x", [(-.24, .4), (-.24, .54), (-.12, .54), (-.1, .48), (.1, .48), (.12, .54), (.24, .54), (.24, .4)], 18)
     m.tube([(-11.4, -.82, -8.9), (-11.4, -.82, 8.9)], .46, 18, "steel"); [K.flange(m, (-11.4, -.82, z), "z", .46, bolts=False) for z in (-5.6, -2, 3.6)]
-    for x in (0.0, 1.9): K.penstock(m, x, -3.3, 9, N, 1.3, 1.4, -1.0, .0 if x else .25, False); K.wheel(m, (x, -1.05, 8.72), "z", .3)
-    for x in (-10.6, -1.4, 11): K.flap(m, x, -2.6, -9, S, .42, 10, .04)
+    for x in (-.6, 3.25): K.penstock(m, x, -3.3, 9, N, 1.1, 1.4, -1.0, .0 if x > 0 else .25, False); K.wheel(m, (x, -1.05, 8.72), "z", .3)
+    for x in (-9.2, -1.4, 11): K.flap(m, x, -2.6, -9, S, .42, 10, .04)
     m.box((-11.9, -.72, 4.2), (11.9, -.69, 4.75), .0, "steel", skip=""); [m.tube([(-11.9, -.64 - .01 * (i % 2), 4.26 + .085 * i), (0, -.65, 4.26 + .085 * i), (11.9, -.64, 4.26 + .085 * i)], .036, 5, "cable") for i in range(6)]; [K.bar(m, [(x, -.3, z), (x, -.73, z)], .04, .02) for x in np.arange(-11, 12, 2.4) for z in (4.2, 4.75)]
     m.tube(bend([(9, -1.4, 3.6), (9, -.75, 3.6), (9, -.75, 8.9)], .3, 4), .3, 14, "steel"); K.flange(m, (9, -1.25, 3.6), "y", .3, bolts=False); K.leak(m, -3.0, -.33, -5.6, -3.58, .5, .9); K.leak(m, 7.4, -.33, -2.4, -3.58, .4, .7)
     for x in (-9.4, -3.4, 6.6):
@@ -383,8 +388,27 @@ def flood(m):
     for a, b in ((-12.8, -9), (-6.2, -5.0), (-2.6, -1.3), (1.3, 6.2), (9.0, 12.8)): K.band(m, (-17.36, a), (-17.36, b), (-1, 0), 2.75, .5, "weed", .12, .8, beard=.9, seed=int(a)); K.band(m, (-17.36, a), (-17.36, b), (-1, 0), 3.05, .1, "drift", .3, 1.0, True, 2)
 
 
+def rooms_(m):
+    """What makes the block in the corner a place where people worked: shelves, hooks, the tide clock, trays of cable, pipes with their cocks."""
+    with H_.On(m, 4.7, "N") as o: H_.tray(m, 6.8, 13.9, 2.82, 5, .5); H_.bundle(m, 7.6, .2, 2.7, 4); H_.box(m, 7.6, 1.45, .7, .9)
+    for x in (12.2, 13.44): m.tube([(x, 2.05, 4.5), (x, 2.8, 4.5)], .05, 7, "cable")
+    with H_.On(m, 6.4, "W") as o:                              # the long wall toward the hatch: boxes with their leads, a main with two wheels, the clock
+        for z, w, h in ((6.0, .6, .8), (6.9, .8, 1.1), (7.9, .5, .7), (8.7, .6, .9)): H_.box(m, o.u(z), 1.45, w, h); H_.bundle(m, o.u(z), 1.5 + h / 2, 2.95, 3, .025, .08)
+        H_.tray(m, *sorted((o.u(5.0), o.u(12.5))), 3.0, 4, .45)
+        H_.pipe(m, [(o.u(5.1), .32, -.07), (o.u(9.6), .32, -.07)], .055, 1.6); H_.bundle(m, o.u(12.2), .1, 6.4, 3, .04)
+    F.dial(m, 6.4, 5.3, 8.2, W, .62, 2.3); K.louvre(m, 6.4, 5.4, 6.1, W, 1.5, .8); K.leak(m, 6.36, 3.06, 9.6, 0, .1, .8)
+    # upstairs
+    F.shelf(m, 6.8, 5.0, 7.0, E, 2.2, .14, 2, .34, 4); F.hooks(m, 6.8, 5.35, 9.2, E, 1.3); F.dial(m, 16.7, 5.6, 9.4, W, .3, 1.2); F.shelf(m, 16.7, 4.9, 9.4, W, 1.5, .14, 1, .34, 6)
+    for x in (9.4, 11.4, 12.0): D.conduit(m, [(x, 5.7, 5.2), (x, 6.5, 5.2)], .04)
+    for z in (7.3, 11.4): D.conduit(m, [(6.86, 6.46, z), (16.6, 6.46, z)], .035)
+    # the valve room: a rack of thin pipes with their cocks on the east wall, shelves, a blind duct
+    with H_.On(m, 16.7, "W") as o:
+        for i in range(6): H_.pipe(m, [(o.u(7.0 + .42 * i), .15, -.07), (o.u(7.0 + .42 * i), 2.7, -.07)], .045, 1.2); m.lathe((o.u(7.0 + .42 * i), 1.1 + .22 * (i % 2), -.07), "z", [(-.05, 0), (-.05, .07), (.02, .07)], 8, "steel"); K.wheel(m, (o.u(7.0 + .42 * i), 1.1 + .22 * (i % 2), -.12), "z", .085, .010)
+    F.shelf(m, 6.8, 1.15, 8.2, E, 2.2, .14, 2, .36, 8); F.hooks(m, 12.0, 1.7, 5.1, S, 1.5, 8, 5); K.louvre(m, 13.4, 2.45, 12.7, N, 1.6, .6)
+
+
 def extras(s, m):
-    H = 10; drifts(s, m); flood(m)
+    H = 10; K.mud(m); drifts(s, m); flood(m); rooms_(m)
     # the crane beam over the hatch, a trolley on it, the chain down to the wheel of the fourth pump
     m.box((1.75, 9.0, -4.2), (2.25, 9.5, 9.4), .04, "steel", skip=""); m.box((1.5, 8.55, 5.4), (2.5, 9.15, 6.6), .08, "steel", skip=""); links(m, [(2.0, 8.6, 6.0), (2.02, 5, 6.02), (2.0, 2.3, 6.0)], .34, .035)
     for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)): m.tube([(2, 2.35, 6), (2 + sx * .55, 1.18, 6 + sz * .55)], .022, 5, "steel")
@@ -406,8 +430,7 @@ def extras(s, m):
     # the cellar's floor never dries
     for x0, x1, z0, z1 in ((-12, 9, -9, 9), (9, 12, -.6, 9), (9, 12, -9, -6.4), (-8.4, -4.4, 9, 16), (4, 8, 9, 16), (-9, 9, 16, 24)):
         for a, b in D.segments(x0, x1, 4):
-            for c, d in D.segments(z0, z1, 4): m.face([(a, -3.59, c), (b, -3.59, c), (b, -3.59, d), (a, -3.59, d)], (0, 1, 0), "silt")
-    for x, z, rx, rz, a in ((1.4, -1.6, 4.6, 2.8, 10), (-7.0, -4.4, 3.4, 2.0, -14), (-1.4, 5.2, 2.6, 2.2, 0), (-9.4, 6.0, 1.8, 2.4, 0), (6.0, 11.6, 1.5, 4.6, 0), (-6.4, 12.4, 1.3, 3.4, 0), (4.6, 19.8, 3.6, 2.8, 14), (-5.2, 19.4, 3.0, 1.7, -8), (0, 23, 3.0, .8, 0)): m.heap(x, z, rx, rz, .02, -3.585, "deep", a, sides=22, rings=2)
+            for c, d in D.segments(z0, z1, 4): m.face([(a, -3.59, c), (b, -3.59, c), (b, -3.59, d), (a, -3.59, d)], (0, 1, 0), "deep")
     # outlets: a heavy frame round each mouth, flaps folded up over them, and the water's marks
     for x in (-6.4, 6):
         m.frame("x", 16, .02, x - 2, x + 2, -3.6, -.34, -3.6, w=.24, out=.12, base=-3.6)
@@ -419,10 +442,10 @@ def extras(s, m):
     for x in (-13, 13.4): D.conduit(m, [(x, 9.0, 13.42), (x, .25, 13.42)], .08, 3)
     for x, y, z, yaw in ((-16.7, 1.5, -11, E), (-16.7, 1.5, 11.2, E), (16.7, 1.5, -1.6, W), (4, 1.5, -12.7, S), (8.2, 1.5, -13.3, N), (3, 1.5, 13.3, S), (-17.3, 1.5, -5.6, W), (17.3, 1.5, 4.4, E), (9.8, 5.2, 12.7, N), (12, 5.2, 12.7, N), (14, 1.5, 4.7, N), (25.3, 1.5, -11, E), (6.4, 1.5, 7, W)): D.junction(m, x, y, z, yaw)
     # where the pipes end: into the tanks
-    m.tube(bend([(-31, LOW, PUMPS[0]), (-33, LOW, PUMPS[0]), (-33, LOW, -12), (-35, LOW, -14.6)], 1.0, 4), R, 18, "steel"); m.tube(bend([(-36, LOW, 7.6), (-37.6, LOW, 7.6), (-38, LOW, 6.4)], .8, 4), R, 18, "steel"); m.tube([(-36, LOW, 0), (-37, LOW, 1.6)], R, 18, "steel")
+    m.tube(bend([(-31, LOW, PUMPS[0]), (-33, LOW, PUMPS[0]), (-33, LOW, -12), (-35, LOW, -14.6)], 1.0, 4), R, 18, "steel"); m.tube(bend([(-36, LOW, 7.6), (-37.6, LOW, 7.6), (-38, LOW, 6.4)], .8, 4), R, 18, "steel"); m.tube(bend([(-35.9, LOW, 0), (-37.3, LOW, 0), (-38.0, LOW, 1.6)], .9, 5), R * .985, 22, "steel"); m.lathe((-35.95, LOW, 0), "x", [(-.14, R), (-.14, R + .1), (.14, R + .1), (.14, R)], 22, "steel")
     m.tube(bend([(37.4, .9, -16.9), (37.4, .9, -13.7)], .2), .5, 14, "steel"); flange(m, (37.4, .9, -15.3), "z", .5)
     # silt and loose things
     for x, z, rx, rz, h, a in ((-14.8, -9, 1.6, 3, .18, 0), (12, -11.6, 4, 1, .14, 0), (-15, 8, 1.4, 3, .16, 0), (1.8, 8.2, 3, .9, .1, 0), (-22, -12, 7, 1.6, .25, 0), (-28, 3.8, 6, 1.6, .22, 0), (-26, -4, 5, 1.3, .2, 0), (20.6, -15.6, 5, 1.6, .25, 0), (-4, -15.6, 6, 1.6, .22, 0), (28, -10, 2, 8, .16, 0), (-14, 15.6, 5, 1.6, .22, 0), (14.6, 15.4, 4, 1.4, .2, 0), (33.4, -30, 6, 3, .3, 20), (37, 14.6, 5, 3, .25, 0), (-38, -10, 4, 3, .25, 0), (-36, 24, 5, 6, .28, 0), (0, -28, 9, 4, .22, 5), (-33, -28, 7, 4, .28, 0), (3, 34, 6, 3, .2, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a)
     for x, z, rx, rz, h in ((-2, 22.6, 5, 1.6, .25), (-7.6, 19, 1.5, 2.6, .2), (0, 16.6, 3, .8, .2), (-10.8, -6, 1.4, 3, .2), (0, -8, 6, .9, .16), (10.4, 6.6, 1.6, 2, .2), (-6, 14, 1.8, 2, .12)): m.heap(x, z, rx, rz, h, -3.6, "silt")
-    m.rubble(-26.7, 0, 2.2, 26); m.rubble(2, 0, 2.4, 30, -3.6); m.rubble(-30, 28, 4, 24); litter(s, m, -44, 44, -39, -14, 90); litter(s, m, -44, 44, 14, 39, 90); litter(s, m, -44, -18, -14, 14, 30)
+    m.rubble(-26.7, 0, 2.2, 26); m.rubble(2, 0, 2.4, 30, -3.6); m.rubble(-30, 28, 4, 24); K.strew(s, m, -44, 44, -39, -14, 70); K.strew(s, m, -44, 44, 14, 39, 70); K.strew(s, m, -44, -18, -14, 14, 26); K.shore(s, m)
     for x, z, rx, rz, a in ((-28, -36, 12, 4, 0), (10, -37, 14, 3, 0), (-40, 34, 6, 6, 0), (40, 38, 7, 3, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 24, 5)

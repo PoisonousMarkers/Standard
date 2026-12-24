@@ -74,7 +74,7 @@ def pool(x, z):
 def scour(m):
     """The skin of the pool as the ebb leaves it: a lip that slumps in lobes, small steps where the sand slid, rills that run down to the wet
     middle, a line of wrack and stones. It keeps to pool() within 7 cm, for that is what you walk on."""
-    g = np.random.default_rng(11); ph = g.uniform(0, 6.28, 24); cx, cz = POOL; x0, x1, z0, z1 = PIT; n = 168; an = [i * math.tau / n for i in range(n)]
+    g = np.random.default_rng(11); ph = g.uniform(0, 6.28, 24); cx, cz = POOL; x0, x1, z0, z1 = PIT; n = 126; an = [i * math.tau / n for i in range(n)]
     wave = lambda a, ks, o: sum(math.sin(k * a + ph[o + i]) / (i + 1.5) for i, k in enumerate(ks))
     rill = [(g.uniform(0, math.tau), g.uniform(.05, .10), g.uniform(.6, 1)) for _ in range(17)]
     def y(a, f):
@@ -268,8 +268,8 @@ def layout():
     s.shot("from the bank", (-38, 1.7, -30), (-3, 6.2, 0), 58, 9); s.shot("stern", (31, 1.7, -7.5), (8, 3.4, .5), 62, 9); s.shot("hold", (2.0, 2.0, 1.9), (-12, 1.6, -1.6), 68, 9); s.shot("deck", (-13.6, 6.8, 2.6), (2, 5.8, -.8), 66, 9)
     s.shot("pool", (15, 1.0, -14), (5, .8, -2), 66, 9); s.shot("under", (12.5, -.2, -7), (4.5, -.5, -1.5), 66, 9); s.shot("drift", (-28, 1.7, 24), (-8, 5, 1), 60, 9); s.shot("house", (4.6, 5.6, -1.9), (-4, 4.9, 1.0), 70, 9); s.shot("shed", (23.6, 1.7, 18.4), (14.6, 1.2, 24.4), 68, 9)
     s.shot("engine room", (8.4, 2.0, -1.2), (2.8, 1.5, 1.8), 74, 9); s.shot("deck aft", (7.9, 5.75, 3.3), (-6, 5.6, 2.2), 70, 9); s.shot("side", (7.4, 1.7, 14.6), (11, 2.6, 0), 66, 9)
-    s.shot("break", (19.2, 1.7, 1.6), (7, 1.9, -.4), 68, 9); s.shot("way in", (-4.5, 1.7, -10), (-4.4, 1.6, 0), 66, 9); s.shot("well", (1.9, 5.6, 3.7), (-9, 4.6, .2), 70, 9); s.shot("locker", (-13.4, 2.0, .3), (-19, 1.1, -.2), 74, 9)
-    s.shot("yard", (12, 1.7, -20.5), (-8, 1.8, -14), 62, 9); s.shot("behind", (24, 1.7, 12), (0, 2.4, 9), 62, 9); s.shot("shed two", (14.0, 1.7, 18.6), (24, 1.3, 24.4), 70, 9); s.shot("roof", (5.6, 8.9, 2.4), (-8, 7.6, -1), 66, 9); s.shot("engine", (3.2, 1.9, -1.0), (7.2, 1.3, 2.0), 66, 9)
+    s.shot("break", (19.2, 1.7, 1.6), (7, 1.9, -.4), 68, 9); s.shot("way in", (-4.5, 1.7, -10), (-4.4, 1.6, 0), 66, 9);  s.shot("locker", (-13.4, 2.0, .3), (-19, 1.1, -.2), 74, 9)
+    s.shot("behind", (24, 1.7, 12), (0, 2.4, 9), 62, 9); 
     s.shot("over", (-40, 26, -40), (0, 3, 0), 50, 9)
     return s
 
@@ -434,7 +434,8 @@ def shelter_post(m, lo, hi, q): m.box(lo, hi, .04, "steel")
 def sill(m, lo, hi, q):
     """Sand washed into an opening."""
     a, b = q["ramp"][1:]; patch(m, [[(x, a + (b - a) * f + .02 * math.sin(x * 3 + f * 4) * f * (1 - f) - (.03 if e in (0, 8) or (a < b and f == 0) or (a > b and f == 1) else 0) , lo[2] + (hi[2] - lo[2]) * f) for f in np.linspace(0, 1, 6)] for e, x in enumerate(np.linspace(lo[0] - .5, hi[0] + .5, 9))], "sand")
-    for x, d in ((lo[0] - .5, -1), (hi[0] + .5, 1)): m.face([(x, -.1, lo[2]), (x, -.1, hi[2]), (x, b - .03, hi[2]), (x, a - .03, lo[2])], (d, 0, 0), "sand")
+    for x, d in ((lo[0] - .5, -1), (hi[0] + .5, 1)): m.face([(x, -.9, lo[2]), (x, -.9, hi[2]), (x, b - .03, hi[2]), (x, a - .03, lo[2])], (d, 0, 0), "sand")
+    z, y = (lo[2], a) if a < b else (hi[2], b); m.face([(lo[0] - .5, -.9, z), (hi[0] + .5, -.9, z), (hi[0] + .5, y - .03, z), (lo[0] - .5, y - .03, z)], (0, 0, -1 if a < b else 1), "sand")
 
 
 def overhead(m, x0, x1, z0, z1, y):
@@ -714,7 +715,7 @@ def rough(seed, waves=((1.9, .55), (.85, .30), (.40, .17), (.19, .08))):
     return lambda a, b: sum(k * np.sin(u * a + v * b + f) for u, v, f, k in W)
 
 
-def torn(m, at, field, x0, x1, y0, y1, uv, step=.15, thick=.045, curl=.22, seed=0, front="lightship", back="steel", dish=.03, out=(0, 0, 1)):
+def torn(m, at, field, x0, x1, y0, y1, uv, step=.19, thick=.045, curl=.22, seed=0, front="lightship", back="steel", dish=.03, out=(0, 0, 1)):
     """A piece of skin with a real tear: at(x, y) gives points on it, field(x, y) how many metres it is to the torn edge (less than 0: gone).
     The cells are cut along the edge, which has the thickness of the plate and is bent out of its plane."""
     nx, ny = max(2, round((x1 - x0) / step)), max(2, round((y1 - y0) / step)); X, Y = np.meshgrid(np.linspace(x0, x1, nx + 1), np.linspace(y0, y1, ny + 1), indexing="ij"); F = field(X, Y); bend = rough(seed + 77, ((1.6, .8), (.7, .35)))
@@ -961,7 +962,7 @@ def extras(s, m):
     m_ = [w for w in s.walls if w["name"] == "shed_wall"]; [D.coping(m, w, .08, .3) for w in m_]
     D.conduit(m, [(13.25, 2.7, 25.7), (24.75, 2.7, 25.7)], .04); D.junction(m, 20.4, 1.5, 17.3, 0); D.conduit(m, [(20.4, 1.85, 17.25), (20.4, 3.1, 17.25)], .03); D.junction(m, 24.78, 1.6, 23.4, 90)
     for sg, z in ((-1, -3.9), (1, 3.8)): m.heap(-4.6 if sg < 0 else -5.2, z, 1.7, 1.1, .12, FLOOR, "sand")
-    for x, z, rx, rz, a in ((-13, -22, 11, 6, 10), (28, -10, 5, 3, -20), (-30, 5, 8, 5, 30), (0, 21, 9, 4, 0), (36, 24, 6, 8, 0), (-2, -34, 12, 4, 4)): m.heap(x, z, rx, rz, .05, 0, "silt", a, sides=28)
+    for x, z, rx, rz, a in ((-13, -22, 11, 6, 10), (-30, 5, 8, 5, 30), (0, 21, 9, 4, 0), (36, 24, 6, 8, 0), (-2, -34, 12, 4, 4)): m.heap(x, z, rx, rz, .05, 0, "silt", a, sides=28)
     # what the shed is for: tins, coils and shackles on the rack, tools on its walls
     g = np.random.default_rng(77)
     for y in (.42, .92, 1.42, 1.92):

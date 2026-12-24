@@ -652,13 +652,8 @@
     {"name": "side", "eye": [7.4, 1.7, 14.6], "look": [11.0, 2.6, 0.0], "fov": 66, "minute": 9},
     {"name": "break", "eye": [19.2, 1.7, 1.6], "look": [7.0, 1.9, -0.4], "fov": 68, "minute": 9},
     {"name": "way in", "eye": [-4.5, 1.7, -10.0], "look": [-4.4, 1.6, 0.0], "fov": 66, "minute": 9},
-    {"name": "well", "eye": [1.9, 5.6, 3.7], "look": [-9.0, 4.6, 0.2], "fov": 70, "minute": 9},
     {"name": "locker", "eye": [-13.4, 2.0, 0.3], "look": [-19.0, 1.1, -0.2], "fov": 74, "minute": 9},
-    {"name": "yard", "eye": [12.0, 1.7, -20.5], "look": [-8.0, 1.8, -14.0], "fov": 62, "minute": 9},
     {"name": "behind", "eye": [24.0, 1.7, 12.0], "look": [0.0, 2.4, 9.0], "fov": 62, "minute": 9},
-    {"name": "shed two", "eye": [14.0, 1.7, 18.6], "look": [24.0, 1.3, 24.4], "fov": 70, "minute": 9},
-    {"name": "roof", "eye": [5.6, 8.9, 2.4], "look": [-8.0, 7.6, -1.0], "fov": 66, "minute": 9},
-    {"name": "engine", "eye": [3.2, 1.9, -1.0], "look": [7.2, 1.3, 2.0], "fov": 66, "minute": 9},
     {"name": "over", "eye": [-40.0, 26.0, -40.0], "look": [0.0, 3.0, 0.0], "fov": 50, "minute": 9}
   ]
 }

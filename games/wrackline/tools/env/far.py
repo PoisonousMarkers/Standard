@@ -746,7 +746,7 @@ def south(k, far):
     """The old shore: the road on the sea wall, wind-bent thorns, a small port with its works, the town up the slope, hills."""
     rng = np.random.default_rng(301); w = .30 if far else .15; xs = np.r_[np.linspace(-1150, -480, 15), np.linspace(-450, 450, 31 if far else 61), np.linspace(480, 1150, 15)]; g = lambda x, y, z: (x / 24, -z / 24)
     ground(k, shore, xs, [-447.6, -452, -459, -465, -470, -476, -483, -492, -505, -525, -555, -600, -650, -700], "far_grass", g)
-    k.face([(-450, 17.42, -449.2), (450, 17.42, -449.2), (450, 17.42, -458.5), (-450, 17.42, -458.5)], (0, 1, 0), "road"); k.face([(-450, 17.42, -449.2), (450, 17.42, -449.2), (450, 17.2, -449.2), (-450, 17.2, -449.2)], (0, 0, 1), "concrete", style="clean")
+    k.face([(-450, 17.42, -449.2), (450, 17.42, -449.2), (450, 17.42, -458.5), (-450, 17.42, -458.5)], (0, 1, 0), "cast"); k.face([(-450, 17.42, -449.2), (450, 17.42, -449.2), (450, 17.2, -449.2), (-450, 17.2, -449.2)], (0, 0, 1), "concrete", style="clean")
     # --- hills, each farther one paler: the haze is painted, for the fog of the game ends sooner
     for i, (z, h, u, over, seed) in enumerate(RIDGES):
         X = np.linspace(-1300, 1300, 66 - 8 * i); f = lambda x, q, i=i, z=z: 20 + (ridge(i, x) - 20) * float(smooth(q, z + 95 + 20 * i, z)) if q > z else ridge(i, x) - (z - q) * .5

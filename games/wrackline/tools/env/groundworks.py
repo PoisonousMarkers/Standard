@@ -48,7 +48,7 @@ def clump(m, lo, hi, q):
         m.face(P[-1], (0, 1, 0), "cast"); m.face(P[0], (0, -1, 0), style="clean") if i else None
         if i == n - 1 and (H > 1.8 or q["seed"] % 2): eye(m, g.uniform(-.1, .1), h, 0, .19, g.uniform(0, 180))
         m.pop(); y += h
-    hang(m, -a, a, -b, b, min(H, 1.35), 4.2)
+    hang(m, -a, a, -b, b, min(H, 1.35), 2.8)
     if q.get("chain"):
         t = g.uniform(0, 6.28); c, s_ = math.cos(t), math.sin(t); e = min(a / max(abs(c), .01), b / max(abs(s_), .01)); f = q["chain"]
         chain(m, [(0, H + .3, 0), (c * e * .7, H + .09, s_ * e * .7), (c * (e + .12), H - .12, s_ * (e + .12)), (c * (e + .22), .45, s_ * (e + .22)), (c * (e + .5), .09, s_ * (e + .5)), (c * (e + 1.6) - s_ * .5, .06, s_ * (e + 1.6) + c * .5), (c * (e + f), .02, s_ * (e + f))], .42, .045)
@@ -64,16 +64,16 @@ def caisson(m, lo, hi, q):
         m.prism(o, "x", us[a] + .012, us[b] - .012, base=0, style="block"); m.prism([(-W, H - .36), (-W, top - .07), (-W + .07, top), (W - .07, top), (W, top - .07), (W, H - .36)], "x", us[a] + .012, us[b] - .012, base=0, style="block")
         for i in range(a, b):
             u = us[i] + .5
-            for sg in (-1, 1): m.box((u - .15, .2, sg * (W - .09) - .05), (u + .15, H - .36, sg * (W - .09) + .05), 0, base=0, style="block", skip="bts" if sg < 0 else "btn")
+            for sg in (-1, 1) if i % 2 == a % 2 else (): m.box((u - .15, .2, sg * (W - .09) - .05), (u + .15, H - .36, sg * (W - .09) + .05), 0, base=0, style="block", skip="bts" if sg < 0 else "btn")
             if i > a: x = us[i]; m.face([(x - .014, top + .005, -W), (x + .014, top + .005, -W), (x + .014, top + .005, W), (x - .014, top + .005, W)], (0, 1, 0), "seal", near=True); [m.face([(x - .014, H - .38, sg * (W + .005)), (x + .014, H - .38, sg * (W + .005)), (x + .014, top, sg * (W + .005)), (x - .014, top, sg * (W + .005))], (0, 0, sg), "seal", near=True) for sg in (-1, 1)]
             u = (us[i] + us[i + 1]) / 2
             if i % 2 == g.integers(2): m.box((u - .42, top - .01, -.42), (u + .42, top + .06, .42), .0, "steel")
             elif i == 0: eye(m, u, top, g.choice((-1, 1)) * W * .5, .14, 90)
     if bad < n:                                                      # broken in: a stump of its walls, bars over it
         e = .012; u0, u1 = us[bad], us[bad + 1]; t = H - .34 - g.uniform(.05, .3, 6)
-        for sg in (-1, 1): D_ = [(u0 + e, -.4, sg * (W - .12)), (u1 - e, -.4, sg * (W - .12)), (u1 - e, t[1], sg * (W - .14)), ((u0 + u1) / 2, t[2] - .2, sg * (W - .14)), (u0 + e, t[0], sg * (W - .14))]; m.face(D_, (0, 0, sg), base=0, style="block"); m.face([(p[0], p[1], p[2] - sg * .3) for p in D_], (0, 0, -sg), base=0, style="block"); [m.face([a, b, (b[0], b[1], b[2] - sg * .3), (a[0], a[1], a[2] - sg * .3)], (0, 1, 0), style="clean") for a, b in ((D_[2], D_[3]), (D_[3], D_[4]))]; bars(m, (u0 + u1) / 2, t[2] - .25, sg * (W - .3), 5, (u1 - u0) * .9)
-        m.face([(u0, .5, -W + .3), (u1, .42, -W + .3), (u1, .46, W - .3), (u0, .55, W - .3)], (0, 1, 0), "silt"); m.face([(u0 + e, .3, -W + .2), (u0 + e, .3, W - .2), (u0 + e, H - .35, W - .2), (u0 + e, H - .35, -W + .2)], (1, 0, 0), base=0, style="block"); m.face([(u1 - e, .3, -W + .2), (u1 - e, .3, W - .2), (u1 - e, H - .35, W - .2), (u1 - e, H - .35, -W + .2)], (-1, 0, 0), base=0, style="block")
-    m.pop(); hang(m, -L, L, -W, W, H, 3.2)
+        for sg in (-1, 1): D_ = [(u0 + e, -.4, sg * (W - .12)), (u1 - e, -.4, sg * (W - .12)), (u1 - e, t[1], sg * (W - .14)), ((u0 + u1) / 2, t[2] - .2, sg * (W - .14)), (u0 + e, t[0], sg * (W - .14))]; m.face(D_, (0, 0, sg), base=0, style="block"); m.face([(p[0], p[1], p[2] - sg * .3) for p in D_], (0, 0, -sg), base=0, style="block"); [m.face([a, b, (b[0], b[1], b[2] - sg * .3), (a[0], a[1], a[2] - sg * .3)], (0, 1, 0), style="clean") for a, b in ((D_[2], D_[3]), (D_[3], D_[4]))]; bars(m, (u0 + u1) / 2, t[2] - .25, sg * (W - .3), 3, (u1 - u0) * .8)
+        m.face([(u0, .5, -W + .3), (u1, .42, -W + .3), (u1, .46, W - .3), (u0, .55, W - .3)], (0, 1, 0), "drift"); m.face([(u0 + e, .3, -W + .2), (u0 + e, .3, W - .2), (u0 + e, H - .35, W - .2), (u0 + e, H - .35, -W + .2)], (1, 0, 0), base=0, style="block"); m.face([(u1 - e, .3, -W + .2), (u1 - e, .3, W - .2), (u1 - e, H - .35, W - .2), (u1 - e, H - .35, -W + .2)], (-1, 0, 0), base=0, style="block")
+    m.pop(); hang(m, -L, L, -W, W, H, 1.1)
 
 
 @D.look("sheetpile")
@@ -91,7 +91,7 @@ def sheetpile(m, lo, hi, q):
             quad(u0, d, t, u1, d, t - g.uniform(0, .05), (0, 0, sg)); a.add([(u0, t, sg * d), (u1, t, sg * d), (u1, t - .03, sg * (d - .05)), (u0, t - .03, sg * (d - .05))], (0, 1, 0), [(0, 0), (.1, 0), (.1, .02), (0, .02)])
             if i + 1 < n: v0, _, e, t2 = pts[i + 1]; quad(u1, d, t, v0, e, t2, unit((sg * 0 + (1 if e < d else -1) * .8, 0, sg)))
     a.put(m, "steel"); inn.put(m, "steel", True); fill = max(.2, H - (.55 if H > 1 else .12))
-    m.face([(-L, fill, -W + .1), (L, fill - .06, -W + .1), (L, fill - .1, W - .1), (-L, fill, W - .1)], (0, 1, 0), "silt")
+    m.face([(-L, fill, -W + .1), (L, fill - .06, -W + .1), (L, fill - .1, W - .1), (-L, fill, W - .1)], (0, 1, 0), "drift")
     for u, d in ((-L, -1), (L, 1)): m.face([(u - d * .06, -.4, -W + .08), (u - d * .06, -.4, W - .08), (u - d * .06, fill, W - .08), (u - d * .06, fill, -W + .08)], (d, 0, 0), "concrete", base=0, style="block")
     if H > 1:
         for sg in (-1, 1): m.box((-L + .05, H * .56, sg * W - .06), (L - .05, H * .56 + .2, sg * W + .06), 0, "steel", base=0, skip="n" if sg > 0 else "s")
@@ -109,49 +109,55 @@ def headwall(m, lo, hi, q):
 
 
 # --- The road ------------------------------------------------------------------------------------------------------------------
-def ribbon(m, line, prof, G, mat, lift=.0, gaps=None, keep=lambda i: True, near=False):
-    """A strip along a line of points (local x, z): prof gives (across, up) from one side to the other, on the ground that lies there."""
-    n = len(line); T = np.gradient(line, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); S = np.stack([-T[:, 1], T[:, 0]], 1); k = len(prof(0)); P = np.zeros((n, k, 3))
-    for i in range(n):
-        for j, (d, h) in enumerate(prof(i)): x, z = line[i] + S[i] * d; P[i, j] = x, G(x, z) + h + lift, z
+SOFT = dict(road=("soft_road", "road"), deep=("soft_track", "road"), sand=("soft_sand", "sand"))      # the picture with the alpha, and whose grain it has
+
+
+def soft_textures(folder):
+    """The road, a pair of wheel tracks and a tongue of drained sand as pictures whose alpha ends them raggedly in the land: 8 x 8 m, along v, the tracks 1.15 m to each side."""
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter
+    n = 1024; rgb = np.asarray(Image.open(folder / "road.jpg").convert("RGB").resize((n, n), Image.LANCZOS)); g = np.random.default_rng(5)
+    def noise(px): a = gaussian_filter(g.normal(size=(n, n)), px, mode="wrap"); return a / a.std()
+    smooth = lambda x: (lambda q: q * q * (3 - 2 * q))(np.clip(x, 0, 1)); x = np.abs((np.arange(n) + .5) / n * 8 - 4)[None]; rag = .30 * noise(60) + .16 * noise(16) + .10 * noise(5) + .05 * noise(1.6)
+    road = smooth((3.05 + rag - x) / .95); rut = smooth(1.25 - np.abs(x - 1.15 - .05 * noise(40)) / (.34 + .06 * noise(24))) * smooth(.62 + .45 * noise(50) + .2 * noise(9))
+    worn = np.exp(-((x - 1.15) / .34) ** 2) * smooth(.75 + .35 * noise(70)); crown = np.exp(-(x / .55) ** 2) + .7 * np.exp(-((x - 2.1) / .4) ** 2); rgb = np.clip(rgb * (1 - .30 * worn + .16 * crown)[..., None], 0, 255).astype(np.uint8)
+    grey = np.clip(rgb * .95, 0, 255).astype(np.uint8)
+    sand = np.asarray(Image.open(folder / "sand.jpg").convert("RGB").resize((n, n), Image.LANCZOS)); bank = smooth((3.0 + 1.6 * rag - x) / 1.5) * smooth(.80 + .30 * noise(45) + .12 * noise(7))
+    for name, c, a in (("soft_sand", np.clip(sand * 1.10, 0, 255).astype(np.uint8), .90 * bank), ("soft_road", rgb, .97 * road), ("soft_track", grey, .58 * rut)): Image.fromarray(np.dstack([c, np.round(a * 255).astype(np.uint8)]), "RGBA").save(folder / f"{name}.png", optimize=True)
+
+
+def soft_look(m):
+    """Lets the parts called road, deep and sand be blended with the land under them."""
+    old = m.look
+    def look(name, tex):
+        if name not in SOFT: return old(name, tex)
+        return dict(name=name, alphaMode="BLEND", pbrMetallicRoughness=dict(baseColorFactor=[1, 1, 1, .995], baseColorTexture=tex(SOFT[name][0] + ".png"), metallicRoughnessTexture=tex(SOFT[name][1] + "_mr.jpg"), metallicFactor=0, roughnessFactor=1), normalTexture=tex(SOFT[name][1] + "_n.jpg"))
+    m.look = look
+
+
+def strip(m, line, G, mat, across, up, free=lambda x, z: True, step=1.8, wide=lambda f: 1.0):
+    """A strip of packed ground along a line of points (local x, z), as wide as its picture says: `across` metres to each side, `up` over the land."""
+    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]; n = max(4, int(d[-1] / step)); u = np.linspace(0, d[-1], n + 1); L = np.stack([np.interp(u, d, line[:, k]) for k in (0, 1)], 1); T = np.gradient(L, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); S = np.stack([-T[:, 1], T[:, 0]], 1)
+    P = np.zeros((n + 1, len(across), 3)); ok = [free(*q) for q in L]
+    for i in range(n + 1):
+        for j, (x, h) in enumerate(zip(across, up)): a, b = L[i] + S[i] * x * wide(i / n); P[i, j] = a, G(a, b) + h, b
     N = K.norm(np.cross(np.gradient(P, axis=0), np.gradient(P, axis=1))); N *= np.where(N[..., 1:2] < 0, -1, 1); a = K.Pile()
-    for i in range(n - 1):
-        if keep(i):
-            for j in range(k - 1): c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]; a.add([P[e] for e in c], np.stack([N[e] for e in c]), [(P[e][0] / 8, P[e][2] / 8) for e in c])
-    K.split(m, a, mat, 48) if not near else a.put(m, mat, True)
+    for i in range(n):
+        if ok[i] and ok[i + 1]:
+            for j in range(len(across) - 1): c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]; a.add([P[e] for e in c], np.stack([N[e] for e in c]), [((4 + across[e[1]]) / 8, u[e[0]] / 8) for e in c])
+    K.split(m, a, mat, 48)
 
 
-def track(m, line, G, seed, half=.86):
-    """What two wheels leave in wet sand: a pressed strip with a soft lip on both sides. It swells, fades and comes back."""
-    n = len(line); w = lambda i, k: math.sin(i * .23 + k + seed) * .5 + math.sin(i * .71 + 2 * k + seed) * .35; end = lambda i: min(1, i / 4, (n - 1 - i) / 4)
-    for sg in (-1, 1):
-        f = lambda i: max(0.0, min(1.0, w(i, sg * .4) + .75)) * end(i); at = lambda i: sg * half + .07 * w(i, 3); d = lambda i: -.05 + .058 * min(1, f(i) * 2.2); b = lambda i, k: .030 * f(i) * (.75 + .4 * w(i * 1.7, k))
-        ribbon(m, line, lambda i: [(at(i) - .33 - .12 * w(i, 7), -.03), (at(i) - .06 - .10 * f(i), d(i) + b(i, 1))], G, "silt", keep=lambda i: f(i) + f(i + 1) > .15, near=True)
-        ribbon(m, line, lambda i: [(at(i) - .07 - .10 * f(i), d(i)), (at(i) + .07 + .10 * f(i), d(i))], G, "silt", keep=lambda i: f(i) + f(i + 1) > .15, near=True)
-        ribbon(m, line, lambda i: [(at(i) + .06 + .10 * f(i), d(i) + b(i, 5)), (at(i) + .33 + .12 * w(i, 9), -.03)], G, "silt", keep=lambda i: f(i) + f(i + 1) > .15, near=True)
+def road(m, line, G, free):
+    """The cart road between the works: packed ground with two worn tracks, a hand higher than the flats."""
+    strip(m, line, G, "road", (-3.9, -2.4, -1.6, -1.15, -.7, .7, 1.15, 1.6, 2.4, 3.9), (.035, .07, .085, .045, .075, .075, .045, .085, .07, .035), free, 2.4)
 
 
-def road(m, line, G, seed, free, half=2.35):
-    """The edges of a causeway that carts still use: mud thrown up along both sides, two ruts pressed into it that come and go, and what is
-    left of its kerb: stones of all lengths that dive under the sand, lean, and are missing for long stretches."""
-    g = np.random.default_rng(seed); n = len(line); w = lambda i, k: math.sin(i * .31 + k) * .5 + math.sin(i * .83 + 2 * k) * .3; ok = [free(*p) for p in line]; rag = lambda i, k: .6 * w(i, k) + .5 * math.sin(i * 2.1 + 3 * k) + .3 * math.sin(i * 3.7 + k)
-    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]; T = np.gradient(line, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); at = lambda u: (np.array([np.interp(u, d, line[:, c]) for c in (0, 1)]), np.array([np.interp(u, d, T[:, c]) for c in (0, 1)]))
-    fade = lambda i, k: max(0.0, min(1.0, 1.5 * w(i, k) + .5)) * min(1, i / 3, (n - 1 - i) / 3)      # 0 where there is none; it swells and sinks and never just ends
-    for sg in (-1, 1):
-        f = g.uniform(0, 9); prof = lambda i: [(sg * d, h) for d, h in ((half - .25 + .3 * rag(i, f), -.04), (half + .8 + .4 * rag(i, f + 3), .10 + .06 * rag(i, f + 1)), (half + 2.3 + 1.0 * rag(i, f + 4), -.05))]
-        ribbon(m, line, prof, G, "silt", 0, keep=lambda i: ok[i] and w(i, f + 5) > -.52)
-        for c, out in ((.80, -1), (1.16, 1)):                         # what the wheel pressed out on both sides of its track, soft and wide
-            k = g.uniform(0, 9); wide = lambda i: .34 + .22 * abs(rag(i, k + 2)); prof = lambda i: [(sg * (c + out * q + .05 * w(i, k)), h) for q, h in ((-.03, -.03), (.11 + .05 * rag(i, k), .046 * fade(i, k) - .03 * (fade(i, k) == 0)), (wide(i), -.03))]
-            ribbon(m, line, prof, G, "silt", .0, keep=lambda i: ok[i] and fade(i, k) + fade(i + 1, k) > .12, near=True)
-        u = .5; kerb = lambda u: math.sin(u * .061 + 3 * seed + sg) + .55 * math.sin(u * .17 + sg * 2) + .3 * math.sin(u * .47 + seed)
-        while u < d[-1] - 2:
-            L = float(g.choice((.34, .55, .62, .9, .9, 1.2))) * g.uniform(.86, 1.0); c = u + L / 2; u += L + g.uniform(.015, .05) + (g.uniform(.2, 1.4) if g.uniform() < .12 else 0); q = kerb(c)
-            if q < .50 or g.uniform() < .14: continue
-            p, t = at(c); t = t / np.linalg.norm(t); s_ = np.array([-t[1], t[0]]); off = g.uniform() < .16; x, z = p + s_ * sg * (half + .08 + g.normal(0, .018) + (g.uniform(.15, .75) if off else 0))
-            if not free(x, z): continue
-            top = min(.15, -.015 + .19 * (q - .50) ** .7) + g.uniform(-.02, .02); sink = .03 if off else 0
-            if top < .02: continue
-            spin(m, x, G(x, z) + top - sink, z, math.degrees(math.atan2(-t[1], t[0])) + (g.uniform(-50, 50) if off else g.normal(0, 1.6)), g.normal(0, 4) * (1 + 3 * off), g.normal(0, 1.4) * (1 + 2 * off)); a, h, ch = L / 2, -top - .10, g.uniform(.02, .05); e = lambda x_: [(x_, h, -.12), (x_, -ch, -.12), (x_, 0, -.12 + ch), (x_, 0, .115), (x_, h, .125)]; A, B = e(-a), e(a)
-            for j, nn in enumerate(((0, 0, -1), (0, 1, -1), (0, 1, 0), (0, 0, 1))): m.face([A[j], A[j + 1], B[j + 1], B[j]], nn, base=-top - .2, style="block" if j != 1 else "clean", near=True)
-            for P, nn in ((A, (-1, 0, 0)), (B, (1, 0, 0))): m.face(P, nn, "cast", near=True)
-            m.pop()
+def track(m, line, G):
+    """What two wheels leave in wet sand."""
+    strip(m, line, G, "deep", (-1.75, 0, 1.75), (.045,) * 3)
+
+
+def tongue(m, line, G, wide=lambda f: 1.0, free=lambda x, z: True):
+    """Drained sand that has lost its shine, along a line: a bank of a creek, or the back of a bar. What is wet beside it reads as water."""
+    strip(m, line, G, "sand", (-3.9, -1.9, 0, 1.9, 3.9), (.035, .06, .07, .06, .035), free, 3.0, wide)

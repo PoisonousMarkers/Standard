@@ -91,14 +91,19 @@ def pipe_run(m, path, r=.16, out=(0, -1), step=3.0, sides=12, rings=True, near=F
 
 
 def flap(m, x, y, z, yaw, r=.55, open_=8.0, collar=.1):
-    """A round outlet with its flap valve: collar, a lid on two hinge arms, weed where it weeps."""
-    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "z", [(-collar, 0), (-collar, r * .86), (-collar - .02, r * .86), (-collar - .02, r * 1.18), (0, r * 1.18)], 22, "steel"); m.face([(a, b, -collar - .004) for a, b in ring(r * .85, 14)], (0, 0, -1), "seal")
-    a = math.radians(open_); R = lambda p: (p[0], (r * 1.05) + (p[1] - r * 1.05) * math.cos(a), -collar - .03 - (r * 1.05 - p[1]) * math.sin(a)); F = [R(p) for p in ring(r, 20)]
-    m.face(F, (0, math.sin(a), -1), "hull", base=-2); m.face([(p[0], p[1], p[2] + .035) for p in F], (0, -math.sin(a), 1), "steel")
-    for p, q in zip(F, F[1:] + F[:1]): m.face([p, q, (q[0], q[1], q[2] + .035), (p[0], p[1], p[2] + .035)], ((p[0] + q[0]), (p[1] + q[1]), 0), "steel")
-    for q in (.62, .24): c = [R((math.cos(u) * r * 1.02 * q, r * 0 + math.sin(u) * r * 1.02 * q)) for u in np.linspace(0, math.tau, 17)]; m.tube([(x_, y_, z_ - .012) for x_, y_, z_ in c], .016, 4, "steel")      # cast rings and a boss, no straps
+    """A round outlet with its flap valve: a flanged collar, a dished iron lid hung on a pin, weed where it weeps. The lid is one
+    smooth dish with a bolted rim: rings of another colour on it would read as a target, straps as a face."""
+    from pieces import spin
+    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "z", [(-collar, 0), (-collar, r * .86), (-collar - .02, r * .86), (-collar - .02, r * 1.04), (-collar + .025, r * 1.04), (-collar + .025, r * 1.18), (0, r * 1.18)], 20, "steel"); m.face([(a, b, -collar - .004) for a, b in ring(r * .85, 14)], (0, 0, -1), "seal")
+    for a, b in ring(r * 1.11, 12, .26): m.box((a - .018, b - .018, -collar + .002), (a + .018, b + .018, -collar + .03), 0, "steel", near=True, skip="s")
+    t = .16 * r; spin(m, 0, r * 1.05, -collar - .03, 0, open_); c = (0, -r * 1.05, 0)
+    m.lathe(c, "z", [(-t, 0), (-t * .95, r * .30), (-t * .70, r * .57), (-.022, r * .83), (-.026, r * .87), (-.026, r * .985), (.022, r)], 20, "steel")
+    m.lathe(c, "z", [(-t - .035, 0), (-t - .035, .045), (-t - .02, .055), (-t + .01, .055)], 6, "steel", True)                    # the eye it is lifted by
+    m.tube([(-.045, -r * 1.05, -t - .02), (-.03, -r * 1.05 - .05, -t - .055), (.03, -r * 1.05 - .05, -t - .055), (.045, -r * 1.05, -t - .02)], .011, 4, "steel", True)
+    for sx in (-.3, .3): m.box((sx * r - .035, -r * .34, -.05), (sx * r + .035, .03, .01), .01, "steel", skip="")
+    m.pop()
     for sx in (-.3, .3): m.box((sx * r - .05, r * 1.02, -collar - .06), (sx * r + .05, r * 1.24, -collar + .02), .012, "steel", skip="")
-    m.tube([(-r * .6, r * 1.12, -collar - .03), (r * .6, r * 1.12, -collar - .03)], .03, 6, "steel")
+    m.tube([(-r * .5, r * 1.12, -collar - .03), (r * .5, r * 1.12, -collar - .03)], .024, 6, "steel")
     for _ in range(5):
         u = m.rng.uniform(-r * .6, r * .6); hang(m, u, -r * .8, -.03, (0, -1), m.rng.uniform(.08, .25), m.rng.uniform(.3, .8))
     m.pop()
@@ -591,28 +596,37 @@ def band(m, a, b, out, y, h=.16, mat="weed", gaps=.25, step=.7, near=True, seed=
             P += [c - T * b, c + T * b, c + T * b * .85 + d - (0, l * .55, 0) + o * .012, c - T * b * .85 + d - (0, l * .55, 0) + o * .012, c + d * 1.7 - (0, l, 0)]; N += [o] * 5; U += [(v, 0), (v + b * 2, 0), (v + b * 1.8, l * .55), (v, l * .55), (v + b, l)]; I += [j, j + 2, j + 1, j, j + 3, j + 2, j + 3, j + 4, j + 2]
         if P: e = np.cross(P[2] - P[0], P[1] - P[0]) @ o; m.raw(P, N, U, I if e > 0 else [q for z in range(0, len(I), 3) for q in I[z:z + 3][::-1]], mat, near)
         return
-    if mat == "drift": h *= .34                                # a line that dried on
+    if mat == "shell":                                        # crusts of barnacles, thickest at the top of the line
+        from halls_kit import barnacles
+        for i in range(n):
+            if f[i] > 0: barnacles(m, (a[0] + t[0] * u[i], y - h * 1.6, a[1] + t[1] * u[i]), (a[0] + t[0] * u[i + 1], y + h * .3, a[1] + t[1] * u[i + 1]), tuple(o), int((u[i + 1] - u[i]) * 15 * f[i]), (.010, .028), .10, near)
+        return
+    if mat == "drift":                                         # a line that dried on: flecks of mud, close together here, lost there. A strip would end in points and look like a blade
+        s_ = np.arange(.05, L - .04, .20); s_ = s_ + g.uniform(-.13, .13, len(s_)); k = np.interp(s_, u, f); keep = g.uniform(0, .75, len(s_)) < k; T = np.array([t[0], 0, t[1]]); P, N, U, I = [], [], [], []; W = kit.MATERIALS["drift"][0]
+        for q, e in zip(s_[keep], k[keep]):
+            c = np.array([a[0] + t[0] * q, y + slope * q / L + g.normal(0, .014) - .03 * g.random() ** 3, a[1] + t[1] * q]) + o * .006; w_ = g.uniform(.03, .15) * (.5 + e); v_ = h * g.uniform(.05, .15) * (.5 + e); q0 = len(P); b_ = np.arange(5) * math.tau / 5 + g.uniform(0, 1.2)
+            for x_ in b_: p = c + T * w_ * math.cos(x_) * g.uniform(.7, 1.2) + (0, v_ * math.sin(x_) * g.uniform(.7, 1.2), 0); P.append(p); U.append(((p[0] * t[0] + p[2] * t[1]) / W, p[1] / W))
+            N += [o] * 5; I += [q0, q0 + 1, q0 + 2, q0, q0 + 2, q0 + 3, q0, q0 + 3, q0 + 4]
+        if P: e = np.cross(P[1] - P[0], P[2] - P[0]) @ o; m.raw(P, N, U, I if e > 0 else [q for z in range(0, len(I), 3) for q in I[z:z + 3][::-1]], mat, near)
+        return
     P = lambda i, v, d: np.array([a[0] + t[0] * u[i], v + slope * u[i] / L, a[1] + t[1] * u[i]]) + o * d; run = []
     for i in range(n + 1):
         if f[i] > 0 or (i and f[i - 1] > 0) or (i < n and f[i + 1] > 0): run.append(i)
         if run and (i == n or run[-1] != i):
             if len(run) > 1:
                 top = [P(i_, y + g.uniform(-.012, .012) - (h * .25 if f[i_] == 0 else 0), .007) for i_ in run]; low = [P(i_, y - h * max(.27, f[i_]), .009) for i_ in run]; k = len(run); Q = np.array(top + low); T = [q for i_ in range(k - 1) for q in ((i_, i_ + 1, k + i_ + 1), (i_, k + i_ + 1, k + i_))]
-                if mat == "shell":
-                    for i_ in range(k - 1): m.bits(Q[[i_, i_ + 1, k + i_ + 1, k + i_]], [(0, 1, 2), (0, 2, 3)], o, "shell", near)
-                else:
-                    for q in (g.uniform(u[run[0]], u[run[-1]], int((u[run[-1]] - u[run[0]]) * beard) + 1) if beard else ()): hang(m, a[0] + t[0] * q, y - h * .2 + slope * q / L, a[1] + t[1] * q, out, g.uniform(.04, .13), full * g.uniform(.3, 1.6) ** 1.4)
-                    e = np.cross(Q[T[0][1]] - Q[T[0][0]], Q[T[0][2]] - Q[T[0][0]]) @ o; w, v = kit.MATERIALS.get(mat, (1, 1)); m.raw(Q, [o] * len(Q), [((q[0] * t[0] + q[2] * t[1]) / w, q[1] / v) for q in Q], [c for q in T for c in (q if e > 0 else q[::-1])], mat, near)
+                for q in (g.uniform(u[run[0]], u[run[-1]], int((u[run[-1]] - u[run[0]]) * beard) + 1) if beard else ()): hang(m, a[0] + t[0] * q, y - h * .2 + slope * q / L, a[1] + t[1] * q, out, g.uniform(.04, .13), full * g.uniform(.3, 1.6) ** 1.4)
+                e = np.cross(Q[T[0][1]] - Q[T[0][0]], Q[T[0][2]] - Q[T[0][0]]) @ o; w, v = kit.MATERIALS.get(mat, (1, 1)); m.raw(Q, [o] * len(Q), [((q[0] * t[0] + q[2] * t[1]) / w, q[1] / v) for q in Q], [c for q in T for c in (q if e > 0 else q[::-1])], mat, near)
             run = []
 
 
-def scour(m, a, b, out, ys, n=2, thick=.02, mat="seal", near=False):
-    """Lines that sand in the stream cut into a wall: long, thin, level, broken off here and there. ys: the heights they lie at."""
-    a, b = np.array(a, float), np.array(b, float); L = np.linalg.norm(b - a); t = (b - a) / L; o = np.array([out[0], out[1]], float); g = m.rng
+def scour(m, a, b, out, ys, n=2, thick=.02, mat="seal", near=True):
+    """Scratches that sand in the stream cut into a wall: short, thin, nearly level, in loose rows. ys: the heights they lie at."""
+    a, b = np.array(a, float), np.array(b, float); L = np.linalg.norm(b - a); t = (b - a) / L; o = np.array([out[0], out[1]], float); g = kit.at_random(*a, *b)
     for y in ys:
-        for i in range(n):
-            u0 = L * (i + g.uniform(0, .35)) / n; u1 = min(L, L * (i + g.uniform(.6, 1.1)) / n); h = thick * g.uniform(.6, 1.6); p, q = a + t * u0 + o * .006, a + t * u1 + o * .006; e = g.uniform(-.03, .03); c = (p + q) / 2
-            m.face([(p[0], y + e, p[1]), (c[0], y + e - h / 2, c[1]), (q[0], y + e, q[1]), (c[0], y + e + h / 2, c[1])], (o[0], 0, o[1]), mat, near=near)
+        for _ in range(max(1, int(L * n * .45))):
+            u0 = g.uniform(0, L * .97); u1 = min(L, u0 + g.uniform(.12, .75)); h = min(.011, thick * .3) * g.uniform(.4, 1); p, q = a + t * u0 + o * .004, a + t * u1 + o * .004; v = y + g.normal(0, .06); e = g.uniform(-.015, .015); c = (p + q) / 2
+            m.face([(p[0], v - e, p[1]), (c[0], v - h / 2, c[1]), (q[0], v + e, q[1]), (c[0], v + h / 2, c[1])], (o[0], 0, o[1]), mat, near=near)
 
 
 def rib(m, axis, u, f, side, y0, y1, wide=.7, out=.14, base=None, foot=.5):
@@ -712,7 +726,7 @@ def launder_look(m, lo, hi, q):
     n = max(3, round(L / .3)); m.box((-a, h - .20, -w - .022), (a, h - .05, -w - .006), 0, "steel", skip="b", base=-3)
     for k in range(n): u = -a + (k + .5) * L / n; m.face([(u - L / n * .5, h - .05, -w - .016), (u, h - .05, -w - .016), (u - L / n * .25, h + .0, -w - .016)], (0, 0, -1), "steel", near=True); m.face([(u - L / n * .5, h - .05, -w - .010), (u, h - .05, -w - .010), (u - L / n * .25, h + .0, -w - .010)], (0, 0, 1), "steel", near=True)
     for u in np.arange(-a + .7, a, 2.2): m.prism([(0, 0), (-w * .5, 0), (0, -.42)], "x", u - .09, u + .09, base=-2, style="clean")
-    for _ in range(int(L * .9)): hang(m, m.rng.uniform(-a + .1, a - .1), h - .19, -w - .02, (0, -1), m.rng.uniform(.08, .3), m.rng.uniform(.15, .75))
+    for _ in range(int(L * .6)): hang(m, m.rng.uniform(-a + .1, a - .1), h - .19, -w - .02, (0, -1), m.rng.uniform(.08, .3), m.rng.uniform(.15, .75))
     if q["spout"]: m.box((a - .02, .06, -w * .8), (a + .05, h - .05, -.06), .01, "steel", skip="w")
     m.pop()
 
@@ -737,3 +751,38 @@ def duckboards(m, x, y, z, yaw, L=2.8):
 def collar(m, x, z, r, y, h, mat="weed", beard=0.0, seed=0):
     """A band round a square pier at (x, z) of half width r."""
     for k, (a, b, o) in enumerate((((-1, -1), (1, -1), (0, -1)), ((-1, 1), (1, 1), (0, 1)), ((-1, -1), (-1, 1), (-1, 0)), ((1, -1), (1, 1), (1, 0)))): band(m, (x + a[0] * r, z + a[1] * r), (x + b[0] * r, z + b[1] * r), o, y, h, mat, .05, .4, mat != "weed", seed + k, 0, beard)
+
+
+# --- The ground ---------------------------------------------------------------------------------------------------------------
+def mud(m, sunk=lambda x, z: "deep"):
+    """What drifts on mud is the same mud, also at the bottom of a tank, a cellar or a channel and beyond the site's border: no pale
+    piece with a hard rim. On a cast floor it stays the dry, pale kind.
+    sunk: what the floors below the ground are covered with. Call it before anything is heaped."""
+    def soft(x, z, y=0.0, mat="silt"):
+        if mat not in ("silt", "sand"): return mat
+        if y < -.5: return sunk(x, z)
+        q = m.ground_at(x, z) if m.ground_at is not None else None; return mat if q is None or abs(q[0] - y) > .12 or q[1] in ("silt", "sand", "deep", "road") else "drift"
+    m._soft = soft
+
+
+def strew(s, m, x0, x1, z0, z1, n, stones=.3):
+    """Torn wrack, shells and stones that the tide left on open ground, where nothing stands: in small lines and knots."""
+    solid = [(q["lo"], q["hi"]) for q in s.solids if q["lo"][1] < .3 and q["hi"][1] > -.2 and "ramp" not in q]
+    for _ in range(n):
+        x, z = m.rng.uniform(x0, x1), m.rng.uniform(z0, z1); u = m.rng.uniform()
+        if any(c[0] - .8 < x < c[1] + .8 and c[2] - .8 < z < c[3] + .8 for c in s.cuts) or any(a[0] - .6 < x < b[0] + .6 and a[2] - .6 < z < b[2] + .6 for a, b in solid): continue
+        if any(r["lo"][0] < x < r["hi"][0] and r["lo"][2] < z < r["hi"][2] and abs(r["lo"][1]) < .5 for r in s.rooms): continue
+        if u < stones: m.rubble(x, z, .7, 5, 0, (.06, .22))
+        else: m.litter(x, z, m.rng.uniform(.5, 1.5), int(m.rng.integers(4, 10)), 0, "tide", 1.25, m.rng.uniform(.2, .7), m.rng.uniform(0, 180))
+
+
+def shore(s, m, sides="ensw", step=8.5):
+    """The border of a site is a straight line between two grounds that hold their water differently: banks of mud lie across it."""
+    g = np.random.default_rng(3); soft = lambda x, z: (lambda q: q is None or (abs(q[0]) < .05 and q[1] in ("silt", "sand", "road")))(m.ground_at(x, z))
+    for k in sides:
+        a0, a1 = (s.z0, s.z1) if k in "ew" else (s.x0, s.x1); u = a0
+        while u < a1:
+            u += step * g.uniform(.45, 1.0); d = g.uniform(-1.3, .9); rx, rz = g.uniform(4.0, 6.4), g.uniform(1.6, 3.4)
+            x, z, i = dict(e=(s.x1 - d, u, (-1, 0)), w=(s.x0 + d, u, (1, 0)), s=(u, s.z1 - d, (0, -1)), n=(u, s.z0 + d, (0, 1)))[k]
+            if not all(soft(x + i[0] * v + i[1] * w_, z + i[1] * v + i[0] * w_) for v in (.5, 3.5) for w_ in (-3, 0, 3)): continue
+            m.heap(x, z, rx, rz, g.uniform(.05, .10), 0, "silt", (90 if k in "ew" else 0) + g.uniform(-24, 24), 18, 3)

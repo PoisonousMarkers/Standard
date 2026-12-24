@@ -200,6 +200,53 @@ def barnacles(m, a, b, out, n, size=(.012, .035), clump=.16, near=True):
     if pos: m.raw(pos, nrm, [(0, 0)] * len(pos), idx, "shell", near)
 
 
+kit.PLAIN.setdefault("lime", dict(color=(.092, .087, .073), rough=.9))        # old shells and what lime leaves
+
+
+def crust(m, spots, size=(.012, .034), near=True):
+    """Barnacles in clumps that one sees from across a dock: cones cut off at their mouths, big ones in the middle of a clump, small ones
+    round it. spots: (point of the skin's own coordinates -> (place, normal), how far it reaches along and up, how many)."""
+    r = m.rng; P, N, U, I, M = [], [], [], [], []
+    for at, wide, high, n in spots:
+        for _ in range(n):
+            a, b = r.normal(0, .42, 2); f = math.exp(-3.2 * (a * a + b * b)); q = at(a * wide * .62, b * high * .62)
+            if q is None: continue
+            p, o = np.asarray(q[0], float), unit(q[1]); s = (size[0] + (size[1] - size[0]) * r.uniform(0, 1) ** 1.4 * (.3 + .7 * f)); h = s * r.uniform(.55, .95)
+            u = unit(np.cross((0, 1, 0) if abs(o[1]) < .9 else (1, 0, 0), o)); v = np.cross(o, u); t0 = r.uniform(0, 6.28); big = s > .024; k = 5 if big else 4; tip = p + (u * r.normal(0, .25) + v * r.normal(0, .25)) * s; i0 = len(P); c = r.uniform(.06, .44), r.uniform(.56, .94)
+            D_ = [u * math.cos(t0 + j * math.tau / k) + v * math.sin(t0 + j * math.tau / k) for j in range(k)]
+            P += [p + d * s * r.uniform(.85, 1.1) - o * .004 for d in D_]; N += [unit(d + o * .5) for d in D_]; U += [(c[0] + s * .5 * math.cos(j * 1.2566), c[1] + s * .5 * math.sin(j * 1.2566)) for j in range(k)]
+            if not big: P.append(tip + o * h); N.append(o); U.append(c); I += [(i0 + j, i0 + (j + 1) % k, i0 + k) for j in range(k)]; M += [0 if r.uniform() < .55 else 1] * k; continue
+            P += [tip + d * s * .44 + o * h for d in D_] + [tip + o * h * .45]; N += [unit(d * .5 + o) for d in D_] + [o]; U += [(c[0] + s * .22 * math.cos(j * 1.2566), c[1] + s * .22 * math.sin(j * 1.2566)) for j in range(k)] + [c]; M += ([1, 1, 0] if r.uniform() < .7 else [0, 0, 0]) * k
+            for j in range(k): e = (j + 1) % k; I += [(i0 + j, i0 + e, i0 + k + e), (i0 + j, i0 + k + e, i0 + k + j), (i0 + k + j, i0 + k + e, i0 + 2 * k)]
+    if not P: return
+    A, B, J = np.array(P), np.array(N), np.array(I); f = np.cross(A[J[:, 1]] - A[J[:, 0]], A[J[:, 2]] - A[J[:, 0]]); bad = (f * B[J].sum(1)).sum(1) < 0; J[bad] = J[bad][:, ::-1]
+    M = np.array(M); U = np.array(U)
+    for c in range(0, len(J), 1500):
+        for w, mat in enumerate(("bits", "lime")):
+            K = J[c:c + 1500][M[c:c + 1500] == w]
+            if len(K): ids, inv = np.unique(K, return_inverse=True); m.raw(A[ids], B[ids], U[ids], inv.reshape(-1, 3), mat, near)
+
+
+def crusts_on(m, a, b, out, n, low=.05, high=.6, big=.4, each=20, size=(.012, .032)):
+    """crust() on a flat wall along its foot from a to b (x, y, z): n clumps, most of them low."""
+    a, b, o = np.asarray(a, float), np.asarray(b, float), unit(out); r = m.rng; L = np.linalg.norm(b - a); t = (b - a) / max(L, 1e-6); up = np.array([0, 1.0, 0]); S = []
+    for _ in range(n):
+        s, y, w = r.uniform(0, L), low + (high - low) * r.uniform(0, 1) ** 1.7, big * r.uniform(.35, 1.2)
+        S.append(((lambda u, v, s=s, y=y: (a + t * (s + u) + up * (y + v), o) if 0 < s + u < L and y + v > .0 else None), w, w * r.uniform(.4, .8), int(each * w / big * r.uniform(.7, 1.3))))
+    crust(m, S, size)
+
+
+def drain(m, x, z0, z1, y=0.0, w=.17, gone=()):
+    """A slot drain along z between cast kerb stones, its grid in lengths of 1.5 m, flush with the floor; `gone`: lengths that are missing."""
+    m.face([(x - w, y + .004, z0), (x + w, y + .004, z0), (x + w, y + .004, z1), (x - w, y + .004, z1)], (0, 1, 0), "seal")
+    for a, b in D.segments(z0, z1, 3.0):
+        for e in (-1, 1): m.box((x + e * w, y - .04, a + .006), (x + e * (w + .16), y + .014 + m.rng.uniform(0, .006), b - .006), 0, "cast", skip="b")
+    for i, (a, b) in enumerate(D.segments(z0, z1, 1.5)):
+        if i in gone: continue
+        for e in (-w + .02, 0, w - .02): m.box((x + e - .018, y - .01, a + .01), (x + e + .018, y + .015, b - .01), 0, "steel", skip="b", near=True)
+        for z in np.arange(a + .06, b - .05, .125): m.face([(x - w, y + .013, z), (x + w, y + .013, z), (x + w, y + .013, z + .055), (x - w, y + .013, z + .055)], (0, 1, 0), "steel", near=True)
+
+
 # --- What broke -----------------------------------------------------------------------------------------------------------
 def beam(m, pts, h, w, put, broken=(False, True), bars=7, c=.07, long=.9, base=-9.0, mat="concrete"):
     """A beam along pts (a, y) in the plane that put(a, y, k) makes of them, h thick and w wide; a broken end is rough, with bars."""

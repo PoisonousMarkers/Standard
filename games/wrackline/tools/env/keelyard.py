@@ -9,6 +9,8 @@ import halls_kit as W
 import keel_parts as K
 from props import put
 import pieces as PC
+import kit
+kit.PLAIN["iron"] = dict(color=(.036, .030, .026), rough=.8)      # under the open sky of the dock the common tone turned pink
 from causeway import DRIFT, chains, cover, foot, lean, pipe_piles, pipes, settle, shelter, shelters, track
 
 BAYS = (-36, -20, -4, 12)
@@ -105,7 +107,7 @@ def layout():
     for z, x in ((-7, -25.5), (-25, -26.4), (-41, -24.6)): s.at("step", "concrete", x, z, 3 if z == -7 else 1.2, 2, .4, -.8)
     s.ramp("ramp", -27, -24, -50, -45.5, 0, -.8, "z", base=-2.8)
     keel = lambda x, z, a="x", n=2, h=1.2: s.at("keel_stack", "concrete", x, z, n if a == "x" else .8, .8 if a == "x" else n, h)
-    put(s, "prop_sinker_c", -40, -30, 84); cover(s, "high_section", -36, -22, "z", 4, 1.0); cover(s, "low_stack", -42, -16, "x", 2.4, .8); cover(s, "high_stem", -34.4, -5, "x", 4, 1.2); cover(s, "low_torn", -18.4, -25, "z", 2.4); s.pad(-30, 3); put(s, "prop_ship_engine", -30.2, 3.1, 18, 1.0); put(s, "prop_sinker_b", -47.8, 6, 0); cover(s, "high_posts", -22.6, 5, "z", 4, 1.1); put(s, "prop_pipe_bend", -20.6, 12.4, 200)
+    put(s, "prop_sinker_c", -40, -30, 84); cover(s, "high_section", -36, -22, "z", 4, 1.0); cover(s, "low_torn", -42, -16, "x", 2.4, .8); cover(s, "high_stem", -34.4, -5, "x", 4, 1.2); cover(s, "low_torn", -18.4, -25, "z", 2.4); s.pad(-30, 3); put(s, "prop_ship_engine", -30.2, 3.1, 18, 1.0); put(s, "prop_sinker_b", -47.8, 6, 0); cover(s, "high_posts", -22.6, 5, "z", 4, 1.1); put(s, "prop_pipe_bend", -20.6, 12.4, 200)
     s.at("scrap_row", "thin", -30, 18, 8, 2, 2.4); s.at("scrap_row", "thin", -48, 24, 2, 8, 2.4); pipes(s, -27.4, 27, "x", 4); cover(s, "low_heap", -33.7, 27, "z", 2.4, 1.1); s.pad(-60, 38); put(s, "prop_rudder", -60, 38.2, 16, 1.0); cover(s, "low_sunk", -24, 36, "x", 2); cover(s, "high_torn", -44, 42, "x", 4); put(s, "prop_sinker_a", -20, -38, 12); cover(s, "high_crib", -50, -42, "x", 3, 1.1); put(s, "prop_slab", -56, -43, 6); cover(s, "low_heap", -60, 22, "x", 2.6, 1.2)
     cover(s, "high_crib", -14, 43, "x", 4, 1.2); put(s, "prop_pipe_straight", -7.4, -38.4, 9); cover(s, "high_torn", 6, -42, "x", 4); put(s, "prop_bollard", 12, 44, 0); put(s, "prop_bollard", 9.2, 42.6, 0)
     put(s, "trace_tool_cart", -33.6, 6.0, 140); put(s, "old_picker", -32.6, 23.6, 70); put(s, "prop_tyres", -50.0, 18.6, 20); cover(s, "high_crib", -29.4, -2.6, "x", 4, 1.1); put(s, "prop_barrel_b", -36.2, 21.6, 8); put(s, "trace_plate_arrow", -21.6, -45.4, 170); put(s, "prop_pots", -26.4, -37.4, 84, -.8); put(s, "prop_net_heap", -25.2, -42.6, 30, -.8, solid=False); put(s, "trace_ladder", -22.4, -28.8, 84, solid=False)
@@ -114,7 +116,7 @@ def layout():
     side_piece(s, -44.2, -32.6, "x", 6, -1); side_piece(s, -20.8, 28.6, "x", 6, 1); cover(s, "high_stem", 18.9, -27.0, "x", 3, 1.2)      # these stand in what was 82 m of open view
     cover(s, "low_crib", 26, -36.4, "x", 3, .9); cover(s, "high_torn", 45.4, -35.2, "x", 3); cover(s, "low_pigs", 22.4, -20, "z", 2.4, .8); put(s, "site_causeway_barrier", 34, -20.4, 6); cover(s, "low_sunk", 48, -17.6, "x", 4); keel(25.6, -10.4); cover(s, "low_torn", 40, -4, "z", 4); cover(s, "low_section", 20.6, 9.4, "z", 2.4, .9); cover(s, "low_heap", 48.4, 7, "z", 2.4, 1.1)
     cover(s, "low_stack", 42.4, 22, "x", 3, .9); cover(s, "high_section", 34.4, 29.4, "x", 3, 1.0); put(s, "prop_sinker_a", 38.8, 37.0, 28); cover(s, "high_stem", 25.4, -7.6, "x", 3, 1.2); cover(s, "high_posts", 20.2, -7.6, "x", 4, 1.1); cover(s, "low_heap", 48.6, 37, "x", 2.4, 1.2); cover(s, "high_torn", 34.2, 40.4, "x", 4)
-    cover(s, "high_section", 45.4, -27, "z", 4, 1.1); pipes(s, 28, -13, "z", 4); cover(s, "high_crib", 38.8, -13, "z", 4, 1.0); cover(s, "high_section_turned", 32.4, .2, "x", 4, 1.0); cover(s, "high_torn", 48.0, -1, "x", 4, 1.2); cover(s, "high_posts", 26, 15.4, "x", 4, 1.1); cover(s, "high_torn", 38, 15, "z", 4); cover(s, "high_crib", 46.8, 26.6, "x", 3.6, 1.0); cover(s, "high_torn", 21.4, 39.6, "z", 4)
+    cover(s, "high_section", 45.4, -27, "z", 4, 1.1); pipes(s, 28, -13, "z", 4); cover(s, "high_crib", 38.8, -13, "z", 4, 1.0); cover(s, "high_torn", 32.4, .2, "x", 4, 1.0); cover(s, "high_section", 48.0, -1, "x", 4, 1.2); cover(s, "high_posts", 26, 15.4, "x", 4, 1.1); cover(s, "high_torn", 38, 15, "z", 4); cover(s, "high_crib", 46.8, 26.6, "x", 3.6, 1.0); cover(s, "high_torn", 21.4, 39.6, "z", 4)
     s.turn("boom", "thin", 42.6, 32, 12, 1.1, 1.2, -24); put(s, "prop_chain_pile", 37.6, 28.4, 0, solid=False)
     put(s, "site_keel_shaft", 33.6, 8.5, -16); put(s, "prop_propeller", 31.1, 9.5, 74); put(s, "site_keel_shores", 23.6, -26.4, 74); put(s, "site_keel_shores", 35.6, 22.4, 96); put(s, "trace_tool_cart", 26.8, -26.6, 200); put(s, "trace_lamp_stand", 33.4, -27.6, 40); put(s, "trace_workbench", 33.6, -40.1, 180); put(s, "trace_waders", 36.6, -39.4, 40, solid=False); put(s, "trace_meal", 47.4, -9.4, 100, solid=False)
     put(s, "old_bulwark_wheels", 47.6, -21.4, 24); put(s, "old_shells", 45.0, -20.4, 60, solid=False); put(s, "old_drover_hull", 20.2, 25.6, -40); put(s, "prop_barrel_a", 19.4, -30.8, 0)
@@ -142,7 +144,7 @@ def layout():
     s.loot("cargo_box", -6.2, 31, -2, yaw=176, tier=3, label="power cells"); s.loot("stores_box", 8.42, 28.2, -2, yaw=92, tier=3, label="power cells")
     s.loot("sealed_case", -7.9, 35.2, -2, yaw=-6, tier=3, label="any", supply=True); s.loot("tool_drawers", -63.44, -31, yaw=E, label="motors, tools")
     s.loot("stores_box", -63.35, -6.4, yaw=E, label="motors, tools"); s.loot("crew_locker", -63.44, 9.5, yaw=E, label="motors, tools")
-    s.loot("wood_crate", 43.4, 15.6, yaw=6, label="scrap, ammunition"); s.loot("steel_drum", 35, -36.2, yaw=-12, label="any", supply=True)
+    s.loot("wood_crate", 43.4, 15.6, yaw=6, label="scrap, ammunition"); s.loot("steel_drum", 34.7, -36.65, yaw=-12, label="any", supply=True)
     s.loot("sealed_case", 69.4, 29.25, yaw=8, tier=2, label="any", supply=True); s.loot("cargo_box", 100.3, -26.6, yaw=5, tier=2, label="any", supply=True)
     s.loot("wood_crate", -30.4, 12.7, yaw=-7, label="any", supply=True); s.loot("stores_box", -58, -28, 1, yaw=-78, label="any", supply=True)
     s.thing("ledger_page", -.4, -25.5, 4.2); s.thing("workshop_drawing", -55.8, -8, 1.2); s.thing("tools", -54, -8, 1.2); s.thing("limpet_charge", 0, 8, -2, 2); s.thing("bodkin_round", -4.4, 7, 3, 24); s.thing("bandage", 46, -11, count=2)
@@ -197,7 +199,7 @@ def side_pieces(m, s):
         ys = [-.1, .5, 1.0, 1.5, 2.6, 3.8, 5.0]; top = 5.9 + r(-.45, .3, n + 1); cut = lambda i: float(top[i])
         for j in range(len(ys)):
             for i in range(n):
-                ya0 = ya1 = ys[j]; yb0, yb1 = (ys[j + 1],) * 2 if j < len(ys) - 1 else (cut(i), cut(i + 1)); e = .014 * ((j + i // 3) % 2)
+                ya0 = ya1 = ys[j]; yb0, yb1 = (ys[j + 1],) * 2 if j < len(ys) - 1 else (cut(i), cut(i + 1)); e = .014 * ((j + i // 3) % 2); yb0, yb1 = (yb0 + .03, yb1 + .03) if j < len(ys) - 1 else (yb0, yb1)
                 if (i, j) in ((n - 2, 4),): continue           # a plate is missing: you see through
                 for d, k in ((-1, -e), (1, .05 - e)): m.face([(us[i], ya0, f(ya0) + k), (us[i + 1], ya1, f(ya1) + k), (us[i + 1], yb1, f(yb1) + k), (us[i], yb0, f(yb0) + k)], (0, 0, d), "hull", 0)
         for i in range(n): m.face([(us[i], cut(i), -.31), (us[i + 1], cut(i + 1), -.31), (us[i + 1], cut(i + 1), -.25), (us[i], cut(i), -.25)], (0, 1, 0), "steel")
@@ -297,7 +299,8 @@ def rut(m, pts, w, shift=0.0, y=0.0, lip=.05, lips="silt", bed="deep"):
                 for e in range(k - 1): q = a * k + e; idx += [q, q + 1, q + k + 1, q, q + k + 1, q + k]
             P = np.array(pos); tri = P[idx[:3]]
             if np.cross(tri[1] - tri[0], tri[2] - tri[0])[1] < 0: idx = [v for q in range(0, len(idx), 3) for v in (idx[q], idx[q + 2], idx[q + 1])]
-            m.raw(pos, nrm, uv, idx, mat)
+            q = m.ground_at(*c[(seg[0] + seg[-1]) // 2]) if m.ground_at is not None else None; hard = q is not None and q[1] == "floor"      # on a cast floor: a wet lane between two smears of mud
+            m.raw(pos, nrm, uv, idx, {bed: "floor", lips: "drift"}[mat] if hard else mat)
 
 
 def turntable(m, x, z, r):
@@ -310,7 +313,9 @@ def turntable(m, x, z, r):
 
 
 def puddle(m, x, z, rx, rz, yaw=0.0, y=0.0, lip="silt"):
-    """A shallow hollow: a dark wet bed inside an uneven rim of silt."""
+    """A shallow hollow that holds water. On a cast floor it is the floor itself that is wet, and it ends softly; in sand it is dark mud inside a low rim."""
+    q = m.ground_at(x, z) if m.ground_at is not None and y > -.5 else (y, "floor")
+    if q is not None and q[1] == "floor": m.heap(x, z, rx * 1.35, rz * 1.35, .03, y, "floor", yaw); return
     n = 22; ph = m.rng.uniform(0, 6.28, 3); ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); ring = []
     for i in range(n):
         a = i * math.tau / n; e = 1 + .2 * math.sin(2 * a + ph[0]) + .12 * math.sin(3 * a + ph[1]) + .07 * math.sin(5 * a + ph[2]) + .03 * math.sin(9 * a + ph[0]); px, pz = rx * e * math.cos(a), rz * e * math.sin(a); ring.append((px * ca - pz * sa, px * sa + pz * ca))
@@ -349,6 +354,18 @@ def dock_floor(m):
     for x in (-7.45, 7.45):
         grate(m, x, -15, 33, y)
     for z in (36.25, 36.7): bar(m, (-2, -2, z), (4, y + .02, z + .08), skip="b")
+    for z in (26.2, -16.2): m.push(0, 0, z, 90); grate(m, 0, -7.1, 7.1, y, .2); m.pop()      # across, into the two long ones
+    for x in (-3.6, 0, 3.6):                                 # where more keel blocks stood: their beds in the floor, bolts cut off
+        for z in ((28.6, 32.4) if x else (28.6,)):
+            m.box((x - .72, y - .02, z - .92), (x + .72, y + .05, z + .92), .02, style="clean", skip="b")
+            for a in (-.52, .52):
+                for b in (-.7, .7): m.lathe((x + a, y + .05, z + b), "y", [(0, .06), (.018, .06), (.018, .025), (.07, .025), (.07, 0)], 8, "iron", True)
+    for x in (-5.2, 5.2):                                    # the line she was centred by, a flat bar let into the floor
+        for a, b in D.segments(-15.6, 25.8, 6.0): bar(m, (x - .05, y - .01, a + .02), (x + .05, y + .012, b - .02), skip="b")
+    r = np.random.default_rng(31)
+    for x, z, yaw, l in ((6.2, 24.6, 86, 2.6), (6.42, 24.9, 88, 2.3), (6.3, 24.7, 83, 2.2), (-5.9, -14.6, 95, 2.0), (-2.2, 25.2, 24, 1.5), (5.9, -9.6, 78, 1.7), (-6.1, 3.4, 100, 2.1)):      # shores that fell when she settled
+        k = .22 if l == 2.2 else 0; m.push(x, y + k, z, yaw); m.box((-l / 2, 0, -.10), (l / 2, .19, .10), .012, "timber", skip="b"); m.pop()
+    for x, z, yaw in ((-5.5, 21.2, 30), (4.9, 20.4, -50), (5.3, 6.1, 15), (-5.6, -5.2, 70), (-1.4, 27.0, 80)): m.push(x, y, z, yaw); m.prism([(-.09, 0), (.09, 0), (.09, .16), (-.09, .16)], "x", -.24, .24, "timber"); m.pop()
 
 
 @D.look("dock_gate")
@@ -724,7 +741,7 @@ def stowage(m, s):
     K.chains_from(m, .55, 6.9, -9.0, 3.1); m.tube([(-2.2, 6.94, -9.0), (2.2, 6.94, -9.0)], .07, 8, "steel"); m.lathe((.55, 6.86, -9.0), "z", [(-.09, 0), (-.09, .16), (.09, .16), (.09, 0)], 12, "steel")
     for x, z, R, k in ((4.85, -8.0, .46, 5), (4.9, -3.9, .40, 4)): [m.tube([(x + (R - .03 * i) * math.cos(t), 3.05 + .07 * i, z + (R - .03 * i) * math.sin(t)) for t in np.linspace(0, math.tau, 19)[:-1]], .04, 6, "timber" if k > 4 else "cable", closed=True) for i in range(k)]      # hawsers on the middle deck, a folded sail, boards
     K.blanket(m, (4.1, -11.6), (5.4, -9.6), 3.02, .16); m.push(3.4, 3.0, -6.6, 80); [m.box((-1.3 + .1 * i, .045 * i, -.12 + .05 * i), (1.3 + .13 * i, .045 * i + .04, .12 + .05 * i), 0, "timber", skip="") for i in range(3)]; m.pop()
-    m.heap(.1, -8.9, 2.1, 1.8, .26, 0, "sand", 20); m.heap(-4.6, 7.2, 1.0, 2.2, .24, 0, "sand"); m.heap(-4.4, 21.6, 1.3, 1.8, .22, 0, "sand"); m.heap(1.0, 23.0, 3.0, .7, .2, 0, "sand")
+    m.heap(.1, -8.9, 2.1, 1.8, .26, 0, "sand", 20); [m.heap(x, z, a, b, .05, 0, "deep", q) for x, z, a, b, q in ((-2.0, 11.6, 1.7, 1.1, 20), (1.6, 22.6, 1.5, .85, 0), (2.4, 9.9, 1.3, 1.0, 0), (-.8, 6.9, 1.2, .9, 30), (-1.6, 16.6, 1.0, .9, 0))]
     with W.On(m, -2.8, "S") as o:                             # the forehold's far side is what you see from the middle deck: a rack of long gear on the bulkhead
         for y in (4.1, 5.0): [m.box((o.u(x) - .03, y - .05, -.15), (o.u(x) + .03, y, .0), 0, "steel", skip="s") for x in (-4.6, -2.8, -1.0)]
         for y, q in ((4.13, .05), (4.13, .035), (5.03, .045)): m.tube([(o.u(-5.0), y, -.08), (o.u(-.6), y + .01, -.08)], q, 7, "steel")
@@ -733,8 +750,8 @@ def stowage(m, s):
 def tide_foot(m):
     """What lies along the foot of the lowest steps: a bank of silt combed into ripples, shells in knots, wrack that hangs in the corner."""
     r = np.random.default_rng(17); y0 = -1.985; wr = []
-    for sg, z0, z1 in ((-1, 2.0, 32.6), (1, -17.0, 4.0)):
-        x0 = sg * 8.8; ph = r.uniform(0, 6.28, 4); nz = round((z1 - z0) / .22); P, N, U, I = [], [], [], []; F = (0, .22, .45, .7, 1.0)
+    for sg, z0, z1 in ((-1, -17.0, 32.6), (1, -17.0, 32.6)):
+        x0 = sg * 8.8; ph = r.uniform(0, 6.28, 4); nz = round((z1 - z0) / .3); P, N, U, I = [], [], [], []; F = (0, .22, .45, .7, 1.0)
         def h(z, f):
             wide = 1.05 + .30 * math.sin(z * .37 + ph[0]) + .18 * math.sin(z * .93 + ph[1]); end = min(1, (z - z0) / 2.5, (z1 - z) / 2.5); end = max(end, 0) ** .6
             x = f * wide * (.25 + .75 * end); body = .17 * (1 - f) ** 1.6 * end; comb = .021 * math.sin(6.4 * z + 2.2 * f + .9 * math.sin(z * .8 + ph[2])) * (4 * f * (1 - f)) ** .6 * end; return x, body + comb + .004 - .02 * (f == 1)
@@ -749,11 +766,9 @@ def tide_foot(m):
         P_ = np.array(P)
         if np.cross(P_[I[1]] - P_[I[0]], P_[I[2]] - P_[I[0]])[1] < 0: I = [v for q in range(0, len(I), 3) for v in (I[q], I[q + 2], I[q + 1])]
         for c in range(0, len(I), 6 * (k - 1) * 40): J = np.array(I[c:c + 6 * (k - 1) * 40]); lo = J.min(); hi = J.max() + 1; m.raw(P[lo:hi], N[lo:hi], U[lo:hi], list(J - lo), "silt")
-        for _ in range(26):                                  # knots of wrack in the corner, a few on the bank itself
-            z = r.uniform(z0 + .5, z1 - .5); n = r.integers(5, 12)
-            for _ in range(n): wr.append(((x0 - sg * .015, y0 + r.uniform(.16, .52), z + r.normal(0, .28)), (-sg, 0, 0), r.uniform(.3, 1)))
-        for _ in range(9 if sg < 0 else 5): z = r.uniform(z0 + 1, z1 - 1); W.barnacles(m, (x0, y0 + .10, z - .5), (x0, y0 + .55, z + .5), (-sg, 0, 0), 22, (.018, .044), .09)
-    W.tress(m, wr, (.18, .42), (.04, .09), 2)
+        for a, b in D.segments(z0 + .3, z1 - .3, 6.0): m.weed((x0, a), (x0, b), (-sg, 0), y0, .55, 9)      # wrack hangs thick in the corner
+        W.crusts_on(m, (x0, y0, z0 + .4), (x0, y0, z1 - .4), (-sg, 0, 0), 16, .1, .72, .34, 14)
+        for i, (at, top) in enumerate(((9.6, 0), (10.4, 1.0))): W.crusts_on(m, (sg * at, top - 1.0, -16), (sg * at, top - 1.0, 32.6), (-sg, 0, 0), 12 - 6 * i, .03, .5, .3, 16)
 
 
 def gate_sand(m):
@@ -799,7 +814,8 @@ def extras(s, m):
     settle(m, SimpleNamespace(props=[q for q in s.props if not inside(q) and by_way(s, q["at"])]), "sand"); shelters(m, s); pipe_piles(m, s); side_pieces(m, s)
     dock_floor(m); K.altar(m, STEPS); barge(m, s); K.runway(m); stowage(m, s); gate_sand(m); trench(m); tide_foot(m)
     for sg in (-1, 1): K.brink(m, sg * 12, -sg, -19.9, 35.9)
-    K.bending_slab(m, -58, -28); K.pump_wall(m, -63.8, -19.4, -4.6, (-17.7, -15.9)); K.rigging(m, -63.8, -3.2, 11.4); K.loft(m, -62.6, -50.8, -.6, 7.6); K.fallen_deck(m, 8, 20, 6.7)
+    K.moulds(m, -35.7, -62.8, -49.2); K.watch_wall(m)
+    K.bending_slab(m, -58, -28); K.pump_wall(m, -63.8, -19.4, -4.6, (-17.7, -15.9)); K.rigging(m, -63.8, -3.2, 11.4, (8.4, 10.6)); K.loft(m, -62.6, -50.8, -.6, 7.6); K.fallen_deck(m, 8, 20, 6.7)
     PC.lying(m, [(-7.7, 26.6), (-7.2, 24.4), (-7.5, 22.0), (-6.7, 19.8), (-6.9, 17.6), (-6.2, 16.0), (-6.9, 15.1), (-7.5, 15.9)], y=-2.0)      # what held her stem, let go
     # repair bays: frames, pipes, a chain hoist, floor grates
     for a, b in zip(BAYS, BAYS[1:]):
@@ -841,19 +857,19 @@ def extras(s, m):
     for d in (-.6, .6):
         rut(m, [(-44, -30), (-44.4, -12), (-41, 0), (-42, 17), (-38, 32), (-40, 46)], .32, d, lip=.025); rut(m, [(1, 49.5), (1.2, 47.4)], .32, d, lip=.03); rut(m, [(53, 46), (53, 38), (57, 26), (55.5, 2), (56.5, -20), (53, -29), (53, -46)], .36, d, lip=.04)
     grate(m, 36.4, -40, 42); turntable(m, 40.6, 4.7, 4.0)
-    for x, z, rx, rz, h, a in ((30, -10, 5, 3, .06, 20), (44, -24, 4, 6, .07, 0), (24, 20, 5, 3.4, .06, -15), (43, 28, 6, 3, .07, 10), (20.5, -10, 2, 6, .07, 0), (36, 37, 5, 2.4, .06, 0), (-38, 3, 4, 3, .05, 0), (-44, -20, 3, 5, .06, 0), (-22, 28, 3, 4, .06, 20), (.6, 17, 3.4, 5.6, .13, 5), (-1, -10, 2.6, 4, .07, 0), (1, 5, 3.6, 2.4, .07, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, 20)
+    for x, z, rx, rz, h, a in ((30, -10, 5, 3, .06, 20), (44, -24, 4, 6, .07, 0), (24, 20, 5, 3.4, .06, -15), (43, 28, 6, 3, .07, 10), (20.5, -10, 2, 6, .07, 0), (36, 37, 5, 2.4, .06, 0), (-38, 3, 4, 3, .05, 0), (-44, -20, 3, 5, .06, 0), (-22, 28, 3, 4, .06, 20)): m.heap(x, z, rx, rz, h, 0, "silt", a, 20)
     # hollows that hold water, silt drifts, rubble
-    for x, z, rx, rz, a in ((-37, 10.5, 1.7, 1.0, 20), (-43, 30, 2.2, 1.2, 70), (-20, 1, 1.0, 2.4, 0), (-33, -26, 1.2, 2.2, 10), (24, -31, 2.6, 1.2, 15), (36, 2.5, 1.6, 1.0, 40), (29, 27, 1.6, 2.4, 0), (44, 34, 2.2, 1.2, 0), (56, -8, 1.8, 3.2, 10), (53, 34, 2.4, 1.3, 40), (73, -9, 2.4, 1.5, 30), (96, 8, 2.8, 1.8, 60), (70, 9, 1.7, 2.6, 0), (97, -14, 2, 1.2, 20), (84, 16, 1.8, 3, 0), (-68, -10, 1.0, 3, 0), (-57, 33, 2.4, 1.1, 10), (12, -40, 2.6, 1.2, 0)): puddle(m, x, z, rx, rz, a)
+    for x, z, rx, rz, a in ((-37, 10.5, 1.7, 1.0, 20), (-43, 30, 2.2, 1.2, 70), (-20, 1, 1.0, 2.4, 0), (-33, -26, 1.2, 2.2, 10), (24, -31, 2.6, 1.2, 15), (36, 2.5, 1.6, 1.0, 40), (29, 27, 1.6, 2.4, 0), (44, 34, 2.2, 1.2, 0), (56, -8, 1.8, 3.2, 10), (53, 34, 2.4, 1.3, 40), (73, -9, 2.4, 1.5, 30), (96, 8, 2.8, 1.8, 60), (70, 9, 1.7, 2.6, 0), (84, 16, 1.8, 3, 0), (12, -40, 2.6, 1.2, 0)): puddle(m, x, z, rx, rz, a)
     for x, z, rx, rz, a in ((-4.8, 27.4, 1.4, .9, 0), (1.2, 26.0, 1.6, .8, 10), (7.6, 6, .6, 2.6, 0), (6.4, 33, 1.6, .9, 0), (-7.6, -6, .6, 2.0, 0)): puddle(m, x, z, rx, rz, a, -1.985)
     for x, z, rx, rz, h, a, y in ((-17.2, -24, 1.0, 5, .2, 0, 0), (-17.2, 12, 1.1, 5, .18, 0, 0), (17.3, 2, 1.2, 6, .2, 0, 0), (17.2, 31, 1.1, 4, .18, 0, 0), (0, -31.2, 9, 1.2, .2, 0, 0), (-65.2, -12, 1.2, 14, .2, 0, 0), (-56, 13.4, 7, 1.3, .2, 0, 0), (-62.4, -34.6, 2, 1.2, .16, 0, 0),
                                 (-62.6, 1, 1.2, 3, .14, 0, 0), (-58, -18.6, 4, 1.2, .12, 0, 0), (-49, -34, 2.2, 1.4, .14, 30, 0), (-34, 20, 7, 1.3, .16, 4, 0), (-46.2, 28, 1.0, 5, .14, 0, 0), (-28, 40, 9, 2.4, .2, 0, 0), (-60, 30, 4, 2.2, .18, 20, 0), (-34, -45, 5, 2, .2, 0, 0),
                                 (30, 41.6, 8, 1.6, .2, 0, 0), (48.8, -30, 1.4, 5, .2, 0, 0), (50.5, 14, 1.4, 7, .2, 0, 0), (28, -41, 9, 1.6, .2, 0, 0), (66, 0, 2, 9, .2, 0, 0), (103, 6, 2, 8, .2, 0, 0), (70, -23, 6, 1.6, .2, 0, 0), (97, 23, 6, 1.6, .2, 0, 0), (60, -36, 6, 3, .2, 20, 0), (95, -33, 7, 2.4, .2, -10, 0), (74, 33, 5, 2.2, .2, 10, 0),
-                                (-9.6, 34.8, 2.4, 1.2, .2, 0, -2), (9.4, 34.9, 2.4, 1.3, .22, 0, -2), (5.6, 39.6, 1.0, 2.0, .01, 0, 0), (0, -17.0, 6, 1.0, .16, 0, -2), (-3.4, 6, 1.6, 5, .1, 0, -2), (3.2, 17, 1.8, 4, .1, 0, -2), (8.0, 21, .8, 6, .12, 0, -2), (-8.1, 9, .7, 7, .12, 0, -2),
-                                (-4.4, 15.2, 1.1, 2.4, .12, 0, 0), (4.4, 21.6, 1.2, 1.8, .14, 0, 0), (0, 22.8, 4.4, .8, .12, 0, 0), (4.2, 6, 1.2, 2.6, .1, 0, 0), (-3.6, -13.8, 1.8, 1.4, .1, 0, 0), (0, 3, 3, 1.5, .08, 20, 0), (-25.5, -30, 1.2, 3, .1, 0, -.8), (-25.5, -13, 1.2, 3, .1, 0, -.8), (-13.2, 26, .7, 3, .06, 0, 3), (13.2, -22, .8, 3, .06, 0, 3), (8.4, -28.6, 2.4, 1, .08, 0, 3), (-9, -21.4, 2.4, .9, .07, 0, 3)): m.heap(x, z, rx, rz, h, y, "silt", a, 10, 2)
+                                (-10.7, 34.7, 1.1, 1.1, .2, 0, -2), (9.4, 34.9, 2.4, 1.3, .22, 0, -2), (5.6, 39.6, 1.0, 2.0, .01, 0, 0), (0, -17.0, 6, 1.0, .16, 0, -2), (-3.4, 6, 1.6, 5, .1, 0, -2), (3.2, 17, 1.8, 4, .1, 0, -2), (8.0, 21, .8, 6, .12, 0, -2), (-8.1, 9, .7, 7, .12, 0, -2),
+                                (-25.5, -30, 1.2, 3, .1, 0, -.8), (-25.5, -13, 1.2, 3, .1, 0, -.8), (-13.2, 26, .7, 3, .06, 0, 3), (13.2, -22, .8, 3, .06, 0, 3), (8.4, -28.6, 2.4, 1, .08, 0, 3), (-9, -21.4, 2.4, .9, .07, 0, 3)): (by_way(s, (x, 0, z), 13) or -40 < x < -20 and z > 10 or x > 60) and m.heap(x, z, rx, rz, h, y, "silt", a, 10, 2)
     for x, z, r, n, y in ((-30, 21, 3, 30, 0), (-46, 24, 2.5, 26, 0), (2, 12, 4, 40, 0), (0, 7.4, 3, 24, 0), (6, 34, 3, 26, -2), (-9.4, 30, 1.8, 14, -2), (-57, 5, 5, 24, 0), (-54, -9, 3, 18, 0), (18.4, 26, 2, 14, 0), (31, -28, 3, 16, 0), (46, 26, 3, 16, 0), (65, 5, 2.4, 14, 0), (99, 21, 3, 14, 0)): m.rubble(x, z, r, int(n * .24), y)
     for x, z, y in ((-57.4, -8.4, 0), (-32, 15.9, 0), (1.4, 10.2, 0), (-24.5, 20.3, 0)):       # sheets that lie about, walked over
         m.push(x, y + .012, z, m.rng.uniform(0, 90)); m.box((-.8, 0, -.5), (.8, .03, .5), .008, "steel", near=True); m.pop()
-    W.by_the_way(m, s.routes, 5.0, .04, 1000)
+    W.by_the_way(m, [*s.routes, ("", "", [(-8, -16), (-8, 32)]), ("", "", [(8, -16), (8, 32)])], 4.0, .03, 3500)
     small, m.worn = [w for w in m.worn if max(np.subtract(w[2][1], w[2][0])) < 2.05], [w for w in m.worn if max(np.subtract(w[2][1], w[2][0])) >= 2.05]
     m.wear = 0                                               # what is small gets a plain chamfer: its worn edge would cost more than it shows
     for at, _, (lo, hi, c, base, style, gone, near) in small: m.stack.append(at); m.box(lo, hi, c if max(np.subtract(hi, lo)) > .9 and by_way(s, at[0] @ ((np.asarray(lo) + hi) / 2) + at[1], 7) else 0, "concrete", base, style, "".join(k for k, v in dict(w=(0, 0), e=(0, 1), b=(1, 0), t=(1, 1), n=(2, 0), s=(2, 1)).items() if v in gone), near); m.stack.pop()

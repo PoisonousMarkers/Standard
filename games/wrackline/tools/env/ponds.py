@@ -9,6 +9,7 @@ from pieces import bars, drifts, links, ragged, shelter, stand, wall
 from pumphouse import tank
 import works as K
 import fittings as F
+import halls_kit as H_
 
 COL = dict(a=(-42, -20), b=(-14, 8), c=(14, 36)); ROW = {1: (-42, -18), 2: (-12, 12), 3: (18, 42)}
 DEEP = dict(a1=1.2, b1=1.6, c1=2.0, a2=1.6, b2=2.0, c2=1.2, a3=2.0, b3=1.6, c3=1.6)
@@ -127,6 +128,9 @@ def layout():
     stand(s, "prop_slab", 51.6, 21.6, 14); stand(s, "prop_sluice_plate", 66.4, -14.6, 100); stand(s, "prop_boiler", 47.6, 46.4, 6, sink=.2); stand(s, "prop_ship_engine", 60.8, -46, 14, sink=.1); stand(s, "prop_pump", 57.6, 41.8, 100)
     for q in (("hall_test_desk", 45.0, .6, -90), ("hall_oilskins", 49.2, 3.2, 0)): stand(s, *q, **I)
     K.gauges(s, 45.4, -7.4)
+    for q in (("hall_switch_cabinet_a", 49.52, -3.2, 90), ("hall_switch_cabinet_a", 49.52, -1.96, 90), ("town_stool", 46.6, -5.5, 20), ("prop_barrel_a", 55.2, 3.1, 40)): stand(s, *q, **I)
+    s.box("lockers", "thin", 50.46, 50.92, -5.9, -3.8, 0, 1.9); stand(s, "town_kettle", 45.7, -4.5, 60, 1.2, solid=False, **I)
+    s.box("tub", "hull", 59.3, 60.9, -15.6, -13.0, 0, 1.2)
     for q in (("trace_meal", 48.6, -3.2, 90), ("trace_plate_tally", 57.2, 3.0, 270), ("trace_waders", 52.0, 3.0, 20), ("trace_plate_arrow", 43.0, 7.4, 200), ("trace_stakes", 59.4, 20.6, 10), ("prop_chain_pile", 52.4, 13.4, 0)): stand(s, *q, solid=False, drift=0)
     road(s, [(26, -49.6), (39.6, -40), (39.8, 20), (42.6, 49.6)], seed=9, across=1, w=4.0, keep=.8, clear=[(14, 36, -42, 42)])
 
@@ -134,7 +138,7 @@ def layout():
     s.loot("sealed_case", -2.2, -1.65, -3.2, yaw=174, tier=3, label="hopper", supply=True); s.loot("steel_drum", -1.85, 1.7, -3.2, yaw=10, tier=3, label="hopper", supply=True)
     s.loot("sealed_case", -58.8, -9.55, -2.8, yaw=5, tier=3, label="backwash gallery", supply=True); s.loot("switch_cabinet", -59.34, -15, -2.8, yaw=E, tier=3, label="backwash gallery")
     s.loot("wood_crate", 16.9, -40.9, -2, yaw=169, tier=2, label="washed in"); s.loot("steel_drum", -34.6, 26.3, -2, yaw=14, tier=2, label="washed in", supply=True)
-    s.loot("sealed_case", 35.4, 24.4, -1.6, yaw=84, tier=2, label="any", supply=True); s.loot("cargo_box", -24.9, 3.95, -1.6, yaw=-4, tier=2, label="any", supply=True)
+    s.loot("sealed_case", 34.95, 24.4, -1.6, yaw=84, tier=2, label="any", supply=True); s.loot("cargo_box", -26.6, 3.3, -1.6, yaw=-4, tier=2, label="any", supply=True)
     s.loot("safe", 49.64, -5.6, yaw=W, tier=2, label="optics"); s.loot("medicine_box", 55, -7.59, yaw=S, tier=2, label="medicine", supply=True)
     s.loot("medicine_box", 55.59, -2.6, yaw=W, tier=2, label="medicine"); s.loot("tool_drawers", 51.4, -7.44, yaw=S, label="tools", supply=True)
     s.loot("stores_box", -67.35, -22, yaw=E, label="tools", supply=True); s.loot("tool_drawers", -67.44, 21, yaw=E, label="tools")
@@ -263,12 +267,12 @@ def filter_bed(m, lo, hi, q):
         m.face([(a, yy + .05, z - .17), (b, yy + .05, z - .17), (b, yy + .05, z + .17), (a, yy + .05, z + .17)], (0, 1, 0), "seal"); m.pop()
     m.box((x0, y - .05, z0), (x0 + .3, y + .16, z1), .02, "steel"); m.face([(x0 + .04, y + .165, z0 + .05), (x0 + .26, y + .165, z0 + .05), (x0 + .26, y + .165, z1 - .05), (x0 + .04, y + .165, z1 - .05)], (0, 1, 0), "seal")
     for _ in range(3): m.heap(g.uniform(x0 + 1, x1 - .7), g.uniform(z0 + .7, z1 - .7), g.uniform(.5, .9), g.uniform(.4, .8), .1, y, "sand", g.uniform(0, 90), 12, 3)
-    for _ in range(int(L * 1.6)): sd = g.choice([-1, 1]); K.hang(m, (hi[0] if sd > 0 else lo[0]) + sd * .012, hi[1] - .03, g.uniform(lo[2] + .2, hi[2] - .2), (sd, 0), g.uniform(.1, .35), g.uniform(.15, .6))
+    for _ in range(int(L * 1.1)): sd = g.choice([-1, 1]); K.hang(m, (hi[0] if sd > 0 else lo[0]) + sd * .012, hi[1] - .03, g.uniform(lo[2] + .2, hi[2] - .2), (sd, 0), g.uniform(.1, .35), g.uniform(.15, .6))
     D.fringe(m, lo, hi)
 
 def extras(s, m):
     from pumphouse import console                             # its look is there
-    H = 8; drifts(s, m); [K.roof_silo(s, m, x, z, H + .5, 1.75, h) for x, z, h in SILOS]
+    H = 8; K.mud(m, lambda x, z: "deep" if x > -44 else "silt"); drifts(s, m); [K.roof_silo(s, m, x, z, H + .5, 1.75, h) for x, z, h in SILOS]
     # chains still hold the blade under the bridge; one hangs off the second bridge into the basin, with a hook on it
     links(m, [(-4.2, 3.4, -2.2), (-4.3, 1.2, -2.3), (-4.8, -1.75, -2.6), (-6.4, -1.86, -3.6), (-7.6, -1.86, -3.2)], .32, .034); links(m, [(22.6, 3.4, 28.2), (22.6, .4, 28.15), (22.7, -1.35, 28.1)], .32, .034); links(m, [(12.4, .05, -11.6), (13.8, .06, -11.0), (14.3, -.5, -10.9), (14.5, -1.12, -10.6)], .32, .034)
     for w in s.walls:
@@ -286,9 +290,14 @@ def extras(s, m):
             along = b - a > f - e; far = (not along and (a < -40 or b > 35)) or (along and (e < -40 or f > 40))        # nobody walks close to the outer ones: a plain edge does
             for u, v in D.segments(a if along else e, b if along else f, 7.6): m.box((u, -.2, e) if along else (a, -.2, u), (v, .07, f) if along else (b, .07, v), .035 if not far else .024, style="clean")
         # what settled: dark in the middle, silt along the walls
+        X, Z = ([x0, -5.4, -1.0, x1], [z0, -2.2, 2.2, z1]) if k == "b2" else ([x0, (x0 + x1) / 2, x1], [z0, (z0 + z1) / 2, z1])      # black, wet mud everywhere, but not over the hopper's pit
+        for a, b in zip(X, X[1:]):
+            for e, f in zip(Z, Z[1:]):
+                if k == "b2" and a == -5.4 and e == -2.2: continue
+                m.face([(a, .008 - d, e), (b, .008 - d, e), (b, .008 - d, f), (a, .008 - d, f)], (0, 1, 0), "deep")
         cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; r = np.random.default_rng(ord(k[0]) * 7 + int(k[1]))
-        m.heap(cx + r.uniform(-1, 1), cz + r.uniform(-1, 1), 8.0, 8.6, .05, -d, "deep", r.uniform(0, 90), 24, 3)
         for _ in range(3): sd = r.integers(0, 4); p = r.uniform(-.7, .7); m.heap(*((cx + p * 9, z0 + .6) if sd == 0 else (cx + p * 9, z1 - .6) if sd == 1 else (x0 + .6, cz + p * 10) if sd == 2 else (x1 - .6, cz + p * 10)), *((3.4, 1.4) if sd < 2 else (1.4, 3.4)), .28, -d, "silt")
+        for _ in range(3): m.heap(cx + r.uniform(-7, 7), cz + r.uniform(-8, 8), r.uniform(2.2, 4.4), r.uniform(1.4, 2.8), r.uniform(.05, .10), -d, "silt", r.uniform(0, 180), 20, 4)
         for _ in range(3): m.rubble(cx + r.uniform(-9, 9), cz + r.uniform(-10, 10), 1.0, 5, -d)
         for x in (x0 + 5.5, x1 - 5.5):                         # overflow slots
             for z, sg in ((z0, 1), (z1, -1)): m.box((x - .6, -.62, min(z, z + sg * .03)), (x + .6, -.36, max(z, z + sg * .03)), .004, "seal", skip="")
@@ -298,13 +307,13 @@ def extras(s, m):
     for z in (-26, -9, 12, 20): D.conduit(m, [(-46.6, 7.2, z), (-46.6, .25, z)], .08, 3)
     for x, y, z, yaw in ((-46.7, 1.5, -13, E), (-46.7, 1.5, 9.4, E), (-46.7, 1.5, 29, E), (-54.4, 1.5, -32.3, N), (-55, 1.5, 32.3, S), (-53.6, 1.5, -5.7, S), (-56.4, 1.5, 15.7, N), (43.7, 1.5, -4, W), (50.6, 1.5, 4.3, S), (49.95, 1.5, 0, W), (46.2, 1.5, 3.7, N), (53.6, 1.5, -7.7, S)): D.junction(m, x, y, z, yaw)
     cowl(m, -52, -26, H + .5, 1.2, 2.0); cowl(m, -52, -14, H + .5, 1.2, 2.0); cowl(m, -52, 24, H + .5, 1.2, 2.0)
-    m.face([(-59.5, -2.785, -23.8), (-55.5, -2.785, -23.8), (-55.5, -2.785, -9.1), (-59.5, -2.785, -9.1)], (0, 1, 0), "deep")
+    m.face([(-59.5, -2.785, -23.8), (-55.5, -2.785, -23.8), (-55.5, -2.785, -9.1), (-59.5, -2.785, -9.1)], (0, 1, 0), "floor")
     m.tube([(-55.7, -1.1, -23.7), (-55.7, -1.1, -11.4)], .22, 12, "steel")
     for z in (-20, -16.4, -12.8): m.box((-59.6, -.62, z - .25), (-55.4, -.29, z + .25), .06, style="clean", skip="twe"); flange(m, (-55.7, -1.1, z + 1.6), "z", .22, .1, 1.3, False)
     for x, z, rx, rz, h, a in ((-62.6, 7, 2.6, 2.2, .16, 0), (-52, 5, 3, 1.6, .12, 20), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (63, -10, 6, 8, .22, 0), (62, 12, 7, 8, .22, 0), (58, 32, 8, 5, .25, 0), (54, 46, 10, 3, .25, 0), (57, -46, 12, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0), (-60, -40, 9, 5, .3, 0), (-60, 41, 9, 6, .3, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, *((16, 2) if abs(x) > 44 and abs(x + 57) > 10 else ()))
     for x, z, rx, rz, a in ((63, 0, 6, 12, 0), (60, 46, 10, 4, 0), (-62, -46, 8, 4, 0), (-64, 46, 7, 4, 0), (66, -44, 5, 6, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 18, 2)
     m.rubble(-58, 6.4, 4.4, 40); m.rubble(-57, 11, 3, 10); m.rubble(-30, 32, 5, 24, -2.0)
-    litter(s, m, 42, 69, -49, 49, 36); litter(s, m, -47, 41, -49, 49, 44); litter(s, m, -69, -47, -49, 49, 16)
+    K.strew(s, m, 42, 69, -49, 49, 60); K.strew(s, m, -47, 41, -49, 49, 50); K.strew(s, m, -69, -47, -49, 49, 26); K.shore(s, m); tramway(m); hut(m)
 
 
 @D.look("portal_stub")
@@ -330,7 +339,7 @@ def collapse(m):
     spin(m, -57.0, .98, 7.5, 34, 0, 17); m.box((-2.1, -.38, -.36), (1.9, .38, .36), .05, base=-2, style="clean", skip=""); [m.rebar(sg * 2.0, 0, 0, 5, ("z", .6), (sg, .15, 0), .5, .015) for sg in (-1, 1)]; m.pop()
     # the hopper on its side, squashed, its cone to the south, collar and legs under it
     spin(m, -59.2, 1.06, 7.3, -82, -7, 9); R_, o = m.stack[-1]; m.stack[-1] = (R_ @ np.diag((1.08, .92, 1.0)), o)
-    m.lathe((0, 0, 0), "z", [(-1.75, 0), (-1.72, .34), (-1.42, .90), (-1.38, 1.03), (-1.22, 1.03), (-1.2, .98), (.62, .98), (.64, 1.06), (.84, 1.06), (.86, .98), (1.75, .42), (1.95, .40), (1.95, .30), (1.7, .28)], 22, "hull", base=-6.6)
+    m.lathe((0, 0, 0), "z", [(-1.75, 0), (-1.72, .34), (-1.42, .90), (-1.38, 1.03), (-1.22, 1.03), (-1.2, .98), (.62, .98), (.64, 1.06), (.84, 1.06), (.86, .98), (1.75, .42), (1.95, .40), (1.95, .30), (1.7, .28)], 22, "hull", base=-3.2)
     for v in (-.7, .05): m.lathe((0, 0, v), "z", [(-.05, .98), (-.05, 1.03), (.05, 1.03), (.05, .98)], 22, "steel")
     m.lathe((0, 0, 0), "z", [(-1.76, 0), (-1.76, .24), (-1.95, .24), (-1.95, .33), (-1.98, .33), (-1.98, 0)], 12, "steel"); m.pop()
     for a, b in (((-59.9, .3, 9.1), (-59.6, 1.95, 8.2)), ((-60.2, 1.9, 6.4), (-60.7, .1, 5.5)), ((-58.6, .8, 8.9), (-57.2, 1.3, 9.4)), ((-61.6, .06, 8.9), (-60.2, .12, 10.9))): K.bar(m, [a, b], .16, .14)
@@ -365,6 +374,54 @@ def hall_works(m):
     for a, b, o in (((-67.7, -5.6), (-67.7, 15.6), (1, 0)), ((-47.3, 6.2), (-47.3, 15.6), (-1, 0)), ((-65.8, -5.7), (-56.6, -5.7), (0, 1)), ((-54.2, -5.7), (-47.4, -5.7), (0, 1)), ((-61.4, 15.7), (-49.4, 15.7), (0, -1))): K.band(m, a, b, o, 2.62, .30, "weed", .2, .9, beard=1.1); K.band(m, a, b, o, 3.35, .12, "drift", .3, 1.2, False, 5)
     for z in (-3.6, 1.6, 12.8): K.leak(m, -67.69, 7.0, z, E, .7, 3.2)
     K.staff(m, -67.68, .3, 13.9, E, 3.6, .24)
+
+
+@D.look("lockers")
+def lockers_look(m, lo, hi, q): F.locker(m, lo[0], lo[1], (lo[2] + hi[2]) / 2, E, 5, .42, hi[1], .42, (3,))
+
+
+@D.look("tub")
+def tub_look(m, lo, hi, q):
+    """A tipping wagon for the sludge, left on its rails: a steel trough between two frames, four small wheels, mud in it."""
+    c = (lo + hi) / 2; m.push(c[0], 0, c[2]); W, L, h = (hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2, hi[1]; o = [(-.34, .42), (.34, .42), (W, .86), (W, h), (-W, h), (-W, .86)]
+    for a, b in zip(o, o[1:] + o[:1]):
+        if a[1] == b[1] == h: continue
+        n = (b[1] - a[1], a[0] - b[0]); m.face([(*a, -L + .2), (*b, -L + .2), (*b, L - .2), (*a, L - .2)], (*n, 0), "hull", base=-3)
+    for sg in (-1, 1): m.face([(*p, sg * (L - .2)) for p in o], (0, 0, sg), "hull", base=-3); m.prism([(-.5, .24), (.5, .24), (.12, .8), (-.12, .8)], "z", min(sg * (L - .19), sg * (L - .08)), max(sg * (L - .19), sg * (L - .08)), "steel"); m.box((-.12, .3, min(sg * (L - .2), sg * L)), (.12, .46, max(sg * (L - .2), sg * L)), .02, "steel", skip="")
+    for sg in (-1, 1): m.box((min(sg * W, sg * (W - .05)), h - .07, -L + .16), (max(sg * W, sg * (W - .05)), h, L - .16), .01, "steel", skip=""); m.box((sg * .38 - .05, .2, -L + .1), (sg * .38 + .05, .32, L - .1), .01, "steel", skip="")
+    for z in (-L, L): s_ = -1 if z < 0 else 1; m.box((-W, h - .07, min(z - s_ * .2, z - s_ * .15)), (W, h, max(z - s_ * .2, z - s_ * .15)), .01, "steel", skip="")
+    for sx in (-.38, .38):
+        for z in (-.62, .62): m.lathe((sx, .2, z), "x", [(-.05, 0), (-.05, .19), (.03, .19), (.03, .23), (.06, .23), (.06, 0)], 16, "steel")
+    y = h - .22; m.face([(-W + .01, y, -L + .21), (W - .01, y, -L + .21), (W - .01, y, L - .21), (-W + .01, y, L - .21)], (0, 1, 0), "silt"); m.heap(.1, .1, W * .7, L * .6, .16, y, "silt", 90, 12, 3)
+    for z in np.arange(-L + .4, L, .8): [m.box((min(sg * W, sg * (W + .025)), .88, z - .02), (max(sg * W, sg * (W + .025)), h - .06, z + .02), 0, "steel", skip="") for sg in (-1, 1)]
+    m.pop(); D.fringe(m, lo, hi, .3, 3)
+
+
+def tramway(m):
+    """The narrow line that carried the sludge away, from the dosing yard past the hut to the thickener: two rails on sleepers, drowned in
+    mud for long stretches, one rail sprung out of line. Nothing of it is higher than a hand."""
+    from pumphouse import bend
+    P = np.array(bend([(60.1, 0, -27), (60.1, 0, -8), (62.4, 0, 6), (62.0, 0, 21), (57.0, 0, 36.5)], 6.0, 8), float); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; at = lambda u: np.array([np.interp(u, d, P[:, k]) for k in range(3)]); g = np.random.default_rng(12); L = d[-1]
+    t = lambda u: (lambda v: v / np.linalg.norm(v))(at(min(u + .2, L)) - at(max(u - .2, 0))); deep = lambda u: .085 * max(0, math.sin(u * .33 + 1.1)) + .045 * max(0, math.sin(u * .83))      # how far it lies under the mud
+    for sg in (-1, 1):
+        us = np.arange(0, L, 1.5)
+        for a, b in zip(us, us[1:]):
+            if deep((a + b) / 2) > .098: continue
+            off = .16 if sg > 0 and 33 < a < 39 else 0; p, q = ((lambda c, v: c + np.array([-v[2], 0, v[0]]) * sg * (.38 + off * math.sin((u - 33) / 7.5 * math.pi) * (33 < u < 40.5)) + (0, .115 - deep(u), 0))(at(u), t(u)) for u in (a, b))
+            K.bar(m, [p, q], .055, .03, side=(1, 0, 0)); K.bar(m, [p - (0, .05, 0), q - (0, .05, 0)], .022, .08, side=(1, 0, 0))
+    for u in np.arange(.4, L, .82):
+        if deep(u) > .075 or g.uniform() < .14: continue
+        c, v = at(u), t(u); m.push(c[0], .045 - deep(u), c[2], math.degrees(math.atan2(-v[2], v[0])) + 90 + g.uniform(-5, 5)); m.box((-.72 * g.uniform(.8, 1), -.08, -.11), (.72, .035, .11), .015, "timber", skip="b"); m.pop()
+    for u in np.arange(2, L, 3.1): c = at(u + g.uniform(-1, 1)); m.heap(c[0] + g.uniform(-1.1, 1.1), c[2], g.uniform(.7, 1.6), g.uniform(.5, 1.1), .10, 0, "silt", g.uniform(0, 180), 14, 3)
+    for u in np.arange(5, L, 6.5): c = at(u); m.litter(c[0] + g.choice([-1.3, 1.3]), c[2], 1.6, 16, 0, "tide", 1.3, .35, g.uniform(60, 120))
+
+
+def hut(m):
+    """The control hut inside: trays and boxes on the walls, shelves, hooks, the clock."""
+    with H_.On(m, 49.95, "W") as o: H_.tray(m, *sorted((o.u(-7.4), o.u(3.5))), 3.05, 5, .45); H_.bundle(m, o.u(-4.4), .2, 2.9, 4); [H_.bundle(m, o.u(z), 2.1, 2.95, 3, .03, .09) for z in (-3.2, -1.96)]
+    F.shelf(m, 44.3, 1.3, -4.4, E, 2.2, .14, 2, .36, 3); F.dial(m, 44.3, 2.5, 1.6, E, .3, .7); F.hooks(m, 48.0, 1.75, 3.7, N, 1.0, 6, 4); H_.pipe(m, [(44.5, 3.45, -7.4), (44.5, 3.45, 3.4)], .11, 2.4)
+    F.shelf(m, 55.7, 1.1, .6, W, 2.0, .14, 3, .36, 9); F.hooks(m, 50.45, 1.75, -1.4, E, 1.5, 8, 7); F.shelf(m, 53.2, 1.45, -7.7, S, 1.4, .14, 1, .36, 11)
+    with H_.On(m, 55.7, "W") as o: H_.pipe(m, [(o.u(-7.4), 3.2, -.2), (o.u(3.4), 3.2, -.2)], .13, 2.2); H_.pipe(m, [(o.u(-5.2), .1, -.075), (o.u(-5.2), 3.1, -.075)], .06, 1.4); K.wheel(m, (o.u(-5.2), 1.2, -.12), "z", .11, .012); [H_.pipe(m, [(o.u(2.2 + .2 * i), .2, -.07), (o.u(2.2 + .2 * i), 3.1, -.07)], .035, 1.3) for i in range(3)]
 
 
 def basins(m):
@@ -413,7 +470,7 @@ def works(s, m):
     for (x0, x1), z in ((COL["b"], -1), (COL["c"], 29.6)):     # the scraper bridges hang in bows
         for sg in (-1, 1): K.bow(m, (x0 - 1.5, 3.62, z + sg * 1.46), (x1 + 1.5, 3.62, z + sg * 1.46), 3.7, 1.0, .13, 10)
         for u in (.3, .5, .7): x = x0 + (x1 - x0) * u; y = 3.62 + 1.0 + 2.7 * (1 - (2 * ((x - x0 + 1.5) / (x1 - x0 + 3)) - 1) ** 2) ** .8; K.bar(m, [(x, y, z - 1.46), (x, y, z + 1.46)], .12, .1)
-        m.box(((x0 + x1) / 2 - 1.1, 2.75, z - .8), ((x0 + x1) / 2 + 1.1, 3.3, z + .8), .06, "hull", base=1, skip="")
+        m.box(((x0 + x1) / 2 - 1.1, 2.75, z - .8), ((x0 + x1) / 2 + 1.1, 3.3, z + .8), .06, "steel", base=1, skip="")
     K.gauntry(m, [(-46.9, -15), (43.4, -15), (43.4, -37), (48.2, -37)], 5.0)
     for x, z in ((-17, -15), (11, -15), (-17, 15), (11, 15)):      # the crossings: valve floors, three spindles on each roof
         for k in (-1.7, 0, 1.7): K.headstock(m, x + k, 3.48, z + (1.6 if z > 0 else -1.75), 1.0 + .5 * m.rng.uniform(), .55, 0 if z < 0 else 180, .3, .9)
