@@ -93,8 +93,9 @@ standard part. Parts are changed in the inventory, on the sheet of a gun (`GunSh
 - **In the yard** nothing is owned, so G opens the sheet on a page of its own with every part there is.
 
 A part can also be dragged from a slot onto the gun or onto the sheet. Another magazine empties the gun. The free kit's gun
-keeps its parts. The sheet shows the gun with a line from each part to its place, and for the place you look at the parts
-you have; of the one you point at it says one thing it is good for and one it costs.
+keeps its parts. The sheet shows the gun with a dot on each
+part. For the place you look at it has a column for each kind of part you have, the best on top; of the one you
+point at it says one thing it is good for and one it costs. In a raid the part that is going on stands faintly in its place.
 
 Guns of a class share their parts:
 
