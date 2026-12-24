@@ -14,6 +14,9 @@ namespace {
 
 const vec4 kBack = vec4(0.02f, 0.028f, 0.032f, 0.55f);
 constexpr float kMargin = 36.0f, kSpace = 16.0f, kInset = 20.0f; // units
+// Beside a place the pages are laid out as wide as they need to be, and then drawn a little smaller. PLACEHOLDERS.
+constexpr float kBeside = 1600.0f, kSmaller = 0.84f; // units, and times that
+constexpr float kLeast = 300.0f;                     // units of the place that are worth showing
 constexpr float kNumber = 78.0f; // a column of numbers in a list
 constexpr float kRowPicture = 42.0f, kBillPicture = 34.0f, kWanted = 118.0f; // units, of things in a list, a bill, and on a contract
 constexpr int kCardsInRow = 3;
@@ -352,6 +355,19 @@ struct HomeScreen::Impl {
         const char* typeName() const override { return "home_page"; }
     };
 
+    // From nothing on its left to the ink on its right.
+    struct Fade : UiNode {
+        explicit Fade(float most) : m_most(most), m_image(art("fade_side.png")) {}
+        const char* typeName() const override { return "fade"; }
+        void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
+            if (m_image) list.image(m_image.get(), p.rect.pos, p.rect.size, {vec3(kInk), m_most * p.opacity}, vec2(1.0f, 0.0f), vec2(0.0f, 1.0f), 0.0f);
+        }
+
+    private:
+        float m_most;
+        TextureRef m_image;
+    };
+
     UiContext* ui = nullptr;
     Town* town = nullptr;
     Actions actions;
@@ -365,6 +381,24 @@ struct HomeScreen::Impl {
     UiNode* want = nullptr; // gets the focus once the layout knows where it is
 
     Root* root = nullptr;
+    Coupled* column = nullptr;                    // all of it
+    UiNode *dim = nullptr, *dimEdge = nullptr;    // with Actions::back only
+    // Units on the left that are left to the place behind the pages.
+    float beside() const {
+        const float over = ui->size().x - kBeside * kSmaller;
+        return actions.back && over >= kLeast ? over : 0.0f;
+    }
+    void makeRoom() {
+        if (!dim) return;
+        constexpr float kSoft = 150.0f;
+        const float x = beside(), wide = ui->size().x, high = ui->size().y;
+        const float s = x > 0.0f ? kSmaller : 1.0f;
+        const vec2 size = vec2(wide - x, high) / s;
+        column->scale = s; // about its middle
+        column->anchorTo(anchor::TopLeft, vec2(x, 0.0f) - 0.5f * (1.0f - s) * size).setSize(px(size.x), px(size.y));
+        dim->anchorTo(anchor::TopLeft, vec2(x, 0.0f)).setSize(px(wide - x), percent(100));
+        dimEdge->anchorTo(anchor::TopLeft, vec2(x - kSoft, 0.0f)).setSize(px(kSoft), percent(100)).setVisible(x > 0.0f);
+    }
     UiNode *tabRow = nullptr, *pages = nullptr;
     UiNode *moraleBox = nullptr;
     UiLabel *money = nullptr, *morale = nullptr, *raids = nullptr, *messageLine = nullptr;
@@ -509,6 +543,11 @@ struct HomeScreen::Impl {
             } else if (tab() && tab()->back && tab()->back()) {
                 return true;
             }
+        }
+        if (const auto f = actions.back) {
+            shut();
+            f();
+            return true;
         }
         leave();
         return true;
@@ -1036,6 +1075,14 @@ struct HomeScreen::Impl {
     static bool isDrawingKey(const std::string& key) { return !key.empty() && key[0] == '?'; }
     std::string drawing() const { return isDrawingKey(making.key) ? making.key.substr(1) : ""; }
     const Recipe* recipe() const { return isDrawingKey(making.key) ? nullptr : town->data().recipe(making.key); }
+    std::string benchSeen() const { return recipe() ? recipe()->workshop : std::string(); }
+    // The workshop whose card has the focus, or had it last.
+    std::string lastShop;
+    const std::string& shopSeen() {
+        for (const auto& c : workshops)
+            if (within(ui->focused(), c->box)) lastShop = c->id;
+        return lastShop;
+    }
     bool levelMissing(const Recipe& r) const { return town->level(r.workshop) < r.level; }
     int partsFor(const Recipe& r) const { // how often what you have is enough
         if (!town->knows(r) || levelMissing(r)) return 0;
@@ -1358,14 +1405,27 @@ struct HomeScreen::Impl {
 
     void buildAll() {
         root = &ui->root().add<Root>();
-        flat(*root, kBack, 0.0f);
-        // The town, darker where the pages are.
-        backdrop(*root, "scenes/ferry.jpg", {0.5f, 0.45f}).tint = vec4(vec3(0.72f), 1.0f);
-        root->add<Mist>().strength = 0.35f;
-        shade(*root, 0.80f);
+        if (actions.back) {
+            flat(*root, vec4(0.0f), 0.0f);
+            const auto absolute = [this]() -> UiNode& {
+                UiNode& n = root->add<UiNode>();
+                n.layout.absolute = true;
+                return n;
+            };
+            dim = &absolute(); // dark behind the pages, and soft towards the place
+            flat(*dim, vec4(vec3(kInk), 0.72f), 0.0f);
+            dimEdge = &root->add<Fade>(0.72f);
+            dimEdge->layout.absolute = true;
+        } else {
+            flat(*root, kBack, 0.0f);
+            // The town, darker where the pages are.
+            backdrop(*root, "scenes/ferry.jpg", {0.5f, 0.45f}).tint = vec4(vec3(0.72f), 1.0f);
+            root->add<Mist>().strength = 0.35f;
+            shade(*root, 0.80f);
+        }
         root->onBack([this] { return back(); });
 
-        Coupled& all = root->add<Coupled>(); // the margin is in here, so the dialog darkens the edges too
+        Coupled& all = *(column = &root->add<Coupled>()); // the margin is in here, so the dialog darkens the edges too
         all.setPadding(UiEdges(kMargin, 26.0f)).setGap(14.0f).setHeight(fill());
 
         UiPanel& head = all.add<UiPanel>();
@@ -1431,6 +1491,7 @@ struct HomeScreen::Impl {
         buildDialog();
     }
     void refresh() {
+        makeRoom();
         setText(*money, town->coins(town->money()));
         setText(*morale, town->moraleName().empty() ? "" : "Town morale: " + town->moraleName());
         moraleBox->setVisible(!town->moraleName().empty());
@@ -1528,6 +1589,29 @@ const std::string& HomeScreen::page() const {
 }
 
 bool HomeScreen::goingOut() const { return visible() && m->ui->focused() == m->out && m->ui->focusVisible() && !m->outByItself; }
+
+float HomeScreen::free() const { return visible() ? m->beside() / std::max(m->ui->size().x, 1.0f) : 1.0f; }
+
+std::string HomeScreen::about() const {
+    if (!visible() || !m->tab()) return {};
+    const std::string& name = m->tab()->page.name;
+    if (name == "Trade") return m->trader() ? m->trader()->id : "";
+    if (name == "Workshops") return m->shopSeen();
+    if (name == "Build") return m->benchSeen();
+    return {};
+}
+
+void HomeScreen::turnTo(const std::string& id) {
+    if (!visible() || !m->tab()) return;
+    const TownData& d = m->town->data();
+    if (m->tab()->page.name == "Trade") {
+        for (size_t i = 0; i < d.traders.size(); ++i)
+            if (d.traders[i].id == id) m->chooseTrader(i);
+    } else if (m->tab()->page.name == "Workshops") {
+        for (size_t i = 0; i < d.workshops.size() && i < m->workshops.size(); ++i)
+            if (d.workshops[i].id == id) m->want = m->workshops[i]->act;
+    }
+}
 
 void HomeScreen::say(const std::string& text) {
     if (m) m->say(text);

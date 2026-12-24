@@ -1,0 +1,48 @@
+#pragma once
+// High Staithe on the screen, and you in it (Staithe.h has what stands where). HomeScene owns one: between raids you
+// walk about the town, and beside every page that is open you see the place it belongs to.
+//
+//   m_staithe.build(*this, *town, tuning, graphics, home);   // false: there is no such place, and the pages do alone
+//   m_staithe.show("Trade", "gunsmith", 0.3f);               // a page is open: the view goes there
+//   m_staithe.walk();                                        // it is closed
+#include "Graphics.h"
+#include "PlayerModel.h"
+#include "Staithe.h"
+#include "Weather.h"
+#include <memory>
+
+namespace wl {
+
+class StaitheView {
+public:
+    StaitheView();
+    ~StaitheView();
+    // `home`: you come from a raid, up the ramp. `town` must outlive it.
+    bool build(Scene& scene, const Town& town, const Tuning& tuning, const GraphicsSettings& graphics, bool home);
+    bool there() const { return m != nullptr; }
+
+    // A page is open. `free`: the share of the picture, from the left, that no page covers; the place is put there.
+    // With `stay` you only look up from where you stand.
+    void show(const std::string& page, const std::string& detail, float free, bool stay);
+    void walk();
+    bool walking() const;
+    const StaitheFile::Place* near() const; // what you could open now; only while walking
+
+    void wear(PlayerPose::Pack pack, float vest, bool quietBoots); // what you see on yourself; vest: points, 0 for none
+    void grown(); // a workshop or morale has changed: show what is new
+
+    // While walking. move: x right, y ahead; look: degrees right and up.
+    void input(vec2 move, bool fast, vec2 look);
+    void fixedUpdate(float dt);
+    void render(Renderer& renderer, float alpha, float dt); // in place of Scene::render
+
+    void finish(Renderer& renderer); // everything there at once, for a picture
+    StaitheWalk& body();
+    const StaitheFile& file() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m;
+};
+
+} // namespace wl

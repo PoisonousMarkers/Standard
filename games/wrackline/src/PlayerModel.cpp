@@ -2090,10 +2090,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 gunsNow.push_back({&s, magazineOff ? withoutMagazine(g) : std::vector<uint8_t>{}, 0.003f});
             }
         // What the gun still touches in the line of a shot makes room for it: the head leans away, the shoulders go back or up.
-        const std::vector<Obstacle> inHand{gunsNow.back()};
+        const std::vector<Obstacle> inHand(gunsNow.empty() ? gunsNow.end() : gunsNow.end() - 1, gunsNow.end()); // none without a gun
         const auto matrixOf = [](const Frame& f) { return glm::translate(mat4(1.0f), f.at) * glm::mat4_cast(f.turn); };
         if (starting) b.headYields = {}, b.shoulderYields = {};
-        if (inHand[0].solid == &b.gunSolid[hand0]) {
+        if (!inHand.empty() && inHand[0].solid == &b.gunSolid[hand0]) {
             b.headYields.ease(9.0f, dt);
             const mat4 head = matrixOf(j[kHeadJ]);
             yield(b.flesh, b.bonesOfLimbs({Impl::Skull}), head, vec3(0.0f, -0.05f, 0.02f), inHand, {vec3(0.25f), vec3(0.6f), 0.05f, 0.45f}, b.headYields, 2);

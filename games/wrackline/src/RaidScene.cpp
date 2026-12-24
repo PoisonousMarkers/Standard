@@ -191,7 +191,7 @@ void RaidScene::begin() {
 }
 
 void RaidScene::leaveTo(const std::string& notice) {
-    app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
+    app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics}, HomeOptions{.on = true, .arrived = true, .game = m_campaign, .notice = notice}));
 }
 
 void RaidScene::onQuit() {
