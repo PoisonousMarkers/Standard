@@ -145,6 +145,7 @@ void PlayerMotor::startClimb(const Ledge& ledge, MotorEvents& ev) {
     m_climbFrom = m_body.feet();
     m_climbTo = ledge.top;
     m_climbDir = glm::normalize(flat(ledge.top - m_climbFrom) + vec3(0.0f, 0.0f, 1.0e-5f));
+    m_climbEdge = m_climbTo - m_climbDir * (kRadius * 0.9f) - vec3(0.0f, 0.02f, 0.0f); // as findLedge set the feet behind it
     m_climbSpeed = std::max(glm::dot(m_velocity, m_climbDir), 0.0f);
     m_climbExitSpeed = m_climbHigh ? 1.5f : horizontalSpeed() * m_t->mantleKeepSpeed; // a high one ends in a step forward
     m_climbCrouch = ledge.crouchOnly;
