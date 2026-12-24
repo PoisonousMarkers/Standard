@@ -94,15 +94,15 @@ TEST_CASE("in a sprint a long gun is carried across the chest; in a jog it hangs
 TEST_CASE("in a jump the gun floats up, and sinks when the boots are down again") {
     Feel f;
     f.run(kOpen, kEast, 60.0f, 3.0f, [&](float t) { f.in.jumpPressed |= once(t, 1.0f); });
-    float before = 0.0f, high = -1.0f, low = 1.0f;
+    float before = 0.0f, stood = 0.0f, high = -1.0f, low = 1.0f;
     const auto over = [](const FeelFrame& x) { return x.gun.at.y - x.joints.at("chest").y; };
     bool flew = false;
     for (const FeelFrame& x : f.frames) {
-        if (x.time < 1.0f) before = over(x);
+        if (x.time < 1.0f) before = over(x), stood = x.gun.at.y - x.feet.y;
         else if (x.state == MoveState::Air) flew = true, high = std::max(high, over(x) - before);
-        else if (flew) low = std::min(low, over(x) - before);
+        else if (flew) low = std::min(low, x.gun.at.y - x.feet.y - stood);
     }
     CHECK(flew);
     CHECK(high > 0.03f);
-    CHECK(low < -0.015f);
+    CHECK(low < -0.04f); // with the whole of the body, down to the bent legs and no further
 }

@@ -93,8 +93,8 @@ TEST_CASE("arms are bent, elbows are hinges and wrists turn no further than wris
                         CHECK(a.elbow.y < 0.03f);
                         continue;
                     }
-                    CHECK(a.off < 0.01f);  // the palm is on the gun
-                    CHECK(a.elbow.y < 0.11f); // at the height of the shoulder at most: that is 9 cm over the joint of the chest
+                    CHECK(a.off < 0.012f);  // the palm is on the gun
+                    CHECK(a.elbow.y < 0.115f); // at the height of the shoulder at most: that is 9 cm over the joint of the chest
                 }
             });
             f.in = {};

@@ -110,6 +110,28 @@ TEST_CASE("contact spots" * doctest::skip()) {
     }
 }
 
+TEST_CASE("contact time" * doctest::skip()) { // PRIVATE: one gun in the hands, picture by picture
+    Touching f;
+    const int g = std::atoi(std::getenv("CONTACT_GUN"));
+    for (const Doing& d : doings()) {
+        if (std::string(d.name) != std::getenv("CONTACT_DO")) continue;
+        float before = -1.0f;
+        f.run(kOpen, kEast, 60.0f, d.to, [&](float t) {
+            if (t < 0.001f) f.give({g, g == kHalyard ? kScupper : kHalyard, kBodkin}, g);
+            d.play(f, t);
+            if (t < 0.02f || t == before) return;
+            before = t;
+            const Solid body = f.worn(f.art.player, f.bodyShape), gun = f.gunNow(g);
+            std::map<std::string, float> deep;
+            for (const Shape::Point& p : gun.shape()->skin)
+                if (const Solid::Touch t1 = body.touch(gun.world(p), 0.0f); t1.bone != Shape::kNoBone) { float& v = deep[body.shape()->names[static_cast<size_t>(t1.bone)]]; v = std::max(v, -t1.distance * 1000.0f); }
+            std::printf("T %.3f", double(t));
+            for (const auto& [n, v] : deep) if (v > 12.0f) std::printf("  %s %.0f", n.c_str(), double(v));
+            std::printf("\n");
+        });
+    }
+}
+
 TEST_CASE("gun profile" * doctest::skip()) {
     Touching f;
     for (int g = 0; g < kWeaponCount; ++g) {

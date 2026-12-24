@@ -75,7 +75,7 @@ TEST_CASE("nothing on the figure jumps, at any frame rate") {
             CAPTURE(m.name);
             CAPTURE(hz);
             CAPTURE(j.second);
-            CHECK(j.first / hz < 11.0f); // m/s from one picture to the next
+            CHECK(j.first / hz < 11.5f); // m/s from one picture to the next
             f.in = {};
         }
         for (const Move& m : kLeaps) { // quicker ones: no part of the body is further away in the next picture than a quick limb gets

@@ -1850,6 +1850,14 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     about = gunGrasps(g).grip.at;
                     if (b.outEased[i].at < 0.25f) in.push_back({&b.flesh, b.bonesOfLimbs({Impl::UpperArms}), 0.0f}); // on its way to the back the arm takes it along
                     for (const Obstacle& o : gunsNow) in.push_back(o);
+                    // Low, before legs that come up high: what hangs under it is held clear of them.
+                    if (loose > 0.0f && !isPistol(g)) {
+                        const float high = smooth(math::saturate(std::max(b.sprint, b.air))) * loose;
+                        const float under = math::clamp(-s.shape()->bounds.min.y - 0.12f, 0.0f, 0.12f);
+                        const vec3 off = chest.turn * vec3(0.0f, 0.9f, 0.0f) * under * high;
+                        at = glm::translate(mat4(1.0f), off) * at;
+                        s.moveAll(at);
+                    }
                     // Up: ahead along that line until its butt is before the shoulder.
                     float ahead = 0.0f;
                     if (line > 0.01f) {
@@ -1915,15 +1923,45 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 const Frame now{glm::inverse(chest.turn) * (vec3(at[3]) - chest.at), glm::normalize(glm::inverse(chest.turn) * glm::quat_cast(mat3(at)))};
                 Frame& was = b.gunMeant[i];
                 if (starting) was = now;
-                const float way = std::max(glm::length(now.at - was.at) / 0.035f, 2.0f * std::acos(math::clamp(std::abs(glm::dot(now.turn, was.turn)), 0.0f, 1.0f)) / 0.12f);
+                float way = std::max(glm::length(now.at - was.at) / 0.035f, 2.0f * std::acos(math::clamp(std::abs(glm::dot(now.turn, was.turn)), 0.0f, 1.0f)) / 0.12f);
+                // The legs go step by step too: a knee that comes up quickly takes the gun along, it doesn't pass through it.
+                constexpr std::array<Joint, 7> kLegs{kPelvisJ, kThighL, kThighR, kShinL, kShinR, kFootL, kFootR};
+                const auto fromTheChest = [](const Frame& c, const Frame& f) { return Frame{glm::inverse(c.turn) * (f.at - c.at), glm::normalize(glm::inverse(c.turn) * f.turn)}; };
+                bool legsToo = false;
+                if (inHandsNow && !starting)
+                    for (const Joint k : {kShinL, kShinR}) {
+                        const Frame a = fromTheChest(b.drawn[kChestJ], b.drawn[k]), c = fromTheChest({chest.at, chest.turn}, j[k]);
+                        const float gone = glm::length(c.point({0.0f, 0.5f * kShin, 0.0f}) - a.point({0.0f, 0.5f * kShin, 0.0f})) / 0.035f;
+                        if (gone > 1.5f) legsToo = true, way = std::max(way, gone);
+                    }
                 const int steps = way < 1.5f ? 1 : std::min(static_cast<int>(std::ceil(way)), 8);
                 for (int step = 1; step <= steps; ++step) {
-                    const Frame there = step == steps ? now : Frame::mix(was, now, static_cast<float>(step) / static_cast<float>(steps));
+                    const float part = static_cast<float>(step) / static_cast<float>(steps);
+                    const Frame there = step == steps ? now : Frame::mix(was, now, part);
+                    if (legsToo) {
+                        auto between = j;
+                        if (step < steps)
+                            for (const Joint k : kLegs) {
+                                const Frame f0 = Frame::mix(fromTheChest(b.drawn[kChestJ], b.drawn[k]), fromTheChest({chest.at, chest.turn}, j[k]), part);
+                                between[k] = {chest.at + chest.turn * f0.at, glm::normalize(chest.turn * f0.turn)};
+                            }
+                        b.stand(between, wearing);
+                    }
                     const quat fromThere = glm::inverse(there.turn);
                     const mat4 on = glm::translate(mat4(1.0f), chest.at + chest.turn * there.at) * glm::mat4_cast(chest.turn * there.turn);
                     s.moveAll(on);
                     gives.move = fromThere * gives.move, gives.turn = fromThere * gives.turn;
-                    yield(s, parts, on, about, in, willing, gives, step == steps ? static_cast<int>(tune(0, 3.0f)) : 2, arms);
+                    const Yield came = gives;
+                    float deep = yield(s, parts, on, about, in, willing, gives, step == steps ? static_cast<int>(tune(0, 3.0f)) : 2, arms);
+                    // In the middle of a limb there is no way out that is shorter than another: it looks for one from further off.
+                    if (inHandsNow && step == steps && deep > 0.025f && line < 0.5f)
+                        for (const vec3& off : {vec3(0.0f, 0.0f, -0.14f), vec3(0.0f, 0.14f, -0.04f), vec3(0.14f * p.side, 0.04f, -0.06f), vec3(-0.12f * p.side, 0.04f, -0.06f)}) {
+                            Yield other = came;
+                            other.move += fromThere * off;
+                            s.moveAll(on);
+                            if (const float left1 = yield(s, parts, on, about, in, willing, other, 3, arms); left1 < deep - 0.01f) deep = left1, gives = other;
+                            if (deep < 0.012f) break;
+                        }
                     if (step == steps) f = b.gunFrom(g, yielded(on, about, gives));
                     gives.move = there.turn * gives.move, gives.turn = there.turn * gives.turn;
                 }

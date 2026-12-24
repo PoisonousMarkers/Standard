@@ -181,6 +181,10 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
         const Wrist w = wristOf(glm::inverse(b.fore) * wanted(a, b));
         float cost = a.hang * (1.0f - std::cos(angle));
         cost += 0.55f * (w.aside * w.aside / (kAside * kAside) + w.bend * w.bend / (kBend * kBend)) + 0.30f * w.roll * w.roll / (kRoll * kRoll);
+        if (a.solid) { // an elbow over the shoulder is hard work
+            const float high = std::max(glm::dot(b.elbow - a.shoulder, a.chest * vec3(0, 1, 0)) + 0.05f, 0.0f);
+            cost += 1500.0f * high * high;
+        }
         // Not into the trunk.
         if (a.solid) {
             constexpr std::array<float, 3> kUpper{0.45f, 0.70f, 0.95f};
@@ -188,7 +192,7 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
             float in = 0.0f;
             for (size_t k = 0; k < kUpper.size(); ++k) { const float d = deep(math::lerp(a.shoulder, b.elbow, kUpper[k]), a.upperThick[k]); in += d * d; }
             for (size_t k = 0; k < kFore.size(); ++k) { const float d = deep(math::lerp(b.elbow, b.wrist, kFore[k]), a.foreThick[k]); in += kMatters[k] * d * d; }
-            cost += in * 2600.0f; // 2 cm: 1
+            cost += in * 16000.0f; // 2 cm: 6
             if (!kept.fresh) cost += 0.5f * (1.0f - glm::dot(pole, a.chest * kept.elbowTo)); // round one side of it, not half each
         } else {
             const vec3 e = toChest * (b.elbow - a.middle);
