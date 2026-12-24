@@ -13,15 +13,24 @@ float clearFor(PhysicsWorld& physics, const vec3& at, const vec3& way, float rad
 }
 } // namespace
 
+vec3 offOthers(std::span<const Mate> crew, int id, const vec3& at, const vec3& now, float radius, float ahead) {
+    vec3 push(0.0f);
+    for (const Mate& m : crew) {
+        if (m.id == id || !m.flies || m.dead) continue;
+        // Where they come closest, of now and until then.
+        const vec3 off = at - m.at, closing = now - m.velocity;
+        const float fast = glm::dot(closing, closing), when = fast > 0.01f ? math::clamp(-glm::dot(off, closing) / fast, 0.0f, ahead) : 0.0f;
+        const vec3 then = off + closing * when;
+        const float d = glm::length(then), room = 2.2f + radius + m.radius;
+        if (d < room) push += (d > 0.05f ? then / d : vec3(id < m.id ? 1.0f : -1.0f, 0.0f, 0.0f)) * (3.0f * (1.0f - d / room));
+    }
+    return push;
+}
+
 vec3 fliesRound(PhysicsWorld& physics, const FlightAsk& ask) {
     vec3 want = ask.want;
     // Off the others in the air first: two in one place look like one.
-    for (const Mate& m : ask.crew) {
-        if (m.id == ask.id || !m.flies || m.dead) continue;
-        const vec3 off = ask.at - m.at;
-        const float d = glm::length(off), room = 2.2f + ask.radius + m.radius;
-        if (d < room) want += (d > 0.05f ? off / d : vec3(ask.id < m.id ? 1.0f : -1.0f, 0.0f, 0.0f)) * (3.0f * (1.0f - d / room));
-    }
+    want += offOthers(ask.crew, ask.id, ask.at, ask.now, ask.radius, 0.0f);
     const float speed = glm::length(want);
     if (speed < 0.15f) return want;
     const vec3 way = want / speed;

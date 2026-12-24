@@ -282,11 +282,13 @@ void Robot::turnBody(float yaw, float degreesPerSecond, float dt) {
     m_yaw = wrap(m_yaw + math::clamp(wrap(yaw - m_yaw), -limit, limit));
 }
 
+Chassis* Robot::drives() const { return m_machine ? m_machine->chassis() : m_chassis.get(); }
+
 void Robot::halt() {
-    if (m_chassis) m_chassis->stop();
+    if (Chassis* on = drives()) on->stop();
 }
 
-bool Robot::arrived() const { return !m_chassis->going(); }
+bool Robot::arrived() const { return !drives()->going(); }
 
 // --- Damage --------------------------------------------------------------------------
 
@@ -464,9 +466,9 @@ void Robot::alert(RobotContext& c, const vec3& where) {
 void Robot::step(RobotContext& c, float dt) {
     // Its own ways, for its own width.
     Navigation* usual = std::exchange(c.nav, c.navFor(m_kind));
-    if (m_chassis) {
+    if (Chassis* on = drives()) {
         const Mate me = mate();
-        m_chassis->among(c.crew, m_id, me.radius, me.weight, threatens() || m_shotsLeft > 0 || m_kind == RobotKind::Dummy, m_ramming || (m_kind == RobotKind::Picker && m_rush == Rush::Ram));
+        on->among(c.crew, m_id, me.radius, me.weight, threatens() || (m_machine && m_machine->rooted(*this)) || m_shotsLeft > 0 || m_kind == RobotKind::Dummy, m_ramming || (m_kind == RobotKind::Picker && m_rush == Rush::Ram));
     }
     stepMind(c, dt);
     c.nav = usual;

@@ -98,4 +98,19 @@ bool firesThrough(std::span<const Mate> crew, int id, const vec3& from, const ve
     });
 }
 
+float crowded(std::span<const Mate> crew, int id, const vec3& at, const vec3& gun, const vec3& you, bool flies) {
+    constexpr float kTaken = 8.0f, kSameSide = 7.0f, kThrough = 5.0f, kAside = math::kPi * 0.33f; // PLACEHOLDERS
+    const auto round = [&](const vec3& p) { return std::atan2(p.x - you.x, p.z - you.z); };
+    float points = 0.0f;
+    for (const Mate& m : crew) {
+        if (m.id == id || m.dead || m.flies != flies) continue;
+        const float near = std::min(glm::length(flat(at - m.goal)), glm::length(flat(at - m.at)));
+        if (near < m.radius + 2.5f) points += kTaken;
+        if (!m.fights) continue;
+        const float off = std::abs(std::remainder(round(m.goal) - round(at), math::kTau));
+        if (off < kAside) points += kSameSide * (1.0f - off / kAside);
+    }
+    return points + (firesThrough(crew, id, gun, you + vec3(0.0f, 1.1f, 0.0f)) ? kThrough : 0.0f);
+}
+
 } // namespace wl

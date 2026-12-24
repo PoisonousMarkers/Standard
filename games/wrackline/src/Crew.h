@@ -39,4 +39,8 @@ bool givesWay(float weight, int id, const Mate& other);
 // Is one of them in the line of fire?
 bool firesThrough(std::span<const Mate> crew, int id, const vec3& from, const vec3& to);
 
+// How little a place suits it for the others' sake, in points: one of them stands or goes there, stands on the same side
+// of you, or is in the line of fire from `gun`. For what flies only the ones in the air count as near, and the other way round.
+float crowded(std::span<const Mate> crew, int id, const vec3& at, const vec3& gun, const vec3& you, bool flies);
+
 } // namespace wl

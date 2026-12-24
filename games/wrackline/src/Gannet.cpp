@@ -152,6 +152,14 @@ void Gannet::flies(Robot& r, RobotContext& c, vec3 to, float turns, float speed,
     // As high as it likes over the highest it will come to soon, wall or roof.
     float floor = -1.0e9f;
     for (const float s : {0.0f, 0.6f, 1.2f, 1.9f}) floor = std::max(floor, over(c, r.m_position + yawForward(r.m_yaw + 0.5f * m_turning * s) * (m_speed * s) + vec3(0, 25, 0)));
+    // It can't stop for another one in the air: it goes over it, and of two alike the one with the higher number does.
+    for (const Mate& m : c.crew) {
+        if (m.id == r.m_id || !m.flies || m.dead) continue;
+        const vec3 off = flat(r.m_position - m.at), closing = flat(r.m_velocity - m.velocity);
+        const float when = math::clamp(-glm::dot(off, closing) / std::max(glm::dot(closing, closing), 0.01f), 0.0f, 2.2f);
+        const bool mine = std::abs(r.m_position.y - m.at.y) > 1.0f ? r.m_position.y > m.at.y : r.m_id > m.id;
+        if (mine && glm::length(off + closing * when) < 2.0f + m.radius + 1.0f) floor = std::max(floor, m.at.y + 3.0f - t.high * (m_out > 0 ? 0.75f : 1.0f));
+    }
     m_floor = floor > m_floor ? math::damp(m_floor, floor, 4.0f, dt) : math::damp(m_floor, floor, 0.7f, dt);
     const float high = m_floor + t.high * (m_out > 0 ? 0.75f : 1.0f) + 0.5f * std::sin(0.6f * r.m_clock + static_cast<float>(r.m_id));
     const float up = math::clamp(1.1f * (high - r.m_position.y), -3.5f, 0.55f * m_speed);
@@ -218,7 +226,7 @@ void Gannet::step(Robot& r, RobotContext& c, float dt) {
     const vec3 to = flat(you - r.m_position);
     const float away = glm::length(to), off = std::abs(wrap(yawTo(to) - r.m_yaw)), speed = cruises(r, t);
     if (r.m_mood == Mood::Working) flies(r, c, round(r, mid, math::clamp(0.75f * widest, 12.0f, 26.0f)), 0.8f * t.turns, speed, dt);
-    else if (r.m_mood != Mood::Hostile) flies(r, c, round(r, you, 15.0f), t.turns, 0.75f * speed, dt);
+    else if (r.m_mood != Mood::Hostile) flies(r, c, round(r, r.m_mood == Mood::Searching ? looksForYou(r, c, 16.0f, dt) : you, 15.0f), t.turns, 0.75f * speed, dt);
     else switch (m_does) {
     case Does::Circles:
         flies(r, c, round(r, you, 26.0f), t.turns, speed, dt);
@@ -228,7 +236,7 @@ void Gannet::step(Robot& r, RobotContext& c, float dt) {
         flies(r, c, you, t.turns, speed, dt);
         const float room = 0.92f * speed * (std::sqrt(2.0f * std::max(r.m_position.y - you.y, 1.0f) / 9.81f) + 2.5f * t.gap + t.warning + 0.15f);
         if (away < room && (off > 0.35f || m_time > 1.0f)) does(Does::Out);
-        else if (off < 0.14f && away < room + 14.0f && away > room && seen && c.mayAttack()) {
+        else if (off < 0.14f && away < room + 14.0f && away > room && seen && c.mayAttack(r.m_position)) {
             does(Does::Runs);
             r.m_warn = std::max(t.warning, 0.01f);
             r.emit(c, Fx::LarkWarning, r.m_position);

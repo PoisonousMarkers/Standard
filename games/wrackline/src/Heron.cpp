@@ -54,6 +54,7 @@ private:
     int legs(const Robot& r) const { return (r.lost(m_legParts[0]) ? 0 : 1) + (r.lost(m_legParts[1]) ? 0 : 1); }
     void fights(Robot& r, RobotContext& c, float dt, bool sees);
     void leaves(Robot& r, RobotContext& c, const vec3& from, float away);
+    bool aloft(const Robot&) const override { return m_does == Does::Flies || m_does == Does::Lands || m_does == Does::Falls; }
     vec3 roost(Robot& r, RobotContext& c, const vec3& you, float away) const;
     void pose(Robot& r, RobotContext& c, float dt);
 
@@ -117,7 +118,7 @@ vec3 Heron::roost(Robot& r, RobotContext& c, const vec3& you, float away) const 
     const float now = std::atan2(r.m_position.z - you.z, r.m_position.x - you.x);
     for (int i = 0; i < 32; ++i) {
         const float a = now + c.random(-2.6f, 2.6f), far = away * c.random(0.5f, 1.25f);
-        const vec3 p = r.m_home.clamp(you + vec3(std::cos(a), 0.0f, std::sin(a)) * far, 1.6f);
+        const vec3 p = r.range(c).clamp(you + vec3(std::cos(a), 0.0f, std::sin(a)) * far, 1.6f);
         const RayHit hit = c.physics->raycast(Ray{vec3(p.x, you.y + 45.0f, p.z), vec3(0, -1, 0)}, 90.0f, kLayerWorld);
         vec3 at(p.x, hit ? hit.point.y : c.groundAt(p, you.y), p.z);
         if (hit && hit.normal.y < 0.94f) continue;
@@ -142,6 +143,7 @@ vec3 Heron::roost(Robot& r, RobotContext& c, const vec3& you, float away) const 
         float cost = 0.5f * std::abs(flatDistance(at, you) - away) - 2.2f * std::min(at.y - you.y, 14.0f) + 12.0f * tight + c.random(0.0f, 4.0f);
         if (flatDistance(at, r.m_position) < 6.0f) cost += 14.0f;
         if (c.physics->raycast(Ray{from, to / length}, length - 0.3f, kLayerWorld)) cost += 45.0f;
+        cost += crowded(c.crew, r.m_id, at, from, you, false);
         if (cost < least) least = cost, best = at;
     }
     return best;
@@ -202,7 +204,7 @@ void Heron::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         if (canFly(r)) return leaves(r, c, r.m_lastSeen, armed ? t.keeps : 1.6f * t.keeps);
         m_shots = 0;
     }
-    if (!armed || !sees || m_rest > 0.0f || m_fold < 0.98f || glm::dot(r.gunWay(*c.world), glm::normalize(chest - r.muzzle(*c.world))) < std::cos(math::radians(2.5f)) || !c.mayAttack()) return;
+    if (!armed || !sees || m_rest > 0.0f || m_fold < 0.98f || glm::dot(r.gunWay(*c.world), glm::normalize(chest - r.muzzle(*c.world))) < std::cos(math::radians(2.5f)) || firesThrough(c.crew, r.m_id, r.muzzle(*c.world), chest) || !c.mayAttack(r.m_position)) return;
     r.m_warn = std::max(t.warning, 0.01f);
     r.emit(c, Fx::RailCharge, r.muzzle(*c.world));
 }
@@ -224,7 +226,14 @@ void Heron::step(Robot& r, RobotContext& c, float dt) {
         if (r.m_mood == Mood::Hostile) fights(r, c, dt, seen > 0.0f);
         else {
             m_wait -= dt;
-            const vec3 to = r.m_lastSeen - r.m_position;
+            // From up there it looks at one place after the other where you could be; then it goes to look from elsewhere.
+            const Search::Spot* place = nullptr;
+            if (r.m_mood == Mood::Searching) {
+                if (!r.m_wits.began) r.beginSearch(c, 4);
+                place = r.m_wits.search.next(r.m_position);
+            }
+            const vec3 to = (place ? place->at : r.m_lastSeen) - r.m_position;
+            if (place && std::abs(wrap(yawTo(to) - r.m_yaw)) < 0.15f && (r.m_wits.stop += dt) > 1.3f) r.m_wits.search.done(), r.m_wits.stop = 0.0f;
             const float want = r.m_mood == Mood::Working ? r.m_yaw + 0.5f * std::sin(0.4f * r.m_clock) * dt : yawTo(to);
             r.m_yaw = wrap(r.m_yaw + math::clamp(wrap(want - r.m_yaw), -0.8f * dt, 0.8f * dt));
             r.m_gunPitch = math::damp(r.m_gunPitch, -0.12f, 2.0f, dt);
@@ -232,7 +241,7 @@ void Heron::step(Robot& r, RobotContext& c, float dt) {
                 m_wait = c.random(9.0f, 16.0f);
                 const vec3 mid = r.m_route.empty() ? vec3(r.m_home.centre().x, r.m_position.y, r.m_home.centre().z) : r.m_route[static_cast<size_t>(c.random(0.0f, static_cast<float>(r.m_route.size()) - 0.01f))];
                 leaves(r, c, mid, 9.0f);
-            } else if (r.m_mood == Mood::Searching && m_time > 6.0f) leaves(r, c, r.m_lastSeen, 0.6f * t.keeps);
+            } else if (r.m_mood == Mood::Searching && !place && m_time > 3.0f) r.m_wits.began = false, leaves(r, c, r.m_lastSeen, 0.6f * t.keeps);
         }
         break;
     case Does::Rises: // crouches, opens its wings, jumps

@@ -1,5 +1,7 @@
 #include "Chassis.h"
 #include "Machine.h"
+#include "Flight.h"
+#include "Crew.h"
 #include "SaveFields.h"
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -200,6 +202,7 @@ Entity Automaton::block(Robot& r, RobotContext& c, const vec3& half, const vec3&
 
 // --- Senses and moods ------------------------------------------------------------------------
 
+bool Automaton::aloft(const Robot& r) const { return airborne(r.m_kind); }
 vec3 Automaton::eye(const Robot& r) const { return r.m_position; }
 vec3 Automaton::facing(const Robot& r) const { return yawForward(r.m_yaw); }
 
@@ -215,9 +218,9 @@ float Automaton::senses(Robot& r, RobotContext& c, const Sight& s, float dt) con
         float time = math::lerp(t.noticeNear, t.noticeFar, math::saturate((away - 5.0f) / std::max(s.range - 5.0f, 1.0f)));
         if (c.player.crouched) time *= 2.0f;
         if (seen < 1.0f) time *= 1.5f;
+        if (r.wary()) time *= 0.65f;
         r.m_notice = std::min(r.m_notice + dt / std::max(time, 0.01f), 1.0f);
-        r.m_lastSeen = c.player.feet;
-        r.m_unseen = 0.0f;
+        r.saw(c);
         if (r.m_mood == Mood::Working && r.m_notice > 0.35f) r.setMood(c, Mood::Curious);
         if (r.m_notice >= 1.0f && r.m_mood != Mood::Hostile) r.setMood(c, Mood::Hostile);
     } else {
@@ -237,7 +240,7 @@ float Automaton::senses(Robot& r, RobotContext& c, const Sight& s, float dt) con
 void Automaton::minds(Robot& r, RobotContext& c) const {
     const RobotTuning& t = c.tuning->robots;
     if (r.m_mood == Mood::Curious && r.m_moodTime > t.curiousTime) r.setMood(c, Mood::Working);
-    else if (r.m_mood == Mood::Searching && r.m_moodTime > t.searchTime) r.setMood(c, Mood::Working);
+    else if (r.m_mood == Mood::Searching && r.m_moodTime > t.searchTime) r.givesUp(c);
     else if (r.m_mood == Mood::Hostile && !c.player.alive) r.setMood(c, Mood::Working);
     else if (r.m_mood == Mood::Hostile && r.m_unseen > t.loseSightTime) r.setMood(c, Mood::Searching);
 }
@@ -399,6 +402,7 @@ void Flyer::flies(Robot& r, RobotContext& c, vec3 want, const Flight& f, float d
             want = flat(want) * share + vec3(0.0f, std::max(want.y, 4.0f * (1.0f - share) + 1.0f), 0.0f);
         }
     }
+    want += 1.7f * offOthers(c.crew, r.m_id, p, r.m_velocity, f.radius, 0.7f);
     const float gap = p.y - over(c, p);
     if (gap < f.clear) want.y = std::max(want.y, 2.5f * (f.clear - gap));
     if (want.y > 0.0f && look(p, math::kUp, 1.6f) < 1.6f) want.y = std::min(want.y, 0.0f);
@@ -416,7 +420,10 @@ void Flyer::flies(Robot& r, RobotContext& c, vec3 want, const Flight& f, float d
             next = p + r.m_velocity * dt;
         }
     }
-    const vec3 kept = r.m_home.clamp(next, 1.0f);
+    Zone zone = r.range(c); // from beyond it, after a chase, it comes back by itself
+    zone.min = glm::min(zone.min, vec2(p.x, p.z) - vec2(1.0f));
+    zone.max = glm::max(zone.max, vec2(p.x, p.z) + vec2(1.0f));
+    const vec3 kept = zone.clamp(next, 1.0f);
     if (kept.x != next.x) r.m_velocity.x = 0.0f;
     if (kept.z != next.z) r.m_velocity.z = 0.0f;
     r.m_position = vec3(kept.x, next.y, kept.z);
@@ -462,16 +469,35 @@ vec3 Flyer::perch(Robot& r, RobotContext& c, const vec3& you, float away, float 
     const float now = std::atan2(r.m_position.z - you.z, r.m_position.x - you.x);
     for (int i = 0; i < 9; ++i) {
         const float a = now + c.random(-1.9f, 1.9f), far = away * c.random(0.8f, 1.2f);
-        vec3 at = r.m_home.clamp(you + vec3(std::cos(a), 0.0f, std::sin(a)) * far, 2.0f);
+        vec3 at = r.range(c).clamp(you + vec3(std::cos(a), 0.0f, std::sin(a)) * far, 2.0f);
         at.y = over(c, vec3(at.x, you.y + 40.0f, at.z)) + c.random(low, high); // over roofs too
         const vec3 to = you + vec3(0, 1.2f, 0) - at;
         const float length = std::max(glm::length(to), 0.01f);
         float cost = 0.35f * std::abs(flatDistance(at, r.m_position) - 0.7f * away) + std::abs(flatDistance(at, you) - away) + c.random(0.0f, 4.0f);
         if (c.physics->raycast(Ray{at, to / length}, length - 0.3f, kLayerWorld)) cost += 30.0f;
         if (at.y > you.y + high + 3.0f) cost += 6.0f; // up on a tower it looks down on nothing
+        cost += crowded(c.crew, r.m_id, at, at, you, true);
         if (cost < least) least = cost, best = at;
     }
     return best;
+}
+
+vec3 Flyer::looksForYou(Robot& r, RobotContext& c, float near, float dt) {
+    Robot::Wits& w = r.m_wits;
+    if (!w.began) r.beginSearch(c, 4);
+    const Search::Spot* s = w.search.next(r.m_position);
+    if (!s) {
+        r.givesUp(c);
+        return r.m_lastSeen;
+    }
+    const vec3 place = s->at, to = place + vec3(0.0f, 0.9f, 0.0f) - r.m_position;
+    if (flatDistance(place, r.m_position) < near + 2.5f) {
+        const float length = std::max(glm::length(to), 0.01f);
+        w.stop += dt;
+        // A look is enough where it can see down to it; behind a wall it tries for longer.
+        if (w.stop > (c.physics->raycast(Ray{r.m_position, to / length}, length, kLayerWorld) ? 5.0f : 1.6f)) w.search.done(), w.stop = 0.0f;
+    }
+    return place;
 }
 
 } // namespace wl

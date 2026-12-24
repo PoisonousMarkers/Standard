@@ -161,7 +161,12 @@ void Rookery::goes(Robot& r, RobotContext& c, float dt, bool sees) {
     case Mood::Curious:
     case Mood::Searching:
         speed *= 0.8f;
-        if (m_goalFor <= 0.0f) m_goal = perch(r, c, r.m_lastSeen, 11.0f, t.low, t.high), m_goalFor = 4.5f;
+        if (r.m_mood == Mood::Searching) {
+            const vec3 place = looksForYou(r, c, 9.0f, dt);
+            if (m_goalFor <= 0.0f || glm::length(flat(m_goal - place)) > 13.0f) m_goal = perch(r, c, place, 9.0f, t.low, t.high), m_goalFor = 4.5f;
+        } else if (m_goalFor <= 0.0f) {
+            m_goal = perch(r, c, r.m_lastSeen, 11.0f, t.low, t.high), m_goalFor = 4.5f;
+        }
         break;
     case Mood::Hostile: {
         const float away = glm::length(flat(r.m_position - r.m_lastSeen));
@@ -207,7 +212,7 @@ void Rookery::picks(Robot& r, RobotContext& c, float dt, bool sees) {
     float most = 0.2f; // on your side of it, so that you see it let go
     for (size_t i = 0; i < kDrones; ++i)
         if (m_drones[i].is == Is::Home && m_drones[i].fresh <= 0.0f && glm::dot(arm(r, i), way) > most) most = glm::dot(arm(r, i), way), best = i;
-    if (best == kDrones || !c.mayAttack()) return;
+    if (best == kDrones || !c.mayAttack(r.m_position)) return;
     throws(r, c, best);
     m_next = t.every * c.random(0.85f, 1.25f);
 }

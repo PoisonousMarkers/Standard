@@ -1,6 +1,6 @@
 // Watches the machines without a screen: a raid's machines on the real Flats, a made-up player who follows a plan,
 // and what came of it in numbers. For changes to how they behave: run it before and after.
-//   wrackline_fight_lab <assets folder> --plan P [--site KEY] [--seed N] [--seconds S] [--runs N] [--minute M] [--trace FILE] [--map FILE]
+//   wrackline_fight_lab <assets folder> --plan P [--site KEY] [--seed N] [--seconds S] [--runs N] [--minute M] [--trace FILE] [--map FILE] [--robots A,B]
 // Plans: rounds (nobody there), noise (bells all over the site), stand (in the open, until shot down), fight (from cover
 // to cover, shooting back), hide (is seen, then gets away and sits still, and again when found), vanish (the same,
 // but is simply gone, 15 to 35 m off and out of sight), outside (shoots from beyond their ground),
@@ -9,7 +9,9 @@
 // a film of the two, seen from above.
 #include "FlatsLand.h"
 #include "Gantry.h"
+#include "Machine.h"
 #include "RaidSea.h"
+#include "Roster.h"
 #include "Sim.h"
 #include <algorithm>
 #include <chrono>
@@ -28,10 +30,11 @@ constexpr float kMost = 1.0e9f;
 
 float flat(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
 float yawTo(const vec3& d) { return std::atan2(-d.x, -d.z); }
-bool drives(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker; }
-float halfOf(RobotKind k) { return k == RobotKind::Bulwark ? 1.6f : k == RobotKind::Drover ? 0.85f : k == RobotKind::Locker ? 0.65f : 0.42f; } // m, as a circle
+bool drives(const Robot& r) { return r.drives() != nullptr; }
+float halfOf(const Robot& r) { return r.kind() == RobotKind::Bulwark ? 1.6f : r.kind() == RobotKind::Drover ? 0.85f : r.kind() == RobotKind::Locker ? 0.65f : r.kind() == RobotKind::Picker ? 0.42f : 0.85f * r.mate().radius; } // m, as a circle
 
 struct Options {
+    std::vector<RobotKind> guests; // these of the second set, on the posts that suit them
     std::string assets, plan = "rounds", site = "keelyard", trace, map;
     u32 seed = 1;
     int runs = 1;
@@ -53,7 +56,7 @@ struct Record {
 
 struct Totals {
     int machines = 0, stalls = 0, attacks = 0, killed = 0, runs = 0, downs = 0, noises = 0, came = 0, found = 0;
-    float overlap = 0.0f, inWalls = 0.0f, hurt = 0.0f, seconds = 0.0f, comes = 0.0f, hostile = 0.0f, sees = 0.0f, moved = 0.0f, bearings = 0.0f, unseenHits = 0.0f;
+    float overlap = 0.0f, inAir = 0.0f, inWalls = 0.0f, hurt = 0.0f, seconds = 0.0f, comes = 0.0f, hostile = 0.0f, sees = 0.0f, moved = 0.0f, bearings = 0.0f, unseenHits = 0.0f;
     int bearingSamples = 0;
     std::vector<std::string> notes;
 };
@@ -69,8 +72,9 @@ struct Lab {
     std::unique_ptr<Sim> sim;
     TideClock tide;
 
-    Lab() {
+    explicit Lab(const std::vector<RobotKind>& guests) {
         loadTuning(tuning);
+        enlist(field.posts, guests);
         sim = std::make_unique<Sim>(world, physics, nav, tuning, art, field);
     }
     void begin(u32 seed, float minute) {
@@ -346,7 +350,7 @@ private:
             if (m_site.contains(p)) continue;
             const auto on = m_lab.nav.nearestPoint({p.x, m_lab.land->height(p.x, p.z), p.z}, vec3(1.5f, 1.0f, 1.5f));
             if (!on) continue;
-            const bool sees = std::any_of(sim().robots().begin(), sim().robots().end(), [&](const auto& r) { return drives(r->kind()) && here(*r) && flat(r->position(), *on) < 70.0f && open(*on + vec3(0, 1.6f, 0), bodyOf(*r)); });
+            const bool sees = std::any_of(sim().robots().begin(), sim().robots().end(), [&](const auto& r) { return drives(*r) && here(*r) && flat(r->position(), *on) < 70.0f && open(*on + vec3(0, 1.6f, 0), bodyOf(*r)); });
             if (sees) {
                 at = *on;
                 break;
@@ -391,19 +395,20 @@ private:
             Record& q = m_records[r.id()];
             const vec3 at = r.position();
             q.moved += flat(at, q.last);
-            if (r.kind() == RobotKind::Lark) {
+            if (r.mate().flies) {
                 const vec3 way = at - q.last;
-                if (const float d = glm::length(way); d > 1.0e-3f && d < 2.0f && m_lab.physics.raycast(Ray{q.last, way / d}, d + 0.3f, kLayerWorld)) q.inWalls += kDt;
+                if (const float d = glm::length(way); d > 1.0e-3f && d < 2.0f)
+                    if (const RayHit hit = m_lab.physics.raycast(Ray{q.last, way / d}, d + 0.3f, kLayerWorld); hit && hit.distance > 0.01f && hit.normal.y < 0.5f) q.inWalls += kDt; // a Heron takes off from a roof and lands on it
             }
             q.last = at;
-            const bool wants = r.chassis() && r.chassis()->going();
+            const bool wants = r.drives() && r.drives()->going();
             if (wants && flat(at, q.stalledAt) < 0.25f && std::abs(std::remainder(r.yaw() - q.stallYaw, math::kTau)) < 0.25f) {
                 q.stalled += kDt;
                 if (q.stalled > q.longestStall) {
                     q.longestStall = q.stalled, q.stallPlace = at;
-                    q.stallWith = std::string(moodName(r.mood())) + " at " + std::to_string(static_cast<int>(m_time)) + " s, " + std::to_string(static_cast<int>(flat(r.chassis()->target(), at))) + " m to go;";
+                    q.stallWith = std::string(moodName(r.mood())) + " at " + std::to_string(static_cast<int>(m_time)) + " s, " + std::to_string(static_cast<int>(flat(r.drives()->target(), at))) + " m to go;";
                     for (const auto& other : robots)
-                        if (other->id() != r.id() && flat(other->position(), at) < 4.0f && other->kind() != RobotKind::Lark)
+                        if (other->id() != r.id() && flat(other->position(), at) < 4.0f && !other->mate().flies)
                             q.stallWith += std::string(other->dead() ? " wreck of " : " ") + robotName(other->kind()) + " " + std::to_string(other->id()) + " " + std::to_string(flat(other->position(), at)).substr(0, 4) + " m";
                 }
             } else {
@@ -411,9 +416,12 @@ private:
                 q.stalledAt = at;
                 q.stallYaw = r.yaw();
             }
-            if (drives(r.kind()))
+            if (drives(r))
                 for (const auto& other : robots)
-                    if (other->id() > r.id() && !other->dead() && drives(other->kind()) && std::abs(other->position().y - at.y) < 1.5f && flat(other->position(), at) < 0.8f * (halfOf(r.kind()) + halfOf(other->kind()))) q.overlap += kDt;
+                    if (other->id() > r.id() && !other->dead() && drives(*other) && std::abs(other->position().y - at.y) < 1.5f && flat(other->position(), at) < 0.8f * (halfOf(r) + halfOf(*other))) q.overlap += kDt;
+            if (const Mate me = r.mate(); me.flies)
+                for (const auto& other : robots)
+                    if (const Mate you = other->mate(); you.id > me.id && you.flies && glm::length(you.at - me.at) < 0.8f * (me.radius + you.radius)) m_all.inAir += kDt;
             q.moods += r.mood() != q.mood;
             q.mood = r.mood();
             if (r.mood() == Mood::Hostile) {
@@ -456,7 +464,7 @@ private:
             if (!here(*r) && flat(r->position(), m_player.feet()) > 90.0f) continue;
             j["robots"].push_back({{"id", r->id()}, {"kind", robotName(r->kind())}, {"at", at(r->position())}, {"yaw", r->yaw()}, {"look", yawTo(r->facing())}, {"mood", static_cast<int>(r->mood())}, {"dead", r->dead()},
                                    {"warns", r->threatens()}, {"core", r->body().core / std::max(r->body().maxCore, 1.0f)}});
-            if (r->chassis() && r->chassis()->going()) j["robots"].back()["to"] = at(r->chassis()->target());
+            if (r->drives() && r->drives()->going()) j["robots"].back()["to"] = at(r->drives()->target());
         }
         for (const Bullet& b : sim().bullets()) j["bullets"].push_back({at(b.previous), at(b.position), b.robot});
         for (const Hearing::Source& s : sim().hearing().sources()) j["sounds"].push_back(at(s.at));
@@ -539,6 +547,7 @@ bool parse(int argc, char** argv, Options& o) {
         else if (a == "--minute") o.minute = static_cast<float>(std::atof(v));
         else if (a == "--trace") o.trace = v;
         else if (a == "--map") o.map = v;
+        else if (a == "--robots") o.guests = guestsIn(v);
         else return false;
     }
     return true;
@@ -549,11 +558,11 @@ bool parse(int argc, char** argv, Options& o) {
 int main(int argc, char** argv) {
     Options o;
     if (!parse(argc, argv, o)) {
-        std::puts("wrackline_fight_lab <assets folder> --plan rounds|noise|stand|fight|hide|vanish|outside|sneak [--site KEY] [--seed N] [--seconds S] [--runs N] [--minute M] [--trace FILE] [--map FILE]");
+        std::puts("wrackline_fight_lab <assets folder> --plan rounds|noise|stand|fight|hide|vanish|outside|sneak [--site KEY] [--seed N] [--seconds S] [--runs N] [--minute M] [--trace FILE] [--map FILE] [--robots skua,lurcher]");
         return 2;
     }
     assets::setRoot(o.assets);
-    Lab lab;
+    Lab lab(o.guests);
     if (!lab.land->site(o.site)) {
         std::printf("no site %s\n", o.site.c_str());
         return 2;
@@ -568,7 +577,7 @@ int main(int argc, char** argv) {
     const auto d = [](float v) { return static_cast<double>(v); };
     const double minutes = d(all.seconds) / 60.0;
     std::printf("%s %s: %d runs, %.1f min, %.2f ms a step\n", o.site.c_str(), o.plan.c_str(), all.runs, minutes, 1000.0 * took / (d(all.seconds) * 60.0));
-    std::printf("  stalls %d, in each other %.1f s, Larks through things %.1f s, driven %.0f m\n", all.stalls, d(all.overlap), d(all.inWalls), d(all.moved));
+    std::printf("  stalls %d, in each other %.1f s (%.1f s in the air), fliers through things %.1f s, driven %.0f m\n", all.stalls, d(all.overlap), d(all.inAir), d(all.inWalls), d(all.moved));
     std::printf("  attacks %.1f a minute, damage %.0f a minute, down %d times, machines broken %d\n", all.attacks / minutes, d(all.hurt) / minutes, all.downs, all.killed);
     std::printf("  hostile %.0f s, seeing you %.0f %% of it, round you %.2f\n", d(all.hostile), all.hostile > 0.0f ? 100.0 * d(all.sees / all.hostile) : 0.0, all.bearingSamples > 0 ? d(all.bearings) / all.bearingSamples : 0.0);
     if (all.noises > 0) std::printf("  %s %d of %d, after %.1f s%s\n", o.plan == "hide" || o.plan == "vanish" ? "gave up" : "came", all.came, all.noises, all.came > 0 ? d(all.comes) / all.came : 0.0, o.plan == "hide" || o.plan == "vanish" ? (", found again " + std::to_string(all.found)).c_str() : "");

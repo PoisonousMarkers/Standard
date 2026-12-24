@@ -3,6 +3,7 @@
 // Crew.h do the thinking and know no robot; this is where the robots ask them.
 #include "Gantry.h"
 #include "Locker.h"
+#include "Machine.h"
 #include "Places.h"
 #include <algorithm>
 
@@ -25,14 +26,15 @@ Mate Robot::mate() const {
     Mate m;
     m.id = m_id;
     m.at = m_position;
-    m.goal = m_chassis && m_chassis->going() ? m_chassis->target() : m_position;
-    m.velocity = m_chassis ? yawForward(m_yaw) * m_chassis->speed() : m_velocity;
+    const Chassis* on = drives();
+    m.goal = on && on->going() ? on->target() : m_position;
+    m.velocity = on ? yawForward(m_yaw) * on->speed() : m_velocity;
     m.dead = m_dead;
-    if (m_chassis && !m_dead) m.wants = m_chassis->wants(), m.held = m_chassis->held();
+    if (on && !m_dead) m.wants = on->wants(), m.held = on->held();
     if (m_dead) m.velocity = vec3(0.0f);
     m.fights = m_mood == Mood::Hostile;
     m.searches = m_mood == Mood::Searching;
-    m.flies = m_kind == RobotKind::Lark && !m_dead;
+    m.flies = !m_dead && (m_kind == RobotKind::Lark || (m_machine && m_machine->aloft(*this)));
     switch (m_kind) {
     case RobotKind::Bulwark: m.radius = 1.75f, m.weight = 8.0f, m.height = 2.3f; break;
     case RobotKind::Drover:
@@ -40,6 +42,15 @@ Mate Robot::mate() const {
     case RobotKind::Locker: m.radius = 0.8f, m.weight = 2.0f, m.height = 1.0f; break;
     case RobotKind::Picker: m.radius = 0.5f, m.weight = 1.0f, m.height = 0.6f; break;
     case RobotKind::Lark: m.radius = 0.6f, m.weight = 0.5f, m.height = 0.5f; break;
+    case RobotKind::Skua: m.radius = 1.5f, m.weight = 1.5f, m.height = 0.7f; break;
+    case RobotKind::Rookery: m.radius = 1.8f, m.weight = 3.0f, m.height = 1.3f; break;
+    case RobotKind::Heron: m.radius = m.flies ? 1.6f : 0.7f, m.weight = 2.0f, m.height = 2.0f; break; // its wings are out only in the air
+    case RobotKind::Gannet: m.radius = 2.0f, m.weight = 2.0f, m.height = 0.8f; break;
+    case RobotKind::Lurcher: m.radius = 0.7f, m.weight = 1.6f, m.height = 1.1f; break;
+    case RobotKind::Mantlet: m.radius = 1.2f, m.weight = 7.0f, m.height = 1.7f; break;
+    case RobotKind::Bailiff: m.radius = 0.9f, m.weight = 6.0f, m.height = 2.7f; break;
+    case RobotKind::Urchin: m.radius = 0.65f, m.weight = 1.8f, m.height = 1.1f; break;
+    case RobotKind::Conger: m.radius = 0.5f, m.weight = 1.4f, m.height = 0.5f; break; // its front: the rest of it follows
     default: m.radius = 0.0f, m.weight = 0.0f, m.height = 0.0f; break; // targets, and the Gantry: they go through between its legs
     }
     return m;
@@ -129,20 +140,22 @@ bool Robot::looksForYou(RobotContext& c, float dt, float speed, int places) {
         s = w.search.next(m_position);
         if (!s) return false;
     }
+    Chassis& on = *drives();
+    const float pace = m_machine || m_kind == RobotKind::Picker ? speed : droverPace(c, speed);
     if (!m_moving || flatDistance(w.goal, s->at) > 0.5f) {
         w.goal = s->at;
-        m_chassis->go(*c.nav, m_position, s->at, m_kind == RobotKind::Picker ? speed : droverPace(c, speed), false);
+        on.go(*c.nav, m_position, s->at, pace, false);
         m_moving = true;
         m_moveTime = 0.0f;
         return true;
     }
     m_moveTime += dt;
-    if (arrived() && m_chassis->caught(m_position) && flatDistance(m_position, s->at) > 3.0f && m_moveTime < 9.0f) { // on a corner: once more
-        m_chassis->go(*c.nav, m_position, s->at, m_kind == RobotKind::Picker ? speed : droverPace(c, speed), false);
+    if (arrived() && on.caught(m_position) && flatDistance(m_position, s->at) > 3.0f && m_moveTime < 9.0f) { // on a corner: once more
+        on.go(*c.nav, m_position, s->at, pace, false);
         return true;
     }
     const float most = s == w.search.spots().data() ? 20.0f : 9.0f; // s; a shot can be far off
-    if (flatDistance(m_position, s->at) < 1.6f || arrived() || m_moveTime > most || m_chassis->held() > 2.5f) { // or as near as it comes, or as others let it
+    if (flatDistance(m_position, s->at) < 1.6f || arrived() || m_moveTime > most || on.held() > 2.5f || (m_machine && on.atWater() && m_moveTime > 1.0f)) { // or as near as it comes, or as others or the water let it
         w.search.done();
         m_moving = false;
         w.stop = kStops;

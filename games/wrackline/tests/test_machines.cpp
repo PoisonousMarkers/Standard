@@ -564,3 +564,148 @@ TEST_CASE("roster: guests take the posts that suit them and leave the rest alone
     CHECK(some[2].kind == RobotKind::Bulwark);
     CHECK(some[3].kind == RobotKind::Picker); // nothing else fits into its rooms
 }
+
+// --- With the others ------------------------------------------------------------------------
+
+namespace {
+// Several of them that know of each other, as on the raid's ground.
+struct Gang : Ring {
+    Robot& joins(RobotKind k, const vec3& at) { return add(k, at, 0.5f * math::kPi, yard.arena, yard.arenaRoute); }
+    void step() {
+        ctx.crew.clear();
+        for (const auto& r : robots) ctx.crew.push_back(r->mate());
+        Ring::step();
+    }
+    void wakes(const vec3& you) {
+        me.feet = you;
+        ctx.noises.push_back({me.feet, 90.0f, true});
+        step();
+        ctx.noises.clear();
+    }
+    // How deep the two came into each other, as a share of the room they need.
+    float closest(float seconds, const std::function<void(float)>& each = {}) {
+        const Robot &a = *robots[0], &b = *robots[1];
+        float least = 1.0e9f;
+        for (float t = 0.0f; t < seconds; t += kDt) {
+            step();
+            if (a.dead() || b.dead()) break; // where they come down is another matter
+            const Mate p = a.mate(), q = b.mate();
+            least = std::min(least, (p.flies && q.flies ? glm::length(p.at - q.at) : flat(p.at, q.at)) / (p.radius + q.radius));
+            if (each) each(t);
+        }
+        return least;
+    }
+};
+} // namespace
+
+TEST_CASE("machines: the others know how big each is, how heavy, and whether it flies") {
+    for (const RobotKind k : kNew) {
+        CAPTURE(std::string(robotName(k)));
+        Ring f;
+        Robot& r = f.comes(k);
+        const Mate m = r.mate();
+        CHECK(m.radius > 0.4f);
+        CHECK(m.radius < 2.5f);
+        CHECK(m.weight > 1.0f);
+        CHECK(m.height > 0.3f);
+        if (k != RobotKind::Heron) CHECK(m.flies == Automaton::airborne(k)); // that one stands most of the time
+        CHECK((r.drives() != nullptr) == !Automaton::airborne(k));
+    }
+}
+
+TEST_CASE("machines: on the ground they go round each other and round the first set, and get there") {
+    using K = RobotKind;
+    for (const auto& [one, two] : {std::pair{K::Lurcher, K::Drover}, {K::Lurcher, K::Lurcher}, {K::Urchin, K::Drover}, {K::Conger, K::Lurcher}, {K::Mantlet, K::Drover}, {K::Bailiff, K::Lurcher}, {K::Mantlet, K::Urchin}, {K::Conger, K::Bailiff}}) {
+        CAPTURE(std::string(robotName(one)));
+        CAPTURE(std::string(robotName(two)));
+        Gang f;
+        f.widen();
+        f.me.feet = {-60, 0, 38}; // nobody near: they meet head-on on their rounds
+        const bool heavy = Automaton::heavy(one) || Automaton::heavy(two); // those have ways only in their own yard
+        const vec3 west = heavy ? f.yard.heavyRoute[1] : vec3(-42, 0, -35), east = heavy ? f.yard.heavyRoute[0] : vec3(-14, 0, -35);
+        const Zone home = heavy ? f.yard.heavy : kOpen;
+        Robot& a = f.add(one, west, kEast, home, {west, east});
+        Robot& b = f.add(two, east, -kEast, home, {east, west});
+        float aFar = 0.0f, bFar = 0.0f;
+        CHECK(f.closest(60.0f, [&](float) { aFar = std::max(aFar, flat(a.position(), west)), bFar = std::max(bFar, flat(b.position(), east)); }) > 0.75f);
+        CHECK(aFar > flat(west, east) - 2.0f);
+        CHECK(bFar > flat(west, east) - 2.0f);
+    }
+}
+
+TEST_CASE("machines: in the air they keep off each other") {
+    using K = RobotKind;
+    for (const auto& [one, two] : {std::pair{K::Skua, K::Skua}, {K::Skua, K::Lark}, {K::Rookery, K::Rookery}, {K::Gannet, K::Skua}, {K::Gannet, K::Gannet}}) {
+        CAPTURE(std::string(robotName(one)));
+        CAPTURE(std::string(robotName(two)));
+        Gang f;
+        f.me.feet = {-60, 0, 30};
+        f.joins(one, {42, 7.5f, -10});
+        f.joins(two, {30, 7.5f, -14});
+        f.wakes({28, 0, -9});
+        CHECK(f.closest(45.0f) > 0.7f);
+    }
+}
+
+TEST_CASE("machines: a place next to another one, or on its side of you, suits them less") {
+    Mate m;
+    m.id = 1;
+    m.at = m.goal = {10, 0, 0};
+    m.fights = true;
+    const std::vector<Mate> crew{m};
+    const vec3 you(0.0f), up(0, 1, 0);
+    const auto points = [&](const vec3& at, bool flies = false) { return crowded(crew, 2, at, at + up, you, flies); };
+    CHECK(points({-10, 0, 0}) == 0.0f);
+    CHECK(points({0, 0, 10}) == 0.0f);
+    CHECK(points({20, 0, 0}) > points({18, 0, 8}));
+    CHECK(points({11, 0, 1}) > points({18, 0, 8}));
+    CHECK(points({18, 0, 8}) > 0.0f);
+    CHECK(points({11, 7, 1}, true) == 0.0f); // over it there is room
+    CHECK(crowded(crew, 1, {11, 0, 1}, {11, 1, 1}, you, false) == 0.0f); // it doesn't mind itself
+}
+
+TEST_CASE("machines: they don't start to fire through one of their own") {
+    for (const RobotKind k : {RobotKind::Lurcher, RobotKind::Mantlet, RobotKind::Skua}) {
+        CAPTURE(std::string(robotName(k)));
+        Ring f;
+        Robot& r = f.comes(k);
+        f.stand();
+        // Somebody big, always between the two of you.
+        const auto between = [&] {
+            Mate m;
+            m.id = 99;
+            const vec3 from = r.muzzle(f.world), to = f.me.feet + vec3(0, 1.1f, 0);
+            m.at = m.goal = glm::mix(from, to, 0.5f) - vec3(0, 2.0f, 0);
+            m.radius = 1.5f, m.height = 4.0f, m.weight = 9.0f;
+            f.ctx.crew.assign(1, m);
+        };
+        for (int i = 0; i < 60 * 15; ++i) between(), f.step();
+        CHECK(r.mood() == Mood::Hostile);
+        CHECK(f.shots.empty());
+        f.ctx.crew.clear();
+        CHECK(f.until([&] { return !f.shots.empty(); }, 12.0f) > 0.0f);
+    }
+}
+
+TEST_CASE("machines: they look for you in more than one place, give up, and are wary after that") {
+    for (const RobotKind k : kNew) {
+        CAPTURE(std::string(robotName(k)));
+        Ring f;
+        Robot& r = f.comes(k);
+        f.stand();
+        REQUIRE(f.until([&] { return r.mood() == Mood::Hostile; }, 14.0f) >= 0.0f);
+        f.me.feet = {-60, 0, 30}; // simply gone
+        REQUIRE(f.until([&] { return r.mood() == Mood::Searching; }, 15.0f) >= 0.0f);
+        const vec3 lost = r.position();
+        float farthest = 0.0f, turned = 0.0f, yaw = r.yaw();
+        const float took = f.until([&] {
+            farthest = std::max(farthest, flat(r.position(), lost));
+            turned += std::abs(std::remainder(r.yaw() - yaw, math::kTau));
+            yaw = r.yaw();
+            return r.mood() == Mood::Working;
+        }, 40.0f);
+        CHECK(took > 3.0f);
+        CHECK(farthest + turned > 2.0f);
+        CHECK(r.wary());
+    }
+}
