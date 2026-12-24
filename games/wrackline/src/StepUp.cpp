@@ -81,7 +81,9 @@ void StepUp::step(PlayerInput& in, const PlayerMotor& body, PhysicsWorld& world,
     const RayHit floor = world.raycast(Ray{ahead, vec3(0, -1, 0)}, 0.9f + kDrop, kLayerWorld);
     m_stuck = m_time > 0.15f && glm::length(vec2(feet.x - m_was.x, feet.z - m_was.z)) < 0.25f * dt ? m_stuck + dt : 0.0f;
     m_was = feet;
-    if (!floor || floor.point.y > feet.y + kRise || m_stuck > 0.10f) {
+    // Something low is looked for as far out as the body needs to stop before it.
+    const RayHit low = world.raycast(Ray{feet + way * std::min(0.68f, far) + vec3(0, 0.9f, 0), vec3(0, -1, 0)}, 0.9f - kRise, kLayerWorld);
+    if (!floor || floor.point.y > feet.y + kRise || low || m_stuck > 0.10f) {
         m_active = false, m_told = true; // nor another try once it is open
         return;
     }

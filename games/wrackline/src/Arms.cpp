@@ -183,7 +183,7 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
         cost += 0.55f * (w.aside * w.aside / (kAside * kAside) + w.bend * w.bend / (kBend * kBend)) + 0.30f * w.roll * w.roll / (kRoll * kRoll);
         if (a.solid) { // an elbow over the shoulder is hard work
             const float high = std::max(glm::dot(b.elbow - a.shoulder, a.chest * vec3(0, 1, 0)) + 0.05f, 0.0f);
-            cost += 1500.0f * high * high;
+            cost += 3000.0f * high * high;
         }
         // Not into the trunk.
         if (a.solid) {
