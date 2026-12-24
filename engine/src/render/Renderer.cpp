@@ -96,6 +96,16 @@ AABB transformBounds(const AABB& b, const mat4& m) {
     return {c - r, c + r};
 }
 
+// Compressed pictures cost a graphics card nothing, but one that is only software (CI, the cloud) takes ten times as
+// long to draw with them. SD_COOKED_PICTURES=0|1 decides it by hand, to compare or to measure.
+bool wantsCooked(SDL_GPUDevice* device) {
+    if (const char* forced = SDL_getenv("SD_COOKED_PICTURES")) return std::strcmp(forced, "0") != 0;
+    const std::string name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(device), SDL_PROP_GPU_DEVICE_NAME_STRING, "");
+    for (const char* software : {"llvmpipe", "SwiftShader", "Basic Render"})
+        if (name.find(software) != std::string::npos) return false;
+    return true;
+}
+
 } // namespace
 
 Renderer::Renderer(GpuDevice& device, JobSystem* jobs)
@@ -117,7 +127,7 @@ Renderer::Renderer(GpuDevice& device, JobSystem* jobs)
         throw std::runtime_error("GPU does not support RGBA16F render targets");
     }
 
-    cooked::setUsable(SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER) &&
+    cooked::setUsable(wantsCooked(dev) && SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER) &&
                       SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER));
 
     createPipelines();

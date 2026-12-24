@@ -259,6 +259,8 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 - The build ends with `sd_cook`, which compresses every picture of the models (BC7, all sizes) into `wrackline_assets_cooked`
   beside `wrackline_assets`. It only does the ones that changed. **Pack both folders** (about 400 MB more): without the second
   one the game looks the same, but takes more than twice the graphics memory and some seconds more to load.
+  A graphics card that is only software doesn't use them, since it would draw ten times as slowly;
+  `SD_COOKED_PICTURES=0` or `1` in the environment decides it by hand, to compare.
 - A model, picture or sound needed in play is asked for early: `Renderer::loadModelAsync`, `loadTextureAsync` and
   `SoundBank::prepare` read it on a worker, and whoever needs it sooner waits for just that one. Something new that is first
   loaded at the moment it is seen or heard shows up as a hitch in `--bench-flats`.
