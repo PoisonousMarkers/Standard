@@ -70,6 +70,13 @@
     {"makes": "bollard", "workshop": "gun_bench", "level": 3, "cost": {"locker_core": 1, "gun_barrels": 4, "gun_coil": 4, "wheel_motor": 3, "capacitor_bank": 1}, "money": 460, "something new": true},
     {"makes": "kedge", "workshop": "gun_bench", "level": 3, "cost": {"picker_core": 2, "gun_barrels": 2, "gun_coil": 5, "fan_motor": 2, "capacitor_bank": 1}, "money": 400, "something new": true},
     {"makes": "longshore_round", "count": 12, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 6, "copper_cable": 3}},
+    // What lies about too much, made into what is missing. PLACEHOLDERS, and dear on purpose: the parts of each are worth at least
+    // half as much again as what comes out, and never less than traders pay for it, so it is a way on when you are stuck, not a trade.
+    {"makes": "gun_barrels", "workshop": "gun_bench", "level": 2, "cost": {"pump_valve": 3, "shell_plate": 2}, "money": 10}, // bored out of valve bodies
+    {"makes": "gun_coil", "workshop": "winch_room", "cost": {"copper_cable": 5, "fan_motor": 1}, "money": 5}, // wound
+    {"makes": "ceramic_plate", "workshop": "net_loft", "cost": {"rocket_motor": 2, "shell_plate": 2}, "money": 5}, // the linings of the motors
+    {"makes": "power_cell", "workshop": "radio_room", "cost": {"battery": 4, "wiring": 3}, "money": 5},
+    {"makes": "weapon_drawing", "workshop": "radio_room", "level": 2, "cost": {"books": 3, "camera_glass": 6}, "money": 30}, // pieced together
     {"makes": "limpet_charge", "workshop": "gun_bench", "level": 2, "cost": {"rocket_motor": 1, "battery": 1}, "money": 5},
 
     {"makes": "bandage", "workshop": "net_loft", "count": 2, "cost": {"medicine": 1}},

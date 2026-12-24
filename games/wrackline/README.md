@@ -526,6 +526,9 @@ Robot cores come only out of the wreck of their robot, or of a newer one built f
 mistake. The breaker buys them, two contracts ask for one, and the third level of every workshop and the tier 4 gun
 parts need them. They are violet on every page, and nothing else is.
 
+Five things you can be stuck for, gun barrels, coils, ceramic plate, power cells and weapon drawings, can be made from what
+lies about too much. That costs clearly more than they are worth, so finding one stays better.
+
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
 goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
 `--raider slow|usual|good`, `--data DIR`. It is built with the tests.

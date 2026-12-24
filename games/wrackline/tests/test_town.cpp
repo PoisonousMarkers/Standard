@@ -289,6 +289,33 @@ TEST_CASE("town files: nor does it with \"Prices Fall\" off") {
     nothingBuiltPays(h);
 }
 
+TEST_CASE("town files: what is made of other parts costs clearly more than it is worth, and selling it gains nothing on what was found") {
+    Place h(shippedTown());
+    std::map<std::string, std::string> at;
+    for (const Recipe& r : h.data.recipes) {
+        const ItemKind k = h.items.find(r.makes.item)->kind;
+        if (k != ItemKind::Scrap && k != ItemKind::Part && k != ItemKind::Power && k != ItemKind::Plan) continue;
+        INFO(r.id);
+        at[r.id] = r.workshop + " " + std::to_string(r.level);
+        CHECK(r.makes.count == 1);
+        CHECK_FALSE(r.something); // it is no news
+        double asked = r.money, paid = r.money;
+        const auto pays = [&](const std::string& item) {
+            int most = 0;
+            for (const Trader& t : h.data.traders) most = std::max(most, h.town.payPrice(t.id, item));
+            return most;
+        };
+        for (const Amount& a : r.cost) {
+            asked += a.count * h.data.worthOf(a.item);
+            paid += a.count * pays(a.item);
+            CHECK(std::none_of(h.data.recipes.begin(), h.data.recipes.end(), [&](const Recipe& o) { return o.makes.item == a.item; })); // no part goes round in a ring
+        }
+        CHECK(asked >= 1.5 * h.data.worthOf(r.makes.item));
+        CHECK(paid >= pays(r.makes.item));
+    }
+    CHECK(at == std::map<std::string, std::string>{{"ceramic_plate", "net_loft 1"}, {"gun_barrels", "gun_bench 2"}, {"gun_coil", "winch_room 1"}, {"power_cell", "radio_room 1"}, {"weapon_drawing", "radio_room 2"}});
+}
+
 TEST_CASE("town files: raids of nothing but trading never leave you richer") {
     for (u64 seed = 1; seed <= 5; ++seed) {
         Place h(shippedTown(), 200, seed);

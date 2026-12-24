@@ -59,6 +59,7 @@ struct Life {
     std::map<std::string, i64> sold;   // money, by kind of item
     Counts lacks;                      // what the nearest goal lacked after a raid without anything new
     i64 fromContracts = 0, onParts = 0, onUpkeep = 0, onGoals = 0, onLevels = 0;
+    Counts converted;                  // parts made out of others
     int table = kNever, raised = 0, best = 1; // raid of the upgrade table, levels paid for, the highest a gun had
     int home = 0, ownGun = 0, learned = 0;
     int bought = kNever, finished = kNever; // all levels and builds; and all drawings too
@@ -138,6 +139,46 @@ private:
             for (const Amount& a : *goals[i].cost) n[a.item] += a.count;
         return n;
     }
+    // --- Parts out of other parts: gun barrels from valves, say ---
+    const Recipe* conversion(const std::string& item) const { // null: there is none, or not at the levels there are
+        const auto r = std::find_if(m_data.recipes.begin(), m_data.recipes.end(), [&](const Recipe& x) {
+            const ItemKind k = m_items.find(x.makes.item)->kind;
+            return x.makes.item == item && (k == ItemKind::Scrap || k == ItemKind::Part || k == ItemKind::Power || k == ItemKind::Plan) && m_town.knows(x) && m_town.level(x.workshop) >= x.level;
+        });
+        return r == m_data.recipes.end() ? nullptr : &*r;
+    }
+    // The same, with what the missing ones of it can be made from.
+    Counts withParts(Counts n) const {
+        Counts more;
+        for (const auto& [item, want] : n)
+            if (const int lack = want - have(item); lack > 0)
+                if (const Recipe* r = conversion(item))
+                    for (const Amount& a : r->cost) more[a.item] += a.count * lack;
+        for (const auto& [item, k] : more) n[item] += k;
+        return n;
+    }
+    // One of a part that a near goal lacks, or a drawing when there is still something to learn, out of what no near goal
+    // needs itself. The money of the nearest goal stays.
+    bool convert() {
+        const std::vector<Goal> all = goals();
+        Counts wanted = needs(all, kPlanned);
+        const Counts kit = kitNeeds(), near = wanted;
+        if (toLearn() > 0) wanted["weapon_drawing"] += 1;
+        for (const auto& [item, n] : wanted) {
+            if (have(item) >= n) continue;
+            const Recipe* r = conversion(item);
+            if (!r || m_town.money() < r->money + (all.empty() ? 0 : all.front().money)) continue;
+            const bool spare = std::all_of(r->cost.begin(), r->cost.end(), [&](const Amount& a) {
+                const auto of = [&](const Counts& c) { const auto it = c.find(a.item); return it == c.end() ? 0 : it->second; };
+                return have(a.item) - of(near) - of(kit) >= a.count;
+            });
+            if (!spare || !m_town.build(r->id)) continue;
+            m_life.onParts += r->money;
+            ++m_life.converted[item];
+            return true;
+        }
+        return false;
+    }
     // For a raid's rounds and bandages, and for what was lost and is not replaced yet.
     Counts kitNeeds() const {
         Counts n = {{"bolts", 16}, {"wiring", 3}, {"copper_cable", 4}, {"medicine", 1}};
@@ -178,7 +219,7 @@ private:
                 if (have(item) < n) v[item] += perKg * static_cast<double>(m_items.find(item)->kg);
         };
         first(kitNeeds(), 100.0);
-        first(needs(all, kPlanned), 200.0);
+        first(withParts(needs(all, kPlanned)), 200.0);
         return v;
     }
     void lacking(const Goal& g) {
@@ -193,6 +234,7 @@ private:
         for (bool more = true; more;) {
             more = study();
             more = deliver() || more;
+            more = convert() || more;
             sellSpare();
             more = reach() || more;
         }
@@ -249,7 +291,7 @@ private:
 
     // What stays at home when the rest is sold: `planned` goals' parts, goods for contracts, and the kit.
     Counts keeps(size_t planned) const {
-        Counts keep = needs(goals(), planned);
+        Counts keep = withParts(needs(goals(), planned));
         for (const Contract& c : m_data.contracts)
             if (m_town.met(c.needs) && !(c.once && m_life.contracts.count(c.id)))
                 for (const Amount& a : c.wants)
@@ -540,11 +582,12 @@ void report(const Kind& kind, const std::vector<Life>& lives, const TownData& da
                 raidText(at(spread([](const Life& l) { return l.bought; }), 0.5), raids).c_str(), raidText(at(spread([](const Life& l) { return l.bought; }), 0.1), raids).c_str(),
                 raidText(at(spread([](const Life& l) { return l.finished; }), 0.5), raids).c_str(), raidText(at(spread([](const Life& l) { return l.finished; }), 0.1), raids).c_str());
 
-    Counts lacks, contracts;
+    Counts lacks, contracts, converted;
     std::map<std::string, i64> sold;
     for (const Life& l : lives) {
         for (const auto& [item, c] : l.lacks) lacks[item] += c;
         for (const auto& [id, c] : l.contracts) contracts[id] += c;
+        for (const auto& [item, c] : l.converted) converted[item] += c;
         for (const auto& [k, c] : l.sold) sold[k] += c;
     }
     double dryRaids = 0.0;
@@ -557,6 +600,9 @@ void report(const Kind& kind, const std::vector<Life>& lives, const TownData& da
     text.clear();
     for (const Contract& c : data.contracts) text.push_back(c.id + " " + number("%.1f", contracts[c.id] / n));
     wrapped("contracts done, each raider   ", text);
+    text.clear();
+    for (const auto& [item, c] : ranked(converted)) text.push_back(item + " " + number("%.1f", c / n));
+    if (!text.empty()) wrapped("made of other parts, each     ", text);
     const double fromSales = sum([](const Life& l) { i64 s = 0; for (const auto& [k, c] : l.sold) s += c; return s; }), fromContracts = sum([](const Life& l) { return l.fromContracts; });
     const double income = std::max(fromSales + fromContracts, 1.0);
     text.clear();
