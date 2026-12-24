@@ -77,7 +77,7 @@ float4 main(PSInput input) : SV_Target0 {
 
     // Neighbourhood statistics, and the closest depth (dilates moving edges).
     float2 texel = RenderSize.zw;
-    float3 m1 = 0.0, m2 = 0.0;
+    float3 m1 = 0.0, m2 = 0.0, least = 1e9, most = -1e9;
     float closest = 1.0;
     float2 closestUv = uv;
     [unroll] for (int y = -1; y <= 1; ++y)
@@ -87,6 +87,8 @@ float4 main(PSInput input) : SV_Target0 {
         c = toYCoCg(tonemapWeight(c));
         m1 += c;
         m2 += c * c;
+        least = min(least, c);
+        most = max(most, c);
         float d = SceneDepth.SampleLevel(SceneDepthSampler, suv, 0).r;
         if (d < closest) { closest = d; closestUv = suv; }
     }
@@ -105,8 +107,8 @@ float4 main(PSInput input) : SV_Target0 {
     // Clip towards the mean (tighter when moving).
     float motion = length(velocity * RenderSize.xy);
     float gamma = lerp(1.25, 0.75, saturate(motion / 8.0));
-    float3 boxMin = mean - gamma * sigma;
-    float3 boxMax = mean + gamma * sigma;
+    float3 boxMin = max(mean - gamma * sigma, least);  // beside a bright sky the first alone lets it go darker than anything there
+    float3 boxMax = min(mean + gamma * sigma, most);
     float3 center = 0.5 * (boxMax + boxMin);
     float3 extent = 0.5 * (boxMax - boxMin) + 1e-5;
     float3 offset = h - center;
@@ -115,7 +117,8 @@ float4 main(PSInput input) : SV_Target0 {
     if (tmax > 1.0) h = center + offset / tmax;
 
     float3 c = toYCoCg(tonemapWeight(current));
-    float blend = lerp(0.92, 0.8, saturate(motion / 16.0));
+    // After a cut the average of the frames there are: with a fixed share the first ones would show for half a second.
+    float blend = min(lerp(0.92, 0.8, saturate(motion / 16.0)), Temporal.x / (Temporal.x + 1.0));
     float3 result = untonemapWeight(fromYCoCg(lerp(c, h, blend)));
     return float4(max(result, 0.0), 1.0);
 }

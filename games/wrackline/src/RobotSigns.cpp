@@ -181,6 +181,14 @@ void RobotSigns::wreck(const Robot& robot, Record& r, World& world, const SignsG
 
     // Embers off its middle, while there is fire in it.
     const float fire = math::saturate(1.0f - r.deadFor / 18.0f);
+    // Small fires out of its middle and beside it. Each flares up and shrinks at its own time, and they go out one by one.
+    for (int i = 0; i < 3; ++i) {
+        const float own = hash(r.id * 17 + i * 5), lasts = math::lerp(8.0f, 17.0f, own), left = 1.0f - r.deadFor / lasts;
+        if (left <= 0.0f) continue;
+        const float turn = math::kTau * (own + 0.33f * static_cast<float>(i)), flares = 0.80f + 0.20f * std::sin(r.deadFor * (1.7f + 2.0f * own) + 9.0f * own);
+        const vec3 foot = middle + vec3(std::sin(turn), 0.0f, std::cos(turn)) * (i == 0 ? 0.05f : 0.42f) * size + vec3(0, (i == 0 ? 0.12f : -0.05f) * size, 0);
+        m_motes.flame(foot, (i == 0 ? 1.35f : 0.85f) * size * flares * (0.45f + 0.55f * std::sqrt(left)), math::saturate(r.deadFor / 0.5f) * math::saturate(4.0f * left), own);
+    }
     r.ember += dt * 7.0f * fire * size;
     for (; r.ember >= 1.0f; r.ember -= 1.0f) {
         Mote m;
@@ -189,8 +197,8 @@ void RobotSigns::wreck(const Robot& robot, Record& r, World& world, const SignsG
         m.life = m_motes.random(0.8f, 2.2f);
         m.size = m_motes.random(0.015f, 0.035f);
         m.grown = 0.4f * m.size;
-        m.colour = {10.0f, 3.2f, 0.5f};
-        m.later = {3.0f, 0.4f, 0.05f};
+        m.colour = {8.0f, 3.0f, 0.9f}; // dull orange: amber is for a weak point
+        m.later = {2.4f, 0.35f, 0.08f};
         m_motes.add(MoteKind::Ember, m);
     }
     // Something in it still has current.
@@ -275,12 +283,12 @@ void RobotSigns::update(std::span<const Robot* const> robots, World& world, cons
             m.at = from + vec3(m_motes.random(-0.14f, 0.14f), 0.20f, m_motes.random(-0.14f, 0.14f)) * size;
             m.speed = {m_motes.random(-0.10f, 0.16f), m_motes.random(0.8f, 1.25f), m_motes.random(-0.10f, 0.12f)};
             m.life = m_motes.random(3.6f, 5.2f);
-            m.size = m_motes.random(0.55f, 0.80f) * std::sqrt(size);
+            m.size = m_motes.random(0.45f, 0.65f) * std::sqrt(size);
             m.grown = m.size * m_motes.random(4.0f, 5.6f);
             m.turn = m_motes.random(0.0f, math::kTau);
             m.spin = m_motes.random(-0.35f, 0.35f);
-            m.frame = std::floor(m_motes.random(2.0f, 9.99f));
-            m.colour = vec3(0.030f, 0.029f, 0.028f) * math::lerp(3.0f, 1.0f, left);
+            m.frame = m_motes.random(0.0f, 14.0f);
+            m.colour = vec3(0.040f, 0.038f, 0.036f) * math::lerp(3.0f, 1.0f, left);
             m.later = vec3(0.24f);
             m.alpha = 0.35f + 0.55f * left;
             m_motes.add(MoteKind::Smoke, m);

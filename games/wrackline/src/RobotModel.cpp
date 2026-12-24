@@ -1,4 +1,5 @@
 #include "RobotModel.h"
+#include "core/Profile.h"
 #include "RobotWounds.h"
 #include "SiteMesh.h"
 #include <algorithm>
@@ -48,14 +49,19 @@ void RobotModel::glow(std::string_view piece, const vec3& colour, float power) {
 }
 
 std::vector<mat4> RobotModel::pose(const World& world, Entity root, float alpha) const {
-    const auto now = [&](Entity e) { return alpha < 0.0f ? world.worldMatrix(e) : world.interpolatedWorldMatrix(e, alpha); };
+    static thread_local WorldMatrices now; // kept: a wreck asks once for every piece
+    now.begin(world, alpha);
+    return pose(world, root, now);
+}
+
+std::vector<mat4> RobotModel::pose(const World& world, Entity root, WorldMatrices& now) const {
     const std::vector<Joint>& bones = model->skeleton.joints;
     const mat4 back = glm::inverse(now(root));
     std::vector<mat4> at(bones.size()), skin(bones.size());
     for (size_t j = 0; j < bones.size(); ++j) {
         const mat4 parent = bones[j].parent >= 0 ? at[static_cast<size_t>(bones[j].parent)] : mat4(1.0f);
-        at[j] = joints[j] != kNullEntity && world.valid(joints[j]) ? back * now(joints[j]) : parent * bones[j].preTransform * bones[j].rest.matrix();
-        skin[j] = at[j] * bones[j].inverseBind;
+        at[j] = joints[j] != kNullEntity && world.valid(joints[j]) ? affineMul(back, now(joints[j])) : parent * bones[j].preTransform * bones[j].rest.matrix();
+        skin[j] = affineMul(at[j], bones[j].inverseBind);
     }
     return skin;
 }
@@ -162,15 +168,18 @@ const Model* shownAs(const RobotModel& robot, Renderer& renderer, float distance
 } // namespace
 
 void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
+    SD_PROFILE_SCOPE("Robot models");
+    static thread_local WorldMatrices now;
+    now.begin(world, alpha);
     const Camera& eye = renderer.camera();
     const float zoom = std::tan(0.5f * eye.fovY) / std::tan(math::radians(30.0f));
     for (auto [e, robot] : world.registry().view<RobotModel>().each()) {
         if (!robot.model || robot.model->loading || robot.opacity <= 0.0f || world.pendingDestroy(e)) continue;
         if (robot.joints.size() != robot.model->skeleton.joints.size() || robot.looks.size() != robot.model->parts.size()) continue;
-        const mat4 at = world.interpolatedWorldMatrix(e, alpha);
+        const mat4 at = now(e);
         const float distance = glm::length(vec3(at[3]) - eye.position) * zoom;
         if (distance > kGone) continue;
-        const std::vector<mat4> skin = robot.pose(world, e, alpha);
+        const std::vector<mat4> skin = robot.pose(world, e, now);
         const Model* shown = shownAs(robot, renderer, distance);
         loadDamage(robot, renderer);
         const std::vector<int> ruined = robot.ruined(false);
@@ -206,7 +215,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
     }
     for (auto [e, piece] : world.registry().view<ModelPiece>().each()) {
         if (!piece.model || piece.model->loading || world.pendingDestroy(e)) continue;
-        const mat4 at = withoutScale(world.interpolatedWorldMatrix(e, alpha)) * piece.fit;
+        const mat4 at = withoutScale(now(e)) * piece.fit;
         for (const int i : piece.parts) {
             if (i >= static_cast<int>(piece.model->parts.size())) continue;
             const ModelPart& part = piece.model->parts[static_cast<size_t>(i)];

@@ -6,6 +6,7 @@
 #include <optional>
 
 namespace sd {
+class JobSystem;
 class SaveSystem;
 }
 
@@ -101,7 +102,7 @@ public:
     void add(Home& home); // section "home"
 
     bool exists() const;
-    bool save(std::string* error = nullptr);
+    bool save(std::string* error = nullptr, JobSystem* later = nullptr); // later: written meanwhile (SaveSystem::writeLater)
     // False: it could not be read and everything is as before. When the file is damaged it takes the one saved
     // before it, and says so in `error` but returns true. A whole file that is only not for this version of the
     // game stays where it is.

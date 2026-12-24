@@ -1,6 +1,7 @@
 #pragma once
 // Arms with a real elbow and wrist: the palm lies on what it holds, the wrist bends no further than a
 // wrist does, and the elbow goes where that is easiest.
+#include "Contact.h"
 #include "Rig.h"
 
 namespace wl {
@@ -34,15 +35,20 @@ struct ArmAsk {
     vec3 middle{0.0f};   // between the shoulders
     Grasp hand;
     vec3 elbow{0.0f, -1.0f, 0.0f}; // where it points by itself, seen from the chest
+    float hang = 2.6f;   // how much it wants to
     float out = 1.0f;    // 1 the right arm, -1 the left
     float upper = 0.3f, lower = 0.3f;
     vec3 clear[2]{};     // the forearm keeps away from what lies between these two
     float room = 0.0f;   // by so much
+    const std::vector<Obstacle>* solid = nullptr; // what is really there, for the arm to go round; `clear` is for when nothing is known
+    std::array<float, 3> upperThick{0.05f, 0.05f, 0.05f}; // radius of the upper arm at 0.45, 0.70 and 0.95 of it
+    std::array<float, 4> foreThick{0.05f, 0.05f, 0.04f, 0.035f}; // of the forearm at 0.15, 0.40, 0.65 and 0.88
 };
 
 // What an arm remembers from one picture to the next.
 struct ArmKept {
     vec3 elbow{0.0f, -1.0f, 0.0f};             // seen from the chest
+    vec3 side{0.0f, -1.0f, 0.0f};              // where it was drawn, off the line from the shoulder to the hand
     quat wrist{1.0f, 0.0f, 0.0f, 0.0f};        // of the hand against the forearm
     vec3 elbowTo{0.0f, -1.0f, 0.0f};           // both follow in two stages: they set off as softly as they arrive
     quat wristTo{1.0f, 0.0f, 0.0f, 0.0f};
@@ -54,6 +60,7 @@ struct ArmPose {
     quat upper{1.0f, 0.0f, 0.0f, 0.0f}, fore{1.0f, 0.0f, 0.0f, 0.0f}, hand{1.0f, 0.0f, 0.0f, 0.0f};
 };
 ArmPose solveArm(const ArmAsk& ask, ArmKept& kept, float dt);
+float armIsIn(const ArmAsk& ask); // m it is in what is solid however it bends, for a hand that is there
 
 // Where a shoulder is, seen from the middle of the two: the collarbone lifts it and brings it forward.
 vec3 shoulderAt(const vec3& rest, float up, float forward, float out);

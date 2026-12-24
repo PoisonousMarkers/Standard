@@ -62,7 +62,7 @@ public:
     std::optional<vec3> gantryAt() const;
     // What the use key does here, when it is the raid's: an exit or your lost pack. It goes before everything else.
     std::string prompt() const;
-    // For the report: how many machines you broke, and how many supply cases you opened.
+    // For the report: how many machines you broke, and how many supply containers you opened.
     int machinesBroken() const;
     int casesOpened() const;
     // Is one of these parts in the pack? For the page that changes parts.

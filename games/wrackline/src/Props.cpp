@@ -2,6 +2,8 @@
 #include "GunArt.h"
 #include "GunKinds.h"
 #include "Yard.h"
+#include "core/Jobs.h"
+#include "render/CookedImage.h"
 #include <algorithm>
 #include <filesystem>
 
@@ -23,29 +25,52 @@ void include(AABB& all, const AABB& mesh, const mat4& at, bool first) {
 
 void Props::load(Renderer& r) {
     m_props.clear();
-    // All of these carry the same small picture of the palette, so it goes to the graphics card once.
-    std::vector<std::pair<Image, TextureRef>> pictures;
-    const auto texture = [&](const ModelData& data, int image) -> TextureRef {
+    // Many of these carry the same picture, the small one of the palette above all, so each goes to the graphics card
+    // once. Colours and numbers (which way a surface faces, how rough it is) are not the same there.
+    struct Picture {
+        Image image;
+        bool colour;
+        TextureRef texture;
+    };
+    std::vector<Picture> pictures;
+    const auto texture = [&](const ModelData& data, int image, bool colour) -> TextureRef {
         if (image < 0 || static_cast<size_t>(image) >= data.images.size()) return nullptr;
         const Image& own = data.images[static_cast<size_t>(image)];
-        for (const auto& [seen, t] : pictures)
-            if (seen.width == own.width && seen.height == own.height && seen.pixels == own.pixels) return t;
-        pictures.emplace_back(own, r.createTexture(own));
-        return pictures.back().second;
+        if (!own.cooked && own.pixels.empty()) return nullptr;
+        for (const Picture& p : pictures) {
+            const Image& seen = p.image;
+            if (p.colour != colour || seen.width != own.width || seen.height != own.height || !seen.cooked != !own.cooked) continue;
+            if (own.cooked ? seen.cooked->blocks == own.cooked->blocks : seen.pixels == own.pixels) return p.texture;
+        }
+        pictures.push_back({own, colour, r.createTexture(own, colour)});
+        return pictures.back().texture;
     };
     std::error_code none;
     std::vector<std::filesystem::path> files;
     for (const auto& f : std::filesystem::directory_iterator(assets::path(kFolder), none))
         if (f.path().extension() == ".glb") files.push_back(f.path());
     std::sort(files.begin(), files.end());
-    for (const auto& file : files) {
-        const auto data = gltf::parseFile(file.string());
+    std::vector<std::optional<ModelData>> read(files.size());
+    std::vector<JobHandle> jobs;
+    JobSystem* workers = r.asyncLoader().jobSystem();
+    for (size_t i = 0; i < files.size(); ++i) {
+        const auto one = [&read, &files, i] { read[i] = gltf::parseFile(files[i].string(), gltf::Images::Shared); };
+        if (workers) jobs.push_back(workers->submit(one));
+        else one();
+    }
+    for (const JobHandle& job : jobs) workers->wait(job);
+    for (size_t i = 0; i < files.size(); ++i) {
+        const auto& file = files[i];
+        const auto& data = read[i];
         if (!data) continue; // it has said why
         Prop prop;
         for (const ModelData::Part& p : data->parts) {
             if (solidOnly(p.name)) continue;
             Material m = p.material;
-            m.albedo = texture(*data, p.albedoImage);
+            m.albedo = texture(*data, p.albedoImage, true);
+            m.normalMap = texture(*data, p.normalImage, false);
+            m.metallicRoughness = texture(*data, p.metallicRoughnessImage, false);
+            m.occlusion = texture(*data, p.occlusionImage, false);
             include(prop.bounds, p.mesh.bounds(), p.transform, prop.parts.empty());
             prop.parts.push_back({p.name, r.createMesh(p.mesh), m, p.transform});
         }

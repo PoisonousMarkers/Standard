@@ -13,6 +13,7 @@
 // (HDR, with screen-space reflections; then transparent meshes and particles) -> volumetric fog -> TAA -> motion blur / DoF
 // -> bloom -> auto exposure -> tonemap + grade + lens effects -> overlay -> present.
 // Quality knobs live in renderer.settings(); the look lives in environment.post.
+#include "core/Jobs.h"
 #include "core/Types.h"
 #include "math/Math.h"
 #include "render/BakedLighting.h"
@@ -231,6 +232,16 @@ struct Environment {
     vec2 cloudOffset{0.0f};                  // metres it has drifted besides: for games that move it by their own clock
     float cloudHorizon = 14.0f;              // how low the haze at the horizon stays: 4 half the sky .. 30 a thin band
     float cloudShadows = 0.0f;               // share of the sunlight that thick cloud keeps from the ground
+    float cloudBreak = 0.0f;                 // > 0: far out the layer opens and light comes in under it, up to about this many degrees
+    float cloudBreakOpen = 0.8f;             // how open it is there: 0 as overhead .. 1 hardly a cloud left
+    // Light from the sky as it is (clouds, sun side, horizon) instead of `ambient` and the probe's: 0 .. 1.
+    // For outdoors; what is wet or smooth then mirrors the sky wherever it stands.
+    float skyLight = 0.0f;
+    // Fog has the colour of the sky behind it instead of fogColor, so that nothing far ends in a step against
+    // the sky. fogColor and fogSunColor are then the horizon itself, away from the sun and towards it.
+    bool fogOfSky = false;
+    vec3 fogSunColor{0.0f};                  // sRGB; black: the same all round
+    float fogSunNarrow = 3.0f;               // 1 half the horizon .. 8 only round the sun
 
     // Wet weather, on every mesh and terrain, on top of what each Material has itself. Rough things
     // (concrete, sand, cloth) get darker, smooth ones only glossier. Meshes that move hold no puddles.
@@ -245,8 +256,15 @@ struct Environment {
     float wetLinePuddles = 0.0f;             // puddles below it
 
     // Rooms the sky does not reach: ambient light, probe reflections and rain stay out of them.
+    // How much daylight gets to each place in a room, through its doors and holes, and from where: shaders/rooms.hlsli.
+    struct RoomDaylight {
+        ivec3 counts{0};                     // points along each side, the first and last on the walls; at most kMaxRoomPoints
+        std::vector<u8> points;              // 4 bytes each, x fastest, then y: rgb the side it comes from (0.5: from everywhere), a its root
+    };
+    static constexpr ivec3 kMaxRoomPoints{24, 10, 40};
     struct DarkRoom {
         AABB box;
+        std::shared_ptr<const RoomDaylight> daylight; // null: `dark` alone, the same all over the room
         float dark = 1.0f;                   // 0 as outside .. 1 no light but the lamps
     };
     static constexpr int kMaxDarkRooms = 6;
@@ -311,6 +329,8 @@ struct ParticleDrawParams {
     vec2 pivot{0.0f};        // the point of the quad that sits on the particle, -1..1 from its middle
     bool blendFrames = false; // use the instances' second frame, and never sample a neighbouring frame
     float roundness = 0.0f;  // lit: 0 flat, 1 shaded like a ball by the sun and the sky
+    bool gas = false;        // the texture holds light and heat, not colour (ParticleEmitter::gas)
+    float glow = 0.0f;       // gas: how bright its heat shines
     AABB bounds{};           // world bounds, for sorting between emitters
 };
 
@@ -416,7 +436,7 @@ public:
     static constexpr u32 kMaxPointLights = 32;
     static constexpr u32 kMaxShadowedLights = 8;
 
-    explicit Renderer(GpuDevice& device);
+    explicit Renderer(GpuDevice& device, JobSystem* jobs = nullptr); // jobs: asyncLoader()'s, and what it makes for itself
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -672,8 +692,9 @@ private:
     void createPipelines();
     void releasePipelines();
     SDL_GPUGraphicsPipeline* makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
-                                                    bool additive = false);
+                                                    const SDL_GPUColorTargetBlendState& blend = {});
     void ensureTargets(u32 width, u32 height);
+    void ensureEffectTargets();
     void releaseTargets();
     void ensureShadowMaps();
     void ensureProbe();
@@ -706,11 +727,11 @@ private:
     void drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size);
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
-    // part: 0 the whole pass; 1 sky and opaque meshes only; 2 transparent meshes and particles
+    // part: 0 the whole pass; 1 sky and opaque meshes only; 2 transparent meshes
     // only (loading what part 1 stored); 3 the sky only (ray tracing lights the meshes). GPU
     // timing splits it in two.
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent, int part = 0);
-    void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
+    void passParticles(SDL_GPUCommandBuffer* cmd);
     // Marks on surfaces (RendererDecals.cpp).
     void createDecalPipeline();
     void releaseDecals();
@@ -718,6 +739,12 @@ private:
     void drawDecalBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
     void passDecals(SDL_GPUCommandBuffer* cmd); // on the traced scene
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passSkyMap(SDL_GPUCommandBuffer* cmd);
+    void createCloudNoise();
+    AheadJob m_cloudNoiseJob;
+    std::shared_ptr<std::vector<u8>> m_cloudNoiseTexels;
+    void ensureRoomLight();
+    void uploadRoomLight(SDL_GPUCommandBuffer* cmd);
     // Baked lighting (RendererBake.cpp).
     void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
                          SDL_GPUTexture* depth, int face, const vec3& position, u32 size);
@@ -740,7 +767,7 @@ private:
     void gatherRtInstances();
     RtFrame makeRtFrame() const;
     void passUpscale(SDL_GPUCommandBuffer* cmd);
-    // What passTemporal does: fog composite and TAA in one, only the composite (FogToPost: into
+    // What passTemporal does: the TAA, only a copy (FogToPost: into
     // m_post), or only TAA on m_resolved (the painterly pass goes in between).
     enum class Temporal { Full, FogOnly, FogToPost, Resolve };
     void passTemporal(SDL_GPUCommandBuffer* cmd, Temporal part);
@@ -790,9 +817,12 @@ private:
     SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogBlurPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_fogOverPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skyPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skyMapPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skyLightPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
@@ -873,6 +903,16 @@ private:
     Target m_probeRaw;               // cube, full mip chain
     Target m_probe;                  // cube, mip i = GGX roughness i / (mips - 1)
     Target m_probeDepth;
+    // The sky alone in all directions, clouds as they are now, for what mirrors it anywhere on the map (the
+    // probe stands in one place): shaders/skymap.hlsli. The next one is drawn a share each frame while this one is
+    // read, and what is seen moves on with the clouds in between. Without a sky: one black texel.
+    static constexpr u32 kSkyMapShares = 16, kSkyLightSize = 8, kCloudNoiseSize = 64;
+    Target m_skyMap, m_skyMapNext, m_skyLight;
+    Target m_cloudNoise;             // CloudNoise.h
+    Target m_roomLight;              // Environment::RoomDaylight of each dark room, one behind the other along z
+    std::array<std::shared_ptr<const Environment::RoomDaylight>, Environment::kMaxDarkRooms> m_roomLit;
+    u32 m_skyMapShare = 0;           // of the next one
+    std::vector<u8> m_skyMapFrame, m_skyMapNextFrame; // the frame's constants when each was begun
     u32 m_probeRes = 0, m_probeMips = 0;
     int m_probeFace = 0;             // next face to capture
     bool m_probeReady = false;       // m_probe holds a complete capture
@@ -918,7 +958,7 @@ private:
     // Frame state
     Camera m_camera;
     Environment m_env;
-    std::vector<InstanceData> m_instances;
+    std::vector<InstanceData> m_instances, m_ordered; // as they were drawn; in the order of the batches
     std::vector<AABB> m_instanceBounds;
     std::vector<mat4> m_joints;
     size_t m_lastJointCount = 0; // where the previous drawSkinnedMesh put its matrices, to share
@@ -957,6 +997,7 @@ private:
     u32 m_historyIndex = 0;
     u32 m_exposureIndex = 0;
     bool m_resetHistory = true;
+    u32 m_sinceReset = 0; // frames that the history holds
     mat4 m_viewProj{1.0f}, m_viewProjNoJitter{1.0f}, m_prevViewProj{1.0f}, m_invViewProj{1.0f};
     mat4 m_view{1.0f}, m_proj{1.0f};
     vec2 m_jitter{0.0f};

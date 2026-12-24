@@ -1,5 +1,6 @@
 #include "Sim.h"
 #include "Machine.h"
+#include "core/Profile.h"
 #include "Props.h"
 #include "GunParts.h"
 #include <algorithm>
@@ -755,6 +756,7 @@ void Sim::refreshContext() {
 }
 
 void Sim::step(PlayerInput in, float dt) {
+    SD_PROFILE_SCOPE("Sim");
     m_time += dt;
     // A finished bullet stays for one step, so its last stretch is drawn.
     std::erase_if(m_bullets, [](const Bullet& b) { return b.life > 4.0f; });
@@ -781,6 +783,7 @@ void Sim::step(PlayerInput in, float dt) {
     const GunEvents g = m_guns->step(in, stance(), dt);
     stepAimedView(dt);
     const Footing footing = m_field ? Footing{m_water, false} : m_yard.footing(m_motor->feet());
+    stepUp.step(in, *m_motor, m_physics, dt);
     const MotorEvents ev = m_motor->step(in, footing, m_guns->aimBlend(), g.fired || in.fireHeld, dt);
     m_camera.step(m_physics, *m_motor, m_guns->aimBlend(), m_yaw, m_pitch, m_t, dt);
     const vec3 feet = m_motor->feet();
@@ -832,6 +835,7 @@ void Sim::step(PlayerInput in, float dt) {
     m_hearing.step(m_context, m_robots, listens, dt);
     m_noiseShown = std::max(m_hearing.loudest(), m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);
     for (const auto& r : m_robots) {
+        SD_PROFILE_SCOPE("Robots");
         const bool here = m_homes[r->id()] == m_area;
         m_context.noises = listens(*r) ? m_hearing.heardBy(*r) : std::vector<Noise>{};
         if (!here && !r->dead() && r->mood() == Mood::Working) continue;
@@ -841,7 +845,10 @@ void Sim::step(PlayerInput in, float dt) {
         if (!drowsy) r->step(m_context, dt);
         else if ((m_steps + static_cast<u32>(r->id())) % kEvery == 0) r->step(m_context, static_cast<float>(kEvery) * dt);
     }
-    m_rockets.step(m_context, dt);
+    {
+        SD_PROFILE_SCOPE("Rockets");
+        m_rockets.step(m_context, dt);
+    }
     rules(dt);
 }
 

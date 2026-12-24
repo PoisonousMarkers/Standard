@@ -1,6 +1,7 @@
 #pragma once
 // The playable test: reads the devices, runs the simulation and shows it.
 #include "Effects.h"
+#include "GroundMist.h"
 #include "GadgetView.h"
 #include "GantryView.h"
 #include "GunBench.h"
@@ -92,6 +93,7 @@ protected: // for scenes that add to this one
     void stepped();     // after a step: what happened is shown, what was pressed is used up
     virtual void draw(float alpha, float dt); // figure, tracers, camera
     virtual void dress(PlayerPose&) const {}       // pack and boots, where there is a kit; the vest is the simulation's
+    virtual void dressPose(PlayerPose&, float) {} // what else the figure is busy with
     virtual void updateHud(float dt);
     virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
     virtual bool handsFull() const { return false; } // a page of what you carry is open: no aim and no gadgets under it
@@ -115,6 +117,7 @@ protected: // for scenes that add to this one
     Weather m_weather;
     ScreenFx m_screenFx;
     Effects m_effects;
+    GroundMist m_mist;
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     float m_healHold = 0.0f; // and D-pad down

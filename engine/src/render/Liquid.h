@@ -18,7 +18,9 @@
 #include "math/Geometry.h"
 #include "math/Math.h"
 #include <array>
+#include <memory>
 #include <span>
+#include <vector>
 
 namespace sd {
 
@@ -47,6 +49,15 @@ struct WaterWave {
 };
 inline constexpr int kWaterWaveCount = 6;
 
+// The ground under open water, as heights on an even grid: waves grow small and break where it comes up,
+// and foam lies along the edge. Rows run along +Z. Make it once and share it.
+struct WaterBed {
+    vec2 origin{0.0f}; // world x, z of the first height
+    float cell = 1.0f; // metres between two heights
+    int width = 0, height = 0;
+    std::vector<float> heights; // world Y
+};
+
 // A water volume for one frame.
 struct WaterDraw {
     vec3 centre{0.0f};     // centre of the resting surface, world space
@@ -69,6 +80,13 @@ struct WaterDraw {
     float rippleCell = 0.1f;
     u32 rippleRevision = 0;
     u64 id = 0;
+    // Open water under a wind (WaterVolume::wind); 0 = what is above alone.
+    float wind = 0.0f;
+    float windAngle = 0.0f; // degrees round Y
+    std::shared_ptr<const WaterBed> bed;
+    // Foam that something left on open water: x, z, radius (m), share 0..1. The ones in use come first.
+    static constexpr int kMaxFroth = 8;
+    std::array<vec4, kMaxFroth> froth{};
 };
 
 // One particle of a liquid, as drawn.

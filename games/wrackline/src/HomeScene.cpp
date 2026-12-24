@@ -142,7 +142,7 @@ void HomeScene::onEnter() {
     if (!notice.empty()) m_screen.say(notice);
     app().window().setRelativeMouse(false);
 
-    for (const char* file : {"data/items.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json"})
+    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData items;
             TownData town;

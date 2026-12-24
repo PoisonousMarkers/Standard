@@ -10,14 +10,20 @@ namespace sd {
 
 class GpuDevice;
 
+struct CookedImage;
+
 // Decoded 8-bit RGBA image.
 struct Image {
     u32 width = 0;
     u32 height = 0;
-    std::vector<u8> pixels; // width * height * 4
+    std::vector<u8> pixels; // width * height * 4; empty when it is cooked
+    Ref<const CookedImage> cooked; // instead of pixels: what was made ready for the card (render/CookedImage.h)
 
     // Decode PNG / JPG / TGA / BMP bytes (stb_image). nullopt on failure.
     static std::optional<Image> decode(const u8* data, size_t size);
+    // The same for a picture that goes to the card and nowhere else: the cooked one if there is any, else decoded.
+    static std::optional<Image> forCard(const u8* data, size_t size, bool srgb);
+    size_t bytes() const; // in memory
     static Image solid(u8 r, u8 g, u8 b, u8 a = 255);
 };
 
@@ -25,6 +31,7 @@ class Texture {
 public:
     // srgb: true for color maps (albedo, emissive), false for data (normal, roughness).
     Texture(GpuDevice& device, const Image& image, bool srgb = true, bool mipmaps = true);
+    Texture(GpuDevice& device, const CookedImage& image);
     ~Texture();
     Texture(const Texture&) = delete;
     Texture& operator=(const Texture&) = delete;

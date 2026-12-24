@@ -268,11 +268,13 @@ void FluidSystem::gatherColliders() {
     // a level's hundreds of static bodies are not worth a look every step.
     const bool solids = !m_fluids.empty();
     auto bodies = world.view<Transform, RigidBody, CollisionShape>();
-    if (bodies.begin() != bodies.end()) m_physics->sync(); // bodies of new entities exist from here on
+    if (solids && bodies.begin() != bodies.end()) m_physics->sync(); // bodies of new entities exist from here on
     std::vector<vec3> triangles;
-    for (auto [e, t, rb, shape] : bodies.each()) {
+    const auto gather = [&](Entity e, const Transform& t, const RigidBody& rb, const CollisionShape& shape) {
         const bool dynamic = rb.type == RigidBody::Type::Dynamic;
-        if (rb.isSensor || (!solids && !dynamic) || world.pendingDestroy(e)) continue;
+        if (rb.isSensor || (!solids && !dynamic) || world.pendingDestroy(e)) return;
+        const bool moves = rb.type != RigidBody::Type::Static;
+        const vec3 velocity = moves ? m_physics->linearVelocity(e) : vec3(0.0f); // none yet: it was made in this very step
         const Transform pose = worldPose(world, e, t);
         const vec3 s = glm::abs(pose.scale);
         const vec3 centre = pose.position + pose.rotation * (shape.offset * pose.scale);
@@ -350,12 +352,12 @@ void FluidSystem::gatherColliders() {
             break;
         }
         }
-        if (!made) continue;
+        if (!made) return;
         c.friction = rb.friction;
         c.user = rb.layer;
         ColliderOwner owner{e, 0.0f, true};
-        if (rb.type != RigidBody::Type::Static) {
-            c.linearVelocity = m_physics->linearVelocity(e);
+        if (moves) {
+            c.linearVelocity = velocity;
             c.angularVelocity = m_physics->angularVelocity(e);
         }
         if (dynamic) {
@@ -364,7 +366,9 @@ void FluidSystem::gatherColliders() {
         }
         m_colliders.push_back(std::move(c));
         m_owners.push_back(owner);
-    }
+    };
+    if (solids) bodies.each(gather);
+    else world.registry().view<Transform, RigidBody, CollisionShape>(entt::exclude<FixedInPlace>).each(gather); // those are thousands, and none floats
 
     if (solids) {
         // Plain Colliders on entities without a physics body: world-aligned boxes and spheres.
@@ -991,6 +995,20 @@ void FluidSystem::splash(const vec3& point, float strength, float radius) {
     }
 }
 
+void FluidSystem::froth(const vec3& point, float radius, float seconds) {
+    if (radius <= 0.0f || seconds <= 0.0f) return;
+    if (m_waters.empty()) syncWaters();
+    const World& world = *m_world;
+    for (auto& [e, state] : m_waters) {
+        if (!world.valid(e)) continue;
+        const WaterFrame frame = waterFrame(world, e, world.get<Transform>(e), state->settings);
+        if (!frame.covers(point) || std::abs(point.y - frame.centre.y) > frame.depth + 2.0f) continue;
+        std::erase_if(state->froth, [&](const Froth& f) { return m_time < f.born || m_time - f.born >= f.seconds; });
+        if (state->froth.size() >= WaterDraw::kMaxFroth) state->froth.erase(state->froth.begin());
+        state->froth.push_back({vec2(point.x, point.z), radius, m_time, seconds});
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // Drawing
 // ---------------------------------------------------------------------------------------
@@ -1076,6 +1094,15 @@ void FluidSystem::render(Renderer& renderer, float alpha) {
             draw.rippleRevision = state.ripples.revision();
         }
         draw.id = static_cast<u64>(entt::to_integral(e));
+        draw.wind = std::max(water.wind, 0.0f);
+        draw.windAngle = water.windAngle - glm::degrees(frame.yaw);
+        draw.bed = water.bed;
+        size_t shown = 0;
+        for (const Froth& f : state.froth) {
+            const float age = time - f.born, share = age / f.seconds;
+            if (share < 0.0f || share >= 1.0f || shown == draw.froth.size()) continue;
+            draw.froth[shown++] = vec4(f.at, f.radius * (0.55f + 0.75f * std::sqrt(share)), std::min(age * 4.0f, 1.0f) * (1.0f - share));
+        }
         renderer.drawWater(draw);
     }
 }

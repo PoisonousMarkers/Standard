@@ -1,5 +1,5 @@
 #pragma once
-// The small models: what lies about, the supply case and the gadgets (assets/models/props/<name>.glb). Each file is
+// The small models: what lies about, what can be opened and searched, and the gadgets (assets/models/props/<name>.glb). Each file is
 // a few named meshes with their own origins, so a lid can turn and a lamp can go out. Collision boxes in a file
 // (col_...) are left out: what is solid is decided in code.
 #include "GunMods.h"
@@ -21,7 +21,7 @@ struct Prop {
 
 class Props {
 public:
-    // The names as they are in the folder: item_<id>, loot_case, gadget_decoy_bell ...
+    // The names as they are in the folder: item_<id>, crew_locker, gadget_decoy_bell ...
     void load(Renderer& r);
     const Prop* find(const std::string& name) const;
     bool empty() const { return m_props.empty(); }

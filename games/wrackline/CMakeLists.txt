@@ -19,6 +19,7 @@ if(WIN32)
   set_target_properties(wrackline PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 endif()
 sd_add_assets(wrackline ${CMAKE_CURRENT_SOURCE_DIR}/assets) # -> bin/wrackline_assets
+sd_cook_textures(wrackline) # -> bin/wrackline_assets_cooked
 
 # "gameplay: wrackline": a scripted run through the real scene (needs SD_RENDER_TESTS).
 sd_add_selftest(wrackline TARGET wrackline ARGS --selftest --hidden TIMEOUT 600)

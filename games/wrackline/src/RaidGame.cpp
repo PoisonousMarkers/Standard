@@ -329,7 +329,7 @@ int RaidGame::machinesBroken() const {
 }
 int RaidGame::casesOpened() const {
     const auto& all = m_loot.cases();
-    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.bag && c.machine.empty() && c.piece == "loot_case" && !c.sealed; }));
+    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.supply && !c.sealed; }));
 }
 
 std::string RaidGame::prompt() const { return running() && m_sim.alive() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
@@ -367,6 +367,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.tending();
     m_loot.step(l, dt);
+    m_sim.stepUp.at(m_loot, l.looking, l.feet, m_sim.physics(), dt);
     for (const Noise& n : m_loot.noises) m_sim.makeNoise(n);
     m_loot.noises.clear();
 

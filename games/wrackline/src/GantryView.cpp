@@ -14,17 +14,22 @@ constexpr float kRunRate = 48.0f; // of them a second
 ParticleEmitter steam() { // where it burns
     ParticleEmitter e = ParticleEmitter::preset("smoke");
     e.autoPlay = e.prewarm = false;
-    e.rate = 45.0f;
-    e.maxParticles = 160;
-    e.lifetime = {0.8f, 1.8f};
+    e.texture = "fx/fx_gas_smoke.png";
+    e.gas = e.blendFrames = e.mirror = true;
+    e.flipbookColumns = e.flipbookRows = 8;
+    e.lit = 1.0f;
+    e.wind = {0.55f, 0.0f, 0.22f};
+    e.rate = 26.0f;
+    e.maxParticles = 80;
+    e.lifetime = {1.2f, 2.8f};
     e.speed = {0.8f, 2.4f};
     e.radius = 1.9f;
     e.angle = 25.0f;
     e.drag = 1.2f;
-    e.size = {0.5f, 0.9f};
-    e.sizeOverLife = FloatCurve{{0.0f, 0.6f}, {1.0f, 2.4f}};
+    e.size = {1.1f, 1.9f};
+    e.sizeOverLife = FloatCurve{{0.0f, 0.5f}, {1.0f, 2.6f}};
     e.softness = 0.4f;
-    e.colorOverLife = ColorGradient{{0.0f, vec4(0.95f, 0.70f, 0.62f, 0.0f)}, {0.12f, vec4(0.90f, 0.72f, 0.66f, 0.30f)}, {1.0f, vec4(0.72f, 0.72f, 0.72f, 0.0f)}};
+    e.colorOverLife = ColorGradient{{0.0f, vec4(0.62f, 0.60f, 0.58f, 0.0f)}, {0.10f, vec4(0.62f, 0.60f, 0.58f, 0.62f)}, {0.5f, vec4(0.55f, 0.54f, 0.54f, 0.35f)}, {1.0f, vec4(0.55f, 0.55f, 0.55f, 0.0f)}};
     return e;
 }
 

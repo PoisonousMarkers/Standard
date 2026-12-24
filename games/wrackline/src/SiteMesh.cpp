@@ -211,7 +211,8 @@ ModelEdit SiteMesh::machine(float cell, bool one) {
                 m.images.clear();
                 m.imageFiles.clear();
                 m.animations.clear();
-            }};
+            },
+            true};
 }
 
 } // namespace wl

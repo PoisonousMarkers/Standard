@@ -25,6 +25,7 @@ const LootData& items() {
         };
         LootData data;
         std::string error;
+        REQUIRE_MESSAGE(data.parseContainers(text("containers.json"), &error), error);
         REQUIRE_MESSAGE(data.parseItems(text("items.json"), &error), error);
         REQUIRE_MESSAGE(data.parseLoot(text("loot.json"), &error), error);
         return data;
