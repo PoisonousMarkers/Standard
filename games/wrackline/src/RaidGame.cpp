@@ -137,7 +137,10 @@ void RaidGame::prepare(Difficulty d) {
     t.controls = m_tuning.controls; // the menu's
     t.motion = m_tuning.motion;
     t.camera.fov = m_tuning.camera.fov;
+    help.skills.on(t);
     m_tuning = t;
+    m_loot.hands = {help.skills.openTime, help.skills.searchTime};
+    m_work.start(help.practice);
     m_tide = std::make_unique<RealTide>(m_rules, d);
     m_sim.start(Area::Raid);
     events.clear();
@@ -192,7 +195,8 @@ std::vector<RaidPart> RaidGame::parts() const {
              [self](const Json& j) {
                  self->follow();
                  return self->m_sim.load(j);
-             }}};
+             }},
+            {"skills", [this] { return m_work.save(); }, [self](const Json& j) { return self->m_work.load(j); }, true}};
 }
 
 Json RaidGame::checkpoint() const { return saveCheckpoint(*m_raid, m_carried, parts()); }
@@ -369,6 +373,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);
+    m_work.step(*this, dt);
     follow();
     takeEvents();
 }

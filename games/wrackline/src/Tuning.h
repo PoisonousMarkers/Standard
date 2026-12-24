@@ -49,6 +49,7 @@ struct MovementTuning {
     float noiseMantleLow = 10, noiseMantleHigh = 14, noiseRoll = 20;
     float noiseSplash = 6, noiseWade = 28, noiseSwim = 12, noiseSilt = 8;
     float quietBoots = 0.6f;       // placeholder: share of the distance steps, landings and slides are heard from in quiet boots
+    bool freeClimb = false;        // out of breath you can climb high too. Set by a skill, not by the file
 };
 
 struct CameraTuning {
@@ -116,6 +117,7 @@ struct ReloadTuning {
     bool fresh = true;
     bool seatedCounts = false; // once the new magazine clicks home the rounds are in, whatever comes after
     bool keepsTime = false;    // taken up again it needs the time that was left, not the longer one of an empty gun
+    float practice = 1.0f;     // times every reload, on top of the gun and its parts. Set by a skill, not by the file
 };
 
 struct RobotTuning {
@@ -162,6 +164,7 @@ struct HealthTuning {
     int bandagesAtStart = 2, bandagesMost = 4;
     float bandageReturns = 20.0f;  // seconds until a picked up one is back (test yard only)
     float stimTime = 1.5f;         // placeholder: seconds to use one
+    bool bandageAtJog = false;     // else no faster than the aimed walk. Set by a skill, not by the file
 };
 
 // Saves hold these numbers, so a new gun goes at the end.

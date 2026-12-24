@@ -127,6 +127,7 @@ protected: // for scenes that add to this one
     Sounds m_sounds;
     Soundscape m_soundscape;
     Hud m_hud;
+    vec2 m_figureFrom{0.0f}, m_figureTo{0.0f}; // pixels: the box your figure is in, see HudState
     Menu m_mainMenu, m_pauseMenu;
     std::shared_ptr<Campaign> m_campaign; // the game that the main menu offers
     std::string m_gameNote;               // what there was to say when it was read

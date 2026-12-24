@@ -33,7 +33,9 @@ std::string HomeScene::testGame() {
     std::string error;
     if (!m_own.items.load(&error)) throw std::runtime_error("the loot files: " + error);
     if (!m_own.market.load(m_own.items, &error)) throw std::runtime_error("the town's files: " + error);
+    if (!m_own.skillData.load(&error)) throw std::runtime_error("the skills: " + error);
     m_own.home = std::make_unique<Home>(m_own.items);
+    m_own.skills = std::make_unique<Skills>(m_own.skillData);
     m_own.holdings = std::make_unique<HomeHoldings>(*m_own.home);
     m_own.town = std::make_unique<Town>(m_own.market, m_own.items, *m_own.holdings);
     m_own.file = std::make_unique<HomeFile>(app().saves(), kFile, kVersions);
@@ -41,8 +43,11 @@ std::string HomeScene::testGame() {
     m_market = &m_own.market;
     m_home = m_own.home.get();
     m_town = m_own.town.get();
+    m_skillData = &m_own.skillData;
+    m_skills = m_own.skills.get();
     m_file = m_own.file.get();
     m_file->add(*m_home);
+    m_file->add(skillSection(*m_skills));
     m_file->add(townSection(*m_town, [this] { return m_homeOptions.seed ? m_homeOptions.seed : static_cast<u64>(std::random_device{}()); }));
     if (m_homeOptions.shot > 0 || m_options.selftest) m_homeOptions.seed = 1; // the same every time
     std::string notice;
@@ -77,6 +82,8 @@ void HomeScene::onEnter() {
         m_market = &g.data.market;
         m_home = &g.home;
         m_town = &g.town;
+        m_skillData = &g.data.skills;
+        m_skills = &g.skills;
     } else {
         notice = testGame();
     }
@@ -85,6 +92,8 @@ void HomeScene::onEnter() {
                       [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }});
     m_screen.addPage({"Upgrades", [this](UiNode& parent) { m_upgrades.build(*this, *m_home, *m_town, m_tuning, parent); },
                       [this](bool shown) { m_upgrades.show(shown); }, [this](Input&, float) { m_upgrades.update(); }, true});
+    m_screen.addPage({"Skills", [this](UiNode& parent) { m_skillPage.build(*this, *m_skills, m_tuning, *m_items, parent); },
+                      [this](bool shown) { m_skillPage.show(shown); }, [this](Input&, float) { m_skillPage.update(); }, true});
     m_upgrades.changed = [this] { save(); };
     m_upgrades.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {[this] { real() ? openOut() : goOut(); }, [this] { leave(); }, [this] { save(); }, real() ? "Main menu" : "Close"});
@@ -150,14 +159,16 @@ void HomeScene::onEnter() {
     if (!notice.empty()) m_screen.say(notice);
     app().window().setRelativeMouse(false);
 
-    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json"})
+    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json", "data/skills.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData items;
             TownData town;
+            SkillData skills;
             std::string why;
-            if (!items.load(&why) || !town.load(items, &why)) return m_screen.say(std::string(file) + " has a mistake: " + why);
+            if (!items.load(&why) || !town.load(items, &why) || !skills.load(&why)) return m_screen.say(std::string(file) + " has a mistake: " + why);
             *m_items = std::move(items);
             *m_market = std::move(town);
+            *m_skillData = std::move(skills);
             m_home->fit();
             m_town->fit();
             m_storage.dataChanged();
@@ -297,6 +308,7 @@ void HomeScene::goOut() {
     const PretendHaul haul = pretendRaid(*m_items, out, seed, {}, worth);
     m_home->comeBack(m_home->raid(), haul.things);
     m_town->raidOver();
+    m_skills->earn(pretendDeeds(haul), haul.home);
     save();
 
     std::string where;
@@ -431,6 +443,24 @@ void HomeScene::stage() {
         if (n == 17) m_chart.preview(13.0 * 60.0);
         break;
     }
+    // The skills, 20 to 25: a new game, after one raid, half way, on the last step of the ears, all of it, and at step 4.
+    case 20: m_screen.open("Skills"); break;
+    case 21:
+        m_skills->earn({3, 2, 0, 1, 6, 2, 1, 3, 1, 1}, true);
+        m_screen.open("Skills");
+        break;
+    case 22:
+    case 23:
+    case 25:
+        m_skills->set(Skill::Legs, 3, 41.0f), m_skills->set(Skill::Hands, 5, 120.0f), m_skills->set(Skill::Ears, 1, 24.0f);
+        m_skills->earn({4, 1, 1, 0, 9, 3, 0, 4, 2, 2}, false);
+        m_screen.open("Skills");
+        if (n != 22) m_skillPage.choose(Skill::Ears, n == 23 ? 7 : 4);
+        break;
+    case 24:
+        for (const Skill s : {Skill::Legs, Skill::Hands, Skill::Ears}) m_skills->set(s, kSkillSteps);
+        m_screen.open("Skills");
+        break;
     default: break;
     }
 }

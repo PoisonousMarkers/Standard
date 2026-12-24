@@ -389,7 +389,7 @@ vec3 Loot::middle(int index) const {
 }
 float Loot::timeFor(const Case& c) const {
     const Machine* m = machineOf(c);
-    return m ? m->openTime : m_data.rules.openTime;
+    return (m ? m->openTime : m_data.rules.openTime) * hands.open;
 }
 bool Loot::holdsCore(const Case& c) const {
     return !c.machine.empty() && std::any_of(c.holds.slots.begin(), c.holds.slots.end(), [&](const Stack& s) {
@@ -643,7 +643,7 @@ bool Loot::hidden(const Slot& s, int openCase) const {
     return s.index >= c.searched && c.holds.valid(s.index) && !c.holds.slots[static_cast<size_t>(s.index)].empty();
 }
 
-float Loot::searchProgress(const Case& c) const { return searching(c) ? math::saturate(c.progress / std::max(m_data.rules.itemTime, 0.01f)) : 0.0f; }
+float Loot::searchProgress(const Case& c) const { return searching(c) ? math::saturate(c.progress / std::max(itemTime(), 0.01f)) : 0.0f; }
 
 void Loot::skipEmpty(Case& c) const {
     while (searching(c) && c.holds.slots[static_cast<size_t>(c.searched)].empty()) ++c.searched;
@@ -655,7 +655,7 @@ void Loot::search(float dt) {
     if (!searching(c)) return;
     c.progress += dt;
     noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
-    if (c.progress < m_data.rules.itemTime - 0.5f * dt) return;
+    if (c.progress < itemTime() - 0.5f * dt) return;
     c.progress = 0.0f;
     events.push_back({LootEvent::Type::ItemFound, c.spot.position, m_in.looking, c.holds.slots[static_cast<size_t>(c.searched)].item});
     ++c.searched;

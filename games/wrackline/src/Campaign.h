@@ -15,6 +15,7 @@ struct RaidReport {
     i64 worth = 0;                      // about what the traders give for what you found
     std::vector<std::string> contracts; // that can be delivered now, with something you found
     bool freeKit = false;               // you had it with you
+    SkillReport skills;
 };
 
 class Campaign {
@@ -27,6 +28,7 @@ public:
         LootData items;
         TownData market;
         RaidRules rules;
+        SkillData skills;
         bool load(std::string* error = nullptr); // from the assets
     };
     Campaign(SaveSystem& saves, Data all, std::string slot = kSlot);
@@ -37,6 +39,7 @@ public:
     Home home;
     HomeHoldings holdings;
     Town town;
+    Skills skills;
     RaidProfile profile; // its list of things at home stays empty: those are in `home`
     std::string boat;    // the buoy where one waits, once the Boathouse can do that
     u64 seed = 0;        // of the next new game; 0: another one each time

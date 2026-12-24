@@ -1,0 +1,77 @@
+// The three skills, eight steps each. The design names the skills and that a step changes a habit, not a gun; every
+// number and every step here is a PROVISIONAL choice of 24 December 2026 that nobody has played yet. Read again while
+// the game runs; a file with a mistake in it is refused as a whole and the old one stays.
+{
+  // Points a step asks for, the same for all three. A good raid brings about 15 of them, so all eight steps take
+  // about 45 raids. The first one comes with the first raid.
+  "points for a step": [12, 24, 48, 70, 95, 120, 145, 170],
+
+  "earning": {
+    "most steps in a raid": 1,   // of one skill
+    "when you get out": 1.25,    // times the points. Going down costs none: what you did still counts, times 1
+    "machine near": 40,          // m, for the deeds that ask for one
+    "swim": 10,                  // m in one go
+    // What a deed brings, and how many of them count in one raid. Walking about, jumping at walls and reloading at
+    // nothing bring nothing. The most a raid can bring is about the same for all three.
+    "deeds": {
+      "site":    {"points": 2, "most": 5},
+      "climb":   {"points": 2, "most": 4},
+      "swim":    {"points": 2, "most": 3},
+      "shaken":  {"points": 4, "most": 2},
+      "search":  {"points": 1, "most": 12},
+      "reload":  {"points": 1, "most": 10},
+      "bandage": {"points": 3, "most": 3},
+      "heard":   {"points": 2, "most": 6},
+      "past":    {"points": 3, "most": 4},
+      "quiet":   {"points": 2, "most": 4}
+    }
+  },
+
+  // m: how far the sound of each machine carries (sounds.json). Nothing is ever marked from further than this.
+  "sound carries": {"lark": 70, "picker": 28, "drover": 45, "locker": 60, "bulwark": 90, "gantry": 250},
+
+  // "does" is for the list and has room for some 25 letters.
+  // "gives" is what holds from this step on, in all, not on top of the step before: 0.85 of the time or cost, or
+  // metres, or 1 for something you couldn't do before.
+  "skills": {
+    "legs": {
+      "name": "Legs", "about": "Longer on your feet, over walls and through water, and quieter at it.",
+      "steps": [
+        {"name": "Long breath",     "does": "Sprint for longer", "gives": {"sprint cost": 0.85}},
+        {"name": "Soft tread",      "does": "Your jog is heard less far", "gives": {"jog heard": 0.83}},
+        {"name": "Quick over",      "does": "Climb faster", "gives": {"climb time": 0.85}},
+        {"name": "Light arms",      "does": "High climbs cost nothing", "gives": {"climb cost": 0}, "new": "A high climb costs no stamina, so you can climb when you are out of breath."},
+        {"name": "Strong stroke",   "does": "Swim faster", "gives": {"swim speed": 1.3}},
+        {"name": "Second wind",     "does": "Sprint for longer still", "gives": {"sprint cost": 0.7}},
+        {"name": "Sure feet",       "does": "Jog quieter, climb faster", "gives": {"jog heard": 0.7, "climb time": 0.72}},
+        {"name": "Not a sound",     "does": "Climb and swim unheard", "gives": {"climb heard": 0, "swim heard": 0}, "new": "No machine hears you climb or swim."}
+      ]
+    },
+    "hands": {
+      "name": "Hands", "about": "Less time with both hands busy: at a gun, a lid or a wound.",
+      "steps": [
+        {"name": "Drilled",         "does": "Reload faster", "gives": {"reload time": 0.88}},
+        {"name": "Knows the latch", "does": "Open containers faster", "gives": {"open time": 0.7}},
+        {"name": "Gun up",          "does": "Fire sooner after a sprint", "gives": {"gun up time": 0.4}},
+        {"name": "It counts",       "does": "Reload counts sooner", "gives": {"magazine counts": 1}, "new": "The rounds count as soon as the new magazine is in. Roll, climb or fire right then, and nothing is lost."},
+        {"name": "Well drilled",    "does": "Reload faster still", "gives": {"reload time": 0.75}},
+        {"name": "Quick fingers",   "does": "Search faster", "gives": {"search time": 0.6}},
+        {"name": "Field dressing",  "does": "Bandage faster", "gives": {"bandage time": 0.67}},
+        {"name": "On the move",     "does": "Jog while you bandage", "gives": {"bandage at a jog": 1}, "new": "You keep jogging while you put on a bandage."}
+      ]
+    },
+    "ears": {
+      "name": "Ears", "about": "Marks for what you hear in a raid. The sounds stay as they are.",
+      "steps": [
+        {"name": "Something there", "does": "Marks machines you hear", "gives": {"hears machines": 30}},
+        {"name": "Light or heavy",  "does": "Marks say light or heavy", "gives": {"tells weight": 1}},
+        {"name": "Further out",     "does": "Marks machines further off", "gives": {"hears machines": 45}},
+        {"name": "Knows them",      "does": "Marks say which, how far", "gives": {"tells name": 1}, "new": "The mark names the machine and says how far off it is."},
+        {"name": "The hum",         "does": "Marks supply containers", "gives": {"hears cases": 12}},
+        {"name": "Coming or going", "does": "Marks say coming or going", "gives": {"tells way": 1}},
+        {"name": "Across the flats", "does": "Marks it all further off", "gives": {"hears machines": 60, "hears cases": 20}},
+        {"name": "Still warm",      "does": "Marks wrecks with a core", "gives": {"hears cores": 35}, "new": "Wrecks that still hold a core get a mark too."}
+      ]
+    }
+  }
+}

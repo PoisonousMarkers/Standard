@@ -607,6 +607,19 @@ void thing(UiNode& parent, const EndThing& t, const std::string& coins, bool dim
     if (t.worth > 0) label(at, std::to_string(t.worth) + " " + coins, 17.0f, kSoft);
 }
 
+// How far a skill is, and in blue what this raid brought it.
+struct SkillBar : UiNode {
+    float share = 0.0f, was = 0.0f;
+    const char* typeName() const override { return "skill_bar"; }
+    void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
+        const vec2 at = glm::round(p.rect.pos), size = glm::round(p.rect.size);
+        const float now = std::round(size.x * math::saturate(share)), before = std::round(size.x * math::saturate(was)), r = 2.0f * p.scale;
+        list.rect(at, size, {0.0f, 0.0f, 0.0f, 0.55f * p.opacity}, r, 1.0f, {vec3(kSoft), 0.35f * p.opacity});
+        if (now > 0.5f) list.rect(at, {now, size.y}, {vec3(kPlayer), p.opacity}, r);
+        if (before > 0.5f) list.rect(at, {before, size.y}, {vec3(kCream), p.opacity}, r);
+    }
+};
+
 // What is worth most comes first.
 void things(UiNode& parent, const char* icon, const std::string& head, std::vector<EndThing> list, size_t most, const std::string& coins, bool sum, bool dim = false) {
     if (list.empty()) return;
@@ -665,6 +678,32 @@ void RaidPages::end(const RaidEndInfo& info) {
         row.row().setGap(12.0f);
         label(row, name, 21.0f, kSoft).setWidth(px(112.0f));
         label(row, value, 21.0f, kWhite).setWidth(fill());
+    }
+
+    if (!info.skills.empty()) { // what you did, not what you carried: going down takes none of it
+        heading(*left, "skills", "Your skills").setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+        for (const RaidEndInfo::Skill& s : info.skills) {
+            UiNode& row = left->add<UiNode>();
+            row.row().setAlign(UiAlign::Center).setGap(12.0f);
+            picture(row, sign(s.sign), vec2(30.0f), s.up ? kPlayer : kWhite);
+            UiNode& says = row.add<UiNode>();
+            says.setWidth(fill()).setGap(3.0f);
+            UiNode& words = says.add<UiNode>();
+            words.row().setGap(10.0f);
+            label(words, s.name, 20.0f, kWhite, true).wrap = false;
+            OneLine& line = words.add<OneLine>();
+            line.setFontSize(20.0f).setColor(s.up ? kPlayer : kSoft).setWidth(fill());
+            line.say(s.line, s.line);
+            label(words, s.got, 20.0f, kWhite, true).wrap = false;
+            if (s.up) { // what is new matters more than how far the one after it is
+                label(says, s.does, 19.0f, kWhite);
+                continue;
+            }
+            SkillBar& bar = says.add<SkillBar>();
+            bar.share = s.share, bar.was = s.was;
+            bar.setHeight(px(7.0f)).setWidth(percent(100));
+        }
+        left->add<UiNode>().setHeight(px(8.0f));
     }
 
     things(*right, "raids", "Lost", info.lost, 15, info.coins, false, true);
