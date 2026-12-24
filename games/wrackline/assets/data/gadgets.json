@@ -35,5 +35,25 @@
     "Fog Pots": 2,
     "Limpets": 2,
     "Most Of Each": 3
+  },
+  "Line Gun": {
+    "Line Length": 25,
+    "Winch Time": 2.5,
+    "Lines": 1,
+    "Trip Time": 3,
+    "Trip Rest": 8,
+    "Lost Sight": 0.5,
+    "Hard Hit": 15,
+    "Reel In": 1.2,
+    "Line Hands Busy": 0.35,
+    "Line Noise": 20,
+    "Hook Speed": 60,
+    "Drags You": 0.8,
+    "Shortest Line": 4,
+    "Line Reach": 1.8,
+    "Hand Over Hand": 1.6,
+    "Slides From": 8,
+    "Slide Down Speed": 8,
+    "Slide Noise": 15
   }
 }

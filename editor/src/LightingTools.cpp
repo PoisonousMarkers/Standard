@@ -87,9 +87,11 @@ vec3 lightPosition(World& w, Entity e, const PointLightComponent& light) {
     return wt.position + wt.rotation * light.offset;
 }
 
-vec3 lightDirection(World& w, Entity e) {
+vec3 lightDirection(World& w, Entity e) { // as World::render has it
     const Transform wt = Transform::fromMatrix(w.worldMatrix(e));
-    return glm::normalize(wt.rotation * math::kForward);
+    const PointLightComponent* light = w.tryGet<PointLightComponent>(e);
+    const bool own = light && glm::dot(light->direction, light->direction) > 1e-12f;
+    return glm::normalize(wt.rotation * (own ? light->direction : math::kForward));
 }
 
 // Oriented box of a probe / volume entity (world: centre, half extents, rotation), and the

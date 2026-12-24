@@ -90,6 +90,7 @@ void Loot::clearWorld() {
 
 void Loot::start(u64 seed, const std::vector<Site>& sites) {
     clearWorld();
+    came.clear();
     m_seed = seed;
     const LootRules& r = m_data.rules;
     for (const Site& s : sites) {
@@ -289,6 +290,26 @@ int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector
     m_cases.push_back(std::move(c));
     m_physics.sync();
     return static_cast<int>(m_cases.size()) - 1;
+}
+
+int Loot::putCase(const std::string& site, const Site::Place& where, const std::vector<Stack>& things) {
+    auto at = std::find_if(m_cases.begin(), m_cases.end(), [&](const Case& c) { return !c.bag && c.sealed && glm::length(c.spot.position - where.spot.position) < 0.5f; });
+    const bool there = at != m_cases.end();
+    if (!there) {
+        Case c;
+        c.site = site;
+        c.piece = where.piece;
+        c.name = orBox(kindOf(c)).name;
+        c.supply = where.supply;
+        c.spot = where.spot;
+        build(c);
+        m_cases.push_back(std::move(c));
+        at = m_cases.end() - 1;
+        m_physics.sync();
+    }
+    at->holds.slots.assign(kCaseSlots, {});
+    for (Stack s : things) at->holds.add(m_data, s);
+    return static_cast<int>(at - m_cases.begin());
 }
 
 namespace {
@@ -506,6 +527,7 @@ int Loot::machineBroke(const BrokenMachine& b) {
 void Loot::pickUp(int index) {
     Item& i = m_ground[static_cast<size_t>(index)];
     const ItemDef* d = m_data.find(i.stack.item);
+    const std::string item = i.stack.item; // an empty stack has none
     const int before = i.stack.count, n = pack.bag.add(m_data, i.stack);
     const std::string name = d ? d->name : i.stack.item;
     const vec3 at = position(i);
@@ -516,6 +538,7 @@ void Loot::pickUp(int index) {
         return;
     }
     events.push_back({LootEvent::Type::PickedUp, at});
+    came.push_back({item, n});
     notice = n < before ? "Took " + std::to_string(n) + " of " + std::to_string(before) + ": " + name : name + (n > 1 ? " x" + std::to_string(n) : "");
     if (!i.stack.empty()) return;
     m_world.destroyWithChildren(i.entity);
@@ -644,7 +667,7 @@ void Loot::step(const LootInput& in, float dt) {
     if (m_opening < 0) return;
     Case& c = m_cases[static_cast<size_t>(m_opening)];
     c.progress += dt;
-    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
+    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), hands.heard * (c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise), false, Sound::SupplyCase});
     const vec3 off = glm::max(glm::abs(glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (in.feet - c.spot.position)) - halfOf(c), vec3(0.0f));
     c.lift = partsOpen(c.lift, openProgress(), glm::length(vec2(off.x, off.z)), dt);
     dress(c);
@@ -676,7 +699,7 @@ void Loot::search(float dt) {
     Case& c = m_cases[static_cast<size_t>(m_in.looking)];
     if (!searching(c)) return;
     c.progress += dt;
-    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
+    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), hands.heard * (c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise), false, Sound::SupplyCase});
     if (c.progress < itemTime() - 0.5f * dt) return;
     c.progress = 0.0f;
     events.push_back({LootEvent::Type::ItemFound, c.spot.position, m_in.looking, c.holds.slots[static_cast<size_t>(c.searched)].item});
@@ -697,12 +720,19 @@ Stack Loot::at(const Slot& s, int openCase) {
     return from && from->valid(s.index) && !hidden(s, openCase) ? from->slots[static_cast<size_t>(s.index)] : Stack{};
 }
 
+void Loot::changedHands(const std::string& item, int count, Where from, Where to) {
+    if (count > 0 && (from == Where::Case) != (to == Where::Case)) came.push_back({item, from == Where::Case ? count : -count});
+}
+
 int Loot::move(const Slot& from, const Slot& to, int count, int openCase) {
     Store *a = store(from.where, openCase), *b = store(to.where, openCase);
     if (!a || !b || hidden(from, openCase)) return 0;
     if (to.where == Where::Case && searching(m_cases[static_cast<size_t>(openCase)])) return notice = kStillSearching, 0;
     const Stack s = at(from, openCase);
+    const Stack there = at(to, openCase); // the two may change places
     const int n = wl::move(m_data, *a, from.index, *b, to.index, count);
+    changedHands(s.item, n, from.where, to.where);
+    if (n > 0 && !there.empty() && (there.item != s.item || !there.plain() || !s.plain())) changedHands(there.item, there.count, to.where, from.where);
     if (n > 0 || s.empty()) return n;
     notice = whyNot(m_data, *a, from.index, *b, to.index, count);
     return 0;
@@ -714,6 +744,7 @@ int Loot::moveAny(const Slot& from, Where to, int count, int openCase) {
     if (to == Where::Case && searching(m_cases[static_cast<size_t>(openCase)])) return notice = kStillSearching, 0;
     const Stack s = at(from, openCase);
     const int n = wl::moveAny(m_data, *a, from.index, *b, count);
+    changedHands(s.item, n, from.where, to);
     if (n == 0 && !s.empty()) {
         const ItemDef* d = m_data.find(s.item);
         notice = std::string(to == Where::Kit ? "No free place for: " : to == Where::Pouch ? "Does not fit the dry pouch: " : to == Where::Pack ? "No room in the pack: " : "No room in there: ") + (d ? d->name : s.item);
@@ -837,6 +868,7 @@ bool Loot::load(const Json& j, std::string* error) {
     }
     if (lost > 0) SD_WARN("loot: {} saved stacks are of items that no longer exist, and were left out", lost);
     clearWorld();
+    came.clear();
     m_seed = seed;
     m_broken = std::move(broken);
     pack = std::move(read);

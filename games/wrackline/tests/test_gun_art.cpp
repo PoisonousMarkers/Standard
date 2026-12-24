@@ -107,6 +107,8 @@ TEST_CASE("gun art: every mod has a model, and it fits where the numbers say") {
             CHECK(box.max[k] > -0.03f);
         }
         if (mod.slot != GunSlot::Barrel) continue;
+        CHECK(mod.muzzle[static_cast<size_t>(g)] < 0.13f); // more, and on the back it hangs to the ankles
+        if (mod.id.starts_with("halyard")) CHECK(size.x < 0.075f); // an arm is no thicker; the brake with its ears is the widest
         const float tip = p[static_cast<size_t>(g)][static_cast<size_t>(mod.slot)].at.z + box.min.z;
         CHECK(guns[static_cast<size_t>(g)].muzzle(static_cast<size_t>(mod.slot)) - tip == doctest::Approx(mod.muzzle[static_cast<size_t>(g)]).epsilon(0.001).scale(5.0)); // half a centimetre
     }

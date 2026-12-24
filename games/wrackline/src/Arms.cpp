@@ -160,6 +160,8 @@ const GunGrasps& gunGrasps(int weapon) {
     return grasps[static_cast<size_t>(weapon)];
 }
 
+Grasp lineGunFront() { return mirrored(rightHand({0.0f, -0.052f, -0.207f}, 0.020f, 0.45f, -0.10f), -1.0f); }
+
 float longReach(int weapon) {
     const GunGrasps& g = gunGrasps(weapon);
     return std::max(g.grip.at.z - g.front.at.z - (g.grip.at.z > 0.1f ? 0.245f : 0.09f), 0.0f); // the second: held out like a pistol

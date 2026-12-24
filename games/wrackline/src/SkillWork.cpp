@@ -67,7 +67,16 @@ void SkillWork::step(const RaidGame& game, float dt) {
     bool near = false, hunted = false;
     for (const auto& r : sim.robots()) {
         const float carries = soundCarries(m_rules, r->kind());
-        if (r->dead() || carries <= 0.0f) continue;
+        if (carries <= 0.0f) continue;
+        // What you did to it. One that was never seen running was a wreck before you came.
+        const auto it = m_known.find(r->id());
+        if (it != m_known.end() || !r->dead()) {
+            int& known = m_known[r->id()];
+            if (r->firstHitAt >= 0.0f) known |= kHit;
+            if (r->partShot && !(known & kBroke)) known |= kBroke, ++count(Deed::Part); // not what falls off a wreck
+            if (r->dead() && (known & kHit) && !(known & kDown)) known |= kDown, ++count(Deed::Down);
+        }
+        if (r->dead()) continue;
         const float away = glm::distance(r->position(), feet);
         const Mood mood = r->mood();
         near = near || away < m_rules.near;
@@ -82,7 +91,7 @@ void SkillWork::step(const RaidGame& game, float dt) {
         if (mood == Mood::Working && (known & kHunted) && !(known & kShaken)) known |= kShaken, ++count(Deed::Shaken);
     }
 
-    // --- Legs ---
+    // --- On the move ---
     if (const std::string site = game.ground().siteAt(feet); !site.empty() && !has(m_sites, site)) {
         if (m_began) ++count(Deed::Site); // not the one you set out from
         m_sites.push_back(site);
@@ -99,7 +108,12 @@ void SkillWork::step(const RaidGame& game, float dt) {
     m_feet = feet;
     m_moved = m_began = true;
 
-    // --- Hands ---
+    // --- Gadgets, containers and wrecks ---
+    for (const GadgetThing& t : sim.gadgets().things())
+        if (t.id > m_gadget) {
+            m_gadget = t.id;
+            if (near) ++count(Deed::Gadget);
+        }
     const Loot& loot = game.loot();
     for (size_t i = 0; i < loot.cases().size(); ++i) {
         const Loot::Case& c = loot.cases()[i];
@@ -111,6 +125,7 @@ void SkillWork::step(const RaidGame& game, float dt) {
         }
         if (!loot.searching(c) && !has(m_searched, id)) m_searched.push_back(id), ++count(Deed::Search);
     }
+    // --- Guns and wounds ---
     if (m_reloading && !guns.reloading() && guns.current() == m_gun && guns.ammo() > m_ammo && hunted) ++count(Deed::Reload);
     if (!m_reloading || guns.current() != m_gun) m_ammo = guns.ammo(), m_gun = guns.current();
     m_reloading = guns.reloading();

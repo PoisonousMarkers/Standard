@@ -76,7 +76,7 @@ TEST_CASE("looks: every part and mask that the file names is there, on the playe
         CHECK(all > 1000);
         CHECK(all < 20000);
     }
-    for (const char* worn : {"wracker", "small_pack", "pack", "big_pack", "vest_50", "vest_75", "quiet_boots"}) CHECK_MESSAGE(fs::exists(kLookFiles + worn + "_mask.png"), worn);
+    for (const char* worn : {"wracker", "helmet_regular", "small_pack", "pack", "big_pack", "vest_50", "vest_75", "quiet_boots"}) CHECK_MESSAGE(fs::exists(kLookFiles + worn + "_mask.png"), worn);
 }
 
 TEST_CASE("looks: a file with a mistake is refused and changes nothing") {
@@ -233,6 +233,44 @@ TEST_CASE("looks: a dye goes where the mask says, keeps light and dark, and stay
     CHECK(light.pixels[0] > dark.pixels[0] + 20);
     CHECK(light.pixels[3] == 200);
     for (size_t i = 0; i < 3; ++i) CHECK(std::abs(int(off.pixels[i]) - int(flat(170, 168, 160).pixels[i])) <= 1);
+}
+
+TEST_CASE("looks: the suit's own helmet has a sheet of its own, and is dyed by its own mask") {
+    const auto suit = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/stage-03/wracker.glb");
+    REQUIRE(suit);
+    int body = -1, helmet = -1;
+    for (const ModelData::Part& p : suit->parts)
+        if (p.albedoImage >= 0) (p.name == "body_helmet" ? helmet : body) = p.albedoImage;
+    REQUIRE(body >= 0);
+    REQUIRE(helmet >= 0);
+    CHECK(body != helmet);
+    ModelData dyed = *suit;
+    assets::setRoot(std::string(WL_DATA_DIR) + "/../"); // the masks
+    lookEdit(dressFrom(shippedLooks(), "plates=rust"), "wracker").apply(dyed);
+    assets::setRoot("");
+    // Rust is red: as many pale plates have turned on the helmet's sheet as its mask is plate.
+    for (const auto& [i, mask] : {std::pair(body, "wracker"), std::pair(helmet, "helmet_regular")}) {
+        CAPTURE(mask);
+        const Image &was = suit->images[static_cast<size_t>(i)], &is = dyed.images[static_cast<size_t>(i)];
+        const auto bytes = assets::readFileBytes(kLookFiles + mask + "_mask.png");
+        REQUIRE(bytes);
+        const auto plates = Image::decode(bytes->data(), bytes->size());
+        REQUIRE(plates);
+        REQUIRE(was.width % plates->width == 0);
+        const u32 step = was.width / plates->width;
+        size_t plate = 0, turned = 0, cloth = 0, spoilt = 0;
+        for (u32 y = 0; y < plates->height; ++y)
+            for (u32 x = 0; x < plates->width; ++x) {
+                const u8* m = &plates->pixels[(static_cast<size_t>(y) * plates->width + x) * 4];
+                const size_t at = (static_cast<size_t>(y) * step * was.width + static_cast<size_t>(x) * step) * 4;
+                const bool changed = std::abs(int(is.pixels[at + 2]) - int(was.pixels[at + 2])) > 12;
+                if (m[0] > 250 && was.pixels[at] > 120) ++plate, turned += changed;
+                if (m[0] < 3 && x > 0 && y > 0 && x + 1 < plates->width && y + 1 < plates->height && m[-4] < 3 && m[4] < 3) ++cloth, spoilt += changed;
+            }
+        CHECK(plate > 1000);
+        CHECK(static_cast<double>(turned) > 0.98 * static_cast<double>(plate));
+        CHECK(static_cast<double>(spoilt) < 0.02 * static_cast<double>(cloth));
+    }
 }
 
 TEST_CASE("looks: what nobody changed is the model that everybody has") {

@@ -6,6 +6,7 @@
 #include "Field.h"
 #include "Gadgets.h"
 #include "Hearing.h"
+#include "LineGun.h"
 #include "Robots.h"
 #include "Rockets.h"
 #include "Smoke.h"
@@ -23,7 +24,7 @@ struct Bullet {
     bool robot = false;  // fired at the player
     float damage = 0.0f; // robots only; the player's comes from the gun
     WeaponTuning gun;    // the player's, as it was when it fired
-    bool pulse = false;  // a Picker's: flat, wide and short
+    bool pulse = false;  // a Picker's: level, at knee height
     float level = 0.0f;  // the height a pulse flies at, here
     float drop = 0.0f;   // and how far below its gun that is
 };
@@ -56,6 +57,8 @@ struct RangeBoard {
     std::string part;          // last part hit
 };
 
+inline constexpr float kLineUp = 0.75f; // of the way the view comes in for an aimed gun, it comes in for the line gun
+
 // Not copyable or movable: robots keep pointers into it.
 class Sim {
 public:
@@ -77,6 +80,7 @@ public:
         GunRack::Carried guns;
         int bandages = 0, stims = 0;
         std::array<int, kGadgetCount> gadgets{};
+        bool lineGun = false; // in the Tool slot
         float vest = 0.0f, vestMost = 0.0f; // points left of the vest you wear, and of a whole one; 0: none
         friend bool operator==(const Supplies&, const Supplies&) = default;
     };
@@ -138,13 +142,17 @@ public:
     Stance stance() const;
     float spread() const { return m_guns->spread(stance()); } // degrees
     float aimBlend(float alpha) const { return math::lerp(m_aimBefore, m_guns->aimBlend(), alpha); }
+    float lineBlend(float alpha) const { return math::lerp(m_lineUpBefore, m_lineUp, alpha); } // the same with the line gun: the view comes in most of the way
 
     // Where the dot points, and what is in the way of the gun if something is.
     struct Aim {
         vec3 point{0.0f};
         float distance = 300.0f;
         bool onRobot = false, blocked = false;
+        bool nothing = false; // out to there: the sky
+        bool weak = false;    // a shot now would hit a weak point, with no plate before it, also with what a bullet falls on the way
         vec3 blockedAt{0.0f};
+        int robot = -1, part = -1; // what the dot itself is on: the machine's id, and which of its parts; -1: none
     };
     Aim aim(float alpha = 1.0f) const;
 
@@ -188,6 +196,11 @@ public:
     Hearing& hearing() { return m_hearing; } // for winches, supply cases and whatever else makes noise
     const Hearing& hearing() const { return m_hearing; }
     Hands hands() const;
+    // The line gun (SimLine.cpp): with the gadgets, in the yard always, on a field when supply() says so.
+    LineInput lineInput;       // for the next step, which clears the press
+    const LineGun& line() const { return m_line; }
+    LineAim lineAim() const;   // what a shot would do now
+    LineHands lineHands() const;
     float waterAt(const vec3& p) const { return m_field ? m_water : m_yard.tank.contains(p) ? Yard::kWater : -1.0e9f; }
 
     void makeNoise(const Noise& n) { m_hearing.make(n.kind, n.position, n.radius, n.robot); } // heard by the robots in the next step
@@ -215,6 +228,7 @@ private:
     void fire(const GunEvents& e);
     void stepBullets(float dt);
     void hurt(float damage, const vec3& from, bool pastVest = false);
+    void stepSounds(const MotorEvents& ev, int ground, float overWater, float dt); // ground: a Sounds::Surface
     void rules(float dt); // things that come back
     void buildPickups(const Art& art);
     void stepPickups(float dt);
@@ -267,6 +281,14 @@ private:
     Distractions m_distractions;
     void stepGadgets(float dt);
     void blast(const GadgetThing& limpet);
+    void struck(Robot& r, Entity shape, int part, float damage, const vec3& at, const vec3& way); // all of it on that one plate or part
+    LineGun m_line;
+    float m_lineUp = 0.0f, m_lineUpBefore = 0.0f;
+    bool m_lineAsked = false; // the key was down in the last step
+    LineOn lineOn(const HitShape& shape) const;
+    void stepLineHands(PlayerInput& in, float dt); // takes away what busy hands can't do, and moves you along a line
+    void stepLine(float dt);
+    bool useLine(); // the use key; false: no line has anything for it
     void broke(const Distractions::Broken& what);
     std::vector<PlayerView> m_past; // one a step, newest last, about a second of them
     std::mt19937 m_rng;
@@ -281,6 +303,7 @@ private:
     float m_vest = 0.0f, m_vestMost = 0.0f;
     std::vector<Pickup> m_pickups;
     bool m_wasInWater = false;
+    float m_steady = 0.0f, m_lastStep = 0.0f; // s walked on without a change, and the last step's strength
     RangeBoard m_board;
 };
 

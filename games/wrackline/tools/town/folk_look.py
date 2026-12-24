@@ -6,7 +6,7 @@ than 12 pixels, or with bare skin where there should be cloth, and names the wor
 all from the front and the back, holes in pink.
 """
 from pathlib import Path
-import ctypes, json, struct, subprocess, sys, tempfile
+import ctypes, io, json, struct, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image
 from scipy.ndimage import label
@@ -49,11 +49,13 @@ class Model:
         def read(i):
             a = j["accessors"][i]; t = {5126: "<f4", 5123: "<u2", 5121: "u1"}[a["componentType"]]; k = dict(SCALAR=1, VEC2=2, VEC3=3, VEC4=4, MAT4=16)[a["type"]]
             return np.frombuffer(data, t, k * a["count"], j["bufferViews"][a["bufferView"]]["byteOffset"]).reshape(-1, k)
-        V, T, J, W, m, colour, base = [], [], [], [], [], [], 0
+        V, T, J, W, m, colour, base, U, N, s.paint = [], [], [], [], [], [], 0, [], [], []
         for p in j["meshes"][0]["primitives"]:
-            a = p["attributes"]; V.append(read(a["POSITION"])); T.append(read(p["indices"]).reshape(-1, 3).astype(int) + base); base += len(V[-1]); J.append(read(a["JOINTS_0"])); W.append(read(a["WEIGHTS_0"])); mat = j["materials"][p["material"]]
+            a = p["attributes"]; V.append(read(a["POSITION"])); T.append(read(p["indices"]).reshape(-1, 3).astype(int) + base); base += len(V[-1]); J.append(read(a["JOINTS_0"])); W.append(read(a["WEIGHTS_0"])); mat = j["materials"][p["material"]]; U.append(read(a["TEXCOORD_0"])); N.append(read(a["NORMAL"])); k = mat["pbrMetallicRoughness"].get("baseColorTexture"); im = j["images"][j["textures"][k["index"]]["source"]] if k else {}
+            if "bufferView" in im: q = j["bufferViews"][im["bufferView"]]; im = np.asarray(Image.open(io.BytesIO(data[q["byteOffset"]:q["byteOffset"] + q["byteLength"]])).convert("RGB"))
+            s.paint.append((sum(map(len, T[:-1])), im if isinstance(im, np.ndarray) else None))
             m += [mat["name"]] * len(T[-1]); colour.append(np.tile(np.array(mat["pbrMetallicRoughness"].get("baseColorFactor", [.6, .35, .25])[:3]) ** (1 / 2.2) * 255, (len(T[-1]), 1)))
-        s.V, s.T, s.J, s.W, s.colour = map(np.concatenate, (V, T, J, W, colour)); s.material = np.array(m); s.joints = [n["name"] for n in j["nodes"]]
+        s.V, s.T, s.J, s.W, s.colour, s.U, s.N = map(np.concatenate, (V, T, J, W, colour, U, N)); s.material = np.array(m); s.joints = [n["name"] for n in j["nodes"]]
         s.bind = read(j["skins"][0]["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1); s.up = {c: i for i, n in enumerate(j["nodes"]) for c in n.get("children", [])}
         s.clips = {a["name"]: {(c["target"]["node"], c["target"]["path"]): (read(a["samplers"][c["sampler"]]["input"])[:, 0], read(a["samplers"][c["sampler"]]["output"])) for c in a["channels"]} for a in j["animations"]}
         s.owner = s.J[np.arange(len(s.V)), s.W.argmax(1)]; covered = np.array([not n.startswith(BARE) for n in s.joints]); s.wrong = np.flatnonzero((s.material == "skin") & covered[s.owner[s.T[:, 0]]])
@@ -71,11 +73,16 @@ class Model:
         """The triangle in front at each pixel; negative where that is the back of one."""
         a, e = np.radians([turn, above]); f = np.array([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)]); r = np.array([np.cos(a), 0, -np.sin(a)]); up = np.cross(f, r); wide = int(high * .62); k = high / (np.ptp(P[:, 1]) * 1.08)
         t = np.stack([P @ r * k + wide / 2, high / 2 - P @ up * k, P @ f], 1)[s.T].reshape(-1, 9).astype("f4"); ids, near = np.zeros((high, wide), "i4"), np.full((high, wide), -99, "f4")
-        raster(len(t), t, wide, high, ids, near, 1); near += .0012; raster(len(t), t, wide, high, ids, near, 0); return ids, f * .7 + up * .5 - r * .5     # cloth with an inside of its own is no hole
+        raster(len(t), t, wide, high, ids, near, 1); near += .0012; raster(len(t), t, wide, high, ids, near, 0); s.flat = t; return ids, f * .7 + up * .5 - r * .5     # cloth with an inside of its own is no hole
 
-    def picture(s, raster, P, turn, high=520):
-        ids, light = s.view(raster, P, turn, high); c = P[s.T]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; img = np.full((*ids.shape, 3), 40, "u1"); on = ids > 0
-        img[on] = np.clip(s.colour[ids[on] - 1] * (.45 + .55 * np.clip(n @ light, 0, 1))[ids[on] - 1][:, None], 0, 255); img[ids < 0] = (255, 0, 255); return img
+    def picture(s, raster, P, turn, high=760):
+        ids, light = s.view(raster, P, turn, high * 2); c = P[s.T]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; img = np.full((*ids.shape, 3), 60, float); y, x = np.nonzero(ids > 0); i = ids[y, x] - 1
+        A, B, C = (s.flat[i][:, k:k + 2] for k in (0, 3, 6)); p = np.c_[x + .5, y + .5]; cr = lambda a, b: a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]; area = cr(B - A, C - A); u, v = cr(p - A, C - A) / area, cr(B - A, p - A) / area; w = np.c_[1 - u - v, u, v]
+        uv = np.einsum("nk,nkc->nc", w, s.U[s.T[i]]); soft = np.zeros_like(s.V); np.add.at(soft, s.T.reshape(-1), np.repeat(n, 3, 0)); _, same = np.unique(np.round(np.c_[s.V, s.N * 2], 3), axis=0, return_inverse=True); same = same.reshape(-1); total = np.zeros((same.max() + 1, 3)); np.add.at(total, same, soft); soft = total[same]; m = np.einsum("nk,nkc->nc", w, soft[s.T[i]]); m /= np.linalg.norm(m, axis=1, keepdims=True) + 1e-12; col = s.colour[i].astype(float)
+        for (a, im), b in zip(s.paint, [q[0] for q in s.paint[1:]] + [len(s.T)]):
+            k = (i >= a) & (i < b)
+            if im is not None: h, q = im.shape[:2]; col[k] = im[(uv[k, 1] % 1 * h).astype(int) % h, (uv[k, 0] % 1 * q).astype(int) % q]
+        img[y, x] = np.clip(col * (.40 + .75 * np.clip(m @ light, 0, 1))[:, None], 0, 255); img[ids < 0] = (255, 0, 255); return img.reshape(high, 2, -1, 2, 3).mean((1, 3)).astype("u1")
 
 
 def main():

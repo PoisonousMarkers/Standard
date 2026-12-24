@@ -87,15 +87,6 @@ float halton(u32 index, u32 base) {
     return r;
 }
 
-AABB transformBounds(const AABB& b, const mat4& m) {
-    vec3 c = vec3(m * vec4(b.center(), 1.0f));
-    vec3 e = (b.max - b.min) * 0.5f;
-    vec3 r{0.0f};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j) r[i] += std::abs(m[j][i]) * e[j];
-    return {c - r, c + r};
-}
-
 // Compressed pictures cost a graphics card nothing, but one that is only software (CI, the cloud) takes ten times as
 // long to draw with them. SD_COOKED_PICTURES=0|1 decides it by hand, to compare or to measure.
 bool wantsCooked(SDL_GPUDevice* device) {
@@ -532,6 +523,7 @@ void Renderer::createPipelines() {
     m_lumDownPipeline = makeFullscreenPipeline("lum_down", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_exposurePipeline = makeFullscreenPipeline("exposure", 2, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
     m_compositePipeline = makeFullscreenPipeline("composite", 5, m_ldrFormat);
+    m_stylizePipeline = makeFullscreenPipeline("stylize", 3, m_ldrFormat);
     createLinePipeline();
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
@@ -584,7 +576,7 @@ void Renderer::releasePipelines() {
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_fogOverPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline, &m_skyMapPipeline, &m_skyLightPipeline,
                                        &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_paintGuidePipeline, &m_paintFlatPipeline, &m_paintDabsPipeline, &m_painterlyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
-                                       &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
+                                       &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline, &m_stylizePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
                                        &m_gbufferPipeline, &m_skinnedGbufferPipeline,
                                        &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
@@ -730,7 +722,7 @@ void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& 
         out.material.emissiveMap = texture(part.emissiveImage, true);
         out.transform = part.transform;
 
-        AABB b = transformBounds(part.mesh.bounds(), part.transform);
+        AABB b = geom::transformBounds(part.mesh.bounds(), part.transform);
         if (out.mesh->skinned()) // where the rest pose puts it, which need not be where the raw vertices are
             b = skinnedBounds(out.mesh->jointBounds(), model.restSkinMatrices, mat4(1.0f), b);
         if (first) {
@@ -846,7 +838,7 @@ void Renderer::releaseTarget(Target& t) {
 
 void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
         releaseTarget(*t);
     if (m_fluid) m_fluid->releaseTargets();
     for (Target& t : m_bloom) releaseTarget(t);
@@ -873,7 +865,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         t = {};
     };
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
     for (Target& t : m_lumChain) retire(t);
@@ -943,6 +935,7 @@ void Renderer::ensureEffectTargets() {
         m_paintDabs = makeTarget(m_paintTensor.width, m_paintTensor.height, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, rt);
         m_painted = makeTarget(w, h, m_hdrFormat, rt);
     }
+    if (m_env.post.style != PictureStyle::None && !m_plain.texture) m_plain = makeTarget(m_ldr.width, m_ldr.height, m_ldrFormat, rt);
     if (m_settings.depthOfField && !m_dofCoc[1].texture) { // at once, not when the first focus blur begins: that would be a hitch
         for (Target& t : m_dof) t = makeTarget((m_post.width + 1) / 2, (m_post.height + 1) / 2, m_hdrFormat, rt);
         for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
@@ -970,7 +963,7 @@ void Renderer::ensureShadowMaps() {
     m_shadowMaps.format = m_shadowFormat;
     m_shadowCount = count;
     m_shadowRes = res;
-    m_shadowDrawn = {};
+    m_shadowSlots.clear(); // nothing drawn yet
 
     // Clear to "far" so unused slots read as unshadowed.
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device.handle());
@@ -1090,6 +1083,7 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_inFrame = true;
     m_camera = camera;
     m_env = env;
+    if (m_postFilter) m_postFilter(m_env.post);
     m_instances.clear();
     m_instanceBounds.clear();
     m_joints.clear();
@@ -1133,7 +1127,7 @@ const FluidRenderStats& Renderer::fluidStats() const {
 Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material& material) {
     InstanceData inst;
     inst.model = model;
-    inst.normalMatrix = mat4(glm::transpose(glm::inverse(mat3(model)))); // the shaders read no more than these nine
+    inst.normalMatrix = mat4(glm::transpose(glm::inverse(mat3(model)))); // the shaders only use the 3x3
     inst.color = color::toLinear(material.color);
     inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : material.glass ? 0.4f : 0.0f); // 0.4: KIND_GLASS in the shaders
     inst.surface = vec4(std::clamp(material.metallic, 0.0f, 1.0f), std::clamp(material.roughness, 0.02f, 1.0f),
@@ -1143,7 +1137,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
-                    std::max(material.puddleScale, 0.01f) * (material.paintMoves ? -1.0f : 1.0f), material.paintMoves ? 1.0f : 0.0f);
+                    std::max(material.puddleScale, 0.01f), 0.0f);
     if (material.paintLoss > 0.0f) {
         // Flakes are laid out in the mesh's own space, scaled to metres (shaders/mesh.vert.hlsl):
         // they stay put on moving and skinned meshes.
@@ -1154,6 +1148,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     } else {
         inst.paint = inst.under = inst.seam = vec4(0.0f);
     }
+    inst.seam.w = material.paintMoves ? 1.0f : 0.0f;
     return inst;
 }
 
@@ -1162,7 +1157,7 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
     const InstanceData inst = makeInstance(model, material);
     u32 index = static_cast<u32>(m_instances.size());
     m_instances.push_back(inst);
-    m_instanceBounds.push_back(transformBounds(mesh.bounds(), model));
+    m_instanceBounds.push_back(geom::transformBounds(mesh.bounds(), model));
 
     TextureSet tex{material.albedo.get(), material.normalMap.get(), material.metallicRoughness.get(),
                    material.occlusion.get(), material.emissiveMap.get()};
@@ -1212,9 +1207,7 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
-    vec4& wet = m_instances[item.instance].wet;
-    wet.w = 1.0f; // poses move it, wherever it stands
-    wet.z = -std::abs(wet.z);
+    m_instances[item.instance].seam.w = 1.0f; // poses move it, wherever it stands
     AABB& bounds = m_instanceBounds[item.instance];
     bounds = skinnedBounds(mesh.jointBounds(), skinMatrices, model, bounds);
     if (transparent) {
@@ -1366,7 +1359,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
             batches.back().shadowMaps = item.shadowMaps;
         }
         if (out.back().paint.x > 0.0f) batches.back().paint = true;
-        if (out.back().wet.w > 0.0f) batches.back().moves = true;
+        if (out.back().seam.w > 0.0f) batches.back().moves = true;
     }
 }
 
@@ -1390,7 +1383,7 @@ void Renderer::bindMeshBuffers(SDL_GPURenderPass* pass, bool skinned, bool motio
     SDL_BindGPUVertexStorageBuffers(pass, 0, b, n);
 }
 
-void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
+void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<const Batch*>& batches,
                            const mat4& viewProj, bool bindMaterials, u32 materialSlot,
                            const MeshPipelines& pipelines) {
     struct FrameVS {
@@ -1400,7 +1393,8 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
     bool skinnedBound = false; // the caller bound pipelines.base
     const Mesh* mesh = nullptr; // what is bound already isn't bound again: each time costs the driver a table
     const TextureSet* textures = nullptr;
-    for (const Batch& b : batches) {
+    for (const Batch* batch : batches) {
+        const Batch& b = *batch;
         if (b.mesh->indexCount() == 0) continue;
         const bool skinned = b.firstJoint != kNotSkinned && m_jointBuffer && b.mesh->skinned();
         if (skinned != skinnedBound) {
@@ -1429,8 +1423,19 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
     }
 }
 
+void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
+                           const mat4& viewProj, bool bindMaterials, u32 materialSlot,
+                           const MeshPipelines& pipelines) {
+    std::vector<const Batch*> all;
+    all.reserve(batches.size());
+    for (const Batch& b : batches) all.push_back(&b);
+    drawBatches(pass, cmd, all, viewProj, bindMaterials, materialSlot, pipelines);
+}
+
 void Renderer::selectShadowLights() {
-    const std::vector<ShadowSlot> before = std::exchange(m_shadowSlots, {});
+    m_shadowSlots.resize(m_shadowCount);
+    for (ShadowSlot& s : m_shadowSlots) s.light = -1;
+    m_stats.shadowedLights = 0;
     if (!m_settings.shadows) return;
     struct Candidate {
         int index;
@@ -1447,18 +1452,33 @@ void Renderer::selectShadowLights() {
         c.push_back({static_cast<int>(i), score});
     }
     std::sort(c.begin(), c.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
-    for (size_t i = 0; i < c.size() && i < m_shadowCount; ++i) {
-        const PointLight& l = m_lights[c[i].index];
-        m_shadowSlots.push_back({c[i].index, l.position, l.radius, l.id, l.direction, l.spotAngle});
+    if (c.size() > m_shadowCount) c.resize(m_shadowCount);
+    m_stats.shadowedLights = static_cast<u32>(c.size());
+
+    // Lights that still have a cube keep it; the others take one that is empty, or else the one
+    // unused for longest.
+    const auto angleOf = [](const PointLight& l) { return l.spotAngle > 0.0f && l.spotAngle < 179.0f ? l.spotAngle : 0.0f; }; // as it is lit
+    const auto directionOf = [&](const PointLight& l) { return angleOf(l) > 0.0f ? l.direction : vec3(0.0f, -1.0f, 0.0f); }; // one that shines all around can turn
+    std::vector<int> homeless;
+    for (const Candidate& k : c) {
+        const PointLight& l = m_lights[k.index];
+        auto it = std::find_if(m_shadowSlots.begin(), m_shadowSlots.end(), [&](const ShadowSlot& s) {
+            return s.light < 0 && s.drawn && s.position == l.position && s.range == l.radius && s.direction == directionOf(l) && s.angle == angleOf(l);
+        });
+        if (it != m_shadowSlots.end()) it->light = k.index;
+        else homeless.push_back(k.index);
     }
-    // A light keeps its maps for as long as it is one of them, so that they need not be drawn again.
-    for (size_t i = 0; i < m_shadowSlots.size(); ++i)
-        for (size_t was = 0; was < before.size() && was < m_shadowSlots.size(); ++was)
-            if (was != i && m_shadowSlots[i].id != 0 && m_shadowSlots[i].id == before[was].id && m_shadowSlots[was].id != before[was].id) {
-                std::swap(m_shadowSlots[i], m_shadowSlots[was]);
-                --i; // what came here may have a place of its own
-                break;
-            }
+    for (int index : homeless) {
+        ShadowSlot* best = nullptr;
+        for (ShadowSlot& s : m_shadowSlots) {
+            if (s.light >= 0) continue;
+            if (!best || std::pair(s.drawn, s.lastUsed) < std::pair(best->drawn, best->lastUsed)) best = &s;
+        }
+        const PointLight& l = m_lights[index];
+        *best = {index, l.position, l.radius, directionOf(l), angleOf(l)}; // drawn = false
+    }
+    for (ShadowSlot& s : m_shadowSlots)
+        if (s.light >= 0) s.lastUsed = m_frameIndex;
 }
 
 void Renderer::setGpuTiming(bool on) {
@@ -1620,7 +1640,7 @@ void Renderer::renderFrame() {
     if (m_rtOn) gatherRtInstances();
 
     // --- Gather instance data into draw order ---
-    std::vector<InstanceData>& ordered = m_ordered; // kept: half a megabyte asked of the system every frame is a frame's work
+    std::vector<InstanceData>& ordered = m_orderedInstances; // kept: half a megabyte asked of the system every frame is a frame's work
     ordered.clear();
     ordered.reserve(m_instances.size());
     std::vector<Batch> opaqueBatches, transparentBatches, casters;
@@ -1642,7 +1662,6 @@ void Renderer::renderFrame() {
     }
     m_stats.lights = static_cast<u32>(m_lights.size());
     selectShadowLights();
-    m_stats.shadowedLights = static_cast<u32>(m_shadowSlots.size());
 
     m_overlay.finalize(vec2(static_cast<float>(width), static_cast<float>(height))); // fades go last
     const auto& overlayVerts = m_overlay.vertices();
@@ -1711,7 +1730,7 @@ void Renderer::renderFrame() {
 
     uploadMotion(pc);
     uploadDecals(pc);
-    m_terrain->prepare(cmd); // height / weight uploads and chunk selection
+    m_terrain->prepare(pc);  // height / weight uploads and chunk selection
     m_fluid->prepare(pc);    // particles and ripple heights
 
     // --- The frame ---
@@ -1724,7 +1743,7 @@ void Renderer::renderFrame() {
     const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });
     const bool overlays = !m_transparent.empty() || litParticles || !m_fluid->empty() || m_captureRequest.has_value();
     if (!m_rtOn || overlays || (m_env.fog && m_settings.volumetricFog && m_settings.volumetricShadows)) {
-        passShadows(pc, casters, ordered);
+        passShadows(pc, casters);
         passDone("Shadows");
         passSunShadows(pc, casters);
         passDone("Sun shadows");
@@ -1811,6 +1830,10 @@ void Renderer::renderFrame() {
     passDone("Exposure");
     passComposite(pc);
     passDone("Tonemap");
+    if (styled()) {
+        passStylize(pc);
+        passDone("Style");
+    }
     passLines(pc);
     passOverlay(pc, static_cast<u32>(overlayVerts.size()), static_cast<u32>(m_overlay.fadeStart()));
     if (timed) { // the passes so far go before the frame's own buffer

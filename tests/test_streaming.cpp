@@ -707,4 +707,31 @@ TEST_CASE("save games with streamed cells") {
     CHECK(w.get<Transform>(findInCell(*level.streamer, w, "row_0_0", "Crate")).position.z == doctest::Approx(1.0f));
 }
 
+TEST_CASE("streaming: a manifest or cell with values of the wrong type is an error, not a crash") {
+    StreamingManifest m;
+    std::string error;
+    for (const char* text : {
+             R"({"format": 7, "cells": []})",
+             R"({"format": "standard.streaming", "version": "new", "cells": 3})",
+             R"({"format": "standard.streaming", "cells": [{"id": 5, "file": "a", "min": [0,0,0], "max": [1,1,1]}]})",
+             R"({"format": "standard.streaming", "cells": [{"id": "a", "file": [], "min": [0,0,0], "max": [1,1,1]}]})",
+         }) {
+        CAPTURE(text);
+        CHECK_FALSE(StreamingManifest::fromJson(Json::parse(text), m, &error));
+        CHECK_FALSE(error.empty());
+    }
+
+    TempDir tmp;
+    std::ofstream(tmp.dir / "bad.json")
+        << R"({"format": "standard.entities", "version": 1, "entities": [{"id": 1, "components": {"ModelRenderer": {"Model": 12}}}]})";
+    m = StreamingManifest{};
+    m.cells.push_back({"bad", "bad.json", AABB{vec3(0.0f), vec3(10.0f)}});
+    World w;
+    WorldStreamer streamer(w, nullptr); // parses inside update()
+    streamer.setManifest(m, tmp.str());
+    streamer.addSource(vec3(5.0f));
+    streamer.update();
+    CHECK(streamer.isLoaded("bad"));
+}
+
 } // TEST_SUITE

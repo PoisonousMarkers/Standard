@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory pictures of the guns, assets/ui/items/icon_<gun>.png, from the same pieces the models are made of.
+"""Inventory pictures of the guns and the line gun, assets/ui/items/icon_<gun>.png, from the same pieces the models are made of.
 
     python3 tools/guns/render_icons.py [gaff,sprat] [--out DIR]
 
@@ -15,12 +15,14 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import export_guns as X  # noqa: E402
+import export_line_gun as L  # noqa: E402
 import guns_c as G  # noqa: E402
 import kit  # noqa: E402
 import real as R  # noqa: E402
 
 C, D = bpy.context, bpy.data
 WIDE, HIGH = 384, 256
+DRAWN = {**G.GUNS, "line_gun": (L.loaded, "tool", 0, 0, .20)}
 TILT = {"pistol": 8, "heavy pistol": 8, "quiet pistol": 14, "machine pistol": 8}  # degrees; the long ones 17
 
 
@@ -39,9 +41,9 @@ def main():
     os.makedirs(out, exist_ok=True)
     for m, colour in X.SHELL.items():
         R.LIB[m]["col"] = colour
-    for name in names[0].split(",") if names else G.GUNS:
+    for name in names[0].split(",") if names else DRAWN:
         R.begin()
-        build, kind, _, _, wear = G.GUNS[name]
+        build, kind, _, _, wear = DRAWN[name]
         build()
         objs = [o for p in R.S.parts.values() for o in p["objs"]]
         for m in {m for o in objs for m in o.data.materials}:

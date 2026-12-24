@@ -2,6 +2,7 @@
 // out of the mixer says which sounds were started, and how often.
 #include "HomeScreen.h"
 #include "PackScreen.h"
+#include "Recordings.h"
 #include "StorageScreen.h"
 #include "TownFiles.h"
 #include "TownSounds.h"
@@ -301,21 +302,16 @@ TEST_CASE("The town: opening is silent, a page turns with one click, and closing
 TEST_CASE("The town: coins for a deal, and a dull no for one that can't be") {
     TownDesk d({"ui_move", "ui_click", "ui_back", "ui_deny", "coins"});
     d.open("Trade");
-    UiNode* deal = d.ui().find("home_deal");
-    REQUIRE(deal);
-    d.key(SDL_SCANCODE_RETURN); // to how many
-    REQUIRE(d.ui().focused() == deal);
+    CHECK(d.key(SDL_SCANCODE_E) == "ui_deny"); // nothing on the table
+    d.key(SDL_SCANCODE_RETURN);
     const i64 before = d.town.money();
-    CHECK(d.key(SDL_SCANCODE_RETURN) == "ui_click coins");
+    CHECK(d.key(SDL_SCANCODE_E) == "coins");
     CHECK(d.town.money() < before);
 
     d.town.earn(-d.town.money());
     d.frames(2);
-    if (d.ui().focused() != deal) d.key(SDL_SCANCODE_RETURN);
-    REQUIRE(d.ui().focused() == deal);
-    d.heard();
-    CHECK(d.key(SDL_SCANCODE_RETURN) == "ui_deny");
-    CHECK(d.key(SDL_SCANCODE_RIGHT) == "ui_deny"); // not one more either
+    d.key(SDL_SCANCODE_RETURN);
+    CHECK(d.key(SDL_SCANCODE_E) == "ui_deny");
     CHECK(d.town.money() == 0);
 }
 
@@ -467,6 +463,27 @@ TEST_CASE("The rooms of the town: each page has one, and leafing through them st
     CHECK(d.audio.activeVoices() == 0);
 }
 
+TEST_CASE("The rooms of the town: now and then a door or a small machine, never in a crowd") {
+    Desk d({"ledger_page", "town_door", "room_wakes"});
+    TownSounds rooms;
+    rooms.load();
+    CHECK(std::string(TownSounds::detailFor("amb_town")) == "town_door");
+    CHECK(std::string(TownSounds::detailFor("amb_workshop")) == "room_wakes");
+    CHECK(TownSounds::detailFor("amb_radio_room") == nullptr);
+    int doors = 0;
+    size_t was = 0;
+    for (float t = 0.0f; t < 120.0f; t += kDt) {
+        rooms.update(d.audio, "Trade", false, d.volume, kDt);
+        const size_t now = d.audio.activeVoices();
+        CHECK(now <= 2);
+        doors += now > was && was > 0;
+        was = now;
+        d.level_(); // what is not rendered never ends
+    }
+    CHECK(doors >= 3);
+    CHECK(doors <= 10);
+}
+
 TEST_CASE("The rooms of the town: silent at volume 0, and they come back with it") {
     Desk d({"ledger_page"});
     TownSounds rooms;
@@ -477,7 +494,7 @@ TEST_CASE("The rooms of the town: silent at volume 0, and they come back with it
     CHECK(d.audio.activeVoices() == 1);
 }
 
-TEST_CASE("The shipped recordings have every sound the pages and the town ask for") {
+TEST_CASE("The shipped recordings have every sound the pages and the town ask for" * needsRecordings()) {
     SoundBank bank;
     std::string error;
     REQUIRE_MESSAGE(bank.load(WL_DATA_DIR "/../audio", &error), error);

@@ -1,5 +1,5 @@
 #pragma once
-// The body: jog, sprint, crouch, jump, slide, climb, roll, wade and swim, with stamina,
+// The body: jog, sprint, crouch, jump, slide, climb, roll, wade, swim and hang on a line, with stamina,
 // landing damage and how far away it can be heard. It drives the engine's CharacterController
 // and knows nothing about rendering or devices, so tests can run it on a bare physics world.
 #include "Tuning.h"
@@ -38,13 +38,14 @@ struct Footing {
     bool silt = false;
 };
 
-enum class MoveState { Ground, Air, Slide, Climb, Roll, Swim };
+enum class MoveState { Ground, Air, Slide, Climb, Roll, Swim, Hang }; // Hang: by the hands from a line (LineGun.h)
 const char* moveStateName(MoveState s);
 
 // Things that happened in a step, for sounds, noise and the camera.
 struct MotorEvents {
     bool jumped = false, landed = false, slideStarted = false, climbStarted = false, rolled = false;
     bool footstep = false, stroke = false;
+    bool footLift = false;   // a boot comes free of the ground
     float landSpeed = 0.0f;  // m/s downward
     float fallDamage = 0.0f; // health lost to a fall
     float noise = 0.0f;      // metres: the loudest thing this step (0 = silent)
@@ -72,10 +73,10 @@ public:
     bool sprinting() const { return m_sprinting; }
     bool crouched() const { return m_crouched; }              // low: crouched or sliding
     float crouchBlend(float alpha = 1.0f) const { return math::lerp(m_prevCrouchBlend, m_crouchBlend, alpha); }
-    bool grounded() const { return m_state != MoveState::Air && m_state != MoveState::Climb && m_state != MoveState::Swim; }
+    bool grounded() const { return m_state != MoveState::Air && m_state != MoveState::Climb && m_state != MoveState::Swim && m_state != MoveState::Hang; }
     bool airborne() const { return m_state == MoveState::Air; }
-    // No gun in the hands: swimming or on a high climb.
-    bool gunLowered() const { return m_state == MoveState::Swim || (m_state == MoveState::Climb && m_climbHigh); }
+    // No gun in the hands: swimming, hanging on a line or on a high climb.
+    bool gunLowered() const { return m_state == MoveState::Swim || m_state == MoveState::Hang || (m_state == MoveState::Climb && m_climbHigh); }
     float sinceSprint() const { return m_sinceSprint; }
     float stamina() const { return m_stamina; }
     void setStamina(float s) { m_stamina = math::clamp(s, 0.0f, m_t->staminaMax); } // for a saved raid
@@ -94,9 +95,19 @@ public:
     float rollProgress(float alpha = 1.0f) const { // 0..1
         return m_state == MoveState::Roll ? math::saturate((m_rollTime - (1.0f - alpha) / 60.0f) / std::max(m_t->rollTime, 0.05f)) : 0.0f;
     }
+    const vec3& climbEdge() const { return m_climbEdge; } // where the hands find the ledge, before the middle of the body
+    const vec3& climbDirection() const { return m_climbDir; }
+    bool climbsHigh() const { return m_climbHigh; }
     float climbProgress(float alpha = 1.0f) const { // 0..1
         return m_state == MoveState::Climb ? math::saturate((m_climbTime - (1.0f - alpha) / 60.0f) / m_climbDuration) : 0.0f;
     }
+
+    // --- On a line. Whoever carries it says where it is, before every step; nothing stops it on the way ---
+    void hangAt(const vec3& feet, bool tucked); // tucked: with the legs drawn up, as low as when crouched
+    void letGo();                               // falls from where it is, as fast as it was
+    bool climbOff(const vec3& top, bool crouched); // onto a ledge there; false: it is too high above the feet
+    void drag(const vec3& velocity) { m_drag = velocity; } // for one step, on the ground: something pulls at it
+    bool roomAt(const vec3& feet, float height) const;     // nothing solid there
 
 private:
     struct Ledge {
@@ -106,7 +117,6 @@ private:
         bool crouchOnly = false;
     };
     Ledge findLedge(const vec3& direction) const;
-    bool roomAt(const vec3& feet, float height) const;
     void startClimb(const Ledge& ledge, MotorEvents& ev);
     void stepClimb(float dt, MotorEvents& ev);
     void stepSlide(const PlayerInput& in, const vec3& wish, float dt, MotorEvents& ev);
@@ -139,6 +149,7 @@ private:
     float m_waterDepth = 0.0f;
     float m_load = 0.0f;
     bool m_silt = false, m_quiet = false;
+    bool m_lifted = true; // since the last step
     float m_stride = 0.0f, m_strideStep = 0.0f, m_strideDistance = 0.0f; // m_strideStep: turned by the last step
     // slide
     vec3 m_slideDir{0.0f, 0.0f, -1.0f};
@@ -149,9 +160,11 @@ private:
     // on foot
     vec3 m_accel{0.0f};
     float m_turn = 0.0f; // radians a second
+    vec3 m_drag{0.0f};
+    vec3 m_hang{0.0f}; // where the feet go in the next step of hanging
     // climb
-    vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f};
-    float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbSpeed = 0.0f, m_climbExitSpeed = 0.0f;
+    vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f}, m_climbEdge{0.0f};
+    float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbSpeed = 0.0f, m_climbExitSpeed = 0.0f, m_climbNear = 0.0f; // near: m you go in towards the wall before you are over it
     bool m_climbHigh = false, m_climbCrouch = false;
 };
 

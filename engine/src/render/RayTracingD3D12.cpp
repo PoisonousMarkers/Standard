@@ -434,9 +434,9 @@ private:
         auto* base = static_cast<ID3D12GraphicsCommandList*>(StandardD3D12_GetCommandList(cmd));
         if (failed(base->QueryInterface(IID_PPV_ARGS(m_list.ReleaseAndGetAddressOf())), "command list")) return false;
         if (!m_constants) {
-            const Upload u = upload(2048, 256);
+            const Upload u = upload(frame.constantsSize, 256);
             if (!u.cpu) return false;
-            std::memcpy(u.cpu, frame.constants, std::min<size_t>(frame.constantsSize, 2048));
+            std::memcpy(u.cpu, frame.constants, frame.constantsSize);
             m_constants = u.gpu;
         }
         ID3D12DescriptorHeap* heaps[] = {m_heap.Get()};

@@ -63,6 +63,11 @@ bool rayBox(const Ray& ray, const AABB& box, float& tOut, vec3& normalOut) {
     return true;
 }
 
+// Most of a scene stands still: nothing to blend then.
+bool moved(const Transform& a, const Transform& b) {
+    return a.position != b.position || a.rotation != b.rotation || a.scale != b.scale;
+}
+
 // Sibling order: SiblingIndex where set, then entities without one, ties by id.
 void sortSiblings(const entt::registry& reg, std::vector<Entity>& list) {
     auto key = [&](Entity e) {
@@ -86,11 +91,10 @@ Entity World::create(const Transform& transform, const std::string& name) {
 
 void World::destroy(Entity e) {
     if (!valid(e) || pendingDestroy(e)) return;
+    const size_t i = static_cast<size_t>(entt::to_entity(e));
+    if (i >= m_pendingMarks.size()) m_pendingMarks.resize(std::max(i + 1, m_pendingMarks.size() * 2), kNullEntity);
+    m_pendingMarks[i] = e;
     m_pendingDestroy.push_back(e);
-}
-
-bool World::pendingDestroy(Entity e) const {
-    return std::find(m_pendingDestroy.begin(), m_pendingDestroy.end(), e) != m_pendingDestroy.end();
 }
 
 void World::destroyImmediate(Entity e) {
@@ -98,8 +102,11 @@ void World::destroyImmediate(Entity e) {
 }
 
 void World::flushDestroyed() {
-    for (Entity e : m_pendingDestroy) {
+    // By index: an on_destroy hook may call destroy(), which grows the list.
+    for (size_t i = 0; i < m_pendingDestroy.size(); ++i) {
+        const Entity e = m_pendingDestroy[i];
         if (m_registry.valid(e)) m_registry.destroy(e);
+        m_pendingMarks[static_cast<size_t>(entt::to_entity(e))] = kNullEntity;
     }
     m_pendingDestroy.clear();
 }
@@ -107,6 +114,7 @@ void World::flushDestroyed() {
 void World::clear() {
     m_registry.clear();
     m_pendingDestroy.clear();
+    m_pendingMarks.clear();
 }
 
 size_t World::size() const {
@@ -207,10 +215,57 @@ mat4 World::worldMatrix(Entity e) const {
     return m;
 }
 
-void World::destroyWithChildren(Entity e) {
-    if (!valid(e)) return;
-    for (Entity c : children(e)) destroyWithChildren(c);
-    destroy(e);
+void World::destroyWithChildren(Entity e) { destroyWithChildren(std::span<const Entity>(&e, 1)); }
+
+void World::destroyWithChildren(std::span<const Entity> entities) {
+    // Finding one entity's children goes through every Parent in the world. That is the
+    // cheapest way for a prop with a few parts; past that, one pass lists everyone's.
+    constexpr int kScans = 8;
+    int scans = 0;
+    std::vector<Entity> firstChild, nextSibling; // by entity index; empty until needed
+    auto takeChildren = [&](Entity e) {
+        if (firstChild.empty() && scans++ < kScans) return children(e);
+        if (firstChild.empty()) {
+            size_t count = entt::to_entity(e) + size_t{1};
+            for (auto [c, p] : m_registry.view<Parent>().each())
+                if (valid(p.value)) count = std::max({count, entt::to_entity(c) + size_t{1}, entt::to_entity(p.value) + size_t{1}});
+            firstChild.assign(count, kNullEntity);
+            nextSibling.assign(count, kNullEntity);
+            for (auto [c, p] : m_registry.view<Parent>().each()) {
+                if (!valid(p.value)) continue;
+                nextSibling[entt::to_entity(c)] = firstChild[entt::to_entity(p.value)];
+                firstChild[entt::to_entity(p.value)] = c;
+            }
+        }
+        std::vector<Entity> out;
+        if (entt::to_entity(e) >= firstChild.size()) return out; // no parent of anything
+        for (Entity c = std::exchange(firstChild[entt::to_entity(e)], kNullEntity); c != kNullEntity; c = nextSibling[entt::to_entity(c)])
+            out.push_back(c);
+        sortSiblings(m_registry, out);
+        return out;
+    };
+    // Depth first, children before their parent. An explicit stack, and lists that can be taken
+    // only once, keep a deep hierarchy or a cycle in a corrupt file from overflowing the call stack.
+    struct Level {
+        Entity entity;
+        std::vector<Entity> children;
+        size_t next = 0;
+    };
+    std::vector<Level> stack;
+    for (Entity root : entities) {
+        if (!valid(root)) continue;
+        stack.push_back({root, takeChildren(root), 0});
+        while (!stack.empty()) {
+            Level& top = stack.back();
+            if (top.next < top.children.size()) {
+                const Entity child = top.children[top.next++];
+                stack.push_back({child, takeChildren(child), 0}); // invalidates top
+            } else {
+                destroy(top.entity);
+                stack.pop_back();
+            }
+        }
+    }
 }
 
 void World::snapshotTransforms() {
@@ -230,8 +285,7 @@ std::optional<mat4> localMatrix(const entt::registry& registry, Entity e, float 
     const auto* t = registry.try_get<Transform>(e);
     if (!t) return {};
     const auto* prev = alpha < 0.0f || registry.all_of<NoInterpolation>(e) ? nullptr : registry.try_get<PreviousTransform>(e);
-    const bool still = !prev || (prev->value.position == t->position && prev->value.rotation == t->rotation && prev->value.scale == t->scale);
-    return (still ? *t : Transform::lerp(prev->value, *t, alpha)).matrix();
+    return (prev && moved(prev->value, *t) ? Transform::lerp(prev->value, *t, alpha) : *t).matrix();
 }
 } // namespace
 

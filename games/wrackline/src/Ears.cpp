@@ -1,7 +1,8 @@
 #include "Ears.h"
-#include "Fittings.h"
 #include "Hud.h"
+#include "HudInk.h"
 #include <algorithm>
+#include <utility>
 
 namespace wl {
 
@@ -13,8 +14,8 @@ constexpr float kMoves = 0.5f;       // m/s nearer or further that count as comi
 constexpr float kSoundEye = 0.4f;    // s over which that is judged
 constexpr float kWayHolds = 0.8f;    // s that a judgement stays at least
 
+using hud::fade;
 const vec4 kMark = color::hex(0xdedad1, 1.0f);
-vec4 fade(vec4 c, float a) { return {c.r, c.g, c.b, c.a * a}; }
 
 } // namespace
 
@@ -100,70 +101,43 @@ void Ears::update(const RaidGame& game, const SkillEffects& can, const SkillRule
 
 // --- On the screen ----------------------------------------------------------------------------
 
-namespace {
-
-// Strokes are laid from round dots close to each other: the edges of those are smooth at every angle, and the ends
-// are round. Colours are solid, because the dots lie over each other.
-void dot(UiDrawList& list, vec2 at, vec4 colour, float across, float k) {
-    const float r = 0.5f * std::max(across * k, 1.6f);
-    list.rect(at * k - vec2(r), vec2(2.0f * r), colour, r);
-}
-void line(UiDrawList& list, vec2 a, vec2 b, vec4 colour, float thick, float k) {
-    const int n = std::max(static_cast<int>(std::ceil(glm::length(b - a) / (0.3f * thick))), 1);
-    for (int i = 0; i <= n; ++i) dot(list, glm::mix(a, b, static_cast<float>(i) / static_cast<float>(n)), colour, thick, k);
-}
-// Part of a circle around `centre`, `half` radians to each side of the way `d`.
-void wave(UiDrawList& list, vec2 centre, vec2 d, float radius, float half, vec4 colour, float thick, float k) {
-    const float mid = std::atan2(d.x, -d.y);
-    const int n = std::max(static_cast<int>(std::ceil(2.0f * half * radius / (0.3f * thick))), 2);
-    for (int i = 0; i <= n; ++i) {
-        const float a = mid + half * (2.0f * static_cast<float>(i) / static_cast<float>(n) - 1.0f);
-        dot(list, centre + vec2(std::sin(a), -std::cos(a)) * radius, colour, thick, k);
+// The quiet kin of the marks for those who watch you (HudAim): the same plate, thinner, with waves in place of a machine
+// and only the outline of a point. More waves are a heavier machine.
+void drawHeard(HudInk& ink, const HeardMark& m, vec2 at, vec2 d, float alpha) {
+    const float before = std::exchange(ink.alpha, ink.alpha * alpha);
+    const bool machine = m.kind == HeardMark::Kind::Machine, core = m.kind == HeardMark::Kind::Core;
+    const std::string far = std::to_string(m.metres) + " m";
+    const float points = 19.0f, high = 36.0f, icon = machine ? 34.0f : 36.0f;
+    const float name = machine && !m.name.empty() ? ink.measure(m.name, points).x + 7.0f + ink.measure(far, points, HudInk::Bold).x + 10.0f : 0.0f, arrow = machine && m.way != 0 ? 20.0f : 0.0f;
+    const vec2 e(icon + (name + arrow) * m.words, high), c = at - 0.5f * e;
+    const vec4 light = core ? kCore : kMark;
+    { // the point: two sides without a filling
+        const vec2 a = glm::abs(d), half = 0.5f * e, side(-d.y, d.x);
+        const float to = std::min(a.x > 1e-3f ? half.x / a.x : 1e6f, a.y > 1e-3f ? half.y / a.y : 1e6f);
+        const vec2 tip = at + d * (to + 19.0f);
+        for (const bool under : {true, false})
+            for (const float s : {1.0f, -1.0f}) ink.stroke(tip, tip - d * 13.0f + side * (s * 6.0f), under ? vec4(0.02f, 0.025f, 0.03f, 0.6f) : fade(light, 0.9f), under ? 5.0f : 2.2f, 1.0f);
     }
-}
-
-} // namespace
-
-void drawHeard(UiContext& ctx, UiDrawList& list, const HeardMark& m, vec2 at, vec2 d, float k, float alpha) {
-    const vec4 dark(0.02f, 0.03f, 0.03f, 0.40f * alpha), ground(0.035f, 0.045f, 0.05f, 0.6f * alpha);
-    if (m.kind != HeardMark::Kind::Machine) { // a sign, and a wave on the side it is on
-        const bool core = m.kind == HeardMark::Kind::Core;
-        const vec4 colour = fade(core ? kCore : kMark, alpha);
-        list.rect((at - vec2(19.0f)) * k, vec2(38.0f) * k, ground, 19.0f * k);
-        drawPicture(list, sign(core ? "machine" : "case"), {(at - vec2(13.5f)) * k, vec2(27.0f) * k}, core ? kCore : kMark, alpha);
-        for (const bool under : {true, false}) wave(list, at, d, 27.0f, 0.55f, under ? dark : colour, under ? 6.0f : 3.4f, k);
-        return;
-    }
-    // Waves that open towards it: one for a light machine, three strong ones for a heavy one.
-    const bool heavy = m.weight == HeardMark::Weight::Heavy, light = m.weight == HeardMark::Weight::Light;
-    const int waves = heavy ? 3 : light ? 1 : 2;
-    const float thick = heavy ? 4.4f : 3.6f, first = 15.0f, step = 9.5f, core = heavy ? 5.0f : 4.4f;
-    const vec2 base = at - d * (0.5f * (first + step * static_cast<float>(waves - 1)));
-    const vec4 colour = fade(kMark, alpha);
-    for (const bool under : {true, false}) {
-        const float edge = under ? 1.8f : 0.0f;
-        for (int i = 0; i < waves; ++i) wave(list, base, d, first + step * static_cast<float>(i), 0.72f, under ? dark : colour, thick + 2.0f * edge, k);
-        dot(list, base, under ? fade(dark, 2.0f) : colour, 2.0f * (core + edge), k);
-    }
-    const float say = alpha * m.words;
-    if ((m.name.empty() && m.way == 0) || say < 0.01f) return;
-    TextFormat f;
-    f.font = f.bold = ctx.boldFont();
-    f.size = 19.0f;
-    f.rich = false;
-    f.color = kMark;
-    const TextLayout text = layoutText(m.name.empty() ? "" : m.name + " " + std::to_string(m.metres) + " m", f, 0.0f);
-    const float arrow = m.way != 0 ? (m.name.empty() ? 14.0f : 22.0f) : 0.0f, wide = text.size.x + arrow;
-    const vec2 from = glm::round((at + vec2(-0.5f * wide, 25.0f)) * k);
-    list.rect(from - vec2(8.0f, 1.0f) * k, vec2(wide + 16.0f, 25.0f) * k, fade(ground, m.words), 5.0f * k); // as dark as the display's other words lie on
-    list.text(text, from, say, static_cast<size_t>(-1), k);
-    if (m.way == 0) return;
-    // Two points beside it, towards you or away from you.
-    const vec2 mid = from / k + vec2(wide - 7.0f, 11.5f), v = -d * static_cast<float>(m.way), side(-v.y, v.x);
-    for (const float along : {-3.5f, 3.5f}) {
-        const vec2 tip = mid + v * (along + 2.5f);
-        for (const float x : {-5.0f, 5.0f}) line(list, tip - v * 5.0f + side * x, tip, fade(kMark, say), 2.3f, k);
-    }
+    ink.sliced("hud/aim_tag.png", 40.0f, 0.34f, c, e, vec4(1.0f, 1.0f, 1.0f, 0.82f), {0.05f, 0.06f, 0.07f, 0.8f});
+    if (machine) {
+        const int waves = m.weight == HeardMark::Weight::Heavy ? 3 : m.weight == HeardMark::Weight::Light ? 1 : 2;
+        const vec2 from = c + vec2(17.0f - 3.0f * static_cast<float>(waves), 0.5f * high);
+        ink.box(from - vec2(2.4f), vec2(4.8f), light, 2.4f);
+        for (int i = 0; i < waves; ++i) ink.arc(from, 7.0f + 5.2f * static_cast<float>(i), 0.25f * hud::kTurn - 0.75f, 0.25f * hud::kTurn + 0.75f, light, 2.4f);
+        const float say = std::exchange(ink.alpha, ink.alpha * m.words);
+        if (m.words > 0.5f) { // while there is room for it
+            ink.alpha = say * (2.0f * m.words - 1.0f);
+            float x = c.x + icon;
+            if (!m.name.empty()) {
+                x += ink.line(m.name, {x, at.y}, points, light).x + 7.0f;
+                x += ink.line(far, {x, at.y}, points, light, HudInk::Left, HudInk::Bold).x + 10.0f;
+            }
+            if (m.way != 0) // two points: up, it comes closer; down, it goes
+                for (const float y : {-5.0f, 3.0f}) ink.chevron({x + 4.0f, at.y + (m.way > 0 ? y - 1.0f : y + 4.0f)}, m.way > 0 ? 0.0f : 0.5f * hud::kTurn, 5.0f, light, 2.2f);
+        }
+        ink.alpha = say;
+    } else ink.picture(sign(core ? "core" : "case"), c + 0.5f * e - vec2(12.5f), vec2(25.0f), light);
+    ink.alpha = before;
 }
 
 struct EarsView::Impl {
@@ -183,14 +157,16 @@ struct EarsView::Impl::Canvas : UiNode {
     }
     const char* typeName() const override { return "ears"; }
     Impl* h;
+    HudInk ink;
 
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& paint) override {
         const float k = std::max(ctx.scale(), 1e-3f);
-        const vec2 size = paint.rect.size / k, middle = size * 0.5f;
+        ink.begin(ctx, list, paint, 0.0f);
+        const vec2 size = ink.size, middle = size * 0.5f;
         struct Taken { vec2 at, half; };
         std::vector<Taken> taken;
         const auto place = [&](float angle) { return onRing(besideFigure(angle, h->s.figureFrom / k - middle, h->s.figureTo / k - middle, size.y), size.y); };
-        for (const float w : h->s.watchers) taken.push_back({place(w), {62.0f, 40.0f}});
+        for (const float w : h->s.watchers) taken.push_back({place(w), {66.0f, 44.0f}});
         for (const HeardMark& m : h->marks) {
             const vec3 to = m.at - h->s.feet;
             const float angle = std::atan2(glm::dot(to, yawRight(h->s.yaw)), glm::dot(to, yawForward(h->s.yaw)));
@@ -199,7 +175,7 @@ struct EarsView::Impl::Canvas : UiNode {
                 return std::none_of(taken.begin(), taken.end(), [&](const Taken& t) { return std::abs(t.at.x - at.x) < t.half.x + half.x && std::abs(t.at.y - at.y) < t.half.y + half.y; });
             };
             // Where it is crowded a machine goes without its name first, and only then without its mark.
-            const vec2 bare(24.0f, 26.0f), named(68.0f, 34.0f);
+            const vec2 bare(34.0f, 34.0f), named(86.0f, 34.0f);
             const bool says = m.kind == HeardMark::Kind::Machine && (!m.name.empty() || m.way != 0), words = says && free(named), room = words || free(bare);
             Impl::Clear& clear = h->clear.try_emplace({static_cast<int>(m.kind), m.id}, Impl::Clear{room ? 1.0f : 0.0f, words ? 1.0f : 0.0f}).first->second;
             const auto ease = [&](float& v, bool on) { v = math::saturate(v + (on ? h->dt / 0.25f : -h->dt / 0.15f)); };
@@ -207,7 +183,7 @@ struct EarsView::Impl::Canvas : UiNode {
             if (room) taken.push_back({at, words ? named : bare});
             HeardMark drawn = m;
             drawn.words = clear.words;
-            if (const float a = paint.opacity * m.shown * clear.mark; a > 0.01f) drawHeard(ctx, list, drawn, middle + at, vec2(std::sin(angle), -std::cos(angle)), k, a);
+            if (const float a = m.shown * clear.mark; a > 0.01f) drawHeard(ink, drawn, middle + at, vec2(std::sin(angle), -std::cos(angle)), a);
         }
         h->dt = 0.0f;
     }

@@ -47,6 +47,7 @@ public:
     void tidyStorage(Order order) { tidy(m_data, storage, order); }
     void putAway();                // everything you have ready goes back
     void freeKit();                // and the free kit in its place
+    void packUp(const std::string& item, int count); // out of the storage, to what you take already
     bool hasFreeKit() const;
     // The things you took on the last raid, as far as there are any. Gives how many kinds are missing or short.
     int sameAgain();
@@ -56,6 +57,8 @@ public:
     // You go out with `pack`. Everything of yours in it is marked as yours. From here on it counts as out, and the
     // file says so: whatever happens to the game, it is either on the raid or back here, never both and never neither.
     Pack setOut();
+    // The same with things that are not yours: what you have ready stays here.
+    bool setOutLent();
     bool out() const { return m_isOut; }
     int raid() const { return m_raid; } // number of the one you are out on, or else of the last
     // What came home. The kit stays ready, the rest goes into the storage. False if that raid is over already.

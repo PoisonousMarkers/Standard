@@ -121,8 +121,8 @@ TEST_CASE("town files: somebody buys everything that has a worth, except rounds"
     }
     for (const ItemDef& i : h.items.items) {
         INFO(i.id);
-        // The small pack comes only with the free kit, which is handed back.
-        CHECK((h.data.worthOf(i.id) > 0) == (i.kind != ItemKind::Page && i.id != "small_pack"));
+        // The small pack comes only with the free kit, which is handed back, and the radio valve only in the first raid, for the town.
+        CHECK((h.data.worthOf(i.id) > 0) == (i.kind != ItemKind::Page && i.id != "small_pack" && i.id != "radio_valve"));
     }
 }
 
@@ -468,7 +468,7 @@ TEST_CASE("prices: shares that floats can't hold don't cost a coin") {
 
 TEST_CASE("trade: a quote says what the trade then does") {
     for (u64 seed = 1; seed <= 6; ++seed) {
-        Place h(shippedTown(), 25, seed);
+        Place h(shippedTown(), 60, seed);
         Dice dice(seed, "quotes");
         int bought = 0, sold = 0;
         for (int i = 0; i < 1000; ++i) {
@@ -498,6 +498,56 @@ TEST_CASE("trade: a quote says what the trade then does") {
         }
         CHECK(bought > 10);
         CHECK(sold > 20);
+    }
+}
+
+TEST_CASE("trade: an exchange over the table costs what its parts do, and is made whole or not at all") {
+    for (u64 seed = 1; seed <= 4; ++seed) {
+        Place h(shippedTown(), 12, seed);
+        Dice dice(seed, "table");
+        int made = 0, no = 0;
+        for (int i = 0; i < 600; ++i) {
+            if (dice.between(0, 20) == 0) h.town.raidOver(), h.town.earn(150);
+            if (dice.between(0, 3) == 0)
+                for (Stack& s : h.store.slots) s = {}; // or it is full of what nobody wants
+            const Trader& t = h.data.traders[static_cast<size_t>(dice.between(0, 2))];
+            Counter on;
+            for (int k = dice.between(0, 2); k > 0; --k) on.take[t.sells[static_cast<size_t>(dice.between(0, static_cast<int>(t.sells.size()) - 1))].item] = dice.between(1, 4);
+            for (int k = dice.between(0, 2); k > 0; --k) {
+                const std::string item = h.items.items[static_cast<size_t>(dice.between(0, static_cast<int>(h.items.items.size()) - 1))].id;
+                if (on.take.count(item) || (dice.between(0, 5) > 0 && h.town.payPrice(t.id, item) <= 0)) continue;
+                on.give[item] = dice.between(1, 6);
+                if (dice.between(0, 3) > 0) h.home.add(item, on.give[item]);
+            }
+            i64 worth = 0, price = 0;
+            for (const auto& [item, n] : on.give) worth += h.town.quoteSell(t.id, item, n).money;
+            for (const auto& [item, n] : on.take) price += static_cast<i64>(h.town.askPrice(t.id, item)) * n;
+            const Json before = stateOf(h.town);
+            const i64 money = h.town.money();
+            std::map<std::string, int> had, stock;
+            for (const ItemDef& d : h.items.items) had[d.id] = h.has(d.id), stock[d.id] = h.town.stock(t.id, d.id);
+            const Exchange said = h.town.quote(t.id, on), e = h.town.exchange(t.id, on);
+            if (!said) REQUIRE(e.why == said.why);
+            if (!e) {
+                REQUIRE_FALSE(e.why.empty());
+                REQUIRE(stateOf(h.town) == before);
+                for (const auto& [item, n] : had) REQUIRE(h.has(item) == n);
+                ++no;
+                continue;
+            }
+            REQUIRE(e.worth == worth);
+            REQUIRE(e.price == price);
+            REQUIRE(h.town.money() == money + worth - price);
+            REQUIRE(h.town.money() >= 0);
+            for (const auto& [item, n] : had) {
+                const int in = on.take.count(item) ? on.take.at(item) : 0, out = on.give.count(item) ? on.give.at(item) : 0;
+                REQUIRE(h.has(item) == n + in - out);
+                REQUIRE(h.town.stock(t.id, item) == stock[item] - in);
+            }
+            ++made;
+        }
+        CHECK(made > 40);
+        CHECK(no > 40);
     }
 }
 
@@ -760,7 +810,7 @@ TEST_CASE("drawings: one drawing teaches a gun part, and its third tier with it"
     CHECK(h.town.knows(three));
     CHECK_FALSE(h.town.knows(*h.data.recipe("halyard_barrel_muffled_3")));
     // The specials come from what only the Gantry leaves.
-    CHECK(h.town.teaches("beam_emitter").size() == 3);
+    CHECK(h.town.teaches("beam_emitter").size() == kWeaponCount);
 }
 
 TEST_CASE("drawings: by chance, each one once, until nothing is left") {
@@ -830,6 +880,117 @@ TEST_CASE("building: a refusal for want of room leaves every slot as it was") {
     // Over its weight, as after a gift.
     h.store.mostKg = 10.0f;
     refused(h, "There is no room for it in your storage", [&] { return h.town.build("lamp").why; });
+}
+
+// --- Guns that were lost ------------------------------------------------------------------------
+
+namespace {
+// The levels of all guns of a kind in the storage, the lowest first.
+std::vector<int> levelsOf(const Place& h, const std::string& gun) {
+    std::vector<int> out;
+    for (const Stack& s : h.store.slots)
+        if (s.item == gun) out.push_back(s.level);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+void giveFor(Place& h, const char* recipe, int times) {
+    const Recipe& r = *h.data.recipe(recipe);
+    for (const Amount& a : r.cost) h.give({{a.item, a.count * times}});
+    h.town.earn(static_cast<i64>(r.money) * times);
+}
+} // namespace
+
+TEST_CASE("lost guns: building one gives its level back, once") {
+    Place h(shippedTown());
+    h.town.gunLost("scupper", 3);
+    CHECK(h.town.lostLevel("scupper") == 3);
+    CHECK(h.town.lostLevel("bodkin") == 1);
+    giveFor(h, "bodkin", 1);
+    REQUIRE(h.town.build("bodkin")); // another gun
+    CHECK(levelsOf(h, "bodkin") == std::vector<int>{1});
+
+    // One with parts and rounds lies there already: it stays as it is.
+    Stack old{.item = "scupper", .count = 1, .mods = {"scupper_barrel_choke"}, .rounds = 2};
+    h.home.giveBack(old);
+    giveFor(h, "scupper", 2);
+    h.town.news.clear();
+    REQUIRE(h.town.build("scupper"));
+    CHECK(levelsOf(h, "scupper") == std::vector<int>{1, 3});
+    CHECK(std::count(h.store.slots.begin(), h.store.slots.end(), old) == 1);
+    REQUIRE(h.town.news.size() == 2); // and the first one built
+    CHECK(h.town.news[1].type == TownNews::Type::Upgrade);
+    CHECK(h.town.news[1].text == "Scupper shotgun III is rebuilt, at the level it had");
+    CHECK(h.town.lostLevel("scupper") == 1);
+    REQUIRE(h.town.build("scupper"));
+    CHECK(levelsOf(h, "scupper") == std::vector<int>{1, 1, 3});
+    CHECK(h.town.news.size() == 2);
+}
+
+TEST_CASE("lost guns: several of a kind, the highest level first") {
+    Place h(shippedTown());
+    for (const int level : {2, 4, 1, 3, 5}) h.town.gunLost("scupper", level); // 1 is nothing to remember, 5 is none
+    h.town.gunLost("bolts", 3);
+    CHECK(h.town.save()["lost guns"] == Json{{"scupper", {4, 3, 2}}});
+    giveFor(h, "scupper", 4);
+    REQUIRE(h.town.build("scupper"));
+    CHECK(levelsOf(h, "scupper") == std::vector<int>{4});
+    REQUIRE(h.town.build("scupper", 3));
+    CHECK(levelsOf(h, "scupper") == std::vector<int>{1, 2, 3, 4});
+    CHECK_FALSE(h.town.save().contains("lost guns"));
+}
+
+TEST_CASE("lost guns: a bought one is level I, and asking or a refusal changes nothing") {
+    Place h(shippedTown());
+    h.town.gunLost("scupper", 2);
+    refused(h, "Needs 8 more Bolts", [&] { return h.town.build("scupper").why; });
+    giveFor(h, "scupper", 1);
+    const Json before = h.town.save();
+    h.town.canBuild("scupper");
+    CHECK(h.town.save() == before);
+    CHECK(levelsOf(h, "scupper").empty());
+
+    Place q(shippedTown());
+    q.town.gunLost("bodkin", 2);
+    q.town.earn(100000);
+    Json j = q.town.save();
+    j["stock"] = {{"gunsmith", {{"bodkin", 1}}}};
+    REQUIRE(q.town.load(j));
+    REQUIRE(q.town.buy("gunsmith", "bodkin", 1));
+    CHECK(levelsOf(q, "bodkin") == std::vector<int>{1});
+    CHECK(q.town.lostLevel("bodkin") == 2);
+}
+
+TEST_CASE("lost guns: they are in the town's save, and an older save has none") {
+    Place h(shippedTown());
+    CHECK_FALSE(h.town.save().contains("lost guns"));
+    h.town.gunLost("gaff", 2);
+    h.town.gunLost("gaff", 4);
+    const Json good = Json::parse(h.town.save().dump());
+    Place q(shippedTown());
+    REQUIRE(q.town.load(good));
+    CHECK(q.town.lostLevel("gaff") == 4);
+    CHECK(q.town.save()["lost guns"] == Json{{"gaff", {4, 2}}});
+
+    for (const Json& wrong : {Json(), Json("x"), Json(3), Json::array({1, 2}), Json{{"gaff", 3}}, Json{{"gaff", {1}}}, Json{{"gaff", {5}}}, Json{{"gaff", {2.5}}}, Json{{"gaff", {true}}}, Json{{"gaff", {"II"}}}}) {
+        CAPTURE(wrong.dump());
+        Json j = good;
+        j["lost guns"] = wrong;
+        std::string error;
+        const Json before = q.town.save();
+        CHECK_FALSE(q.town.load(j, &error));
+        CHECK_FALSE(error.empty());
+        CHECK(q.town.save() == before);
+    }
+    Json j = good;
+    j["lost guns"] = {{"gaff", {2, 4}}, {"gone", {3}}, {"bolts", {3}}, {"fid", Json::array()}};
+    REQUIRE(q.town.load(j));
+    CHECK(q.town.save()["lost guns"] == Json{{"gaff", {4, 2}}});
+    j.erase("lost guns");
+    REQUIRE(q.town.load(j));
+    CHECK(q.town.lostLevel("gaff") == 1);
+    q.town.gunLost("gaff", 2);
+    q.town.start(3);
+    CHECK(q.town.lostLevel("gaff") == 1);
 }
 
 // --- Refusals -----------------------------------------------------------------------------------

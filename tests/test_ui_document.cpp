@@ -176,6 +176,8 @@ TEST_CASE("UI documents: errors and node order") {
     CHECK(error.find("spaceship") != std::string::npos);
     CHECK_FALSE(ui::loadDocument(ui::Json::parse(R"({"root": {"type": "panel", "width": "wide"}})"), u.ctx.root(), {}, nullptr, &error));
     CHECK(error.find("width") != std::string::npos);
+    CHECK_FALSE(ui::loadDocument(ui::Json::parse(R"({"root": {"type": "panel", "style": {"imageSlice": [1, 2, "x", 4]}}})"), u.ctx.root(), {}, nullptr, &error));
+    CHECK(error.find("imageSlice") != std::string::npos);
     CHECK_FALSE(ui::loadDocument(ui::Json::parse(R"({"version": 99, "root": {}})"), u.ctx.root(), {}, nullptr, &error));
     CHECK_FALSE(ui::loadDocumentFile("no/such/file.ui.json", u.ctx.root(), {}, nullptr, &error));
 

@@ -16,6 +16,12 @@ target_compile_definitions(standard_engine PUBLIC
   SD_HAVE_DXIL=$<BOOL:${SD_HAVE_DXIL}>)
 if(WIN32)
   target_link_libraries(standard_engine PUBLIC ws2_32) # net/LocalSocket
+  if(MSVC)
+    # Paths are UTF-8 strings (SDL's too). Programs that link the engine also get them read as
+    # UTF-8 by the C++ library, so saves work for a player whose user name isn't ASCII.
+    target_sources(standard_engine INTERFACE
+      "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_CURRENT_SOURCE_DIR}/platform/utf8.manifest>")
+  endif()
 endif()
 if(SD_PROFILE)
   target_link_libraries(standard_engine PUBLIC Tracy::TracyClient) # brings TRACY_ENABLE
@@ -32,7 +38,7 @@ endif()
 sd_add_shaders(standard_shaders
   mesh mesh_skinned prepass shadow overlay fullscreen
   ssao ssao_blur fog fog_blur fog_over probe probe_filter sun_shadow sky taa camerafx dof_coc dof_prefilter dof_gather
-  skymap skylight bloom_down bloom_up lum lum_down exposure composite particle decal lines ui
+  skymap skylight bloom_down bloom_up lum lum_down exposure composite stylize particle decal lines ui
   terrain terrain_prepass terrain_probe foliage foliage_prepass
   paintmask paint_tensor paint_guide paint_flat paint_dabs painterly)
 # Liquids (render/FluidRenderer.cpp): water volumes and particle liquids.

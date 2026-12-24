@@ -24,6 +24,7 @@ void Sim::supply(const Supplies& s) {
     m_guns->carry(s.guns);
     m_bandages = s.bandages;
     m_stims = s.stims;
+    m_line.setHas(s.lineGun);
     wearVest(s.vest, s.vestMost);
     for (int g = 0; g < kGadgetCount; ++g) m_gadgets.setCount(static_cast<Gadget>(g), s.gadgets[static_cast<size_t>(g)]);
 }
@@ -33,6 +34,7 @@ Sim::Supplies Sim::supplies() const {
     if (const GunRack::Carried* c = m_guns->carried()) s.guns = *c;
     s.bandages = m_bandages;
     s.stims = m_stims;
+    s.lineGun = m_line.has();
     s.vest = m_vest;
     s.vestMost = m_vestMost;
     for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = m_gadgets.count(static_cast<Gadget>(g));
@@ -58,6 +60,7 @@ Json Sim::save() const {
             {"ammo", std::move(ammo)},
             {"gadget", static_cast<int>(m_gadgets.chosen())},
             {"broken", m_distractions.broken()},
+            {"line", m_line.save()},
             {"robots", std::move(robots)},
             {"hearing", m_hearing.save()},
             {"time", m_time},
@@ -116,6 +119,16 @@ bool Sim::load(const Json& j) {
     for (size_t i = 0; i < m_robots.size(); ++i)
         if (!m_robots[i]->load(m_context, j["robots"][i])) return false;
     m_distractions.breakAgain(broken);
+    if (j.contains("line")) { // a raid saved before there was a line gun has none; after the crates, one can hold a hook
+        m_physics.sync();
+        if (!m_line.load(j["line"])) return false;
+        if (const LineGun::Ride* ride = m_line.riding()) {
+            const vec3 at = m_line.grip() - math::kUp * ride->hang;
+            m_motor->teleport(at);
+            m_motor->setStamina(stamina);
+            m_motor->hangAt(at, true);
+        }
+    }
     if (!m_hearing.load(j["hearing"])) return false;
     m_context.lastBehind = j.contains("lastBehind") && j["lastBehind"].is_number() ? j["lastBehind"].get<float>() : -1.0e9f; // came later
     m_context.attacks = std::move(attacks); // last: what was put back above did not start anything new

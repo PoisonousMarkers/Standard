@@ -127,15 +127,12 @@ ModelEdit lookEdit(const Dress& dress, const std::string& model) {
         name += text;
     }
     const std::string file = assets::path((part ? "models/looks/" : "models/stage-03/") + model + ".glb");
-    return {name, [dress, less, file, mask = "models/looks/" + model + "_mask.png"](ModelData& data) {
+    return {name, [dress, less, suit, file, own = "models/looks/" + model + "_mask.png"](ModelData& data) {
                 if (less) takePlates(data, dress);
                 if (!dress.dyed()) return;
                 if (dress.colours[2])
                     for (ModelData::Part& p : data.parts)
                         if (glm::length(p.material.emissive) > 1.0e-3f) p.material.emissive = *dress.colours[2], p.material.color = vec4(*dress.colours[2], p.material.color.a);
-                const auto bytes = assets::readBytes(mask);
-                const auto where = bytes ? Image::decode(bytes->data(), bytes->size()) : std::nullopt;
-                if (!where) return SD_WARN("{} is missing: that model keeps its colours", mask);
                 std::vector<uint8_t> done(data.images.size());
                 std::optional<ModelData> whole; // when what came was made ready for the card, which nobody can paint on
                 for (const ModelData::Part& p : data.parts) {
@@ -147,7 +144,11 @@ ModelEdit lookEdit(const Dress& dress, const std::string& model) {
                         if (!whole || whole->images.size() != data.images.size()) continue;
                         sheet = std::move(whole->images[static_cast<size_t>(i)]);
                     }
-                    dye(sheet, *where, dress);
+                    // The suit's own helmet has sheets of its own, so also its own mask.
+                    const std::string mask = suit && p.name == "body_helmet" ? "models/looks/helmet_regular_mask.png" : own;
+                    const auto bytes = assets::readBytes(mask);
+                    if (const auto where = bytes ? Image::decode(bytes->data(), bytes->size()) : std::nullopt) dye(sheet, *where, dress);
+                    else SD_WARN("{} is missing: that part keeps its colours", mask);
                 }
             }};
 }

@@ -1,4 +1,4 @@
-// Legs, Hands and Ears: the file, earning steps, the save, what each gain does in a real raid, the marks, and the page.
+// Mobility, Tech and Combat: the file, earning steps, the save, what each gain does in a real raid, the marks, and the page.
 #include "Ears.h"
 #include "GunMods.h"
 #include "SkillScreen.h"
@@ -24,7 +24,7 @@ const LootData& loot() {
 }
 Skills all(int step) {
     Skills s(shipped());
-    for (const Skill k : {Skill::Legs, Skill::Hands, Skill::Ears}) s.set(k, step);
+    for (const Skill k : {Skill::Mobility, Skill::Tech, Skill::Combat}) s.set(k, step);
     return s;
 }
 std::string changed(std::string text, const std::string& from, const std::string& to) {
@@ -125,7 +125,7 @@ TEST_CASE("skills: a file with a mistake is refused as a whole, and says where")
         CHECK_MESSAGE(error.find(says) != std::string::npos, error);
         CHECK(d.lines[0].steps.size() == 8); // as it was
     };
-    refused("\"sprint cost\": 0.85", "\"sprnt cost\": 0.85", "step 1 of \"legs\"");
+    refused("\"sprint cost\": 0.85", "\"sprnt cost\": 0.85", "step 1 of \"mobility\"");
     refused("\"sprint cost\": 0.85", "\"reload time\": 0.85", "another skill");
     refused("\"sprint cost\": 0.85", "\"sprint cost\": 1.5", "from 0 to 1");
     refused("\"sprint cost\": 0.7}", "\"sprint cost\": 0.9}", "no better");
@@ -142,30 +142,30 @@ TEST_CASE("skills: a raid brings points for what was done, up to a limit, and on
     Skills s(shipped());
     Deeds d{};
     d[static_cast<size_t>(Deed::Site)] = 4;
-    CHECK(s.earn(d, false).line(Skill::Legs).points == doctest::Approx(8));
-    CHECK(s.step(Skill::Legs) == 0);
-    CHECK(s.points(Skill::Legs) == doctest::Approx(8));
-    CHECK(s.points(Skill::Hands) == 0.0f);
+    CHECK(s.earn(d, false).line(Skill::Mobility).points == doctest::Approx(8));
+    CHECK(s.step(Skill::Mobility) == 0);
+    CHECK(s.points(Skill::Mobility) == doctest::Approx(8));
+    CHECK(s.points(Skill::Combat) == 0.0f);
     s.earn(d, true); // got out: a quarter more
-    CHECK(s.step(Skill::Legs) == 1);
-    CHECK(s.points(Skill::Legs) == doctest::Approx(8 + 10 - 12));
-    CHECK(s.last().line(Skill::Legs).before == 0);
-    CHECK(s.last().line(Skill::Legs).after == 1);
+    CHECK(s.step(Skill::Mobility) == 1);
+    CHECK(s.points(Skill::Mobility) == doctest::Approx(8 + 10 - 12));
+    CHECK(s.last().line(Skill::Mobility).before == 0);
+    CHECK(s.last().line(Skill::Mobility).after == 1);
 
     Skills busy(shipped());
     d.fill(1000);
     busy.earn(d, true);
-    for (const Skill k : {Skill::Legs, Skill::Hands, Skill::Ears}) {
+    for (const Skill k : {Skill::Mobility, Skill::Tech, Skill::Combat}) {
         CHECK(busy.step(k) == 1);
         CHECK(busy.points(k) >= busy.needed(k)); // nothing is lost: the next raid brings the next step
     }
-    CHECK(busy.last().line(Skill::Legs).held);
+    CHECK(busy.last().line(Skill::Mobility).held);
     busy.earn({}, false);
-    CHECK(busy.step(Skill::Legs) == 2);
+    CHECK(busy.step(Skill::Mobility) == 2);
     // None of the three can be earned much faster than the others.
     const auto most = [&](Skill k) { return busy.last().line(k).points; };
     busy.earn(d, true);
-    for (const Skill k : {Skill::Hands, Skill::Ears}) CHECK(most(k) == doctest::Approx(most(Skill::Legs)).epsilon(0.2));
+    for (const Skill k : {Skill::Tech, Skill::Combat}) CHECK(most(k) == doctest::Approx(most(Skill::Mobility)).epsilon(0.2));
     CHECK(busy.last().done[static_cast<size_t>(Deed::Site)] == shipped().rules.deeds[static_cast<size_t>(Deed::Site)].most);
 }
 TEST_CASE("skills: nothing is ever taken away, and the last step is the end") {
@@ -173,39 +173,39 @@ TEST_CASE("skills: nothing is ever taken away, and the last step is the end") {
     Deeds d{};
     d[static_cast<size_t>(Deed::Search)] = 12;
     int was = 0, raids = 0;
-    for (; raids < 500 && s.step(Skill::Hands) < kSkillSteps; ++raids) {
+    for (; raids < 500 && s.step(Skill::Tech) < kSkillSteps; ++raids) {
         s.earn(d, false);
-        CHECK(s.step(Skill::Hands) >= was);
-        was = s.step(Skill::Hands);
+        CHECK(s.step(Skill::Tech) >= was);
+        was = s.step(Skill::Tech);
     }
     CHECK(raids < 500);
-    CHECK(s.needed(Skill::Hands) == 0.0f);
-    CHECK(s.share(Skill::Hands) == 1.0f);
+    CHECK(s.needed(Skill::Tech) == 0.0f);
+    CHECK(s.share(Skill::Tech) == 1.0f);
     s.earn(d, true);
-    CHECK(s.step(Skill::Hands) == kSkillSteps);
+    CHECK(s.step(Skill::Tech) == kSkillSteps);
     s.earn({}, false);
-    CHECK(s.step(Skill::Hands) == kSkillSteps);
+    CHECK(s.step(Skill::Tech) == kSkillSteps);
 }
 TEST_CASE("skills: about fifty good raids for all of it, and the first step with the first") {
     Skills s(shipped());
     int raids = 0;
-    while (s.step(Skill::Ears) < kSkillSteps && raids < 200) {
-        s.earn({3, 2, 1, 0, 9, 3, 1, 3, 2, 1}, true);
-        if (++raids == 1) CHECK(s.step(Skill::Ears) == 1);
+    while (s.step(Skill::Tech) < kSkillSteps && raids < 200) {
+        s.earn({3, 2, 1, 0, 1, 6, 1, 2, 1, 2, 1, 3, 1}, true);
+        if (++raids == 1) CHECK(s.step(Skill::Tech) == 1);
     }
     CHECK(raids >= 40);
     CHECK(raids <= 75);
 }
 TEST_CASE("skills: saved and read again, and what is damaged is refused") {
     Skills s(shipped());
-    s.set(Skill::Ears, 4, 33.5f);
-    s.earn({4, 1, 1, 0, 9, 3, 0, 4, 2, 2}, true);
+    s.set(Skill::Tech, 4, 33.5f);
+    s.earn({4, 1, 1, 0, 2, 9, 2, 4, 1, 3, 1, 3, 0}, true);
     const Json j = Json::parse(s.save().dump());
     Skills t(shipped());
     REQUIRE(t.load(j));
     CHECK(t.save() == s.save());
-    CHECK(t.last().line(Skill::Legs).points == s.last().line(Skill::Legs).points);
-    for (const auto& [where, to] : {std::pair<const char*, Json>{"/legs/step", 9}, {"/legs/step", 1.5}, {"/ears/points", -1}, {"/hands", nullptr}, {"/last/done", 3}, {"/last/legs/after", "two"}}) {
+    CHECK(t.last().line(Skill::Mobility).points == s.last().line(Skill::Mobility).points);
+    for (const auto& [where, to] : {std::pair<const char*, Json>{"/mobility/step", 9}, {"/mobility/step", 1.5}, {"/tech/points", -1}, {"/combat", nullptr}, {"/last/done", 3}, {"/last/mobility/after", "two"}}) {
         Json bad = j;
         bad[Json::json_pointer(where)] = to;
         std::string error;
@@ -214,8 +214,27 @@ TEST_CASE("skills: saved and read again, and what is damaged is refused") {
         CHECK(t.save() == s.save());
     }
     REQUIRE(t.load(Json())); // a new game, or a file from before there were skills
-    CHECK(t.step(Skill::Ears) == 0);
+    CHECK(t.step(Skill::Tech) == 0);
     CHECK_FALSE(t.last().any);
+}
+
+TEST_CASE("skills: a file from Legs, Hands and Ears goes on as Mobility, Combat and Tech") {
+    Skills s(shipped());
+    const Json was = Json::parse(R"({"legs": {"step": 3, "points": 12.5}, "hands": {"step": 5, "points": 1}, "ears": {"step": 2, "points": 0},
+        "last": {"out": true, "done": {"site": 3, "reload": 2}, "legs": {"points": 7.5, "before": 2, "after": 3, "held": false},
+                 "hands": {"points": 2.5, "before": 5, "after": 5, "held": false}, "ears": {"points": 0, "before": 2, "after": 2, "held": false}}})");
+    REQUIRE(s.load(was));
+    CHECK(s.step(Skill::Mobility) == 3);
+    CHECK(s.points(Skill::Mobility) == 12.5f);
+    CHECK(s.step(Skill::Combat) == 5);
+    CHECK(s.step(Skill::Tech) == 2);
+    CHECK_FALSE(s.last().any); // other deeds earned it
+    CHECK(s.save().contains("mobility"));
+    CHECK_FALSE(s.save().contains("legs"));
+    Json bad = was;
+    bad.erase("ears");
+    CHECK_FALSE(s.load(bad));
+    CHECK(s.step(Skill::Combat) == 5);
 }
 
 // --- What they change -----------------------------------------------------------------------------
@@ -234,7 +253,7 @@ TEST_CASE("skills: longer sprints, and a climb when you are out of breath") {
     const auto breath = [](int step) { // s of sprinting until you can't
         YardWorld y;
         Skills s(shipped());
-        s.set(Skill::Legs, step);
+        s.set(Skill::Mobility, step);
         s.effects().on(y.tuning);
         y.place({0, 0, 0});
         y.motor->setStamina(100.0f);
@@ -252,7 +271,7 @@ TEST_CASE("skills: longer sprints, and a climb when you are out of breath") {
     CHECK(first == doctest::Approx(none / 0.85f).epsilon(0.08));
     CHECK(sixth == doctest::Approx(none / 0.7f).epsilon(0.08));
 }
-TEST_CASE("skills: hands open, search and reload faster, and a magazine that is in counts") {
+TEST_CASE("skills: you open, search and reload faster, and a magazine that is in counts") {
     const auto opening = [](int step) {
         Out o(all(step));
         const auto& cases = o.game.loot().cases();
@@ -266,7 +285,7 @@ TEST_CASE("skills: hands open, search and reload faster, and a magazine that is 
         for (; n < 300 && cases.front().sealed; ++n) o.step();
         return static_cast<float>(n) * kDt;
     };
-    const float slow = opening(0), quick = opening(2);
+    const float slow = opening(0), quick = opening(5);
     CHECK(slow == doctest::Approx(1.0f).epsilon(0.06));
     CHECK(quick == doctest::Approx(0.7f).epsilon(0.06));
 
@@ -292,7 +311,7 @@ TEST_CASE("skills: hands open, search and reload faster, and a magazine that is 
     CHECK(reload(8) == doctest::Approx(2.2f * 0.75f).epsilon(0.02));
     CHECK(all(4).effects().magazineCounts == 1.0f);
 }
-TEST_CASE("skills: you jog while you bandage only with the last step of the hands") {
+TEST_CASE("skills: you jog while you bandage only with the last step of Combat") {
     const auto pace = [](int step) {
         Out o(all(step));
         o.stand({0, 5, -20});
@@ -306,6 +325,75 @@ TEST_CASE("skills: you jog while you bandage only with the last step of the hand
     };
     CHECK(pace(7) < 2.6f);
     CHECK(pace(8) > 3.8f);
+}
+
+TEST_CASE("skills: Combat aims and changes guns faster and shoots steadier, and Tech lets bells ring longer") {
+    const auto with = [](Skill k, int step) {
+        Tuning t;
+        Skills s(shipped());
+        s.set(k, step);
+        s.effects().on(t);
+        return t;
+    };
+    const Tuning plain;
+    // Walking with the gun up, the shots of a Halyard spread half as much more.
+    const auto spread = [](const Tuning& t, float speed) {
+        GunRack rack(t);
+        PlayerInput in;
+        in.aim = true;
+        Stance s;
+        s.speed = speed, s.jogSpeed = t.move.jogSpeed;
+        for (int i = 0; i < 60; ++i) rack.step(in, s, kDt);
+        return rack.spread(s);
+    };
+    const Tuning walk = with(Skill::Combat, 3), last = with(Skill::Combat, 8), bells = with(Skill::Tech, 7);
+    CHECK(spread(walk, 0.0f) == doctest::Approx(spread(plain, 0.0f)));
+    CHECK(spread(walk, 2.4f) - spread(walk, 0.0f) == doctest::Approx(0.5f * (spread(plain, 2.4f) - spread(plain, 0.0f))));
+    for (size_t g = 0; g < plain.weapons.size(); ++g) {
+        CHECK(last.weapons[g].aimTime == doctest::Approx(0.7f * plain.weapons[g].aimTime));
+        CHECK(last.weapons[g].swapTime == doctest::Approx(0.7f * plain.weapons[g].swapTime));
+        CHECK(last.weapons[g].damage == plain.weapons[g].damage); // a habit, not a gun
+    }
+    CHECK(last.shooting.spreadSettle > 1.5f * plain.shooting.spreadSettle);
+    CHECK(bells.gadgets.bellTime == doctest::Approx(1.5f * plain.gadgets.bellTime));
+    CHECK(bells.gadgets.fogTime == doctest::Approx(1.5f * plain.gadgets.fogTime));
+}
+
+TEST_CASE("skills: a container you open and the water you wade in are heard less far") {
+    const Tuning plain;
+    Tuning t;
+    all(8).effects().on(t);
+    CHECK(t.move.noiseWade == doctest::Approx(0.5f * plain.move.noiseWade));
+    const auto heard = [](int step) { // m, while it is opened
+        Out o(all(step));
+        const Spot& s = o.game.loot().cases().front().spot;
+        const vec3 front = glm::angleAxis(s.yaw, math::kUp) * vec3(0, 0, -1);
+        o.stand(s.position + front * 1.2f);
+        o.game.sim().setLook(std::atan2(front.x, front.z), -0.5f);
+        o.run(0.1f);
+        o.use.pressed = true;
+        o.step();
+        return o.game.loot().hands.heard * loot().rules.openNoise;
+    };
+    CHECK(heard(1) == doctest::Approx(15.0f));
+    CHECK(heard(2) == doctest::Approx(6.0f));
+}
+TEST_CASE("skills: Combat never makes a gun of a high level slower to aim") {
+    for (int g = 0; g < static_cast<int>(Tuning{}.weapons.size()); ++g) {
+        CAPTURE(g);
+        const auto aim = [&](int step, int level) {
+            Tuning t;
+            Skills s(shipped());
+            s.set(Skill::Combat, step);
+            s.effects().on(t);
+            GunLoadout guns(t);
+            guns.setLevels(shippedTown().data.gunLevels);
+            guns.setLevel(g, level);
+            return guns.weapon(g).aimTime;
+        };
+        CHECK(aim(8, 4) <= aim(8, 3) + 1e-4f);
+        CHECK(aim(8, 4) < aim(0, 4));
+    }
 }
 
 // --- What counts ----------------------------------------------------------------------------------
@@ -335,6 +423,66 @@ TEST_CASE("skills: what you do in a raid is counted once for each place, machine
     o.in.jumpHeld = true;
     for (int i = 0; i < 600; ++i) o.in.jumpPressed = i % 40 == 0, o.in.reloadPressed = i % 90 == 0, o.step();
     CHECK(o.game.work().deeds() == then);
+}
+TEST_CASE("skills: a machine counts once when a part comes off and once when it goes down, and only if it was you") {
+    Out o(all(0));
+    const auto hit = [&](Robot& r, int part, float damage) {
+        r.hit(o.game.sim().context(), kNullEntity, part, damage, 1.0f, r.position(), vec3(0, 0, 1));
+    };
+    std::vector<Robot*> lot;
+    for (const auto& r : o.game.sim().robots())
+        if (r->kind() == RobotKind::Drover) lot.push_back(r.get());
+    REQUIRE(lot.size() > 1);
+    o.step();
+    const auto part = [](const Robot& r, PartKind k) {
+        const auto& all = r.body().parts;
+        return static_cast<int>(std::find_if(all.begin(), all.end(), [&](const BodyPart& p) { return p.kind == k; }) - all.begin());
+    };
+    lot[0]->firstHitAt = o.game.sim().time();
+    lot[0]->partShot = true; // as Sim says when a shot of yours breaks one
+    hit(*lot[0], part(*lot[0], PartKind::Part), 1000.0f);
+    o.step();
+    CHECK(o.done(Deed::Part) == 1);
+    hit(*lot[0], part(*lot[0], PartKind::Core), 10000.0f);
+    REQUIRE(lot[0]->dead());
+    o.run(0.5f);
+    CHECK(o.done(Deed::Down) == 1);
+    CHECK(o.done(Deed::Part) == 1);
+    hit(*lot[1], part(*lot[1], PartKind::Core), 10000.0f); // by something else: you never touched it
+    REQUIRE(lot[1]->dead());
+    o.run(0.5f);
+    CHECK(o.done(Deed::Down) == 1);
+    Out p(all(0)); // nothing but its core: what falls off the wreck is not your work
+    p.step();
+    for (const auto& r : p.game.sim().robots())
+        if (r->kind() == RobotKind::Drover) {
+            r->firstHitAt = p.game.sim().time();
+            r->hit(p.game.sim().context(), kNullEntity, part(*r, PartKind::Core), 10000.0f, 1.0f, r->position(), vec3(0, 0, 1));
+            break;
+        }
+    p.run(3.0f);
+    CHECK(p.done(Deed::Down) == 1);
+    CHECK(p.done(Deed::Part) == 0);
+}
+TEST_CASE("skills: a gadget counts when a machine is near, and not when none is") {
+    const auto thrown = [](vec3 off, bool near) {
+        Out o(all(0));
+        o.stand(near ? o.machine(RobotKind::Drover).position() + off : off);
+        for (int i = 0; i < 120 && !o.game.sim().hands().free; ++i) o.step(); // it may have to climb out of something first
+        REQUIRE(o.game.sim().hands().free);
+        REQUIRE(o.game.loot().pack.bag.add(loot(), "decoy_bell", 1) == 1);
+        o.game.sim().gadgetInput.held = true;
+        o.run(0.2f);
+        o.game.sim().gadgetInput.held = false;
+        o.run(0.2f);
+        REQUIRE(o.game.sim().gadgets().things().size() == 1);
+        const int once = o.done(Deed::Gadget);
+        o.run(1.0f);
+        CHECK(o.done(Deed::Gadget) == once);
+        return once;
+    };
+    CHECK(thrown({0.0f, 0.5f, 26.0f}, true) == 1);
+    CHECK(thrown({0.0f, 5.0f, -4.0f}, false) == 0);
 }
 TEST_CASE("skills: what counted so far is in the checkpoint, and an older one without it can be gone on with") {
     Out o(all(3));
@@ -383,7 +531,7 @@ TEST_CASE("ears: a mark says only what you know, and never comes from further th
     CHECK(first->shown == doctest::Approx(1.0f));
     CHECK(first->weight == HeardMark::Weight::Unknown);
     CHECK(first->name.empty());
-    CHECK(marksAt(2, 15.0f)->weight == HeardMark::Weight::Heavy);
+    CHECK(marksAt(3, 15.0f)->weight == HeardMark::Weight::Heavy);
     CHECK(marksAt(4, 15.0f)->name == robotName(RobotKind::Drover));
     CHECK_FALSE(marksAt(8, 56.0f)); // its sound ends at 45 m, though the ears reach 60
 }
@@ -486,9 +634,9 @@ struct Page {
 TEST_CASE("skills page: opens on the next step, and says in seconds what it brings") {
     Page p;
     p.open();
-    CHECK(p.screen.skill() == Skill::Legs);
+    CHECK(p.screen.skill() == Skill::Mobility);
     CHECK(p.screen.step() == 1);
-    CHECK(p.reads("Step 1 of Legs, the next one"));
+    CHECK(p.reads("Step 1 of Mobility, 12 points to go"));
     CHECK(p.reads("10.0 s"));
     CHECK(p.reads("11.8 s"));
     CHECK(p.reads("One step a raid is the most"));
@@ -502,20 +650,21 @@ TEST_CASE("skills page: arrow keys go through all steps of all three") {
     }
     CHECK(p.reads("No machine hears you climb"));
     p.key(SDL_SCANCODE_RIGHT);
-    CHECK(p.screen.skill() == Skill::Hands);
+    CHECK(p.screen.skill() == Skill::Tech);
     CHECK(p.screen.step() == 8);
-    p.key(SDL_SCANCODE_RIGHT);
-    CHECK(p.screen.skill() == Skill::Ears);
     CHECK(p.reads("still hold a core"));
+    p.key(SDL_SCANCODE_RIGHT);
+    CHECK(p.screen.skill() == Skill::Combat);
+    CHECK(p.reads("jogging while you put on a bandage"));
 }
 TEST_CASE("skills page: after a raid it opens on the step that came, and says what the raid brought") {
     Page p;
-    p.skills.set(Skill::Hands, 1, 20.0f);
-    p.skills.earn({0, 0, 0, 0, 9, 3, 0, 0, 0, 0}, true);
-    REQUIRE(p.skills.step(Skill::Hands) == 2);
+    p.skills.set(Skill::Tech, 1, 20.0f);
+    p.skills.earn({0, 0, 0, 0, 0, 10, 0, 0, 1, 0, 0, 0, 0}, true);
+    REQUIRE(p.skills.step(Skill::Tech) == 2);
     p.open();
-    CHECK(p.screen.skill() == Skill::Hands);
+    CHECK(p.screen.skill() == Skill::Tech);
     CHECK(p.screen.step() == 2);
-    CHECK(p.reads("The last raid brought 15 points and step 2"));
-    CHECK(p.reads("9 of 12"));
+    CHECK(p.reads("Last raid: 15 points and step 2"));
+    CHECK(p.reads("10 / 12"));
 }

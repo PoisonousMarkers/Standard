@@ -127,3 +127,35 @@ TEST_CASE("glTF: in-memory bytes and invalid input") {
                        R"("extensionsRequired":["EXT_made_up"]})";
     CHECK_FALSE(gltf::parse(std::vector<u8>(json.begin(), json.end()), ""));
 }
+
+TEST_CASE("glTF: damaged files load what they can instead of crashing") {
+    const auto parseText = [](const std::string& json) { return gltf::parse(std::vector<u8>(json.begin(), json.end()), ""); };
+    // One triangle whose accessors point where the test says. The buffer holds 36 bytes of zeros.
+    const auto triangle = [](const std::string& accessors, const std::string& view, const std::string& rest) {
+        return R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,)" + std::string(48, 'A') +
+               R"("}],"bufferViews":[)" + view + R"(],"accessors":[)" + accessors + R"(],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],)" + rest + "}";
+    };
+    const std::string goodView = R"({"buffer":0,"byteLength":36})";
+    const std::string good = R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"})";
+    const std::string node = R"("nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0)";
+    auto model = parseText(triangle(good, goodView, node));
+    REQUIRE(model);
+    CHECK(model->parts.size() == 1);
+
+    // Accessors and views reaching outside the data, and a view that isn't there.
+    for (const std::string& json : {
+             triangle(R"({"bufferView":0,"componentType":5126,"count":4000000,"type":"VEC3"})", goodView, node),
+             triangle(R"({"bufferView":0,"byteOffset":24,"componentType":5126,"count":3,"type":"VEC3"})", goodView, node),
+             triangle(good, R"({"buffer":0,"byteOffset":12,"byteLength":36})", node),
+             triangle(good, R"({"buffer":3,"byteLength":36})", node),
+             triangle(R"({"bufferView":9,"componentType":5126,"count":3,"type":"VEC3"})", goodView, node),
+         }) {
+        CAPTURE(json);
+        auto damaged = parseText(json);
+        if (damaged) CHECK(damaged->parts.empty());
+    }
+
+    // Nodes that are their own grandparents, and a mesh that doesn't exist.
+    auto cycle = parseText(triangle(good, goodView, R"("nodes":[{"mesh":0,"children":[1]},{"mesh":7,"children":[0]}],"scenes":[{"nodes":[0]}],"scene":0)"));
+    if (cycle) CHECK(cycle->parts.size() == 1);
+}

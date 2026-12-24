@@ -19,6 +19,8 @@ std::string file(const char* name) {
 
 constexpr u32 kPad = 5;
 constexpr GamepadButton kA = SDL_GAMEPAD_BUTTON_SOUTH, kB = SDL_GAMEPAD_BUTTON_EAST;
+// Of the traders' page, for list() and rowOf().
+constexpr size_t kTheirs = 0, kTake = 1, kGive = 2, kOurs = 3;
 const std::vector<vec2> kSizes = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1080}};
 
 struct HomeBench {
@@ -134,9 +136,14 @@ struct HomeBench {
     std::vector<UiNode*> rows() {
         std::vector<UiNode*> out;
         visit([&](UiNode& n) {
-            if (std::string(n.typeName()) == "home_row") out.push_back(&n);
+            if (isRow(n)) out.push_back(&n);
         });
         return out;
+    }
+    // A line of a list, or a thing on a shelf or the table of the traders' page.
+    static bool isRow(const UiNode& n) {
+        const std::string type = n.typeName();
+        return type == "home_row" || type == "trade_slot" || type == "table_slot";
     }
     static std::string nameOf(const UiNode* row) { return row ? row->children()[0]->text() : ""; }
     // Of a list: 0 is the left one. Its rows share the scroll view.
@@ -150,7 +157,7 @@ struct HomeBench {
                 if (any) ++at;
                 any = true;
                 last = &n;
-            } else if (last && at == index && std::string(n.typeName()) == "home_row") {
+            } else if (last && at == index && isRow(n)) {
                 out.push_back(&n);
             }
         });
@@ -175,6 +182,7 @@ struct HomeBench {
     }
     void focus(UiNode* n) {
         REQUIRE(n);
+        n->setFocusable(true); // one out of sight is not there for the keys yet
         ui().setFocus(n);
         ui().setFocusVisible(true);
         frame();
@@ -182,7 +190,7 @@ struct HomeBench {
     std::string focusName() {
         UiNode* f = ui().focused();
         if (!f) return "";
-        return std::string(f->typeName()) == "home_row" ? nameOf(f) : f->text();
+        return isRow(*f) ? nameOf(f) : f->text();
     }
     void give(const std::string& item, int count) { REQUIRE(holdings->add(item, count) == count); }
     int have(const std::string& item) { return holdings->count(item); }
@@ -223,6 +231,7 @@ struct HomeBench {
             const auto* l = dynamic_cast<const UiLabel*>(&n);
             const auto* b = dynamic_cast<const UiButton*>(&n);
             if ((!l && !b) || (l && l->text().empty())) return;
+            if (dynamic_cast<const OneLine*>(&n)) return; // it makes itself fit
             const std::string text = b && b->text().empty() ? nameOf(&n) : n.text();
             CAPTURE(text);
             const UiRect r = n.rect();
@@ -368,80 +377,102 @@ TEST_CASE("home screen: going out") {
     CHECK(b.screen.visible());
 }
 
-TEST_CASE("home screen: buying") {
+TEST_CASE("home screen: buying over the table") {
     HomeBench b;
     b.town->earn(1000);
     b.open();
     const std::string breaker = "breaker";
     const int stock = b.town->stock(breaker, "bolts"), price = b.town->askPrice(breaker, "bolts");
     REQUIRE(stock >= 5);
-    UiNode* row = b.rowOf(0, "Bolts");
-    CHECK(b.column(row, 1) == std::to_string(stock));
-    CHECK(b.column(row, 2) == std::to_string(price));
+    UiNode* bolts = b.rowOf(kTheirs, "Bolts");
+    REQUIRE(bolts);
     const i64 money = b.town->money();
     int n = 3;
 
-    SUBCASE("mouse") {
-        b.click(row);
+    SUBCASE("mouse, a click for each") {
+        for (int i = 0; i < 4; ++i) b.click(bolts);
+        b.click(b.rowOf(kTake, "Bolts")); // one back
+        CHECK(b.reads("Buy for " + b.town->coins(3 * price)));
+        b.click(b.ui().find("home_deal"));
+    }
+    SUBCASE("mouse, with the buttons under the table") {
+        b.click(bolts);
+        b.click("+1");
+        b.click("+10");
+        b.click("-10");
+        b.click("-1");
         b.click("+1");
         b.click("+1");
-        CHECK(b.reads("Buy 3 for " + b.town->coins(3 * price)));
+        n = std::max(std::min(12, stock) - 10, 0) - (std::min(12, stock) > 10 ? 1 : 0) + 2;
+        CHECK(b.reads("Buy for " + b.town->coins(static_cast<i64>(n) * price)));
+        b.click(b.ui().find("home_deal"));
+    }
+    SUBCASE("mouse, dragged to the table: all that can be had") {
+        n = stock;
+        b.mouse(bolts->clipRect().center());
+        b.in.onMouseButton(MouseButton::Left, true);
+        b.frame();
+        b.mouse(bolts->clipRect().center() + vec2(30.0f, 0.0f));
+        CHECK(b.reads("Bolts x" + std::to_string(n))); // in the hand
+        b.mouse(b.ui().find("home_deal")->clipRect().center());
+        b.in.onMouseButton(MouseButton::Left, false);
+        b.frame();
+        b.frame();
+        REQUIRE(b.rowOf(kTake, "Bolts"));
+        CHECK(b.have("bolts") == 0);
         b.click(b.ui().find("home_deal"));
     }
     SUBCASE("keyboard") {
-        b.focus(row);
+        b.focus(bolts);
         CHECK(b.reads("Bolts"));
-        CHECK(b.reads("Scrap, 1.0 kg each. You own 0."));
-        b.key(SDL_SCANCODE_RETURN);
-        CHECK(b.ui().focused() == b.ui().find("home_deal"));
+        CHECK(b.reads("Scrap"));
+        CHECK(b.reads("They ask " + b.town->coins(price)));
+        for (int i = 0; i < 4; ++i) b.key(SDL_SCANCODE_RETURN);
+        b.key(SDL_SCANCODE_R);
+        CHECK(b.ui().focused() == bolts); // you stay where you are
         CHECK(b.have("bolts") == 0);
-        b.key(SDL_SCANCODE_RIGHT);
-        b.key(SDL_SCANCODE_RIGHT);
-        b.key(SDL_SCANCODE_RIGHT);
-        b.key(SDL_SCANCODE_LEFT);
-        CHECK(b.reads("Buy 3 for " + b.town->coins(3 * price)));
-        CHECK(b.reads(std::to_string(price) + " for each"));
-        b.key(SDL_SCANCODE_RETURN);
+        CHECK(b.reads("You pay " + b.town->coins(3 * price)));
+        b.key(SDL_SCANCODE_E);
     }
     SUBCASE("pad, all there is") {
         n = stock;
-        b.focus(row);
+        b.focus(bolts);
         b.button(SDL_GAMEPAD_BUTTON_NORTH);
-        CHECK(b.reads("Buy " + std::to_string(n) + " for " + b.town->coins(static_cast<i64>(n) * price)));
-        b.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); // no more than that, and why
+        CHECK(b.reads("Buy for " + b.town->coins(static_cast<i64>(n) * price)));
+        b.button(kA); // no more than that, and why
         CHECK(b.reads("There are no more of them"));
-        b.button(kA);
-        CHECK(b.rowOf(0, "Bolts") == nullptr);
-        CHECK(b.ui().focused() == b.list(0).front()); // what stood below it
+        b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+        CHECK(b.rowOf(kTheirs, "Bolts") == nullptr);
+        CHECK(b.ui().focused() == b.list(kTheirs).front()); // what stood beside it
         b.focusIsSeen();
     }
     CHECK(b.have("bolts") == n);
     CHECK(b.town->money() == money - static_cast<i64>(n) * price);
     CHECK(b.town->stock(breaker, "bolts") == stock - n);
     CHECK(b.changed == 1);
-    CHECK(b.reads("Bought Bolts x" + std::to_string(n) + " for " + b.town->coins(static_cast<i64>(n) * price)));
-    CHECK(b.reads(b.town->coins(b.town->money())));
-    CHECK(b.rowOf(1, "Bolts") != nullptr); // and it can be sold again
+    CHECK(b.reads("Bought Bolts" + std::string(n > 1 ? " x" + std::to_string(n) : "") + " for " + b.town->coins(static_cast<i64>(n) * price)));
+    CHECK(b.list(kTake).empty());
+    CHECK(b.rowOf(kOurs, "Bolts") != nullptr); // and it can be sold again
 }
 
 TEST_CASE("home screen: buying without money says so and changes nothing") {
     HomeBench b;
     b.town->earn(-b.town->money());
     b.open();
-    b.focus(b.rowOf(0, "Bolts"));
+    b.focus(b.rowOf(kTheirs, "Bolts"));
     b.key(SDL_SCANCODE_RETURN);
-    CHECK(b.node("Buy"));
-    CHECK(b.reads("You don't have the money"));
-    b.key(SDL_SCANCODE_RETURN);
+    const int price = b.town->askPrice("breaker", "bolts");
+    CHECK(b.reads("You need " + b.town->coins(price) + " more"));
+    b.key(SDL_SCANCODE_E);
     CHECK(b.have("bolts") == 0);
     CHECK(b.changed == 0);
-    // With enough for two of them, the third is refused in advance.
-    b.town->earn(2 * b.town->askPrice("breaker", "bolts"));
-    b.frame();
-    b.key(SDL_SCANCODE_UP); // ten more
-    b.key(SDL_SCANCODE_UP);
-    CHECK(b.reads("Buy 2 for " + b.town->coins(b.town->money())));
-    CHECK(b.reads("You don't have the money"));
+    // With enough for two of them, F puts no third there and says why.
+    b.town->earn(2 * price);
+    b.key(SDL_SCANCODE_F);
+    CHECK(b.reads("Buy for " + b.town->coins(b.town->money())));
+    b.key(SDL_SCANCODE_F);
+    CHECK(b.reads("You need " + b.town->coins(price) + " more"));
+    CHECK(b.reads("Buy for " + b.town->coins(b.town->money())));
 }
 
 TEST_CASE("home screen: selling, with prices that fall") {
@@ -450,55 +481,90 @@ TEST_CASE("home screen: selling, with prices that fall") {
     b.give("battery", 1);
     b.open();
     const Deal three = b.town->quoteSell("breaker", "power_cell", 3);
-    const i64 first = b.town->quoteSell("breaker", "power_cell", 1).money, last = three.money - b.town->quoteSell("breaker", "power_cell", 2).money;
-    REQUIRE(last < first);
     const i64 money = b.town->money();
-    UiNode* row = b.rowOf(1, "Power cell");
-    CHECK(b.column(row, 1) == "5");
-    CHECK(b.column(row, 2) == std::to_string(first));
+    UiNode* cells = b.rowOf(kOurs, "Power cell");
+    REQUIRE(cells);
 
     SUBCASE("keyboard") {
-        b.key(SDL_SCANCODE_RIGHT); // across to what they buy
-        CHECK(b.focusName() == "Battery");
-        b.key(SDL_SCANCODE_DOWN);
+        b.focus(b.rowOf(kOurs, "Battery"));
+        b.key(SDL_SCANCODE_RIGHT);
         CHECK(b.focusName() == "Power cell");
-        b.key(SDL_SCANCODE_RETURN);
-        b.key(SDL_SCANCODE_RIGHT);
-        b.key(SDL_SCANCODE_RIGHT);
-        CHECK(b.reads("Sell 3 for " + b.town->coins(three.money)));
-        CHECK(b.reads(std::to_string(first) + " for the first, " + std::to_string(last) + " for the last"));
-        b.key(SDL_SCANCODE_RETURN);
+        for (int i = 0; i < 3; ++i) b.key(SDL_SCANCODE_RETURN);
+        CHECK(b.reads("Sell for " + b.town->coins(three.money)));
+        CHECK(b.reads("You get " + b.town->coins(three.money)));
+        b.key(SDL_SCANCODE_E);
     }
     SUBCASE("mouse") {
-        b.click(row);
-        b.click("Most: 5");
-        CHECK(b.reads("Sell 5 for " + b.town->coins(b.town->quoteSell("breaker", "power_cell", 5).money)));
+        b.click(cells);
+        b.click("All");
+        CHECK(b.reads("Sell for " + b.town->coins(b.town->quoteSell("breaker", "power_cell", 5).money)));
         b.click("-1");
         b.click("-1");
-        b.click("Sell 3 for " + b.town->coins(three.money));
+        b.click("Sell for " + b.town->coins(three.money));
     }
     SUBCASE("pad") {
-        b.focus(row);
-        b.button(kA);
-        b.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-        b.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-        b.button(kA);
+        b.focus(cells);
+        for (int i = 0; i < 4; ++i) b.button(kA);
+        b.button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     }
     CHECK(b.have("power_cell") == 2);
     CHECK(b.town->money() == money + three.money);
     CHECK(b.reads("Sold Power cell x3 for " + b.town->coins(three.money)));
     CHECK(b.changed == 1);
-    // The rest: the focus stays on the button until there is nothing left, then goes to the neighbour.
-    CHECK(b.ui().focused() == b.ui().find("home_deal"));
+    // The rest: the focus goes to the neighbour when nothing is left of it.
+    b.focus(b.rowOf(kOurs, "Power cell"));
     b.key(SDL_SCANCODE_F);
-    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_E);
     CHECK(b.have("power_cell") == 0);
     CHECK(b.focusName() == "Battery");
     b.key(SDL_SCANCODE_RETURN);
-    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_E);
     CHECK(b.have("battery") == 0);
     CHECK(b.reads("You own nothing that they buy here."));
-    CHECK(b.ui().focused() == b.list(0).front()); // across, when the whole list is empty
+    CHECK(b.ui().focused() == b.list(kTheirs).front()); // across, when the whole shelf is empty
+}
+
+TEST_CASE("home screen: things for things, with an empty purse") {
+    HomeBench b;
+    b.town->earn(-b.town->money());
+    b.give("power_cell", 1);
+    b.open();
+    const int price = b.town->askPrice("breaker", "bolts");
+    const i64 cell = b.town->quoteSell("breaker", "power_cell", 1).money;
+    REQUIRE(cell > 2 * price);
+    b.focus(b.rowOf(kTheirs, "Bolts"));
+    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.reads("You need " + b.town->coins(2 * price) + " more"));
+    b.focus(b.rowOf(kOurs, "Power cell"));
+    b.key(SDL_SCANCODE_RETURN);
+    REQUIRE(b.rowOf(kTake, "Bolts"));
+    REQUIRE(b.rowOf(kGive, "Power cell"));
+    CHECK(b.reads("Swap and get " + b.town->coins(cell - 2 * price)));
+
+    SUBCASE("it is made") {
+        b.key(SDL_SCANCODE_E);
+        CHECK(b.have("bolts") == 2);
+        CHECK(b.have("power_cell") == 0);
+        CHECK(b.town->money() == cell - 2 * price);
+        CHECK(b.reads("Got Bolts x2 for Power cell"));
+        CHECK(b.changed == 1);
+    }
+    SUBCASE("or cleared") {
+        b.click(b.ui().find("trade_clear"));
+        CHECK(b.reads("Nothing on the table"));
+    }
+    SUBCASE("another trader finds nothing there") {
+        b.key(SDL_SCANCODE_X);
+        CHECK(b.reads("Nothing on the table"));
+    }
+    SUBCASE("nor whoever comes back to it") {
+        b.key(SDL_SCANCODE_W);
+        b.key(SDL_SCANCODE_Q);
+        CHECK(b.reads("Nothing on the table"));
+    }
+    if (b.changed == 0) CHECK(b.have("power_cell") == 1);
 }
 
 TEST_CASE("home screen: nobody buys rounds, and a low price never falls to nothing") {
@@ -506,13 +572,14 @@ TEST_CASE("home screen: nobody buys rounds, and a low price never falls to nothi
     b.give("bolts", 50);
     b.give("bodkin_round", 20);
     b.open();
-    CHECK(b.rowOf(1, "Pistol rounds") == nullptr);
-    b.click(b.rowOf(1, "Bolts"));
+    CHECK(b.rowOf(kOurs, "Pistol rounds") == nullptr);
+    b.focus(b.rowOf(kOurs, "Bolts"));
     for (int i = 0; i < 49; ++i) b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_E);
     CHECK(b.have("bolts") == 1);
-    CHECK(b.column(b.rowOf(1, "Bolts"), 2) == "1");
+    CHECK(b.reads("They pay 1 chit"));
     b.click("Gunsmith");
-    CHECK(b.rowOf(1, "Pistol rounds") == nullptr);
+    CHECK(b.rowOf(kOurs, "Pistol rounds") == nullptr);
 }
 
 TEST_CASE("home screen: choosing the trader") {
@@ -533,7 +600,7 @@ TEST_CASE("home screen: choosing the trader") {
     SUBCASE("mouse") { b.click("Ship's chandler"); }
     CHECK(b.reads("Sells what you need on the Flats"));
     CHECK(b.rowOf(0, "Bandage"));
-    CHECK(b.rowOf(1, "Medicine"));
+    CHECK(b.rowOf(kOurs, "Medicine"));
     b.key(SDL_SCANCODE_X);
     CHECK(b.reads("Takes machines apart"));
 }
@@ -544,14 +611,14 @@ TEST_CASE("home screen: says what an item is still wanted for") {
     b.give("bolts", 1);
     b.give("tools", 1);
     b.open();
-    b.focus(b.rowOf(1, "Bolts"));
+    b.focus(b.rowOf(kOurs, "Bolts"));
     CHECK(b.reads("Contract \"Deck repairs\" needs 10"));
     CHECK(b.reads("Gun bench level 2 needs 10"));
     CHECK(b.reads("Net loft level 1 needs 5"));
     CHECK(b.reads("Scupper shotgun 8"));
     CHECK_FALSE(b.reads("Short barrel, Scupper")); // not learned yet
     b.click("Ship's chandler");
-    b.focus(b.rowOf(1, "Tools"));
+    b.focus(b.rowOf(kOurs, "Tools"));
     CHECK(b.reads("Net loft level 1 needs 1"));
     CHECK_FALSE(b.reads("Contract \"")); // the carpenter's isn't up
 }
@@ -561,8 +628,9 @@ TEST_CASE("home screen: a core says where it comes from and which levels want it
     b.contracts({"stern_ramp"});
     b.give("drover_core", 1);
     b.open();
-    b.focus(b.rowOf(1, "Drover core"));
-    CHECK(b.reads("Robot core, 1.8 kg each"));
+    b.focus(b.rowOf(kOurs, "Drover core"));
+    CHECK(b.reads("Robot core"));
+    CHECK(b.reads("1.8 kg"));
     CHECK(b.reads("Only from the wreck of a Drover."));
     CHECK(b.reads("Contract \"Drive the stern ramp\" needs 1"));
     CHECK(b.reads("Winch room level 3 needs 1")); // it is not even built yet
@@ -874,6 +942,24 @@ TEST_CASE("home screen: building") {
     CHECK(b.reads("Needs a Beam emitter to learn it from"));
 }
 
+TEST_CASE("home screen: a gun that was lost says at what level it comes back") {
+    HomeBench b;
+    b.rich();
+    b.town->gunLost("scupper", 3);
+    b.open("Build");
+    b.focus(b.rowOf(0, "Bodkin pistol"));
+    CHECK_FALSE(b.reads("back at level"));
+    b.focus(b.rowOf(0, "Scupper shotgun"));
+    CHECK(b.node("Comes back at level III. It takes:"));
+    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_RIGHT);
+    CHECK(b.node("The first comes back at level III. It takes:"));
+    b.key(SDL_SCANCODE_LEFT);
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.reads("Scupper shotgun III is rebuilt, at the level it had"));
+    CHECK_FALSE(b.reads("back at level"));
+}
+
 TEST_CASE("home screen: a full storage refuses what was built") {
     HomeBench b;
     b.give("bolts", 10); // more than it takes, so its slot stays
@@ -1008,21 +1094,17 @@ TEST_CASE("home screen: long lists keep the focus in view") {
     b.click(last);
     CHECK(b.reads(HomeBench::nameOf(last)));
 
-    // Everything sold from the bottom up: each time the one that is last then.
+    // Everything sold from the end on: each time the one that is last then.
     b.open("Trade");
-    b.focus(b.list(1).back());
-    while (b.list(1).size() > 1) {
-        const size_t before = b.list(1).size();
-        const std::string name = HomeBench::nameOf(b.list(1).back());
+    b.focus(b.list(kOurs).back());
+    while (b.list(kOurs).size() > 1) {
+        const size_t before = b.list(kOurs).size();
+        const std::string name = HomeBench::nameOf(b.list(kOurs).back());
         CAPTURE(name);
         b.key(SDL_SCANCODE_F);
-        b.key(SDL_SCANCODE_RETURN);
-        if (b.list(1).size() == before) { // nobody wants the rest
-            b.key(SDL_SCANCODE_ESCAPE);
-            b.key(SDL_SCANCODE_UP);
-            break;
-        }
-        CHECK(b.ui().focused() == b.list(1).back());
+        b.key(SDL_SCANCODE_E);
+        REQUIRE(b.list(kOurs).size() == before - 1);
+        CHECK(b.ui().focused() == b.list(kOurs).back());
         b.focusIsSeen();
     }
 }
@@ -1032,14 +1114,16 @@ TEST_CASE("home screen: the lists follow what happens elsewhere") {
     b.give("battery", 2);
     b.give("power_cell", 2);
     b.open();
-    b.focus(b.rowOf(1, "Power cell"));
+    b.focus(b.rowOf(kOurs, "Power cell"));
+    b.key(SDL_SCANCODE_F);
     // Something new above it: the focus stays with the power cells.
     b.give("camera_glass", 1);
     b.frame();
     CHECK(b.focusName() == "Power cell");
     CHECK(b.reads("Sell for "));
-    CHECK(b.holdings->take("power_cell", 2));
+    CHECK(b.holdings->take("power_cell", 2)); // from under the table, too
     b.frame();
+    CHECK(b.reads("Nothing on the table"));
     CHECK(b.focusName() == "Battery");
     b.town->raidOver();
     b.frame();
@@ -1140,6 +1224,7 @@ TEST_CASE("home screen: everything fits at every size") {
             j["money"] = 1'000'000'000;
             REQUIRE(b.town->load(j));
         }
+        for (const Recipe& r : b.data.recipes) b.town->gunLost(r.makes.item, 4);
         // Every trader and thing, and every contract, three at a time.
         b.open("Trade");
         for (size_t t = 0; t < b.data.traders.size(); ++t) {
@@ -1147,7 +1232,7 @@ TEST_CASE("home screen: everything fits at every size") {
                 b.focus(r);
                 b.fits();
                 b.key(SDL_SCANCODE_F);
-                b.key(SDL_SCANCODE_RIGHT); // one too many, for the reason
+                b.key(SDL_SCANCODE_RETURN); // one too many, for the reason
                 b.fits();
             }
             b.key(SDL_SCANCODE_X);

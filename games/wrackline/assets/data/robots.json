@@ -102,11 +102,11 @@
     "Picker Warning": 0.6,
     "Picker Drives Off For": 2,
     "Picker Ram Damage": 10,
-    "Pulse Damage": 4,
+    "Pulse Damage": 3,
     "Pulse Reach": 8,
-    "Pulse Height": 0.35,
-    "Pulse Speed": 20,
-    "Pulse Width": 0.4
+    "Pulse Height": 0.44,
+    "Pulse Speed": 30,
+    "Pulse Width": 0.12
   },
   "Locker": {
     "Core": 180,

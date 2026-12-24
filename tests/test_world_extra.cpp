@@ -383,3 +383,90 @@ TEST_CASE("World::setSiblingIndex orders roots and ignores invalid entities") {
     CHECK(w.roots().size() == 4);
     CHECK(w.siblingIndex(child) == 3);
 }
+
+TEST_CASE("World::destroyWithChildren takes the whole tree, children first") {
+    World w;
+    std::vector<std::string> gone;
+    w.registry().on_destroy<Name>().connect<+[](std::vector<std::string>& out, entt::registry& reg, Entity e) {
+        out.push_back(reg.get<Name>(e).value);
+    }>(gone);
+    Entity root = w.create("root"), a = w.create("a"), b = w.create("b"), leaf = w.create("leaf"), other = w.create("other");
+    w.setParent(a, root, false);
+    w.setParent(b, root, false);
+    w.setParent(leaf, a, false);
+    w.setSiblingIndex(b, 0); // b before a
+    w.destroyWithChildren(root);
+    for (Entity e : {root, a, b, leaf}) CHECK(w.pendingDestroy(e));
+    CHECK_FALSE(w.pendingDestroy(other));
+    CHECK(w.pendingDestroyCount() == 4);
+    w.flushDestroyed();
+    CHECK(gone == std::vector<std::string>{"b", "leaf", "a", "root"});
+    CHECK(w.size() == 1);
+    CHECK(w.pendingDestroyCount() == 0);
+
+    // Several at once, one inside another, one no longer there.
+    Entity p = w.create("p"), c = w.create("c"), q = w.create("q");
+    w.setParent(c, p, false);
+    const Entity list[] = {c, root, p, q, q};
+    w.destroyWithChildren(list);
+    CHECK(w.pendingDestroyCount() == 3);
+    w.flushDestroyed();
+    CHECK(w.size() == 1);
+}
+
+TEST_CASE("World::destroyWithChildren survives a parent cycle from a corrupt file") {
+    World w;
+    Entity a = w.create("a"), b = w.create("b");
+    w.add<Parent>(a, Parent{b});
+    w.add<Parent>(b, Parent{a});
+    w.destroyWithChildren(a);
+    w.flushDestroyed();
+    CHECK(w.size() == 0);
+
+    // And a very deep hierarchy.
+    Entity top = w.create(), last = top;
+    for (int i = 0; i < 50000; ++i) {
+        Entity e = w.create();
+        w.add<Parent>(e, Parent{last});
+        last = e;
+    }
+    w.destroyWithChildren(top);
+    w.flushDestroyed();
+    CHECK(w.size() == 0);
+}
+
+TEST_CASE("World::destroy from a destroy hook joins the running flush") {
+    World w;
+    struct Owner {
+        Entity owned = kNullEntity;
+    };
+    w.registry().on_destroy<Owner>().connect<+[](World& world, entt::registry& reg, Entity e) { world.destroy(reg.get<Owner>(e).owned); }>(w);
+    // Enough of them that the pending list has to grow while it is walked.
+    for (int i = 0; i < 100; ++i) {
+        const Entity owned = w.create();
+        w.destroy(w.create());
+        const Entity owner = w.create();
+        w.add<Owner>(owner, Owner{owned});
+        w.destroy(owner);
+    }
+    w.flushDestroyed();
+    CHECK(w.size() == 0);
+    CHECK(w.pendingDestroyCount() == 0);
+}
+
+TEST_CASE("World::pendingDestroy tells a recycled entity from the old one") {
+    World w;
+    const Entity old = w.create();
+    w.destroy(old);
+    w.destroyImmediate(old);
+    const Entity fresh = w.create(); // takes the same slot
+    REQUIRE(entt::to_entity(fresh) == entt::to_entity(old));
+    CHECK_FALSE(w.pendingDestroy(fresh));
+    CHECK_FALSE(w.pendingDestroy(kNullEntity));
+    w.flushDestroyed();
+    CHECK(w.valid(fresh));
+    w.destroy(fresh);
+    CHECK(w.pendingDestroy(fresh));
+    w.clear();
+    CHECK_FALSE(w.pendingDestroy(fresh));
+}

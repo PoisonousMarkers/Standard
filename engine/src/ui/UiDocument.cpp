@@ -234,7 +234,7 @@ void readStyle(Reader& r, UiStyle& s, const LoadOptions& o) {
     std::string image;
     if (r.str("image", image)) s.image = loadTexture(o, image);
     if (const Json* v = r.at("imageSlice")) {
-        if (v->is_array() && v->size() == 4)
+        if (v->is_array() && v->size() == 4 && std::all_of(v->begin(), v->end(), [](const Json& n) { return n.is_number(); }))
             s.imageSlice = vec4((*v)[0].get<float>(), (*v)[1].get<float>(), (*v)[2].get<float>(), (*v)[3].get<float>());
         else r.fail("imageSlice", "[left, top, right, bottom]");
     }

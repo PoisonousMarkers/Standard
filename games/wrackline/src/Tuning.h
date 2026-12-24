@@ -79,7 +79,7 @@ struct MotionTuning {
 
 struct ControlSettings {
     float sensitivity = 1.0f, aimSensitivity = 0.75f, stickSpeed = 180.0f;
-    bool invertY = false, sprintToggle = false, crouchHold = false, aimToggle = false, shake = true;
+    bool invertY = false, sprintToggle = false, crouchHold = false, aimToggle = false, shake = true, hints = true;
     float volume = 0.8f;
 };
 
@@ -109,6 +109,7 @@ struct ShootingTuning {
     float spreadSettle = 6.0f;     // degrees a second
     float sprintToFire = 0.20f;
     float kick = 0.04f, kickTime = 0.12f;
+    float aimPractice = 1.0f;      // times the aim times that a gun's level sets outright. Set by a skill, not by the file
 };
 
 // `fresh` draws and sounds reloads the new way and keeps a press of the key that comes a moment too early;
@@ -156,7 +157,7 @@ struct RobotTuning {
     float pickerCore = 60, pickerEmitter = 30, pickerWheel = 25, pickerRun = 6.0f, pickerCrawl = 1.2f, pickerSees = 25.0f;
     float pickerNotice = 0.6f; // s; twice that when you crouch
     float pickerStops = 5.0f, pickerWarning = 0.6f, pickerAway = 2.0f, pickerRam = 10.0f;
-    float pulseDamage = 4.0f, pulseReach = 8.0f, pulseHeight = 0.35f, pulseSpeed = 20.0f, pulseWidth = 0.4f;
+    float pulseDamage = 3.0f, pulseReach = 8.0f, pulseHeight = 0.44f, pulseSpeed = 30.0f, pulseWidth = 0.12f;
 };
 
 // You: nothing heals by itself, only bandages do.
@@ -199,6 +200,7 @@ struct Tuning {
     CongerTuning conger;
     HearingTuning hearing; // GadgetTuning.h
     GadgetTuning gadgets;
+    LineGunTuning lineGun;
     Tuning();
 };
 

@@ -90,6 +90,8 @@ TEST_CASE("sim: the camera stays out of walls and the dot is honest") {
             // Over the bullet's drop: 7 cm at 50 m, 18 cm at 80.
             const float flight = (p.x + 56.5f) / 420.0f;
             g.aimAt(p + vec3(-0.1f, 1.25f + 0.5f * 9.81f * flight * flight, 0.0f));
+            CHECK(g.sim.aim().weak); // the display knows before the shot
+            CHECK_FALSE(g.sim.aim().nothing);
             g.marks.clear();
             g.in.firePressed = g.in.fireHeld = true;
             g.step(1);
@@ -128,6 +130,10 @@ TEST_CASE("sim: a wall in front of the gun is shown and takes the bullet") {
     g.sim.setLook(0.5f * math::kPi, 0.0f);
     const Sim::Aim a = g.sim.aim();
     CHECK(a.blocked);
+    CHECK_FALSE(a.weak);
+    g.sim.setLook(0.5f * math::kPi, 1.0f);
+    CHECK(g.sim.aim().nothing); // the sky
+    g.sim.setLook(0.5f * math::kPi, 0.0f);
     CHECK(a.distance > 5.0f);
     CHECK(a.blockedAt.x == doctest::Approx(-38.0f).epsilon(0.01));
     g.fx.clear();
@@ -529,13 +535,10 @@ TEST_CASE("sim: a Picker's pulses hit you standing, not in the air, on a ledge o
     Game g;
     g.sim.start(Area::Course);
     const vec3 at(-20.0f, 0.0f, -35.0f);
-    const auto fire = [&](float ahead) { // the whole fan, from 5 m off
+    const auto fire = [&](float ahead) { // the whole burst, from 5 m off
         const vec3 from = at + vec3(5, 0, 0);
         for (const float side : {-1.0f, 1.0f})
-            for (const float angle : {4.0f, 12.0f, 20.0f}) {
-                const vec3 muzzle = from + vec3(-0.554f, 0.45f, 0.198f * side), to = from + 5.0f * vec3(-std::cos(math::radians(angle)), 0, side * std::sin(math::radians(angle)));
-                g.sim.context().pulse(muzzle, glm::normalize(vec3(to.x - muzzle.x, 0, to.z - muzzle.z)), 4.0f, 0.35f);
-            }
+            for (const float slot : {-0.075f, 0.0f, 0.075f}) g.sim.context().pulse(from + vec3(-0.554f, 0.4375f + slot, 0.198f * side), {-1, 0, 0}, 4.0f, 0.44f + slot);
         g.step(static_cast<int>(ahead));
     };
     const auto box = [&](const vec3& where, const vec3& size) {
@@ -545,11 +548,17 @@ TEST_CASE("sim: a Picker's pulses hit you standing, not in the air, on a ledge o
         g.physics.sync();
     };
     const auto lost = [&] { return g.tuning.health.health - g.sim.health(); };
-    SUBCASE("standing: the two in the middle") {
+    SUBCASE("standing: all six") {
         g.sim.motor().teleport(at);
         g.step(5);
         fire(40);
-        CHECK(lost() == doctest::Approx(8.0f));
+        CHECK(lost() == doctest::Approx(24.0f));
+    }
+    SUBCASE("a step to the side")  {
+        g.sim.motor().teleport(at + vec3(0, 0, 0.7f));
+        g.step(5);
+        fire(40);
+        CHECK(lost() == 0.0f);
     }
     SUBCASE("in the air") {
         g.sim.motor().teleport(at);
@@ -573,13 +582,46 @@ TEST_CASE("sim: a Picker's pulses hit you standing, not in the air, on a ledge o
         fire(40);
         CHECK(lost() == 0.0f);
     }
-    SUBCASE("out of reach") {
+    SUBCASE("farther off: they do not stop in the air") {
         g.sim.motor().teleport(at - vec3(4.5f, 0, 0));
         g.step(5);
-        fire(60);
-        CHECK(lost() == 0.0f);
+        fire(100);
+        CHECK(lost() == doctest::Approx(24.0f));
         CHECK(g.sim.bullets().empty());
     }
+}
+
+TEST_CASE("sim: a Picker's burst hits you when you stand, and a run to the side beats it") {
+    struct Row { const char* how; vec2 move; bool aims, sprints; };
+    float each[4] = {};
+    const Row rows[] = {{"stands", {0, 0}, false, false}, {"walks aiming", {1, 0}, true, false}, {"jogs", {1, 0}, false, false}, {"sprints", {1, 0}, false, true}};
+    for (size_t i = 0; i < 4; ++i) {
+        Game g;
+        g.sim.setGuests({RobotKind::Picker});
+        g.sim.start(Area::Arena);
+        g.sim.motor().teleport({28, 0, -9});
+        const Robot& p = g.robot(RobotKind::Picker);
+        const_cast<Robot&>(p).attend(g.sim.context(), {28, 0, -9});
+        float lost = 0.0f, side = 1.0f;
+        int bursts = 0;
+        for (int k = 0; k < 40 * 60; ++k) {
+            const vec3 d = p.position() - g.sim.motor().feet();
+            g.sim.setLook(std::atan2(-d.x, -d.z), -0.1f);
+            if (p.leaving() && p.bursts() > bursts) bursts = p.bursts(), side = -side; // the other way next time, so that it stays off the walls
+            g.in.move = rows[i].move * (p.threatens() ? side : 0.0f); // it moves when it is warned
+            g.in.aim = rows[i].aims, g.in.sprint = rows[i].sprints;
+            const float before = g.sim.health();
+            g.step();
+            lost += std::max(before - g.sim.health(), 0.0f);
+            g.sim.setHealth(100.0f);
+        }
+        each[i] = lost / static_cast<float>(std::max(bursts, 1));
+        MESSAGE("who " << std::string(rows[i].how) << " loses " << each[i] << " to a burst, " << bursts << " bursts in 40 s");
+        CHECK(bursts >= 4);
+    }
+    CHECK(each[0] > 15.0f);
+    CHECK(each[2] < 4.0f);
+    CHECK(each[3] < 2.0f);
 }
 
 TEST_CASE("sim: the rail gun goes through sheet metal, not concrete, and shells land where they are marked") {

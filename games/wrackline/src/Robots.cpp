@@ -349,18 +349,8 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     else if (r.kind == PartKind::Weak) emit(c, Fx::WeakHit, point, back);
     else emit(c, Fx::CoreHit, point, back);
     if (r.partBroke) emit(c, Fx::PartBreak, point, back);
-    if (r.killed) {
-        die(c);
-    } else if (m_kind == RobotKind::Picker && m_mood != Mood::Hostile) {
-        m_lastSeen = c.player.feet;
-        setMood(c, Mood::Hostile);
-        pickerDoes(Rush::Weave);
-    } else if (m_kind == RobotKind::Lark && !m_crippled && (m_mood == Mood::Working || m_mood == Mood::Curious)) {
-        larkStarts(c);
-    } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker || m_gantry || m_machine) && m_mood != Mood::Hostile) {
-        m_lastSeen = c.player.feet;
-        setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
-    }
+    if (r.killed) die(c);
+    else feels(c);
     return r;
 }
 
@@ -485,6 +475,11 @@ void Robot::stepMind(RobotContext& c, float dt) {
         stepDead(c, dt);
         return;
     }
+    if (m_lies > 0.0f) {
+        stepLies(c, dt);
+        return;
+    }
+    m_tripRest = std::max(m_tripRest - dt, 0.0f);
     switch (m_kind) {
     case RobotKind::Bulwark:
     case RobotKind::Locker:

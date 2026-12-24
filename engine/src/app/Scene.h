@@ -105,7 +105,7 @@ private:
     Navigation m_navigation{m_world, m_physics};
     FluidSystem m_fluids{m_world, m_physics};
     std::unique_ptr<ScriptEngine> m_scripts; // after both: destroyed before them
-    std::unique_ptr<UiContext> m_ui;         // after the scripts: script callbacks die with it first
+    std::unique_ptr<UiContext> m_ui;         // ~Scene ends the scripts before it: destroy hooks may use it
     ScriptEngine* activeScripts(); // nullptr while the scene has no Script component
     Application* m_app = nullptr;
 };

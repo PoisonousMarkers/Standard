@@ -6,7 +6,8 @@
 //
 // The ground may slope and need not be at 0, and with a tide in the context (RobotContext::tide)
 // what drives leaves for high ground before the water reaches its hull (RobotTide.cpp). Every robot
-// can be saved in the middle of anything and put back (RobotSave.cpp).
+// can be saved in the middle of anything and put back (RobotSave.cpp). The line gun strips its plates
+// and trips it (RobotLine.cpp).
 #include "Crew.h"
 #include "Search.h"
 #include "Breakup.h"
@@ -41,11 +42,12 @@ enum class Fx {
     GantryStep, GantryRing, GantryMissiles, GantryKneel,
     RobotStep, PileDriver, Unfolds, // the second set (Machine.h); strength of a step: how heavy
     // The player's own body and gun; `value` is the weapon where that makes sense.
-    Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
+    Footstep, FootLift, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     ReloadHands, MagazineFree, MagazineIn, BoltBack, BoltHome, // the new reload (Reload.h); `value` is the gun
     Swap, BandageStart, BandageDone, PickUp,
     // Gadgets.h and Distractions.h
     GadgetThrow, GadgetLand, BellStroke, FogBurst, LimpetPlace, LimpetTick, LimpetBlast, CableCut, CrateTip,
+    LineFire, LineHit, LineTear, LineLoose, // LineGun.h: the shot, the hook takes hold, the plate comes off, the hook lets go
     PlayerDown
 };
 struct FxEvent {
@@ -55,7 +57,8 @@ struct FxEvent {
     // RobotFall: or kLoadFell, for a case as big as a car engine that falls from the ropeway.
     static constexpr int kLoadFell = -1;
     // Rail: `normal` is its way and `strength` its length
-    float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit
+    float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit; FootLift: how much the mud holds on
+    float steady = 0.0f;   // of a step: seconds you have walked on without a change
 };
 
 struct PlayerView {
@@ -91,7 +94,7 @@ struct RobotContext {
     std::vector<Noise> noises; // made last step
     std::vector<FxEvent>* fx = nullptr;
     std::function<void(const vec3& from, const vec3& direction, float damage)> shoot;
-    // A flat pulse: comes down to `height` (of the world) within a metre and flies level from there.
+    // A Picker's shot: comes to `height` (of the world) within a metre and flies level from there.
     std::function<void(const vec3& from, const vec3& direction, float damage, float height)> pulse;
     // Hits at once, all along the line, and goes through thin cover.
     std::function<void(const vec3& from, const vec3& way, float damage, float reach)> rail;
@@ -146,6 +149,16 @@ public:
     // One that fights goes only once it has not seen you for `unseen` seconds. False: it does not go.
     bool attend(RobotContext& ctx, const vec3& where, float unseen = 1.0e9f);
     bool hears() const; // it moves, and has what it hears with
+    // RobotLine.cpp, for the line gun. What the hook finds there:
+    enum class Hold { Nothing, Plate, Wheel, HeavyWheel }; // HeavyWheel: that one does not fall over it
+    Hold holds(int part) const;
+    float stripDamage(int part) const; // what hit() needs for the plate there to come off, on a Bulwark one of its tiles
+    void feels(RobotContext& ctx);     // something hit it or pulls at it: it turns on you
+    bool heavy() const { return m_kind == RobotKind::Bulwark; }
+    // Falls and lies there with its louvres open, for so many seconds; then it can't be tripped for `rest`.
+    bool trip(RobotContext& ctx, float seconds, float rest); // false: it doesn't
+    bool lies() const { return !m_dead && m_lies > 0.0f; }
+    bool tripsAgain() const { return m_lies <= 0.0f && m_tripRest <= 0.0f; }
     void remove(RobotContext& ctx);
     // On the way with others: while it is at work it goes there, at this speed, instead of round its round. Call it every
     // step for as long as that lasts. `home`: where it fights now.
@@ -180,7 +193,7 @@ public:
     float finishedFor() const { return m_finishedTime; }
     bool warning() const { return m_warn > 0.0f; }
     // For the drawing (RobotSigns.h).
-    bool threatens() const { return !m_dead && (attacks() || m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram); } // an attack is on its way
+    bool threatens() const { return !m_dead && (attacks() || m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram || m_rush == Rush::Fire); } // an attack is on its way
     bool rams() const { return m_ramming || m_rush == Rush::Ram; }
     float deadFor() const { return m_deadTime; }
     Entity lamp() const { return m_eye; }
@@ -214,6 +227,7 @@ public:
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
     float firstHitAt = -1.0f; // simulation time, for time to kill
+    bool partShot = false;    // you broke a part off it, while it ran
     vec3 eye() const;
     vec3 facing() const;
 
@@ -311,7 +325,7 @@ private:
     bool diveIsClear(RobotContext& c) const;
     bool larkSearches(RobotContext& c, float dt);
     // Picker.cpp
-    enum class Rush { Weave, Warn, Ram, Away };
+    enum class Rush { Weave, Warn, Ram, Away, Fire }; // new ones at the end: saves hold the number
     void stepPicker(RobotContext& c, float dt);
     void pickerDoes(Rush what);
     void pickerFights(RobotContext& c, float dt, bool sees);
@@ -334,6 +348,8 @@ private:
     bool waits() const { return m_tide.state() == TideRetreat::State::Waiting; }
     bool stranded() const { return tideState() == TideRetreat::State::Stranded; }
     void nextStop(RobotContext& c); // the next one of its round that is dry
+    void stepLies(RobotContext& c, float dt); // RobotLine.cpp
+    void buckles(size_t leg, float amount);
     // RobotSave.cpp
     template <class Self, class Visitor> static void visit(Self& s, Visitor& v);
     std::vector<std::string> meshesOf(int part) const; // of the model, that go with it
@@ -460,6 +476,8 @@ private:
     float m_rushTime = 0.0f, m_turnTime = 0.0f, m_side = 1.0f;
     float m_headUp = 0.0f, m_headYaw = 0.0f; // of the way up; radians from where its hull points
     bool m_blocked = false; // can't get any closer
+    // Tripped by a line
+    float m_lies = 0.0f, m_tripRest = 0.0f; // s left of each; the rest begins when it is up
     // End
     bool m_dead = false, m_finished = false;
     float m_deadTime = 0.0f, m_finishedTime = 0.0f;

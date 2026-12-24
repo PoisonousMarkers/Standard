@@ -48,22 +48,4 @@ private:
     std::shared_ptr<Impl> m;
 };
 
-// The three small things on the screen while playing: what the use key would do, how far a case is
-// open, and the weight ("21 of 45 kg").
-struct LootHudState {
-    std::string prompt;     // empty: none
-    float progress = 0.0f;  // 0..1 of opening a case; 0: not opening
-    float kg = 0.0f, mostKg = 45.0f;
-    bool visible = true;
-};
-class LootHud {
-public:
-    void build(Scene& scene);
-    void update(const LootHudState& s);
-
-private:
-    struct Impl;
-    std::shared_ptr<Impl> m;
-};
-
 } // namespace wl

@@ -97,7 +97,7 @@ TEST_CASE("settings page: every row changes its own number, at once") {
 
     using Flag = bool ControlSettings::*;
     for (const auto& [name, flag] : {std::pair<const char*, Flag>{"Press once to sprint", &ControlSettings::sprintToggle}, {"Press once to aim", &ControlSettings::aimToggle},
-                                     {"Press once to crouch", &ControlSettings::crouchHold}, {"Camera shake", &ControlSettings::shake}}) {
+                                     {"Press once to crouch", &ControlSettings::crouchHold}, {"Camera shake", &ControlSettings::shake}, {"Hints", &ControlSettings::hints}}) {
         CAPTURE(name);
         b.click(b.row(name));
         CHECK(c.*flag != was.*flag);

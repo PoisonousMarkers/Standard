@@ -96,3 +96,24 @@ def seat21(front=0.0, back=.050, m="gunmetal"):
     turned([(back, .0185), (back - .003, .021), (.030, .021), (.030, .0195), (.026, .0195), (.026, .021), (.014, .021), (.014, .0195), (.010, .0195), (.010, .021), (front, .021)], m,
            cuts=[kit.rod((0, back + .01, 0), (0, back - .022, 0), .0088, m, seg=36), kit.rod((0, back + .001, 0), (0, back - .006, 0), .0088, m, r2=.0140 - .0052, seg=36)] + around(3, back + .01, .0315, .021, .0185, .0026, math.pi / 6, m=m))
     disc((0, back - .0215, 0), (0, 1, 0), .0090, .001, "bore", bevel=0)
+
+
+def since(n, fn):
+    """Moves what was drawn after the first n pieces: fn changes a point in place."""
+    for o in kit.S.parts[kit.S.current]["objs"][n:]:
+        for v in o.data.vertices:
+            fn(v.co)
+        o.data.update()
+
+
+def drawn():
+    return len(kit.S.parts[kit.S.current]["objs"])
+
+
+def slimmer(n, k, y0, y1):
+    """Makes what was drawn after the first n pieces thinner about the bore: from as thick as it was at y0 to k times that at y1 and ahead of it."""
+    def thin(p):
+        t = max(0.0, min(1.0, (y0 - p.y) / (y0 - y1)))
+        f = 1 + (k - 1) * t
+        p.x, p.z = p.x * f, p.z * f
+    since(n, thin)

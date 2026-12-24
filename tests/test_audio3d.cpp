@@ -20,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 using namespace sd;
@@ -871,4 +872,26 @@ TEST_CASE("bus meters: peak and RMS per bus, after its volume") {
     }
     CHECK(audio.busMeter(Bus::Sfx).peak < 0.01f);
     CHECK(audio.busMeter(Bus::Sfx).rms < 0.01f);
+}
+
+TEST_CASE("audio: a voice with a NaN position neither reads outside its sound nor silences the reverb") {
+    Mixer mixer(48000, 2);
+    const std::vector<float> sound(4800, 0.5f);
+    std::vector<float> out(static_cast<size_t>(Mixer::kBlock) * 2);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    MixerVoiceParams bad;
+    bad.gainLeft = bad.gainRight = bad.rate = bad.lowPassHz = bad.reverbSend = nan;
+    bad.loop = true;
+    mixer.start(0, sound.data(), static_cast<i64>(sound.size()), 1, 0.0, bad);
+    mixer.render(out.data(), Mixer::kBlock);
+    MixerVoiceParams good;
+    good.reverbSend = 1.0f;
+    good.loop = true;
+    mixer.start(1, sound.data(), static_cast<i64>(sound.size()), 1, 0.0, good);
+    mixer.setParams(1, bad);
+    for (int i = 0; i < 4; ++i) mixer.render(out.data(), Mixer::kBlock);
+    mixer.setParams(1, good);
+    for (int i = 0; i < 40; ++i) mixer.render(out.data(), Mixer::kBlock);
+    for (float v : out) CHECK(std::isfinite(v));
+    CHECK(std::abs(out.back()) > 0.1f);
 }

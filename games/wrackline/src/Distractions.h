@@ -17,6 +17,7 @@ public:
     std::optional<Broken> shot(Entity e, const vec3& direction);              // a bullet or a blast on this entity
     std::optional<Broken> use(const vec3& feet, const vec3& forward);         // by hand
     std::optional<BreakKind> inReach(const vec3& feet, const vec3& forward) const; // for a line on the screen
+    std::optional<Broken> ahead(const vec3& feet, const vec3& forward) const;      // the same thing, and where it is
     std::vector<bool> broken() const;
     void breakAgain(const std::vector<bool>& broken); // as in a saved raid: they come down once more
     std::vector<Spot> spots() const; // where they stand

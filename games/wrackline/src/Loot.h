@@ -110,8 +110,8 @@ public:
     };
     const Target& target() const { return m_target; } // what the use key would work on
     // Once open a case is searched: its things turn up one after another, and only those can be taken.
-    struct Hands { float open = 1.0f, item = 1.0f; };
-    Hands hands; // times what opening and searching take: practice
+    struct Hands { float open = 1.0f, item = 1.0f, heard = 1.0f; };
+    Hands hands; // times what opening and searching take and how far they are heard: practice
     float timeFor(const Case& c) const; // s to open it
     bool searching(const Case& c) const { return !c.sealed && c.searched < static_cast<int>(c.holds.slots.size()); }
     bool hidden(const Slot& s, int openCase) const; // there is something, and nobody has seen it yet
@@ -127,6 +127,9 @@ public:
     int add(const std::string& site, const Site::Place& place, const std::string& stream);
     // An open bag with things in it, for the pack you lost. Gives its index among the cases.
     int leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things);
+    // A sealed case, or what else stands there to search, with just these things in it. One that is there already gets
+    // them in place of its own.
+    int putCase(const std::string& site, const Site::Place& where, const std::vector<Stack>& things);
     // Its wreck can be searched from now on, once for each id. Gives how many stacks are in it.
     int machineBroke(const BrokenMachine& m);
 
@@ -152,6 +155,9 @@ public:
     std::vector<LootEvent> events;
     std::vector<Noise> noises;
     std::string notice; // one line for the screen
+    // What came to you out of the world, from the ground or out of a case; below 0: what you put into a case. Not
+    // what you move about in your pack. The caller empties it too.
+    std::vector<Stack> came;
 
 private:
     void clearWorld();
@@ -172,6 +178,7 @@ private:
     void dress(Case& c);  // parts, tag and lamp as they should be now
     void spawn(Item& i, const Transform& where, const vec3& velocity);
     void pickUp(int index);
+    void changedHands(const std::string& item, int count, Where from, Where to); // for `came`
     void stopOpening();
     void search(float dt);
     void skipEmpty(Case& c) const; // nobody looks for nothing

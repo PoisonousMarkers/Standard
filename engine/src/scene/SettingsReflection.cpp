@@ -119,7 +119,13 @@ const ComponentInfo& postProcessInfo() {
             .field("Pigment Edges", &PostProcess::pigmentEdges, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Darker rims where colours meet"})
             .field("Paper Grain", &PostProcess::paperGrain, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Paper texture showing through the paint"})
             .field("Wobble", &PostProcess::wobble, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Hand-drawn wobble of the edges, pixels at 1080p"})
-            .field("Boil", &PostProcess::boil, {.min = 0, .max = 24, .speed = 0.05f, .tooltip = "Times a second the wobble is redrawn (0 = still)"});
+            .field("Boil", &PostProcess::boil, {.min = 0, .max = 24, .speed = 0.05f, .tooltip = "Times a second the wobble is redrawn (0 = still)"})
+            .field("Style", &PostProcess::style,
+                   enumNames({"None", "Old Film", "Comic", "Cartoon", "Pencil", "Engraving", "Pixels", "One Bit", "Tape", "Tube", "Night Vision", "Heat", "Survey", "Letters",
+                              "Miniature", "Warm Only", "Two Tone"}))
+            .field("Style Amount", &PostProcess::styleAmount, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 the picture as it was .. 1 all of the style"})
+            .field("Style Ink", &PostProcess::styleInk, {.hint = Hint::Color, .tooltip = "The dark one of the styles with two colours"})
+            .field("Style Paper", &PostProcess::stylePaper, {.hint = Hint::Color, .tooltip = "The light one"});
         return i;
     }();
     return info;

@@ -14,7 +14,7 @@ namespace {
 const vec4 kGain = color::hex(0x9fd3a0, 1.0f), kCost = color::hex(0xe0a597, 1.0f);
 constexpr float kInset = 20.0f, kSwapTime = 0.75f; // units; seconds in the picture, where it takes no time in the game
 // How far the long magazines reach below the place they sit in (m), as modelled.
-constexpr std::pair<const char*, float> kDeep[] = {{"halyard_magazine_long", 0.235f}, {"scupper_magazine_large", 0.167f}, {"bodkin_magazine_long", 0.088f},
+constexpr std::pair<const char*, float> kDeep[] = {{"halyard_magazine_long", 0.185f}, {"scupper_magazine_large", 0.167f}, {"bodkin_magazine_long", 0.088f},
                                                    {"windlass_magazine_large", 0.221f}, {"donkey_magazine_large", 0.193f}, {"sprat_magazine_long", 0.226f}};
 constexpr float kMessageTime = 4.0f;              // s
 const vec2 kPart(116.0f, 100.0f);
@@ -460,7 +460,8 @@ struct GunSheet::Impl {
         const float across = list->rect().size.x;
         if (across <= 0.0f) return;
         const auto part = [&](float n) { return px(std::floor((across - (n - 1.0f) * kGap) / n)); };
-        for (const Column& c : columns) c.node->setWidth(part(4.0f));
+        const auto kinds = std::count_if(columns.begin(), columns.end(), [](const Column& c) { return c.node->visible(); });
+        for (const Column& c : columns) c.node->setWidth(part(static_cast<float>(std::max<std::ptrdiff_t>(kinds, 4)))); // only the Longshore's barrels come in five kinds
         const size_t n = std::max<size_t>(catalog().slots[static_cast<size_t>(now.gun)].size(), 2);
         for (Tile* t : placeTiles) t->setWidth(part(static_cast<float>(n)));
     }

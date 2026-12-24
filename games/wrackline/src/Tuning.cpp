@@ -133,6 +133,7 @@ const ComponentInfo& controlsInfo() {
             .field("Crouch Is Held", &C::crouchHold)
             .field("Aim Is A Toggle", &C::aimToggle)
             .field("Screen Shake", &C::shake)
+            .field("Hints", &C::hints)
             .field("Volume", &C::volume, range(0, 1, 0.01f));
     });
 }
@@ -300,8 +301,8 @@ const ComponentInfo& robotsInfo() {
             .field("Picker Drives Off For", &R::pickerAway, range(0, 10, 0.1f, "s"))
             .field("Picker Ram Damage", &R::pickerRam, range(0, 100, 1, "Without its emitters"))
             .field("Pulse Damage", &R::pulseDamage, range(0, 50, 0.5f, "Each of six"))
-            .field("Pulse Reach", &R::pulseReach, range(1, 40, 0.1f, "m"))
-            .field("Pulse Height", &R::pulseHeight, range(0.05f, 2, 0.01f, "m above the ground: jump it"))
+            .field("Pulse Reach", &R::pulseReach, range(1, 40, 0.1f, "m: from how far off it fires; the shots fly on"))
+            .field("Pulse Height", &R::pulseHeight, range(0.05f, 2, 0.01f, "m above the ground, the middle slots: jump it"))
             .field("Pulse Speed", &R::pulseSpeed, range(2, 100, 0.5f, "m/s"))
             .field("Pulse Width", &R::pulseWidth, range(0, 2, 0.01f, "m, side to side"));
     });
@@ -444,6 +445,7 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     out.push_back({"robots", "Conger", &congerInfo(), &t.conger});
     out.push_back({"gadgets", "Hearing", &hearingInfo(), &t.hearing});
     out.push_back({"gadgets", "Gadgets", &gadgetsInfo(), &t.gadgets});
+    out.push_back({"gadgets", "Line Gun", &lineGunInfo(), &t.lineGun});
     return out;
 }
 

@@ -379,8 +379,12 @@ PhysicsWorld::Impl::Impl(const vec3& gravity)
 PhysicsWorld::Impl::~Impl() = default;
 
 JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::geometryShape(const std::shared_ptr<const CollisionGeometry>& geometry, bool hull) {
-    auto& cache = hull ? hullCache : meshCache;
-    if (auto it = cache.find(geometry); it != cache.end()) return it->second;
+    ShapeCache& cache = hull ? hullCache : meshCache;
+    if (auto it = cache.shapes.find(geometry); it != cache.shapes.end()) return it->second;
+    if (cache.shapes.size() >= cache.purgeAt) {
+        std::erase_if(cache.shapes, [](const auto& entry) { return entry.first.use_count() == 1; });
+        cache.purgeAt = std::max<size_t>(64, cache.shapes.size() * 2);
+    }
 
     JPH::RefConst<JPH::Shape> shape;
     if (hull) {
@@ -413,7 +417,7 @@ JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::geometryShape(const std::shared_pt
             SD_ERROR("Physics: triangle mesh shape has no triangles");
         }
     }
-    cache.emplace(geometry, shape);
+    cache.shapes.emplace(geometry, shape);
     return shape;
 }
 
@@ -534,6 +538,7 @@ bool PhysicsWorld::Impl::createBody(Entity e, const Transform& t, const RigidBod
     rec.position = t.position;
     rec.rotation = t.rotation;
     rec.kinematicMoving = false;
+    noteStatic(rb.type);
     return true;
 }
 
@@ -541,6 +546,7 @@ void PhysicsWorld::Impl::removeBody(Entity e) {
     auto it = bodies.find(e);
     if (it == bodies.end()) return;
     removeJointsOf(e); // constraints first: they point at the body
+    noteStatic(it->second.body.type);
     bodyInterface().RemoveBody(it->second.id);
     bodyInterface().DestroyBody(it->second.id);
     bodies.erase(it);
@@ -568,6 +574,7 @@ void PhysicsWorld::Impl::applySettings(BodyRecord& rec, const RigidBody& rb) {
         bodyInterface().ActivateBody(rec.id);
     }
     rec.body = rb;
+    noteStatic(rb.type); // a change of type makes a new body
 }
 
 // --- PhysicsWorld -------------------------------------------------------------------
@@ -707,6 +714,7 @@ void PhysicsWorld::syncBodies(float dt, bool full) {
                 bodies.SetPositionAndRotation(rec->id, toJolt(t.position), toJolt(t.rotation),
                                               rb.type == RigidBody::Type::Static ? JPH::EActivation::DontActivate
                                                                                  : JPH::EActivation::Activate);
+                im.noteStatic(rb.type);
             }
             rec->position = t.position;
             rec->rotation = t.rotation;
@@ -870,6 +878,7 @@ void PhysicsWorld::teleport(Entity e, const Transform& t) {
     m_impl->bodyInterface().SetPositionAndRotation(rec->id, toJolt(w.position), toJolt(w.rotation),
                                                    rec->body.type == RigidBody::Type::Static ? JPH::EActivation::DontActivate
                                                                                              : JPH::EActivation::Activate);
+    m_impl->noteStatic(rec->body.type);
     rec->position = w.position;
     rec->rotation = w.rotation;
 }
@@ -904,20 +913,23 @@ bool PhysicsWorld::sleeping(Entity e) const {
     return rec->body.type == RigidBody::Type::Static || !m_impl->bodyInterface().IsActive(rec->id);
 }
 
-bool PhysicsWorld::bodyTriangles(Entity e, std::vector<vec3>& out) const {
+u64 PhysicsWorld::staticsRevision() const { return m_impl ? m_impl->staticsRevision : 0; }
+
+bool PhysicsWorld::bodyTriangles(Entity e, std::vector<vec3>& out, const AABB* area) const {
     const BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;
     if (!rec) return false;
     JPH::BodyLockRead lock(m_impl->system.GetBodyLockInterfaceNoLock(), rec->id);
     if (!lock.Succeeded()) return false;
     const JPH::Body& body = lock.GetBody();
     // Leaf shapes one by one: a compound (terrain plus tree trunks) cannot list its own triangles.
+    const JPH::AABox box = area ? JPH::AABox(toJolt(area->min), toJolt(area->max)) : JPH::AABox::sBiggest();
     JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> leaves;
-    body.GetTransformedShape().CollectTransformedShapes(JPH::AABox::sBiggest(), leaves);
+    body.GetTransformedShape().CollectTransformedShapes(box, leaves);
     constexpr int kBatch = JPH::Shape::cGetTrianglesMinTrianglesRequested * 4;
     std::vector<JPH::Float3> verts(static_cast<size_t>(kBatch) * 3);
     for (const JPH::TransformedShape& leaf : leaves.mHits) {
         JPH::Shape::GetTrianglesContext context;
-        leaf.GetTrianglesStart(context, JPH::AABox::sBiggest(), JPH::RVec3::sZero());
+        leaf.GetTrianglesStart(context, box, JPH::RVec3::sZero());
         for (;;) {
             const int n = leaf.GetTrianglesNext(context, kBatch, verts.data());
             if (n <= 0) break;

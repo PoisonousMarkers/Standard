@@ -10,6 +10,7 @@
 #include "math/Geometry.h"
 #include "scene/Components.h"
 #include <entt/entt.hpp>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -40,11 +41,16 @@ public:
     void destroy(Entity e);
     // Destroy now. Don't call while iterating a view that contains the entity.
     void destroyImmediate(Entity e);
+    // Removes every marked entity, and any that a component's on_destroy hook marks meanwhile.
     void flushDestroyed();
     void clear();
 
     bool valid(Entity e) const { return m_registry.valid(e); }
-    bool pendingDestroy(Entity e) const;
+    bool pendingDestroy(Entity e) const {
+        const size_t i = static_cast<size_t>(entt::to_entity(e));
+        return i < m_pendingMarks.size() && m_pendingMarks[i] == e && e != kNullEntity;
+    }
+    size_t pendingDestroyCount() const { return m_pendingDestroy.size(); }
     size_t size() const;
 
     // Returns a reference to the component (void for empty tag types such as NoInterpolation).
@@ -84,6 +90,8 @@ public:
     mat4 worldMatrix(Entity e) const;
     // Destroy an entity and all of its descendants (deferred, like destroy()).
     void destroyWithChildren(Entity e);
+    // The same for many entities at once. Each call walks the hierarchy once, so prefer it to a loop.
+    void destroyWithChildren(std::span<const Entity> entities);
 
     // Called by the app before each fixed step so rendering can interpolate.
     void snapshotTransforms();
@@ -137,7 +145,8 @@ private:
     Transform colliderTransform(Entity e, const Transform& local) const;
 
     entt::registry m_registry;
-    std::vector<Entity> m_pendingDestroy;
+    std::vector<Entity> m_pendingDestroy;     // in the order destroy() was called
+    std::vector<Entity> m_pendingMarks;       // by entity index: the pending entity there, or null
 };
 
 // The world matrices of one moment, each worked out once: for code that asks for those of many entities that hang

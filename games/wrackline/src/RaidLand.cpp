@@ -1,4 +1,5 @@
 #include "RaidLand.h"
+#include "HudTide.h"
 
 namespace wl {
 
@@ -19,7 +20,13 @@ public:
         for (const RaidSite& s : RaidGround::sites()) out.push_back({s.name, s.height, {{-RaidGround::kHalfWidth, s.to}, {RaidGround::kHalfWidth, s.from}}});
         return out;
     }
+    std::optional<vec3> middle(const std::string& site) const override {
+        for (const RaidSite& s : RaidGround::sites())
+            if (site == s.name) return vec3(0.0f, s.height, s.middle());
+        return std::nullopt;
+    }
     Sea sea() const override { return {RaidGround::kSeaMiddle, RaidGround::kSeaSize}; }
+    std::shared_ptr<HudHazard> hazard() const override { return std::make_shared<HudTide>(); }
 
 private:
     RaidGround m_ground;

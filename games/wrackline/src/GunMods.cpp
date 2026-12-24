@@ -452,7 +452,8 @@ GunNumbers GunLoadout::work(int gun, const Slots& slots) const {
     for (int l = 2; l <= level(gun); ++l)
         for (const auto* changes : {&m_levels.step(l).all, &m_levels.step(l).gun[static_cast<size_t>(gun)]})
             for (const GunLevels::Change& c : *changes) {
-                write(n, c.stat, c.set ? c.value : read(n, c.stat) * c.value);
+                const float practice = c.stat == "Time To Aim" ? m_t->shooting.aimPractice : 1.0f; // the gun's own number has it already
+                write(n, c.stat, c.set ? c.value * practice : read(n, c.stat) * c.value);
                 raised.push_back(c.stat);
             }
     n = applyMods(m_catalog, n, mods);

@@ -34,6 +34,10 @@ inline Json writePlace(const vec3& v) { return Json::array({v.x, v.y, v.z}); }
 struct FieldWriter {
     Json& to;
     void operator()(const char* key, float v, double = 0.0) { to[key] = v; }
+    // A time that is left. Only kept while it is not 0, so that saves from before there was such a thing still fit.
+    void lately(const char* key, float v, double) {
+        if (v != 0.0f) to[key] = v;
+    }
     void operator()(const char* key, bool v) { to[key] = v; }
     void operator()(const char* key, int v, int = 0, int = 0) { to[key] = v; }
     void operator()(const char* key, size_t v, size_t = 0) { to[key] = v; }
@@ -53,6 +57,11 @@ struct FieldReader {
         float n = 0.0f;
         if (const Json* j = find(key); j && readNumber(*j, n, most)) set(v, n);
         else ok = false;
+    }
+    void lately(const char* key, float& v, double most) {
+        float n = 0.0f;
+        if (const Json* j = find(key); j && (!readNumber(*j, n, most) || n < 0.0f)) ok = false;
+        else set(v, n);
     }
     void operator()(const char* key, bool& v) {
         if (const Json* j = find(key); j && j->is_boolean()) set(v, j->get<bool>());

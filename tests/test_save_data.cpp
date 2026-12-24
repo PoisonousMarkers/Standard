@@ -9,6 +9,7 @@
 #include "save/SaveGame.h"
 #include "save/SaveSystem.h"
 #include "scripting/ScriptEngine.h"
+#include "ui/UiContext.h"
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -400,6 +401,108 @@ assert(save.load("main") == true)
     CHECK(saves.remove("main"));
     CHECK_FALSE(saves.hasBackup("main"));
     CHECK_FALSE(fs::exists(saves.pathOf("main") + ".corrupt"));
+}
+
+TEST_CASE("a save that can't be written leaves the slot and its backup as they were") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    Built level(tmp.script("noop.luau", "return {}\n"), 0, 0);
+    level.step(1);
+    for (int coins : {1, 2}) {
+        saves.globals().setInt("coins", coins);
+        REQUIRE(saves.save("main", level));
+    }
+    const auto coinsIn = [&](const char* slot) {
+        SaveData data;
+        REQUIRE(saves.read(slot, data));
+        return data.globals.getInt("coins");
+    };
+    // A folder where the temporary file goes: the write fails, like on a full disk.
+    const fs::path temp = saves.pathOf("main") + ".tmp";
+    fs::create_directories(temp / "in the way");
+    saves.globals().setInt("coins", 3);
+    CHECK_FALSE(saves.save("main", level));
+    fs::remove_all(temp);
+    CHECK(coinsIn("main") == 2);
+    REQUIRE(saves.restoreBackup("main"));
+    CHECK(coinsIn("main") == 1);
+    // A damaged backup never replaces a save.
+    std::ofstream(saves.pathOf("main") + ".bak", std::ios::binary | std::ios::trunc) << "garbage";
+    CHECK_FALSE(saves.restoreBackup("main"));
+    CHECK(coinsIn("main") == 1);
+}
+
+TEST_CASE("every slot requested in a frame is saved, the last request per slot") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    Built level(tmp.script("noop.luau", "return {}\n"), 0, 0);
+    saves.requestSave("a", "first");
+    saves.requestSave("b", "other");
+    saves.requestSave("a", "second");
+    saves.processRequests(level);
+    CHECK_FALSE(saves.hasRequests());
+    SaveMeta meta;
+    REQUIRE(saves.readMeta("a", meta));
+    CHECK(meta.summary == "second");
+    REQUIRE(saves.readMeta("b", meta));
+    CHECK(meta.summary == "other");
+}
+
+TEST_CASE("a table with holes and names keeps every value, and strings keep their zero bytes") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    Built level(tmp.script("noop.luau", "return {}\n"), 0, 0);
+    level.scripts().setSaveSystem(&saves);
+    REQUIRE(level.scripts().run(R"(
+local t = {10, 20, 30}
+t[2] = nil
+t.name = "x"
+save.set("t", t)
+save.set("raw", "a\0b")
+save.set("keys", {["k\0y"] = 1})
+)"));
+    REQUIRE(saves.save("main", level));
+    REQUIRE(saves.load("main", level));
+    REQUIRE(level.scripts().run(R"(
+local t = save.get("t")
+assert(t[1] == 10 and t[2] == nil and t[3] == 30 and t.name == "x")
+assert(save.get("raw") == "a\0b")
+assert(save.get("keys")["k\0y"] == 1)
+)"));
+    CHECK(level.scripts().errorCount() == 0);
+}
+
+TEST_CASE("a save nested absurdly deep is refused, not a crash") {
+    SaveData data;
+    const std::string deep = "{\"globals\":{\"x\":" + std::string(200000, '[') + std::string(200000, ']') + "}}";
+    const SaveResult r = saveDataFromString(deep, data);
+    CHECK_FALSE(r);
+    CHECK(r.error.find("deep") != std::string::npos);
+}
+
+TEST_CASE("an extreme clock offset still gives a whole number of seconds") {
+    setWallClockOffset(1e300);
+    CHECK(wallClockSeconds() > 0);
+    setWallClockOffset(-1e300);
+    CHECK(wallClockSeconds() < 0);
+    setWallClockOffset(0.0);
+}
+
+TEST_CASE("destroy hooks may use the UI while the scene goes away") {
+    TempDir tmp;
+    const std::string script = tmp.script("bye.luau", R"(
+local S = {}
+function S.start(self) ui.label{id = "hud", text = "hi"} end
+function S.destroy(self)
+    local hud = ui.find("hud")
+    if hud then hud:setText("bye") end
+end
+return S
+)");
+    Built level(script, 0, 0);
+    level.scripts().setUi(&level.ui());
+    level.step(1);
+    REQUIRE(level.ui().find("hud"));
 }
 
 TEST_CASE("thumbnails: per save option, and none at all while the app quits") {

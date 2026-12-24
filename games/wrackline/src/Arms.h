@@ -25,6 +25,7 @@ struct GunGrasps {
     bool closed = false; // the front hand is shut round it, not open under it
 };
 const GunGrasps& gunGrasps(int weapon);
+Grasp lineGunFront();   // the front hand on the line gun, whose grip is that of the long guns
 float longReach(int weapon); // m its front hand is further out than an arm likes, 0 for most
 Grasp mirrored(const Grasp& g, float side); // for the other shoulder
 Grasp placed(const Grasp& g, const vec3& at, const quat& turn);

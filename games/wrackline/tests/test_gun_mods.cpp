@@ -34,7 +34,7 @@ std::string refusal(const std::string& from, const std::string& to) {
     GunModCatalog c = shipped();
     std::string error;
     CHECK_FALSE(parseGunMods(c, text, &error));
-    CHECK(c.mods.size() == 57); // what was loaded stays
+    CHECK(c.mods.size() == 66); // what was loaded stays
     CHECK(error.find("data/gun_mods.json was not applied") == 0);
     return error;
 }
@@ -96,7 +96,7 @@ struct Game {
 
 TEST_CASE("gun mods: eighteen parts in three tiers and three of a kind, in the slots of twelve guns") {
     const GunModCatalog c = shipped();
-    CHECK(c.mods.size() == 57);
+    CHECK(c.mods.size() == 66);
     CHECK(c.slots[kHalyard] == std::vector{GunSlot::Barrel, GunSlot::Magazine, GunSlot::Sight});
     CHECK(c.slots[kScupper] == std::vector{GunSlot::Barrel, GunSlot::Magazine, GunSlot::Stock});
     CHECK(c.slots[kBodkin] == std::vector{GunSlot::Barrel, GunSlot::Magazine});
@@ -119,7 +119,7 @@ TEST_CASE("gun mods: eighteen parts in three tiers and three of a kind, in the s
                 CHECK(n >= 1);
                 CHECK(n <= 3); // cards on the page
             }
-    for (int g = 0; g < kYardGuns; ++g) CHECK(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.tier == kSpecialTier; }) == 1);
+    for (int g = 0; g < kWeaponCount; ++g) CHECK(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.tier == kSpecialTier; }) == 1);
 }
 
 TEST_CASE("gun mods: tier 1 costs nothing, tier 2 does all of it, tier 3 for less, and no tier hits harder") {
@@ -195,10 +195,10 @@ TEST_CASE("gun mods: a file with a mistake is refused and says where") {
     contains(refusal("\"stat\": \"Heard From\", \"mul\": 0.6", "\"stat\": \"Heard From\", \"mul\": \"0.6\""), "must be a number");
     contains(refusal("\"stat\": \"Heard From\", \"mul\": 0.6", "\"stat\": \"Heard From\", \"mul\": 0"), "above 0");
     contains(refusal("\"stat\": \"Damage To Plates\", \"mul\": 0.75", "\"stat\": \"Heard From\", \"add\": 1"), "changes \"Heard From\" twice");
-    contains(refusal("\"set\": 25", "\"set\": 250"), "outside its limits, 20 to 55");
-    contains(refusal("\"muzzle\": {\"HALYARD\": 0.18, \"GAFF\": 0.204, \"LONGSHORE\": 0.09, \"KEELSON\": 0.106, \"DONKEY\": 0.156},", ""), "needs \"muzzle\"");
-    contains(refusal("\"GAFF\": 0.204, ", ""), "\"GAFF\"");
-    contains(refusal("\"GAFF\": 0.204, ", "\"GAFF\": 0.204, \"FID\": 0.1, "), "FID, which is not one of its guns");
+    contains(refusal("\"set\": 25", "\"set\": 250"), "outside its limits, 15 to 55");
+    contains(refusal("\"muzzle\": {\"HALYARD\": 0.1, \"GAFF\": 0.124, \"LONGSHORE\": 0.03, \"KEELSON\": 0.076, \"DONKEY\": 0.046},", ""), "needs \"muzzle\"");
+    contains(refusal("\"GAFF\": 0.124, ", ""), "\"GAFF\"");
+    contains(refusal("\"GAFF\": 0.124, ", "\"GAFF\": 0.124, \"FID\": 0.1, "), "FID, which is not one of its guns");
     contains(refusal("\"guns\": [\"HALYARD\", \"GAFF\"", "\"guns\": [\"HALYARD\", \"HALYARD\""), "HALYARD twice");
     contains(refusal("\"seconds\": {\"barrel\": 6, ", "\"seconds\": {"), "\"barrel\"");
     contains(refusal("\"eye\": [0, 0.128, -0.272],", ""), "needs \"eye\"");
@@ -263,6 +263,16 @@ TEST_CASE("gun mods: every number of the design's table comes out") {
         {"donkey_magazine_large", "Magazine", 80, 120}, {"donkey_magazine_large", "Reload", 5, 5.8f}, {"donkey_magazine_large", "Reload from empty", 5, 5.8f}, {"donkey_magazine_large", "Weight", 14, 16},
         {"sprat_magazine_long", "Magazine", 32, 48}, {"sprat_magazine_long", "Reload", 1.7f, 2.3f}, {"sprat_magazine_long", "Reload from empty", 2, 2.6f}, {"sprat_magazine_long", "Weight", 2.5f, 2.9f},
         {"kedge_barrel_short", "Time to aim", 0.18f, 0.13f}, {"kedge_barrel_short", "Swap time", 0.32f, 0.26f}, {"kedge_barrel_short", "Heard from", 40, 64}, {"kedge_barrel_short", "Weight", 1.8f, 1.6f},
+        // The specials of those nine.
+        {"gaff_magazine_light", "Damage a shot", 32, 18}, {"gaff_magazine_light", "Shots a minute", 3600.0f / 22, 3600.0f / 11}, {"gaff_magazine_light", "Magazine", 8, 14}, {"gaff_magazine_light", "Damage to plates", 60, 40}, {"gaff_magazine_light", "Recoil up", 1.5f, 0.75f}, {"gaff_magazine_light", "Recoil sideways", 0.3f, 0.15f},
+        {"sprat_barrel_scatter", "Damage a shot", 12, 18}, {"sprat_barrel_scatter", "Pellets", 1, 3}, {"sprat_barrel_scatter", "Aimed spread", 0.5f, 2.6f}, {"sprat_barrel_scatter", "Hip spread", 2.6f, 4}, {"sprat_barrel_scatter", "Most aimed spread", 2.4f, 3.4f}, {"sprat_barrel_scatter", "Full damage within", 15, 8}, {"sprat_barrel_scatter", "Least damage beyond", 35, 20}, {"sprat_barrel_scatter", "Weight", 2.5f, 2.8f},
+        {"fid_magazine_ram", "Damage a shot", 44, 100}, {"fid_magazine_ram", "Shots a minute", 150, 75}, {"fid_magazine_ram", "Magazine", 6, 4}, {"fid_magazine_ram", "Recoil up", 2.6f, 4.42f}, {"fid_magazine_ram", "Recoil sideways", 0.5f, 0.85f}, {"fid_magazine_ram", "Weight", 1.6f, 1.8f},
+        {"longshore_barrel_rail", "Damage to plates", 90, 160}, {"longshore_barrel_rail", "Bullet speed", 800, 1000}, {"longshore_barrel_rail", "Shots a minute", 80, 48}, {"longshore_barrel_rail", "Heard from", 240, 300}, {"longshore_barrel_rail", "Weight", 5.5f, 6.3f},
+        {"windlass_magazine_dart", "Damage a shot", 48, 39}, {"windlass_magazine_dart", "Pellets", 6, 3}, {"windlass_magazine_dart", "Aimed spread", 2.4f, 0.6f}, {"windlass_magazine_dart", "Hip spread", 3.2f, 2.4f}, {"windlass_magazine_dart", "Most aimed spread", 2.4f, 0.6f}, {"windlass_magazine_dart", "Bullet speed", 300, 420}, {"windlass_magazine_dart", "Full damage within", 8, 25}, {"windlass_magazine_dart", "Least damage beyond", 20, 50}, {"windlass_magazine_dart", "Damage far away", 30, 60},
+        {"donkey_stock_brace", "Hip spread", 2.4f, 0.72f}, {"donkey_stock_brace", "Recoil up", 0.5f, 0.35f}, {"donkey_stock_brace", "Recoil sideways", 0.4f, 0.28f}, {"donkey_stock_brace", "Time to aim", 0.45f, 0.6f}, {"donkey_stock_brace", "Weight", 14, 15},
+        {"keelson_sight_deep", "Aimed view", 40, 17}, {"keelson_sight_deep", "Aimed spread", 0.12f, 0.06f}, {"keelson_sight_deep", "Time to aim", 0.32f, 0.52f}, {"keelson_sight_deep", "Weight", 6.5f, 7.1f},
+        {"bollard_magazine_crowd", "Damage a shot", 90, 140}, {"bollard_magazine_crowd", "Pellets", 10, 20}, {"bollard_magazine_crowd", "Aimed spread", 0.9f, 3}, {"bollard_magazine_crowd", "Hip spread", 2.6f, 4.5f}, {"bollard_magazine_crowd", "Most aimed spread", 0.9f, 3}, {"bollard_magazine_crowd", "Full damage within", 18, 9}, {"bollard_magazine_crowd", "Least damage beyond", 35, 18}, {"bollard_magazine_crowd", "Damage to plates", 140, 70},
+        {"kedge_barrel_far", "Full damage within", 25, 50}, {"kedge_barrel_far", "Least damage beyond", 50, 90}, {"kedge_barrel_far", "Aimed spread", 0.2f, 0.08f}, {"kedge_barrel_far", "Bullet speed", 300, 380}, {"kedge_barrel_far", "Time to aim", 0.18f, 0.28f}, {"kedge_barrel_far", "Swap time", 0.32f, 0.42f}, {"kedge_barrel_far", "Weight", 1.8f, 2.2f},
     };
     size_t changes = 0;
     for (const GunMod& m : guns.catalog().mods) {
@@ -316,7 +326,7 @@ TEST_CASE("gun mods: one a slot, and only on the guns it is for") {
     CHECK_FALSE(g.fit(kHalyard, GunSlot::Sight, "halyard_barrel_long"));
     CHECK(g.fit(kGaff, GunSlot::Barrel, "halyard_barrel_long")); // the same part on another gun: what it does there is that gun's
     CHECK(g.weapon(kGaff).falloffStart == doctest::Approx(t.weapons[kGaff].falloffStart + 20.0f));
-    CHECK(g.muzzleAhead(kGaff) == doctest::Approx(0.204f));
+    CHECK(g.muzzleAhead(kGaff) == doctest::Approx(0.124f));
     CHECK(g.muzzleAhead(kHalyard) == 0.0f);
     CHECK(g.fit(kGaff, GunSlot::Barrel, ""));
     CHECK_FALSE(g.fit(kHalyard, GunSlot::Stock, ""));
@@ -389,7 +399,7 @@ TEST_CASE("gun mods: any part goes on anywhere, and a magazine empties the gun")
     g.fit(kHalyard, GunSlot::Barrel, "halyard_barrel_long");
     g.fit(kHalyard, GunSlot::Sight, "halyard_sight_magnified");
     CHECK(g.sim.guns().ammo() == 28); // these leave the rounds in
-    CHECK(glm::length(g.sim.gun(1.0f).muzzle - g.sim.gun(1.0f).grip) == doctest::Approx(standard + 0.18f));
+    CHECK(glm::length(g.sim.gun(1.0f).muzzle - g.sim.gun(1.0f).grip) == doctest::Approx(standard + 0.10f));
     CHECK(glm::length(g.sim.eyeAt(1.0f) - eye) == doctest::Approx(glm::length(vec3(0, 0.042f, 0.128f))).epsilon(0.01));
     g.fit(kHalyard, GunSlot::Magazine, "halyard_magazine_long");
     CHECK(g.sim.guns().ammo() == 0);

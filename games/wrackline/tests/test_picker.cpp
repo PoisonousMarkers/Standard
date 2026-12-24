@@ -11,6 +11,7 @@ struct PickerFight : Fight {
     // Between its back and you, seen from it: 1 when its battery points right at you.
     float shows() const { return glm::dot(-yawForward(picker.yaw()), glm::normalize(vec3(me.feet.x - picker.position().x, 0, me.feet.z - picker.position().z))); }
 };
+constexpr float kEach = 3.0f; // damage of one shot
 } // namespace
 
 TEST_CASE("a Picker roams until it sees you") {
@@ -29,7 +30,7 @@ TEST_CASE("a Picker roams until it sees you") {
     CHECK(f.pulses.empty());
 }
 
-TEST_CASE("a Picker weaves up to you, warns and fires six flat pulses") {
+TEST_CASE("a Picker weaves up to you, warns and fires six straight shots, left and right in turn") {
     PickerFight f;
     REQUIRE(f.until([&] { return f.picker.mood() == Mood::Hostile; }, 3.0f) >= 0.0f);
     const float start = f.time;
@@ -49,19 +50,22 @@ TEST_CASE("a Picker weaves up to you, warns and fires six flat pulses") {
     CHECK(f.count(Fx::PulseCharge) == 1);
     const float warned = f.until([&] { return !f.pulses.empty(); }, 2.0f);
     CHECK(warned == doctest::Approx(0.6f).epsilon(0.05));
+    const float took = f.until([&] { return f.picker.leaving(); }, 2.0f);
+    MESSAGE("the burst takes " << took << " s");
+    CHECK(took == doctest::Approx(0.48f).epsilon(0.1));
     REQUIRE(f.pulses.size() == 6);
-    float lo = 10.0f, hi = -10.0f;
-    for (const Fight::Shot& s : f.pulses) {
-        CHECK(s.damage == doctest::Approx(4.0f));
-        CHECK(s.height == doctest::Approx(0.35f).epsilon(0.05));
-        CHECK(s.from.y > 0.36f);
+    const vec3 ahead = yawForward(f.picker.yaw()), beside = yawRight(f.picker.yaw());
+    for (size_t i = 0; i < 6; ++i) {
+        const Fight::Shot& s = f.pulses[i];
+        CAPTURE(i);
+        CHECK(s.damage == doctest::Approx(kEach));
+        CHECK(s.height > 0.30f); // the middle slots at 0.44 m, the others one slot up and down
+        CHECK(s.height < 0.55f);
+        CHECK(std::abs(s.from.y - s.height) < 0.06f); // out of the barrel, not bent down to the ground
         CHECK(std::abs(s.direction.y) < 1e-4f);
-        // where it is after 5 m, as an angle from the middle
-        const vec3 at = s.from + s.direction * 4.4f - f.picker.position();
-        const float angle = std::remainder(std::atan2(-at.x, -at.z) - f.picker.yaw(), math::kTau);
-        lo = std::min(lo, angle), hi = std::max(hi, angle);
+        CHECK(glm::degrees(std::acos(std::min(glm::dot(s.direction, ahead), 1.0f))) < 1.0f); // all the same way: the way it looks
+        CHECK((glm::dot(s.from - f.picker.position(), beside) > 0.0f) == (i % 2 == 1));      // left and right in turn
     }
-    CHECK(glm::degrees(hi - lo) == doctest::Approx(40.0f).epsilon(0.08));
 }
 
 TEST_CASE("a Picker drives off with its battery toward you, then comes back") {
@@ -77,11 +81,22 @@ TEST_CASE("a Picker drives off with its battery toward you, then comes back") {
     CHECK(f.until([&] { return f.pulses.size() > fired; }, 10.0f) >= 0.0f);
 }
 
+TEST_CASE("a noise does not take a Picker out of its burst") {
+    PickerFight f;
+    REQUIRE(f.until([&] { return f.pulses.size() == 2; }, 15.0f) >= 0.0f);
+    CHECK(f.picker.threatens());
+    CHECK_FALSE(f.picker.attend(f.ctx, {-20, 0, -30})); // a noise does not stop it
+    f.until([&] { return !f.picker.threatens(); }, 2.0f);
+    CHECK(f.pulses.size() == 6);
+}
+
 TEST_CASE("a Picker loses three pulses with each side, and rams without any") {
     PickerFight f;
     CHECK(f.hit(f.picker, "part_emitter_L", 30).partBroke);
     REQUIRE(f.until([&] { return !f.pulses.empty(); }, 15.0f) >= 0.0f);
+    REQUIRE(f.until([&] { return f.picker.leaving(); }, 2.0f) >= 0.0f);
     CHECK(f.pulses.size() == 3);
+    for (const Fight::Shot& s : f.pulses) CHECK(glm::dot(s.from - f.picker.position(), yawRight(f.picker.yaw())) > 0.0f);
     CHECK(f.hit(f.picker, "part_emitter_R", 30).partBroke);
     f.pulses.clear();
     CHECK_FALSE(f.picker.dead());

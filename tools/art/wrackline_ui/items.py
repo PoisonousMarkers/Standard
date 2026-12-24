@@ -541,7 +541,9 @@ def bodkin_barrel_muffled():
 # Parts that were never drawn here: only from their models (--parts).
 def from_model(): raise SystemExit("this part has no drawing here: give --parts a folder with its model")
 from_model.astra = False
-for name, view in {"donkey_magazine_large": MAG, "windlass_magazine_large": MAG, "sprat_magazine_long": MAG, "kedge_barrel_short": LONG}.items():
+for name, view in {"donkey_magazine_large": MAG, "windlass_magazine_large": MAG, "sprat_magazine_long": MAG, "kedge_barrel_short": LONG,
+                   "gaff_magazine_light": MAG, "fid_magazine_ram": MAG, "bollard_magazine_crowd": MAG, "windlass_magazine_dart": MAG, "longshore_barrel_rail": LONG,
+                   "sprat_barrel_scatter": LONG, "kedge_barrel_far": LONG, "donkey_stock_brace": STOCK, "keelson_sight_deep": LONG}.items():
     ITEMS[name] = (from_model, view)
 
 def main():

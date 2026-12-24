@@ -12,9 +12,9 @@ namespace wl {
 
 namespace {
 
-constexpr const char* kKeys[] = {"legs", "hands", "ears"};
+constexpr const char* kKeys[] = {"mobility", "tech", "combat"};
 static_assert(std::size(kKeys) == kSkills);
-constexpr const char* kDeedKeys[] = {"site", "climb", "swim", "shaken", "search", "reload", "bandage", "heard", "past", "quiet"};
+constexpr const char* kDeedKeys[] = {"site", "climb", "swim", "shaken", "past", "search", "quiet", "heard", "gadget", "down", "part", "reload", "bandage"};
 static_assert(std::size(kDeedKeys) == kDeeds);
 constexpr const char* kMachines[] = {"lark", "picker", "drover", "locker", "bulwark", "gantry"};
 
@@ -129,32 +129,40 @@ std::string metres(float m) { return number("%.0f m", m); }
 
 const char* skillKey(Skill s) { return s < Skill::Count ? kKeys[static_cast<size_t>(s)] : ""; }
 const char* deedKey(Deed d) { return d < Deed::Count ? kDeedKeys[static_cast<size_t>(d)] : ""; }
-Skill skillOf(Deed d) { return d <= Deed::Shaken ? Skill::Legs : d <= Deed::Bandage ? Skill::Hands : Skill::Ears; }
+Skill skillOf(Deed d) { return d <= Deed::Past ? Skill::Mobility : d <= Deed::Gadget ? Skill::Tech : Skill::Combat; }
 
 const std::vector<SkillGain>& skillGains() {
     using E = SkillEffects;
     using K = SkillGain::Kind;
     static const std::vector<SkillGain> all = {
-        {"sprint cost", Skill::Legs, &E::sprintCost, K::Less},
-        {"jog heard", Skill::Legs, &E::jogHeard, K::Less},
-        {"climb time", Skill::Legs, &E::climbTime, K::Less},
-        {"climb cost", Skill::Legs, &E::climbCost, K::Less},
-        {"climb heard", Skill::Legs, &E::climbHeard, K::Less},
-        {"swim speed", Skill::Legs, &E::swimSpeed, K::More},
-        {"swim heard", Skill::Legs, &E::swimHeard, K::Less},
-        {"reload time", Skill::Hands, &E::reloadTime, K::Less},
-        {"open time", Skill::Hands, &E::openTime, K::Less},
-        {"search time", Skill::Hands, &E::searchTime, K::Less},
-        {"gun up time", Skill::Hands, &E::gunUpTime, K::Less},
-        {"bandage time", Skill::Hands, &E::bandageTime, K::Less},
-        {"magazine counts", Skill::Hands, &E::magazineCounts, K::Switch},
-        {"bandage at a jog", Skill::Hands, &E::bandageAtJog, K::Switch},
-        {"hears machines", Skill::Ears, &E::hearsMachines, K::Metres},
-        {"hears cases", Skill::Ears, &E::hearsCases, K::Metres},
-        {"hears cores", Skill::Ears, &E::hearsCores, K::Metres},
-        {"tells weight", Skill::Ears, &E::tellsWeight, K::Switch},
-        {"tells name", Skill::Ears, &E::tellsName, K::Switch},
-        {"tells way", Skill::Ears, &E::tellsWay, K::Switch},
+        {"sprint cost", Skill::Mobility, &E::sprintCost, K::Less},
+        {"jog heard", Skill::Mobility, &E::jogHeard, K::Less},
+        {"climb time", Skill::Mobility, &E::climbTime, K::Less},
+        {"climb cost", Skill::Mobility, &E::climbCost, K::Less},
+        {"climb heard", Skill::Mobility, &E::climbHeard, K::Less},
+        {"swim speed", Skill::Mobility, &E::swimSpeed, K::More},
+        {"wading heard", Skill::Mobility, &E::wadeHeard, K::Less},
+        {"swim heard", Skill::Mobility, &E::swimHeard, K::Less},
+        {"container heard", Skill::Tech, &E::openHeard, K::Less},
+        {"open time", Skill::Tech, &E::openTime, K::Less},
+        {"search time", Skill::Tech, &E::searchTime, K::Less},
+        {"hears machines", Skill::Tech, &E::hearsMachines, K::Metres},
+        {"hears cases", Skill::Tech, &E::hearsCases, K::Metres},
+        {"hears cores", Skill::Tech, &E::hearsCores, K::Metres},
+        {"tells weight", Skill::Tech, &E::tellsWeight, K::Switch},
+        {"tells name", Skill::Tech, &E::tellsName, K::Switch},
+        {"tells way", Skill::Tech, &E::tellsWay, K::Switch},
+        {"bell time", Skill::Tech, &E::bellTime, K::More},
+        {"fog time", Skill::Tech, &E::fogTime, K::More},
+        {"reload time", Skill::Combat, &E::reloadTime, K::Less},
+        {"gun up time", Skill::Combat, &E::gunUpTime, K::Less},
+        {"aim time", Skill::Combat, &E::aimTime, K::Less},
+        {"swap time", Skill::Combat, &E::swapTime, K::Less},
+        {"spread on the move", Skill::Combat, &E::moveSpread, K::Less},
+        {"settle time", Skill::Combat, &E::settleTime, K::Less},
+        {"magazine counts", Skill::Combat, &E::magazineCounts, K::Switch},
+        {"bandage time", Skill::Combat, &E::bandageTime, K::Less},
+        {"bandage at a jog", Skill::Combat, &E::bandageAtJog, K::Switch},
     };
     return all;
 }
@@ -168,8 +176,16 @@ void SkillEffects::on(Tuning& t) const {
     m.freeClimb = m.freeClimb || climbCost <= 0.0f;
     m.noiseMantleLow *= climbHeard, m.noiseMantleHigh *= climbHeard;
     m.swimSpeed *= swimSpeed;
+    m.noiseWade *= wadeHeard;
     m.noiseSwim *= swimHeard;
+    t.gadgets.bellTime *= bellTime;
+    t.gadgets.fogTime *= fogTime;
     t.shooting.sprintToFire *= gunUpTime;
+    t.shooting.moveSpreadHip *= moveSpread, t.shooting.moveSpreadAim *= moveSpread;
+    t.shooting.spreadSettle /= std::max(settleTime, 0.05f);
+    t.shooting.recoilReturnTime *= settleTime;
+    for (WeaponTuning& w : t.weapons) w.aimTime *= aimTime, w.swapTime *= swapTime;
+    t.shooting.aimPractice *= aimTime;
     t.reload.practice *= reloadTime;
     t.reload.keepsTime = t.reload.keepsTime || magazineCounts > 0.0f;
     t.reload.seatedCounts = t.reload.seatedCounts || magazineCounts > 0.0f;
@@ -195,18 +211,20 @@ bool SkillData::load(std::string* error) {
 }
 
 std::string deedText(const SkillRules& r, Deed d) {
-    const std::string near = metres(r.near);
     switch (d) {
     case Deed::Site: return "Reach another site";
-    case Deed::Climb: return "Climb a high wall with a machine within " + near;
+    case Deed::Climb: return "Climb a high wall near a machine";
     case Deed::Swim: return "Swim " + metres(r.swim) + " in one go";
     case Deed::Shaken: return "Shake off a machine that hunts you";
-    case Deed::Search: return "Search a container or a wreck to the end";
+    case Deed::Search: return "Search a container or a wreck";
     case Deed::Reload: return "Finish a reload while a machine hunts you";
-    case Deed::Bandage: return "Finish a bandage with a machine within " + near;
-    case Deed::Heard: return "Hear a machine before it notices you";
-    case Deed::Past: return "Leave a machine behind without it ever noticing you";
-    case Deed::Quiet: return "Open a supply container unnoticed, with a machine within " + near;
+    case Deed::Bandage: return "Finish a bandage near a machine";
+    case Deed::Heard: return "Hear a machine before it hears you";
+    case Deed::Past: return "Get past a machine unnoticed";
+    case Deed::Gadget: return "Use a gadget near a machine";
+    case Deed::Down: return "Bring down a machine";
+    case Deed::Part: return "Break a part off a machine";
+    case Deed::Quiet: return "Open a supply container near a machine that doesn't notice";
     default: return "";
     }
 }
@@ -288,6 +306,16 @@ bool Skills::load(const Json& j, std::string* error) {
     };
     if (j.is_null()) return *this = n, true;
     if (!j.is_object()) return damaged();
+    if (j.contains("legs") && !j.contains(kKeys[0])) { // from before 24 December 2026: nothing earned is lost
+        Json now = j;
+        const auto rename = [](Json& in) {
+            for (const auto& [was, is] : {std::pair{"legs", "mobility"}, {"ears", "tech"}, {"hands", "combat"}})
+                if (in.is_object() && in.contains(was)) in[is] = in[was], in.erase(was);
+        };
+        rename(now);
+        now.erase("last"); // it was earned by other deeds
+        return load(now, error);
+    }
     for (size_t s = 0; s < kSkills; ++s) {
         if (!j.contains(kKeys[s])) return damaged();
         FieldReader r{j[kKeys[s]], true};
@@ -343,28 +371,37 @@ GainText gainText(size_t gain, const SkillEffects& before, const SkillEffects& a
     const auto yes = [](float v) { return std::string(v > 0.0f ? "yes" : "no"); };
     const MovementTuning& m = t.move;
     const std::string key = g.key;
-    if (key == "sprint cost") return text("Sprint, until you are out of breath", [&](const SkillEffects& e) { return m.staminaMax / std::max(m.sprintCost * e.sprintCost, 0.01f); }, tenths);
+    if (key == "sprint cost") return text("One sprint lasts", [&](const SkillEffects& e) { return m.staminaMax / std::max(m.sprintCost * e.sprintCost, 0.01f); }, tenths);
     if (key == "jog heard") return text("Your jog is heard from", times(m.noiseJog), metres);
     if (key == "climb time") return text("Up a high wall", times(m.mantleHighTime), hundredths);
     if (key == "climb cost") return text("A high climb costs", times(m.mantleHighCost), [](float v) { return v > 0.0f ? number("%.0f stamina", v) : std::string("nothing"); });
     if (key == "climb heard") return text("A high climb is heard from", times(m.noiseMantleHigh), heard);
+    if (key == "wading heard") return text("Wading is heard from", times(m.noiseWade), heard);
     if (key == "swim heard") return text("Swimming is heard from", times(m.noiseSwim), heard);
     if (key == "swim speed") return text("Swimming", times(m.swimSpeed), pace);
-    const float reload = t.weapons[kHalyard].reload;
+    if (key == "bell time") return text("A decoy bell rings for", times(t.gadgets.bellTime), tenths);
+    if (key == "fog time") return text("A fog pot smokes for", times(t.gadgets.fogTime), tenths);
+    const WeaponTuning& halyard = t.weapons[kHalyard];
+    const float reload = halyard.reload;
+    if (key == "aim time") return text("Aiming a Halyard", times(halyard.aimTime), hundredths);
+    if (key == "swap time") return text("Changing to a Halyard", times(halyard.swapTime), hundredths);
+    if (key == "spread on the move") return text("Walking widens your aim by", times(t.shooting.moveSpreadAim * m.aimSpeed / std::max(m.jogSpeed, 0.1f)), [](float v) { return number("%.2f°", v); });
+    if (key == "settle time") return text("Steady again after a burst", times((halyard.aimSpreadMax - halyard.aimSpread) / std::max(t.shooting.spreadSettle, 0.1f)), hundredths);
     if (key == "reload time") return text("Reloading a Halyard", times(reload), hundredths);
     if (key == "magazine counts")
         return text("A Halyard is loaded after", [&](const SkillEffects& e) { return reload * e.reloadTime * (e.magazineCounts > 0.0f ? reloadBeats(kHalyard, false).in : 1.0f); }, hundredths);
+    if (key == "container heard") return text("A container is heard from", times(loot.openNoise), heard);
     if (key == "open time") return text("Opening a container", times(loot.openTime), hundredths);
-    if (key == "search time") return text("Each thing in it", times(loot.itemTime), hundredths);
+    if (key == "search time") return text("Finding each item", times(loot.itemTime), hundredths);
     if (key == "gun up time") return text("Ready to fire after a sprint", times(t.shooting.sprintToFire), hundredths);
     if (key == "bandage time") return text("Putting on a bandage", times(t.health.bandageTime), hundredths);
     if (key == "bandage at a jog") return text("While you bandage", [&](const SkillEffects& e) { return e.bandageAtJog > 0.0f ? m.jogSpeed : m.aimSpeed; }, pace);
-    if (key == "hears machines") return text("Machines get a mark within, at most", times(1.0f), within);
-    if (key == "hears cases") return text("Closed supply containers within", times(1.0f), within);
-    if (key == "hears cores") return text("Wrecks that hold a core within", times(1.0f), within);
-    if (key == "tells weight") return text("The mark says light or heavy", times(1.0f), yes);
-    if (key == "tells name") return text("The mark gives name and distance", times(1.0f), yes);
-    return text("The mark says coming or going", times(1.0f), yes);
+    if (key == "hears machines") return text("Machines marked within", times(1.0f), within);
+    if (key == "hears cases") return text("Containers marked within", times(1.0f), within);
+    if (key == "hears cores") return text("Cores marked within", times(1.0f), within);
+    if (key == "tells weight") return text("Shows light or heavy", times(1.0f), yes);
+    if (key == "tells name") return text("Shows name and distance", times(1.0f), yes);
+    return text("Shows coming or going", times(1.0f), yes);
 }
 
 } // namespace wl

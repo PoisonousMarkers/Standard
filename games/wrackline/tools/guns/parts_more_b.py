@@ -10,18 +10,6 @@ from parts_bodkin import across, block, oct8, crown, hole, seat, sides
 from parts_kit import *  # noqa: F401,F403
 
 
-def since(n, fn):
-    """Moves what was drawn after the first n pieces: fn changes a point in place."""
-    for o in S.parts[S.current]["objs"][n:]:
-        for v in o.data.vertices:
-            fn(v.co)
-        o.data.update()
-
-
-def drawn():
-    return len(S.parts[S.current]["objs"])
-
-
 # ------------------------------------------------------------------------------------------------ Kedge
 def kedge_short(tier):
     """Half as long as the standard muffler and fatter. 1: a plain can. 2 and 3: in front of the frame the body drops down to the frame's lower edge.
@@ -221,7 +209,9 @@ for t_ in (1, 2, 3):
     add(f"kedge_barrel_short_{t_}", "kedge", lambda t=t_: kedge_short(t))
     add(f"bodkin_barrel_long_{t_}@fid", "fid", lambda t=t_: fid_long(t))
     add(f"bodkin_barrel_muffled_{t_}@fid", "fid", lambda t=t_: fid_muffled(t))
-    add(f"halyard_barrel_long_{t_}@longshore", "longshore", lambda t=t_: parts_halyard.barrel_long(t, .210 if t == 1 else .170))
+    add(f"halyard_barrel_long_{t_}@longshore", "longshore", lambda t=t_: parts_halyard.barrel_long(t, .185 if t == 1 else .110))
+    add(f"halyard_barrel_long_{t_}@donkey", "donkey", lambda t=t_: parts_halyard.barrel_long(t, .130 if t == 1 else .060))
+    add(f"halyard_barrel_long_{t_}@keelson", "keelson", lambda t=t_: parts_halyard.barrel_long(t, 0 if t == 1 else -.030))
     add(f"scupper_barrel_short_{t_}@windlass", "windlass", lambda t=t_: scupper_short(t, .080 if t == 1 else .146))
     # the slot is at the back of the receiver, 40 mm up; the drawings have the Scupper's: its rear face at FACE, heights from the middle of the gun
     add(f"scupper_stock_heavy_{t_}@tube", "scupper", lambda t=t_: onto(lambda: parts_scupper_b.stock_heavy(t, True), -FACE, -.040))

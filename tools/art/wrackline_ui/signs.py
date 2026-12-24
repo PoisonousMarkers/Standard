@@ -216,19 +216,21 @@ def health(p): p.box(38, 10, 62, 90, 5); p.box(10, 38, 90, 62, 5)
 def skills(p):                                   # steps up, and somebody's mark on the last
     p.fill([(8, 92), (8, 74), (34, 74), (34, 56), (60, 56), (60, 38), (92, 38), (92, 92)]); p.disc(76, 18, 12)
 @sign
-def legs(p):                                     # a stride
-    p.line([(50, 12), (54, 34)], 17); p.line([(54, 34), (74, 50), (64, 76)], 13); p.line([(64, 78), (82, 80)], 12)
-    p.line([(52, 34), (36, 58), (14, 72)], 13); p.line([(12, 70), (8, 86)], 11)
+def mobility(p):                                 # somebody running
+    p.disc(68, 16, 11); p.line([(57, 34), (47, 55)], 17); p.line([(48, 56), (68, 67), (61, 90)], 12); p.line([(45, 56), (34, 76), (11, 78)], 12)
+    p.line([(57, 33), (74, 48), (91, 41)], 10); p.line([(53, 32), (31, 32), (20, 49)], 10)
 @sign
-def hands(p):                                    # an open hand
-    p.fill([(30, 48), (78, 48), (76, 74), (64, 92), (40, 92), (28, 76)])
-    for x0, x1, y in ((36, 33, 20), (48.5, 48, 11), (61, 63, 14), (73, 77, 26)): p.line([(x0, 56), (x1, y)], 10)
-    p.line([(36, 80), (10, 52)], 11)
+def tech(p):                                     # a field receiver: a needle on its dial, and an aerial
+    p.box(10, 24, 90, 92, 8); p.box(19, 33, 81, 68, 3, 0); p.arc(50, 67, 24, 208, 332, 6.5); p.line([(50, 64), (62, 48)], 7)
+    p.disc(30, 80, 6.5, 0); p.box(46, 76, 81, 84, 3, 0); p.line([(76, 26), (76, 10)], 9)
 @sign
-def ears(p):                                     # an ear, and what comes to it
-    p.arc(40, 36, 25, 170, 390, 9); p.line([(62, 48), (54, 64), (48, 82)], 9); p.arc(38, 80, 10, 0, 130, 9)
-    p.arc(40, 38, 10, 180, 380, 7); p.line([(50, 42), (42, 56)], 7)
-    p.arc(54, 38, 26, -38, 38, 7); p.arc(54, 38, 40, -38, 38, 7)
+def combat(p):                                   # three rounds, side by side
+    for x in (19, 50, 81):
+        p.fill([(x - 11, 35), (x - 10, 25), (x - 6, 14), (x, 6), (x + 6, 14), (x + 10, 25), (x + 11, 35)]); p.box(x - 11, 45, x + 11, 93, 2)
+@sign
+def core(p):                                     # the cell out of a wreck, in what is left of its ring
+    p.box(31, 20, 69, 92, 6); p.box(40, 7, 60, 24, 3); p.fill([(56, 28), (36, 59), (47, 59), (43, 84), (64, 51), (53, 51)], 0)
+    p.arc(50, 54, 42, -40, 40, 8); p.arc(50, 54, 42, 180, 220, 8)
 
 @sign
 def you(p):                                      # seen from above, facing up

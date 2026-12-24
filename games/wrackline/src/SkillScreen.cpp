@@ -1,4 +1,5 @@
 #include "SkillScreen.h"
+#include "HudInk.h"
 #include "Ears.h"
 #include "Fittings.h"
 #include <algorithm>
@@ -8,7 +9,7 @@ namespace wl {
 
 namespace {
 
-constexpr float kSpace = 18.0f, kRow = 80.0f, kNumber = 112.0f;
+constexpr float kSpace = 18.0f, kRow = 98.0f, kNumber = 96.0f;
 
 std::string pointsText(float p) { return number("%.0f", std::floor(p + 0.001f)); }
 
@@ -17,21 +18,24 @@ std::string pointsText(float p) { return number("%.0f", std::floor(p + 0.001f));
 struct StepRow : UiButton {
     enum class State { Done, Next, Later } state = State::Later;
     bool fresh = false;  // something you couldn't do before
-    bool gained = false; // the last raid brought it
-    std::string points;  // "9 / 24", of the next one
     bool chosen = false;
     float share = 0.0f;
     int number = 1;
     OneLine *name, *does;
+    UiLabel* tag; // beside the name: how far you are, that the last raid brought it, or that it is more than a better number
 
     StepRow() {
         focusRing = false;
         setJustify(UiJustify::Center).setGap(1.0f).setPadding(UiEdges(58.0f, 0.0f, 12.0f, 7.0f)).setHeight(fill());
         layout.maxSize.y = kRow;
-        name = &add<OneLine>();
-        name->setFontSize(20.0f).setWidth(percent(100));
+        UiNode& top = add<UiNode>();
+        top.row().setAlign(UiAlign::Center).setGap(8.0f).setWidth(percent(100));
+        name = &top.add<OneLine>();
+        name->setFontSize(22.0f).setWidth(fill());
+        tag = &label(top, "", 18.0f, kSoft, true);
+        tag->wrap = false;
         does = &add<OneLine>();
-        does->setFontSize(17.0f).setWidth(percent(100));
+        does->setFontSize(19.0f).setWidth(percent(100));
         does->bold = false;
     }
     void applyTheme(const UiTheme& theme) override {
@@ -63,13 +67,6 @@ struct StepRow : UiButton {
         f.color = state == State::Done ? kInk : kCream;
         const TextLayout n = layoutText(std::to_string(number), f, 0.0f);
         list.text(n, glm::round(middle - 0.5f * n.size * s), dim, static_cast<size_t>(-1), s);
-        // Beside the name: how far you are, that it is from the last raid, or that it is more than a better number.
-        if (const std::string tag = state == State::Next ? points : gained ? "Last raid" : fresh && state == State::Later ? "New" : ""; !tag.empty()) {
-            f.size = 17.0f;
-            f.color = gained ? kPlayer : state == State::Next ? kCream : vec4(vec3(kSoft), 0.85f);
-            const TextLayout t = layoutText(tag, f, 0.0f);
-            list.text(t, glm::round(vec2(at.x + size.x - (12.0f + t.size.x) * s, at.y + 0.5f * size.y - 24.0f * s)), p.opacity, static_cast<size_t>(-1), s);
-        }
         if (chosen) list.rect(at, size, vec4(0.0f), 6.0f * s, 3.0f * s, {vec3(kCream), p.opacity});
     }
 };
@@ -80,6 +77,8 @@ struct Steps : UiNode {
     std::array<float, kSkillSteps + 1> value{};
     std::array<std::string, kSkillSteps + 1> says; // the same in short
     int has = 0, chosen = 1;
+    // It changes with the chosen step alone: nine columns would say no more than two bars.
+    bool once() const { return value.front() == value[static_cast<size_t>(chosen - 1)] && value.back() == value[static_cast<size_t>(chosen)]; }
 
     const char* typeName() const override { return "skill_steps"; }
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
@@ -87,7 +86,17 @@ struct Steps : UiNode {
         const vec2 at = glm::round(p.rect.pos), size = glm::round(p.rect.size);
         const float head = std::round(21.0f * s), high = size.y - foot - head, wide = std::floor((size.x - kSkillSteps * gap) / (kSkillSteps + 1));
         const float most = *std::max_element(value.begin(), value.end());
-        if (high < 12.0f * s || most <= 0.0f) return;
+        if (most <= 0.0f) return;
+        if (once()) { // two bars under each other: before and with it
+            const float tall = std::round(14.0f * s), apart = std::round(6.0f * s);
+            for (const bool with : {false, true}) {
+                const float long_ = std::max(std::round(size.x * value[static_cast<size_t>(with ? chosen : chosen - 1)] / most), 3.0f * thin), y = at.y + (with ? tall + apart : 0.0f);
+                if (!with || chosen <= has) list.rect({at.x, y}, {long_, tall}, {vec3(kCream), (with ? 1.0f : 0.34f) * p.opacity}, 2.0f * s);
+                else list.rect({at.x, y}, {long_, tall}, {vec3(kCream), 0.22f * p.opacity}, 2.0f * s, 2.0f * thin, {vec3(kCream), p.opacity});
+            }
+            return;
+        }
+        if (high < 12.0f * s) return;
         const float floor = at.y + head + high;
         const auto word = [&](const std::string& w, float middle, float y, bool on) {
             TextFormat f;
@@ -115,20 +124,29 @@ struct Steps : UiNode {
 
 // What your ears show you in a raid with a step, drawn as the raid draws it. The same few things are always there.
 struct EarSample : UiNode {
-    SkillEffects can;
+    SkillEffects can, was; // with the step, and with the one before it
     SkillRules rules;
+    HudInk ink; // it keeps its words laid out
 
     const char* typeName() const override { return "skill_hearing"; }
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
         const float s = std::max(p.scale, 1e-3f);
         const vec2 at = p.rect.pos / s, size = p.rect.size / s, middle = at + size * 0.5f - vec2(0.0f, 8.0f), reach(0.5f * size.x - 92.0f, 0.5f * size.y - 48.0f);
         if (reach.y < 20.0f) return;
+        ink.begin(ctx, list, p, 0.0f);
+        ink.k = s; // this picture has a scale of its own
         // You, seen from above, facing up.
         drawPicture(list, sign("you"), {(middle - vec2(17.0f)) * s, vec2(34.0f) * s}, kPlayer, p.opacity);
-        struct Thing { HeardMark::Kind kind; RobotKind machine; float metres; int way; vec2 place; };
+        // They stand on a ring about you, as in a raid: it says where, the words say how far.
+        const int dots = 96;
+        for (int i = 0; i < dots; ++i) {
+            const float a = 2.0f * math::kPi * static_cast<float>(i) / dots;
+            list.rect((middle + vec2(std::sin(a), -std::cos(a)) * reach - vec2(1.0f)) * s, vec2(2.0f) * s, {vec3(kSoft), 0.30f * p.opacity}, s);
+        }
+        struct Thing { HeardMark::Kind kind; RobotKind machine; float metres; int way; float angle; }; // degrees from ahead of you
         using K = HeardMark::Kind;
-        for (const Thing& t : {Thing{K::Machine, RobotKind::Lark, 20.0f, -1, {-0.50f, -0.62f}}, {K::Machine, RobotKind::Drover, 25.0f, 1, {0.80f, -0.62f}}, {K::Machine, RobotKind::Locker, 40.0f, 0, {-1.0f, 0.56f}},
-                               {K::Machine, RobotKind::Bulwark, 55.0f, 1, {-0.10f, 0.96f}}, {K::Case, RobotKind::Lark, 10.0f, 0, {1.0f, 0.78f}}, {K::Case, RobotKind::Lark, 18.0f, 0, {0.02f, -1.0f}}, {K::Core, RobotKind::Lark, 20.0f, 0, {0.62f, 0.98f}}}) {
+        for (const Thing& t : {Thing{K::Machine, RobotKind::Lark, 20.0f, -1, -48.0f}, {K::Machine, RobotKind::Drover, 25.0f, 1, 48.0f}, {K::Machine, RobotKind::Locker, 40.0f, 0, -116.0f},
+                               {K::Machine, RobotKind::Bulwark, 55.0f, 1, 180.0f}, {K::Case, RobotKind::Lark, 10.0f, 0, 95.0f}, {K::Case, RobotKind::Lark, 18.0f, 0, 0.0f}, {K::Core, RobotKind::Lark, 20.0f, 0, 128.0f}}) {
             const bool machine = t.kind == K::Machine;
             const float hears = machine ? std::min(can.hearsMachines, soundCarries(rules, t.machine)) : t.kind == K::Case ? can.hearsCases : can.hearsCores;
             if (hears < t.metres) continue;
@@ -140,7 +158,11 @@ struct EarSample : UiNode {
                 m.name = can.tellsName > 0.0f ? robotName(t.machine) : "";
                 m.way = can.tellsWay > 0.0f ? t.way : 0;
             }
-            drawHeard(ctx, list, m, middle + t.place * reach, glm::normalize(t.place * reach), s, p.opacity);
+            // What the step before showed just the same stands back.
+            const bool before = machine ? was.hearsMachines >= t.metres && was.tellsWeight == can.tellsWeight && was.tellsName == can.tellsName && was.tellsWay == can.tellsWay
+                                        : (t.kind == K::Case ? was.hearsCases : was.hearsCores) >= t.metres;
+            const vec2 way(std::sin(math::radians(t.angle)), -std::cos(math::radians(t.angle)));
+            drawHeard(ink, m, middle + way * reach, glm::normalize(way * reach), before ? 0.45f : 1.0f);
         }
     }
 };
@@ -167,7 +189,7 @@ struct SkillScreen::Impl {
     const Tuning* tuning = nullptr;
     const LootData* items = nullptr;
     bool shown = false, wantFocus = false;
-    Skill skill = Skill::Legs;
+    Skill skill = Skill::Mobility;
     int step = 1;
 
     std::array<Column, kSkills> columns;
@@ -201,9 +223,12 @@ struct SkillScreen::Impl {
             r.number = n;
             r.state = n <= has ? StepRow::State::Done : n == has + 1 ? StepRow::State::Next : StepRow::State::Later;
             r.share = skills->share(s);
-            r.points = pointsText(std::min(skills->points(s), skills->needed(s))) + " / " + pointsText(skills->needed(s));
             r.fresh = !of.fresh.empty();
-            r.gained = last.any && n > last.line(s).before && n <= last.line(s).after;
+            const bool gained = last.any && n > last.line(s).before && n <= last.line(s).after;
+            setText(*r.tag, r.state == StepRow::State::Next ? pointsText(std::min(skills->points(s), skills->needed(s))) + " / " + pointsText(skills->needed(s))
+                            : gained                        ? "New"
+                            : r.fresh && r.state == StepRow::State::Later ? "Ability" : "");
+            r.tag->color = gained ? kPlayer : r.state == StepRow::State::Next ? kCream : kSoft;
             r.chosen = s == skill && n == step;
             r.name->say(of.name, of.name);
             r.does->say(of.does, of.does);
@@ -218,7 +243,9 @@ struct SkillScreen::Impl {
         emblem->image = sign(skillKey(skill));
         setText(*head, of.name);
         const std::string where = "Step " + std::to_string(step) + " of " + data().line(skill).name;
-        setText(*state, where + (step <= has ? ", yours" : step == has + 1 ? ", the next one" : ""));
+        const auto points = [](float p) { return pointsText(p) + (pointsText(p) == "1" ? " point" : " points"); };
+        setText(*state, where + (step <= has ? ", yours" : step == has + 1 ? ", " + points(std::ceil(std::max(skills->needed(skill) - skills->points(skill), 0.0f))) + " to go"
+                                                          : ", " + points(data().needs[static_cast<size_t>(step - 1)]) + " after step " + std::to_string(step - 1)));
         freshBox->setVisible(!of.fresh.empty());
         setText(*fresh, of.fresh);
 
@@ -226,14 +253,16 @@ struct SkillScreen::Impl {
         const SkillEffects from = skills->effects(skill, step - 1), to = skills->effects(skill, step);
         setText(*before, step - 1 == has ? "Now" : step == 1 ? "Without" : "Step " + std::to_string(step - 1));
         setText(*with, step == has ? "Now" : "Step " + std::to_string(step));
-        const bool listens = skill == Skill::Ears;
+        const auto gives = [&](const char* key) { return std::any_of(of.gives.begin(), of.gives.end(), [&](const auto& g) { return std::string(skillGains()[g.first].key) == key; }); };
+        const bool listens = gives("hears machines") || gives("hears cases") || gives("hears cores") || gives("tells weight") || gives("tells name") || gives("tells way");
+        int charts = 0;
         for (size_t i = 0; i < std::max(of.gives.size(), changes.size()); ++i) {
             if (i >= changes.size()) {
                 UiNode& box = changeBox->add<UiNode>();
                 box.setGap(8.0f).setWidth(percent(100)).setHeight(fill());
-                box.layout.maxSize.y = 250.0f;
+                box.layout.maxSize.y = 330.0f;
                 UiNode& row = box.add<UiNode>();
-                row.row().setAlign(UiAlign::End).setGap(10.0f);
+                row.row().setGap(10.0f);
                 UiLabel& name = label(row, "", 20.0f, kCream);
                 name.setWidth(fill());
                 UiLabel &a = column(row, 20.0f, kSoft, false, kNumber), &b = column(row, 20.0f, kCream, true, kNumber);
@@ -255,13 +284,16 @@ struct SkillScreen::Impl {
                 c.steps->says[static_cast<size_t>(n)] = g.after > 0.0f ? g.to.substr(0, g.to.find(' ')) : "0"; // without the unit
             }
             c.steps->has = has, c.steps->chosen = step;
+            const bool bars = c.steps->once();
+            c.steps->setHeight(bars ? px(34.0f) : fill());
+            c.box->setHeight(listens || bars ? UiSize{} : fill());
+            charts += !bars && !listens;
         }
         sample->setVisible(listens);
-        hearing->can = to;
+        hearing->can = to, hearing->was = from;
         hearing->rules = data().rules;
-        changeBox->setHeight(listens ? UiSize{} : fill());
-        changeBox->layout.maxSize.y = 250.0f * static_cast<float>(of.gives.size()) + 22.0f * static_cast<float>(of.gives.size() - 1);
-        const auto gives = [&](const char* key) { return std::any_of(of.gives.begin(), of.gives.end(), [&](const auto& g) { return std::string(skillGains()[g.first].key) == key; }); };
+        changeBox->setHeight(charts == 0 ? UiSize{} : fill());
+        changeBox->layout.maxSize.y = 330.0f * static_cast<float>(of.gives.size()) + 22.0f * static_cast<float>(of.gives.size() - 1);
         // A machine that makes less noise has no mark from as far as your ears would reach.
         std::string quiet;
         for (const RobotKind k : {RobotKind::Picker, RobotKind::Drover, RobotKind::Lark, RobotKind::Locker, RobotKind::Bulwark, RobotKind::Gantry})
@@ -275,7 +307,7 @@ struct SkillScreen::Impl {
 
         const SkillReport& last = skills->last();
         setText(*ways, "How to improve " + data().line(skill).name);
-        setText(*most, last.any ? "Last raid" : "In a raid");
+        setText(*most, last.any ? "Done / most" : "In a raid");
         size_t n = 0;
         for (size_t d = 0; d < kDeeds; ++d) {
             const Deed deed = static_cast<Deed>(d);
@@ -283,17 +315,17 @@ struct SkillScreen::Impl {
             if (skillOf(deed) != skill || w.most == 0 || w.points <= 0.0f) continue;
             if (n >= earns.size()) {
                 UiNode& row = wayBox->add<UiNode>();
-                row.row().setAlign(UiAlign::Center).setGap(10.0f);
-                UiLabel& what = label(row, "", 18.5f, kCream);
+                row.row().setGap(10.0f); // the numbers beside the first line
+                UiLabel& what = label(row, "", 20.5f, kCream);
                 what.setWidth(fill());
-                UiLabel &points = column(row, 18.5f, kSoft, false, 60.0f), &done = column(row, 18.5f, kCream, true, 92.0f);
+                UiLabel &points = column(row, 20.5f, kSoft, false, 60.0f), &done = column(row, 20.5f, kCream, true, 92.0f);
                 earns.push_back({&row, &what, &points, &done});
             }
             Way& y = earns[n++];
             y.row->setVisible(true);
             setText(*y.what, deedText(data().rules, deed));
             setText(*y.points, "+" + pointsText(w.points));
-            setText(*y.last, last.any ? std::to_string(last.done[d]) + " of " + std::to_string(w.most) : "up to " + std::to_string(w.most));
+            setText(*y.last, last.any ? std::to_string(last.done[d]) + " / " + std::to_string(w.most) : "up to " + std::to_string(w.most));
             y.last->color = last.done[d] > 0 ? kCream : kSoft;
         }
         for (; n < earns.size(); ++n) earns[n].row->setVisible(false);
@@ -305,11 +337,15 @@ struct SkillScreen::Impl {
         setText(*more, "+" + pointsText(got.points - std::floor(got.points / data().rules.gotOut + 0.001f)));
         std::string text;
         if (last.any && got.points > 0.0f) {
-            text = "The last raid brought " + pointsText(got.points) + (std::floor(got.points + 0.001f) == 1.0f ? " point" : " points") + (got.after > got.before ? " and step " + std::to_string(got.after) : "") + ". ";
-            if (got.held) text += "One step a raid is the most, so the next one comes with the next raid. ";
+            text = "Last raid: " + points(got.points) + (got.after > got.before ? " and step " + std::to_string(got.after) : "") + ".\n";
+            if (got.held) text += "One step a raid is the most, so the next one comes with the next raid.\n";
         }
         if (all) text += "All eight steps of " + data().line(skill).name + " are yours.";
-        else if (!got.held) text += "You keep your points when you go down. Getting out adds " + quarter + ". One step a raid is the most.";
+        else {
+            text += "Going down costs no points. Getting out adds " + quarter + ".\n";
+            if (!got.held) text += "One step a raid is the most. ";
+            text += "Near means within " + number("%.0f m", data().rules.near) + ".";
+        }
         setText(*raid, text);
     }
 
@@ -370,7 +406,7 @@ struct SkillScreen::Impl {
         freshBox = &right.add<UiNode>();
         plateLook(*freshBox, false);
         freshBox->setPadding(UiEdges(16.0f, 10.0f)).setGap(2.0f);
-        label(*freshBox, "New ability", 17.0f, kInkSoft, true);
+        label(*freshBox, "Ability", 17.0f, kInkSoft, true);
         fresh = &label(*freshBox, "", 20.0f, kInk);
         fresh->setWidth(fill());
 
@@ -381,12 +417,12 @@ struct SkillScreen::Impl {
         with = &column(columnsOf, 17.0f, kSoft, false, kNumber);
         changeBox = &right.add<UiNode>();
         changeBox->setGap(14.0f).setWidth(percent(100)).setPadding(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
-        ends = &label(right, "", 17.0f, kSoft);
+        ends = &label(right, "", 18.5f, kSoft);
         ends->setWidth(percent(100));
         sample = &right.add<UiNode>();
         sample->setWidth(percent(100)).setHeight(fill()).setGap(6.0f);
         sample->layout.maxSize.y = 380.0f;
-        key = &label(*sample, "", 17.0f, kSoft);
+        key = &label(*sample, "", 18.5f, kSoft);
         key->setWidth(percent(100));
         UiNode& tray2 = sample->add<UiNode>();
         wellLook(tray2);
@@ -402,12 +438,12 @@ struct SkillScreen::Impl {
         column(waysOf, 17.0f, kSoft, false, 60.0f).setText("Each");
         most = &column(waysOf, 17.0f, kSoft, false, 92.0f);
         wayBox = &right.add<UiNode>();
-        wayBox->setGap(6.0f);
+        wayBox->setGap(8.0f);
         moreRow = &right.add<UiNode>();
         moreRow->row().setAlign(UiAlign::Center).setGap(10.0f);
-        label(*moreRow, "Got out of the raid", 18.5f, kCream).setWidth(fill());
-        more = &column(*moreRow, 18.5f, kCream, true, 92.0f);
-        raid = &label(right, "", 18.0f, kSoft);
+        label(*moreRow, "Got out of the raid", 20.5f, kCream).setWidth(fill());
+        more = &column(*moreRow, 20.5f, kCream, true, 92.0f);
+        raid = &label(right, "", 19.5f, kSoft);
         raid->setWidth(fill());
     }
 };
@@ -427,7 +463,7 @@ void SkillScreen::choose(Skill skill, int step) {
     m->skill = skill;
     m->step = std::clamp(step, 1, kSkillSteps);
 }
-Skill SkillScreen::skill() const { return m ? m->skill : Skill::Legs; }
+Skill SkillScreen::skill() const { return m ? m->skill : Skill::Mobility; }
 int SkillScreen::step() const { return m ? m->step : 1; }
 
 void SkillScreen::show(bool shown) {

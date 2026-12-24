@@ -1034,6 +1034,11 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     }
     case Fx::RobotPulse:
+        if (e.value == static_cast<int>(RobotKind::Picker)) { // six of them in half a second: no storm of light
+            b.flash(at + n * 0.05f, kBurst, 0.34f, kCold, 1.5f);
+            b.light(at + n * 0.1f, 4.0f, kColdGlow, 0.05f);
+            break;
+        }
         b.flash(at + n * 0.05f, kBurst, 0.7f, kCold, 1.6f);
         b.light(at + n * 0.1f, 16.0f, kColdGlow, 0.07f);
         break;
@@ -1158,6 +1163,27 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
             b.spray(kChips, 18, c);
         }
         break;
+    case Fx::LineFire: // air under pressure and no powder: a pale jet that is gone at once, and no flash
+        for (int i = 0; i < 2; ++i) {
+            ParticleSpray jet = Impl::from(at + n * (0.10f + 0.16f * static_cast<float>(i)), n, vec4(vec3(0.80f, 0.84f, 0.86f), 0.24f - 0.09f * static_cast<float>(i)), 0.16f + 0.10f * static_cast<float>(i));
+            jet.life = 0.25f;
+            b.spray(kSmoke, 1, jet);
+        }
+        break;
+    case Fx::LineHit: // the points of the hook go in
+        b.sparks(at + n * 0.02f, n, 9, kWhite, 0.9f);
+        puff(kDust, at + n * 0.03f, n, 2, b.floorDust(at, 0.5f), 0.35f);
+        break;
+    case Fx::LineTear: // the bolts of a plate give, all at once
+        b.sparks(at + n * 0.04f, n, 26, kWhite, 1.2f, 1.2f);
+        b.flash(at + n * 0.03f, kSmall, 0.30f, kWhite);
+        {
+            ParticleSpray c = Impl::from(at + n * 0.03f, n, kShellChip, 1.1f);
+            c.ground = b.groundUnder(at);
+            b.spray(kChips, 10, c);
+        }
+        break;
+    case Fx::LineLoose: b.sparks(at + n * 0.02f, n, 3, kWhite, 0.7f, 0.6f); break;
     default: break; // sounds and screen marks only
     }
     b.now();
@@ -1173,7 +1199,7 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         const vec3 head = math::lerp(bullet.previous, bullet.position, alpha);
         const vec3 direction = glm::length(bullet.velocity) > 1e-3f ? glm::normalize(bullet.velocity) : math::kForward;
         const float flown = glm::dot(head - bullet.origin, direction);
-        const float full = bullet.pulse ? 0.22f : bullet.robot ? 1.3f : math::clamp(glm::length(bullet.velocity) * 0.012f, 1.2f, 5.0f);
+        const float full = bullet.pulse ? 1.0f : bullet.robot ? 1.3f : math::clamp(glm::length(bullet.velocity) * 0.012f, 1.2f, 5.0f);
         const float back = std::min(full, flown);
         if (back < 0.05f) continue;
         // Your own bullets start at the drawn barrel and join their true path within 12 metres.
@@ -1191,7 +1217,7 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         t.rotation = forwardTo(d / length);
         // Never thinner than about a pixel, or it would come and go on its way.
         const float thin = bullet.robot ? 0.060f : flashOf(bullet.weapon).shot ? 0.020f : 0.028f, wide = std::max(thin, 0.0011f * glm::length(a - muzzle));
-        t.scale = bullet.pulse ? vec3(0.36f, 0.05f, length) : vec3(wide, wide, length);
+        t.scale = vec3(wide, wide, length);
         if (auto* mr = b.world->tryGet<MeshRenderer>(e)) {
             mr->visible = true;
             mr->material.emissive = bullet.robot ? kColdGlow : kFlash;

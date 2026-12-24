@@ -293,7 +293,7 @@ void UiSlider::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     if (showValue) {
         const UiRect inner = inset(p.rect, layout.padding, s);
         const UiRect box{{t.max().x, inner.pos.y}, {inner.max().x - t.max().x, inner.size.y}};
-        drawTextIn(list, layoutText(valueText(), textFormat(ctx)), box, s, p.opacity, TextAlign::Right);
+        drawTextIn(list, layoutTextCached(valueText(), textFormat(ctx)), box, s, p.opacity, TextAlign::Right);
     }
 }
 
@@ -337,7 +337,7 @@ void UiProgressBar::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
         char buf[16];
         std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(m_value * 100.0f)));
         const std::string label = m_text.empty() ? std::string(buf) : m_text;
-        drawTextIn(list, layoutText(label, textFormat(ctx)), p.rect, s, p.opacity, TextAlign::Center);
+        drawTextIn(list, layoutTextCached(label, textFormat(ctx)), p.rect, s, p.opacity, TextAlign::Center);
     }
 }
 
@@ -517,7 +517,7 @@ void UiDropdown::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     list.line(c + vec2(-7.0f * s, -d * 0.5f), c + vec2(0.0f, d * 0.5f), col, 2.5f * s);
     list.line(c + vec2(7.0f * s, -d * 0.5f), c + vec2(0.0f, d * 0.5f), col, 2.5f * s);
     inner.size.x -= 30.0f * s;
-    drawTextIn(list, layoutText(text(), textFormat(ctx)), inner, s, p.opacity, TextAlign::Left);
+    drawTextIn(list, layoutTextCached(text(), textFormat(ctx)), inner, s, p.opacity, TextAlign::Left);
 }
 
 void UiDropdown::activate(UiContext& ctx) {

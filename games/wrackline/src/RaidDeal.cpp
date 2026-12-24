@@ -20,7 +20,7 @@ constexpr float kFromYou = 40.0f;                // m: nobody stands nearer than
 constexpr float kVisitorFromYou = 80.0f;         // m: and no visitor nearer than that
 constexpr int kQuietSites = 2, kBusyCases = 2, kQuietCases = -2;   // cases more at the busy one; each quiet one has fewer
 constexpr float kApart = 2.5f;                   // m between the rounds of two that drive and are too big to pass
-constexpr float kShut = 0.6f;                    // how often a skip is out of order
+constexpr float kShut = 0.4f;                    // how often a skip is out of order
 constexpr double kFirst = 120.0, kLast = 1260.0; // s of a raid of 25 minutes: nothing begins before or after
 constexpr double kGap = 150.0;                   // s between the beginnings of two happenings
 constexpr double kNotice = 50.0;                 // s from the word to the thing
@@ -663,6 +663,7 @@ public:
     float height(float x, float z) const override { return m_land->height(x, z); }
     std::string siteAt(const vec3& p) const override { return m_land->siteAt(p); }
     std::vector<Low> sites() const override { return m_land->sites(); }
+    std::optional<vec3> middle(const std::string& site) const override { return m_land->middle(site); }
     Sea sea() const override { return m_land->sea(); }
     std::string chart() const override { return m_land->chart(); }
     bool ownObstacles() const override { return m_land->ownObstacles(); }

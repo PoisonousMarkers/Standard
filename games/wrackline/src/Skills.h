@@ -1,29 +1,31 @@
 #pragma once
-// Legs, Hands and Ears: what each of their steps gives, what earns them, and how far you are. All numbers come from
+// Mobility, Tech and Combat: what each of their steps gives, what earns them, and how far you are. All numbers come from
 // assets/data/skills.json. No screen and no raid in here: SkillWork counts what you did in a raid, RaidGame puts the
 // gains to use, SkillScreen shows them.
-// A proposal of 24 December 2026: the design names the skills and eight steps, nobody has played or confirmed the rest.
+// The three and their eight steps are decided; what each step is, its number and what earns it is a proposal of
+// 24 December 2026 that nobody has played or confirmed.
 #include "Home.h"
 #include "Tuning.h"
 #include <map>
 
 namespace wl {
 
-enum class Skill { Legs, Hands, Ears, Count };
+enum class Skill { Mobility, Tech, Combat, Count };
 inline constexpr size_t kSkills = static_cast<size_t>(Skill::Count);
 inline constexpr int kSkillSteps = 8;
-const char* skillKey(Skill s); // "legs", as in the file and in a save
+const char* skillKey(Skill s); // "mobility", as in the file and in a save
 
 // What the steps change. As it is here nothing is changed. Every gain is a number: a switch is 0 or 1.
 struct SkillEffects {
-    // Legs, times
-    float sprintCost = 1.0f, jogHeard = 1.0f, climbTime = 1.0f, climbCost = 1.0f, climbHeard = 1.0f, swimSpeed = 1.0f, swimHeard = 1.0f;
-    // Hands, times
-    float reloadTime = 1.0f, openTime = 1.0f, searchTime = 1.0f, gunUpTime = 1.0f, bandageTime = 1.0f;
-    float magazineCounts = 0.0f, bandageAtJog = 0.0f;
-    // Ears: m, and what the mark of a machine says
+    // Mobility, times
+    float sprintCost = 1.0f, jogHeard = 1.0f, climbTime = 1.0f, climbCost = 1.0f, climbHeard = 1.0f, swimSpeed = 1.0f, wadeHeard = 1.0f, swimHeard = 1.0f;
+    // Tech: times, m, and what the mark of a machine you hear says
+    float openHeard = 1.0f, openTime = 1.0f, searchTime = 1.0f, bellTime = 1.0f, fogTime = 1.0f;
     float hearsMachines = 0.0f, hearsCases = 0.0f, hearsCores = 0.0f;
     float tellsWeight = 0.0f, tellsName = 0.0f, tellsWay = 0.0f;
+    // Combat, times. It changes how fast you are at a gun and how steady, never what a hit does
+    float reloadTime = 1.0f, gunUpTime = 1.0f, aimTime = 1.0f, swapTime = 1.0f, moveSpread = 1.0f, settleTime = 1.0f, bandageTime = 1.0f;
+    float magazineCounts = 0.0f, bandageAtJog = 0.0f;
     friend bool operator==(const SkillEffects&, const SkillEffects&) = default;
 
     void on(Tuning& t) const; // what of it is a number of the body and the guns
@@ -36,8 +38,8 @@ struct SkillGain { // one of those numbers
 };
 const std::vector<SkillGain>& skillGains();
 
-// What you do in a raid that counts. The first four are for Legs, the next three for Hands, the rest for Ears.
-enum class Deed { Site, Climb, Swim, Shaken, Search, Reload, Bandage, Heard, Past, Quiet, Count };
+// What you do in a raid that counts. The first five are for Mobility, the next four for Tech, the rest for Combat.
+enum class Deed { Site, Climb, Swim, Shaken, Past, Search, Quiet, Heard, Gadget, Down, Part, Reload, Bandage, Count };
 inline constexpr size_t kDeeds = static_cast<size_t>(Deed::Count);
 using Deeds = std::array<int, kDeeds>; // how often each was done
 const char* deedKey(Deed d);
@@ -74,7 +76,7 @@ struct SkillData {
 // With any mistake in it `out` stays as it was and `error` says what is wrong and where.
 bool parseSkills(SkillData& out, const std::string& text, std::string* error = nullptr);
 
-std::string deedText(const SkillRules& r, Deed d); // "A high climb with a machine within 40 m"
+std::string deedText(const SkillRules& r, Deed d); // "Climb a high wall near a machine"
 
 // What a raid brought one skill.
 struct SkillReport {

@@ -627,198 +627,7 @@ struct HomeScreen::Impl {
         dialog->setVisible(false);
     }
 
-    // --- Trade ---
-    struct Trading {
-        std::string trader; // by id, as the file's order may change
-        bool selling = false; // which of the lists `item` is in
-        std::string item;
-        int index = 0; // in that list, for when it goes
-        List theySell, theyBuy;
-        HowMany amount;
-        std::vector<Button*> traders;
-        UiNode *traderRow = nullptr, *some = nullptr;
-        Picture* scene = nullptr;
-        std::string sceneOf;
-        UiNode* emblem = nullptr;
-        Title* who = nullptr;
-        ItemPlate plate;
-        UiLabel *about = nullptr, *wantedHead = nullptr, *wanted = nullptr, *price = nullptr, *why = nullptr, *none = nullptr;
-        Button* deal = nullptr;
-    } trade;
-
-    const Trader* trader() const {
-        const auto& all = town->data().traders;
-        const Trader* t = town->data().trader(trade.trader);
-        return t || all.empty() ? t : &all.front();
-    }
-    List& tradeList() { return trade.selling ? trade.theyBuy : trade.theySell; }
-    void chooseTrader(size_t i) {
-        const auto& all = town->data().traders;
-        if (i >= all.size() || &all[i] == trader()) return;
-        uiCue("ui_click");
-        trade.trader = all[i].id;
-        trade.index = 0;
-        trade.item.clear();
-        trade.amount.reset();
-        const bool page = within(ui->focused(), tabs[current].body);
-        refreshTrade();
-        if (page) want = tradeStart();
-    }
-    void chooseGoods(bool selling, const std::string& item) {
-        if (trade.selling == selling && trade.item == item) return;
-        trade.selling = selling;
-        trade.item = item;
-        trade.amount.reset();
-    }
-    UiNode* tradeStart() {
-        Row* r = tradeList().at(tradeList().find(trade.item));
-        return r;
-    }
-    Deal quote(int n) const { return trade.selling ? town->quoteSell(trader()->id, trade.item, n) : town->quoteBuy(trader()->id, trade.item, n); }
-    void doDeal() {
-        if (!trader() || trade.item.empty()) return;
-        const int n = trade.amount.value;
-        const Deal d = trade.selling ? town->sell(trader()->id, trade.item, n) : town->buy(trader()->id, trade.item, n);
-        if (!d) return say(d.why);
-        uiCue("coins");
-        say((trade.selling ? "Sold " : "Bought ") + times(itemName(trade.item), d.count) + " for " + town->coins(d.money));
-        trade.amount.reset();
-        acted();
-    }
-    void refreshTrade() {
-        Trading& t = trade;
-        const TownData& data = town->data();
-        const Trader* who = trader();
-        for (size_t i = 0; i < std::max(data.traders.size(), t.traders.size()); ++i) {
-            if (i >= t.traders.size()) t.traders.push_back(&mouseButton(*t.traderRow, "", [this, i] { chooseTrader(i); })), t.traders.back()->be(Button::Kind::Dark);
-            t.traders[i]->setVisible(i < data.traders.size());
-            if (i >= data.traders.size()) continue;
-            setText(*t.traders[i], data.traders[i].name);
-            t.traders[i]->setSign(data.traders[i].id);
-            t.traders[i]->setPadding(UiEdges(t.traders[i]->icon ? 48.0f : 16.0f, 9.0f, 16.0f, 9.0f));
-            t.traders[i]->set(false, &data.traders[i] == who);
-        }
-        setText(*t.about, who ? who->about : "");
-        setText(*t.who, who ? who->name : "");
-        if (who && who->id != t.sceneOf) {
-            t.sceneOf = who->id;
-            t.scene->image = art("scenes/trader_" + who->id + ".jpg");
-            setRoundel(*t.emblem, who->id);
-        }
-
-        std::vector<std::string> sells, buys;
-        if (who) {
-            for (const Offer& o : who->sells)
-                if (town->stock(who->id, o.item) > 0) sells.push_back(o.item);
-            // What is never worth a coin would only be in the way.
-            for (const ItemDef& d : town->items().items)
-                if (data.buys(*who, d) && data.worthOf(d.id) * static_cast<double>(data.rules.pay) > 0.999 && town->holdings().count(d.id) > 0) buys.push_back(d.id);
-        }
-        const bool atDeal = ui->focused() == t.deal;
-        t.theySell.set(std::move(sells), ui->focused(), want);
-        t.theyBuy.set(std::move(buys), ui->focused(), want);
-        if (tradeList().find(t.item) < 0) { // gone, or nothing yet: what is beside it
-            if (tradeList().keys.empty()) t.selling = !t.selling, t.index = 0;
-            const Row* r = tradeList().near(t.index);
-            t.item = r ? tradeList().keys[static_cast<size_t>(tradeList().indexOf(r))] : "";
-            t.amount.reset();
-            if (atDeal) want = tradeStart();
-        }
-        t.index = std::max(tradeList().find(t.item), 0);
-
-        for (size_t i = 0; i < t.theySell.keys.size(); ++i) {
-            const std::string& id = t.theySell.keys[i];
-            t.theySell.rows[i]->show(thing(id), itemName(id), std::to_string(town->stock(who->id, id)), std::to_string(town->askPrice(who->id, id)), town->askPrice(who->id, id) > town->money(), !t.selling && id == t.item);
-        }
-        for (size_t i = 0; i < t.theyBuy.keys.size(); ++i) {
-            const std::string& id = t.theyBuy.keys[i];
-            const int pay = town->payPrice(who->id, id);
-            t.theyBuy.rows[i]->show(thing(id), itemName(id), std::to_string(town->holdings().count(id)), std::to_string(pay), pay <= 0, t.selling && id == t.item);
-        }
-
-        const bool some = who && !t.item.empty();
-        t.some->setVisible(some);
-        t.none->setVisible(!some);
-        if (!some) return;
-        t.amount.limit(quote(t.selling ? town->holdings().count(t.item) : town->stock(who->id, t.item)).count);
-        const int n = t.amount.value;
-        const Deal d = quote(n);
-        t.plate.setPicture(ui->size().y < 1000.0f ? 120.0f : 210.0f); // a very wide window is low
-        t.plate.show(thing(t.item), itemName(t.item), kindLine(t.item), whatItDoes(town->items(), Stack{.item = t.item, .count = 1}));
-        const std::string wants = wantedFor(t.item);
-        t.wantedHead->setVisible(!wants.empty());
-        setLine(*t.wanted, wants);
-        const std::string verb = t.selling ? "Sell" : "Buy";
-        setText(*t.deal, d ? verb + (d.count > 1 ? " " + std::to_string(d.count) : "") + " for " + town->coins(d.money) : verb);
-        t.deal->set(!d, false);
-        std::string price;
-        if (d && d.count > 1) {
-            const i64 first = quote(1).money, last = d.money - quote(d.count - 1).money;
-            price = first == last ? std::to_string(first) + " for each" : std::to_string(first) + " for the first, " + std::to_string(last) + " for the last";
-        }
-        setText(*t.price, price);
-        setText(*t.why, !d ? d.why : t.amount.pushed ? quote(n + 1).why : d.why);
-    }
-    void buildTrade(UiNode& body) {
-        Trading& t = trade;
-        // Who you stand in front of, with the counter behind the name.
-        UiNode& all = body.add<Coupled>();
-        all.row().setGap(kSpace).setHeight(fill());
-        UiNode& left = all.add<UiNode>();
-        left.setWidth(fill()).setGap(14.0f).setHeight(percent(100));
-        UiPanel& top = left.add<UiPanel>();
-        flat(top, color::hex(0x1b2226, 1.0f), 6.0f);
-        top.row().setAlign(UiAlign::End).setGap(20.0f).setPadding(UiEdges(26.0f, 18.0f)).setHeight(px(206.0f));
-        t.scene = &backdrop(top, "", {0.5f, 0.5f}, 6.0f);
-        shade(top, 0.92f, true, 6.0f);
-        frame(top);
-        t.emblem = &roundel(top, "", 92.0f);
-        UiNode& words = top.add<UiNode>();
-        words.setWidth(fill()).setGap(2.0f);
-        t.who = &title(words, "", 40.0f, kCream);
-        t.about = &label(words, "", 20.0f, kCream);
-        t.traderRow = &top.add<UiNode>();
-        t.traderRow->row().setGap(10.0f).setAlign(UiAlign::End);
-
-        UiNode& row = left.add<Coupled>();
-        row.row().setGap(kSpace).setHeight(fill());
-        const auto list = [&](List& l, const char* icon, const char* title, const char* a, const char* b, const char* nothing, bool selling) {
-            UiPanel& p = panel(row);
-            p.setWidth(fill());
-            UiNode& head = section(p, icon, title);
-            head.setPadding(UiEdges(0.0f, 0.0f, 30.0f, 0.0f));
-            numberLabel(head, a, 17.0f, kSoft, kNumber);
-            numberLabel(head, b, 17.0f, kSoft, kNumber);
-            startList(l, p, nothing);
-            l.made = [this, &l, selling](Row& r, size_t i) {
-                r.onFocus([this, &l, &r, i, selling](bool on) {
-                    if (on && i < l.keys.size()) chooseGoods(selling, l.keys[i]), l.showHeading(r);
-                });
-                r.onClick([this] { ui->setFocus(trade.deal); });
-            };
-        };
-        list(t.theySell, "goods", "They sell", "In stock", "Price", "There is nothing to buy here until after the next raid.", false);
-        list(t.theyBuy, "chits", "They buy", "You have", "They pay", "You own nothing that they buy here.", true);
-
-        UiPanel& p = panel(all);
-        p.setWidth(percent(33.0f)).setHeight(percent(100));
-        t.none = &label(p, "There is nothing to trade here now.", 20.0f, kSoft);
-        t.some = &p.add<UiNode>();
-        t.some->setGap(10.0f).setHeight(fill());
-        t.plate.build(*t.some, 210.0f, 28.0f, 19.0f, true);
-        t.wantedHead = &label(*t.some, "Still wanted", 19.0f, kCream, true);
-        t.wanted = &label(*t.some, "", 18.0f, kCream);
-        t.some->add<UiNode>().setHeight(fill());
-        t.price = &label(*t.some, "", 19.0f, kCream);
-        t.price->setHeight(px(24.0f));
-        t.amount.build(*t.some);
-        t.deal = &button(*t.some, "", [this] { doDeal(); }, 23.0f);
-        t.deal->steps = t.amount.keys();
-        t.deal->be(Button::Kind::Strong);
-        t.deal->setId("home_deal");
-        t.why = &label(*t.some, "", 19.0f, kSoft);
-        t.why->setHeight(px(24.0f));
-    }
+    TradePage trade;
 
     // --- Contracts ---
     struct Card {
@@ -1223,7 +1032,8 @@ struct HomeScreen::Impl {
             b.amount.limit(mostTimes(*r));
             const int n = b.amount.value;
             const i64 count = static_cast<i64>(r->makes.count) * n;
-            setText(*b.makes, r->makes.count > 1 ? "Makes " + std::to_string(r->makes.count) + " at a time in the " + workshopName(r->workshop) + ". It takes:" : "Made in the " + workshopName(r->workshop) + ". It takes:");
+            const int level = town->lostLevel(r->makes.item);
+            setText(*b.makes, level > 1 ? std::string(count > 1 ? "The first comes" : "Comes") + " back at level " + levelName(level) + ". It takes:" : r->makes.count > 1 ? "Makes " + std::to_string(r->makes.count) + " at a time in the " + workshopName(r->workshop) + ". It takes:" : "Made in the " + workshopName(r->workshop) + ". It takes:");
             b.bill.show(*town, r->cost, r->money, n);
             std::string lock;
             if (!town->knows(*r)) lock = "Needs a " + itemName(r->drawing) + " to learn it from";
@@ -1351,22 +1161,18 @@ struct HomeScreen::Impl {
         };
         Tab t;
         t.page.name = "Trade";
-        t.page.build = [this](UiNode& n) { buildTrade(n); };
-        t.page.update = [this, most = keys(trade.amount, &Impl::canTrade, trade.deal)](Input& in, float) {
-            if (took(in, SDL_SCANCODE_X, SDL_GAMEPAD_BUTTON_WEST) && trader()) {
-                const auto& all = town->data().traders;
-                chooseTrader(static_cast<size_t>(trader() - all.data() + 1) % all.size());
-            }
-            most(in);
+        t.page.build = [this](UiNode& n) {
+            trade.build(*ui, n, *town, actions.gear,
+                        {.say = [this](const std::string& text) { say(text); },
+                         .acted = [this] { acted(); },
+                         .wantedFor = [this](const std::string& item) { return wantedFor(item); },
+                         .focus = [this](UiNode* n) { want = n; }});
         };
-        t.refresh = [this] { refreshTrade(); };
-        t.start = [this] { return tradeStart(); };
-        t.back = [this] { return stepBack(trade.deal, tradeStart()); };
-        t.hints = [this](bool p) -> std::string {
-            const std::string verb = trade.selling ? "sell" : "buy";
-            if (ui->focused() == trade.deal) return p ? "Left Right  one     Up Down  ten     Y  most     A  " + verb + "     X  next trader     B  back" : "Left Right  one     Up Down  ten     F  most     Enter  " + verb + "     X  next trader     Esc  back";
-            return p ? "A  how many     Y  most     X  next trader" : "Enter  how many     F  most     X  next trader";
-        };
+        t.page.show = [this](bool shown) { trade.show(shown); };
+        t.page.update = [this](Input& in, float dt) { trade.update(in, dt, !wait && !dialog->visible()); };
+        t.refresh = [this] { trade.refresh(); };
+        t.start = [this] { return trade.start(); };
+        t.hints = [this](bool p) { return trade.hints(p); };
         tabs.push_back(t);
 
         t = {};
@@ -1399,7 +1205,6 @@ struct HomeScreen::Impl {
         };
         tabs.push_back(t);
     }
-    bool canTrade() const { return !trade.item.empty(); }
     bool canMake() const { return recipe() != nullptr; }
     bool stepBack(UiNode* from, UiNode* to) {
         if (!from || ui->focused() != from || !to) return false;
@@ -1602,10 +1407,11 @@ bool HomeScreen::goingOut() const { return visible() && m->ui->focused() == m->o
 
 float HomeScreen::free() const { return visible() ? m->beside() / std::max(m->ui->size().x, 1.0f) : 1.0f; }
 
+const TradePage& HomeScreen::trade() const { return m->trade; }
 std::string HomeScreen::about() const {
     if (!visible() || !m->tab()) return {};
     const std::string& name = m->tab()->page.name;
-    if (name == "Trade") return m->trader() ? m->trader()->id : "";
+    if (name == "Trade") return m->trade.trader();
     if (name == "Workshops") return m->shopSeen();
     if (name == "Build") return m->benchSeen();
     return {};
@@ -1615,8 +1421,7 @@ void HomeScreen::turnTo(const std::string& id) {
     if (!visible() || !m->tab()) return;
     const TownData& d = m->town->data();
     if (m->tab()->page.name == "Trade") {
-        for (size_t i = 0; i < d.traders.size(); ++i)
-            if (d.traders[i].id == id) m->chooseTrader(i);
+        m->trade.turnTo(id);
     } else if (m->tab()->page.name == "Workshops") {
         for (size_t i = 0; i < d.workshops.size() && i < m->workshops.size(); ++i)
             if (d.workshops[i].id == id) m->want = m->workshops[i]->act;
@@ -1625,6 +1430,15 @@ void HomeScreen::turnTo(const std::string& id) {
 
 void HomeScreen::say(const std::string& text) {
     if (m) m->say(text);
+}
+
+std::string HomeScreen::wantedFor(const std::string& item) const { return m && m->town ? m->wantedFor(item) : std::string(); }
+std::vector<std::string> HomeScreen::worthOf(const std::string& item) const {
+    std::vector<std::string> all;
+    if (!m || !m->town) return all;
+    for (const Trader& t : m->town->data().traders)
+        if (const int pay = m->town->payPrice(t.id, item); pay > 0) all.push_back(t.name + " pays " + m->town->coins(pay));
+    return all;
 }
 
 std::vector<TownNews> HomeScreen::takeNews() { return m ? std::exchange(m->news, {}) : std::vector<TownNews>{}; }
@@ -1636,7 +1450,7 @@ void HomeScreen::update(Input& in, float dt) {
     i.pad = in.lastDevice() == InputDevice::Gamepad;
     i.messageLeft -= dt;
     if (i.wait) // the press that opened the screen is not one for it
-        i.wait = in.held(SDL_SCANCODE_Q) || in.held(SDL_SCANCODE_W) || in.held(SDL_SCANCODE_F) || in.held(SDL_SCANCODE_X) || in.held(SDL_SCANCODE_G) ||
+        i.wait = in.held(SDL_SCANCODE_Q) || in.held(SDL_SCANCODE_W) || in.held(SDL_SCANCODE_F) || in.held(SDL_SCANCODE_X) || in.held(SDL_SCANCODE_G) || in.held(SDL_SCANCODE_E) || in.held(SDL_SCANCODE_R) ||
                  in.leftTrigger() > kPulled || in.rightTrigger() > kPulled || in.held(SDL_GAMEPAD_BUTTON_NORTH) || in.held(SDL_GAMEPAD_BUTTON_WEST) || in.held(SDL_GAMEPAD_BUTTON_BACK) || in.held(SDL_GAMEPAD_BUTTON_START);
     const size_t n = i.tabs.size();
     // Not the shoulders and E, as one might expect: the storage needs those.

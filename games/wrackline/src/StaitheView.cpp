@@ -19,9 +19,8 @@ constexpr float kFarGlide = 5.0f;     // m: further apart than this and the view
 constexpr float kSmallCell = 0.008f;    // m: how coarse the goods on the shelves are
 constexpr float kBlink = 0.28f;       // s
 constexpr float kPageFov = 50.0f;     // degrees up and down, beside a page
+constexpr float kYouHigh = 1.86f;     // m, to the top of your helmet
 constexpr float kLampPower = 1.25f;    // times the file's
-constexpr float kPassBy = 1.3f;       // m: somebody who walks waits for you this far off
-constexpr float kStroll = 1.05f;      // m/s; the clip "walk" is made for it
 const vec3 kLampWhite{1.0f, 0.93f, 0.83f}, kFire{1.0f, 0.56f, 0.27f};
 
 float smooth(float x) { return x * x * (3.0f - 2.0f * x); }
@@ -77,13 +76,13 @@ struct StaitheView::Impl {
         Entity entity = kNullEntity, solid = kNullEntity;
         ModelRef model;
         std::string clip;
-        size_t next = 0;               // of its route
-        bool back = false;             // on the way back along it
+        Stroller on;                   // its route, if it has one
         bool here = false;             // the model has come in
-        float yaw = 0.0f, waits = 0.0f;
+        vec3 crown{0.0f};              // the top of its head, in its own space; it does not nod along
     };
     std::vector<Person> folk;
     std::vector<bool> about;           // of file.folk
+    std::optional<size_t> talks;       // of file.folk: who has a word for you
 
     // The view.
     std::string page;                  // "": you walk
@@ -95,6 +94,7 @@ struct StaitheView::Impl {
         float fov = 55.0f; // degrees
     };
     View now, from;
+    std::optional<std::pair<size_t, bool>> visited; // of file.folk, from behind
     float glide = 1.0f, blink = 0.0f;  // 0..1; seconds left
     bool fresh = true;
 
@@ -137,7 +137,7 @@ struct StaitheView::Impl {
             about[i] = true;
             Person q{.of = i};
             q.model = r.loadModelAsync(model);
-            q.yaw = p.yaw;
+            q.on.at = p.at, q.on.yaw = p.yaw;
             q.clip = p.does;
             q.entity = scene.world().create(Transform{p.at, glm::angleAxis(p.yaw, math::kUp)}, p.who);
             scene.world().add<ModelRenderer>(q.entity, ModelRenderer{q.model});
@@ -177,8 +177,10 @@ struct StaitheView::Impl {
     }
 
     // --- People ---
+    static vec3 crown(const Person& p, const Animator& a) { return crownOf(p.model->skeleton, p.model->bounds, a.jointMatrix("head")); }
     void live(float dt) {
         const vec3 feet = walk->motor().feet();
+        const StaitheNow n = staitheNow(town);
         for (Person& p : folk) {
             const StaitheFile::Person& is = file.folk[p.of];
             if (p.model->loading) continue;
@@ -187,35 +189,29 @@ struct StaitheView::Impl {
                 Animator a(p.model, p.clip);
                 a.setTime(std::fmod(1.7f * static_cast<float>(p.of), std::max(a.duration(), 0.1f))); // or they would all breathe as one
                 a.speed = is.route.empty() ? 0.94f + 0.03f * static_cast<float>(p.of % 5) : 1.0f;
+                a.evaluate();
+                p.crown = crown(p, a);
                 scene.world().add<Animator>(p.entity, std::move(a));
             }
+            p.crown = math::lerp(p.crown, crown(p, scene.world().get<Animator>(p.entity)), 1.0f - std::exp(-3.0f * dt));
             if (is.route.size() < 2) continue;
-            Transform& t = scene.world().get<Transform>(p.entity);
-            const vec3 to = (is.route[p.next] - t.position) * vec3(1, 0, 1);
-            const float far = glm::length(to);
-            const vec3 way = far > 0.01f ? to / far : vec3(0, 0, 1);
-            const vec3 gap = (feet - t.position) * vec3(1, 0, 1);
-            const bool blocked = glm::length(gap) < kPassBy && glm::dot(gap, way) > 0.0f && !at;
-            if (blocked) p.waits = std::max(p.waits, 0.5f);
-            p.waits -= dt;
-            const bool goes = p.waits <= 0.0f;
+            const bool goes = p.on.step(file, p.of, n, at ? std::nullopt : std::optional<vec3>(feet), talks == p.of, dt);
             const std::string clip = goes ? is.does : "stand";
             if (clip != p.clip) scene.world().get<Animator>(p.entity).play(p.clip = clip, 0.35f);
-            if (!goes) continue;
-            const float want = std::atan2(way.x, way.z), turn = std::remainder(want - p.yaw, math::kTau);
-            p.yaw += math::clamp(turn, -2.6f * dt, 2.6f * dt);
-            t.position += vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * (kStroll * dt * std::max(std::cos(turn), 0.15f));
-            t.rotation = glm::angleAxis(p.yaw, math::kUp);
-            if (far > 0.25f) continue;
-            if (p.next == 0) p.back = false;
-            else if (p.next + 1 >= is.route.size()) p.back = true;
-            p.next = p.back ? p.next - 1 : p.next + 1;
-            p.waits = p.next == 0 || p.next + 1 == is.route.size() ? 0.0f : 3.5f;
+            Transform& t = scene.world().get<Transform>(p.entity);
+            t.position = p.on.at;
+            t.rotation = glm::angleAxis(p.on.yaw, math::kUp);
         }
     }
 
     // --- The view ---
     View seen(float alpha) const {
+        for (const Person& p : folk)
+            if (visited && p.of == visited->first) {
+                const Transform& t = scene.world().get<Transform>(p.entity);
+                const vec3 to = t.rotation * vec3(0.0f, 0.0f, visited->second ? 1.0f : -1.0f); // they face +z
+                return {t.position - to * 2.0f + vec3(0.0f, 1.25f, 0.0f), glm::angleAxis(std::atan2(-to.x, -to.z), math::kUp) * glm::angleAxis(math::radians(-9.0f), math::kRight), 60.0f};
+            }
         if (!at) {
             const CameraPose c = walk->camera(alpha);
             return {c.eye, c.rotation(), c.fov};
@@ -289,7 +285,7 @@ struct StaitheView::Impl {
         p.world = &scene.physics();
         p.cameraDistance = glm::length(now.eye - (p.feet + vec3(0.0f, 1.45f, 0.0f)));
         p.fadeDistance = tuning.camera.fadeDistance;
-        you.setVisible(!at || glide < 0.45f);
+        you.setVisible(!visited && (!at || glide < 0.45f));
         you.pose(p, dt);
     }
 };
@@ -352,6 +348,31 @@ void StaitheView::walk() {
 
 bool StaitheView::walking() const { return m && !m->at; }
 const StaitheFile::Place* StaitheView::near() const { return walking() ? m->file.reach(m->walk->motor().feet(), m->walk->yaw()) : nullptr; }
+bool StaitheView::settled() const { return walking() && m->glide >= 1.0f && m->blink <= 0.0f && !m->visited; }
+
+std::vector<Neighbour> StaitheView::neighbours() const {
+    std::vector<Neighbour> list;
+    if (!settled()) return list;
+    const StaitheNow now = staitheNow(m->town);
+    for (const Impl::Person& p : m->folk)
+        if (p.here) list.push_back(neighbour(m->file, p.of, m->scene.world().get<Transform>(p.entity).position, now, m->walk->motor().feet(), m->now.eye, m->walk->yaw()));
+    return list;
+}
+
+void StaitheView::hears(std::optional<size_t> person) {
+    if (m) m->talks = person;
+}
+
+vec3 StaitheView::overHead(size_t person) const {
+    for (const Impl::Person& p : m->folk)
+        if (p.of == person && p.here) {
+            const Transform& t = m->scene.world().get<Transform>(p.entity);
+            return t.position + t.rotation * p.crown;
+        }
+    return m->file.folk[person].at + vec3(0.0f, 1.75f, 0.0f);
+}
+vec3 StaitheView::overYou() const { return m->walk->motor().feet() + vec3(0.0f, kYouHigh, 0.0f); }
+
 StaitheWalk& StaitheView::body() { return *m->walk; }
 const StaitheFile& StaitheView::file() const { return m->file; }
 
@@ -388,6 +409,14 @@ void StaitheView::fixedUpdate(float dt) {
         p.volume = (s ? s->volume : 1.0f) * 0.35f * m->tuning.controls.volume;
         m->scene.app().audio().play(takes, p);
     }
+}
+
+void StaitheView::visit(size_t person, bool behind) { m->visited = {person, behind}; }
+
+void StaitheView::approach(size_t person, float back) {
+    if (!m || person >= m->file.folk.size()) return;
+    const StaitheFile::Spot s = m->file.before(person, staitheNow(m->town));
+    m->walk->put(s.feet - back * yawForward(s.yaw), s.yaw);
 }
 
 void StaitheView::finish(Renderer& renderer) {

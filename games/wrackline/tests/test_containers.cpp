@@ -1,5 +1,6 @@
 // The kinds of containers: what their file may say, how their parts move, where hands and eyes find them, and what is
 // seen in one that is open. And each of them by the real rules: one press, a second, and searched to the end.
+#include "HudWords.h"
 #include "Fight.h"
 #include "Loot.h"
 #include "LootFiles.h"
@@ -373,12 +374,17 @@ TEST_CASE("containers: each kind opens with one press in a second, shows what tu
             // Room for a person there.
             CHECK(r.physics.overlapBox(r.in.feet + vec3(0, 0.95f, 0), {0.25f, 0.85f, 0.25f}, quat(1, 0, 0, 0), kLayerWorld).empty());
             REQUIRE(r.ahead());
+            const Ahead closed = lootAhead(r.loot, "E"); // what the display says of it, over the thing itself
+            CHECK(closed.prompt.verb == "Open");
+            CHECK(closed.prompt.thing == c.name);
+            CHECK(closed.at.y == doctest::Approx(box.spot.position.y + c.size.y + 0.15f));
             r.in.use = true;
             int steps = 0;
             const int main = mainIndex(c);
             while (box.sealed && steps < 200) {
                 r.step();
                 ++steps;
+                if (steps == 20) CHECK(lootAhead(r.loot, "E").prompt.verb == "Opening");
                 const Transform& t = r.world.get<Transform>(box.view.part(static_cast<size_t>(main)));
                 const vec3 grip = c.opening.grips[0].at; // drawn where the hands are told it is
                 CHECK(glm::distance(t.position + t.rotation * grip, vec3(c.opening.pose(main, box.lift) * vec4(grip, 1.0f))) < 0.001f);

@@ -601,14 +601,14 @@ def main():
 
 # Parts that would get less than .8 pixels to the millimetre out of a sheet of 512.
 LARGE = {f"{n}_{t}" for n in ("scupper_barrel_choke", "scupper_stock_heavy") for t in (1, 2, 3)} | {"halyard_barrel_muffled_3", "halyard_barrel_long_3", "halyard_magazine_long_3", "windlass_magazine_large_3"}
-MIDDLE = {"donkey_magazine_large_2", "donkey_magazine_large_3", "windlass_magazine_large_1", "windlass_magazine_large_2", "scupper_stock_heavy_2@tube", "scupper_stock_heavy_3@tube"}      # 640
+MIDDLE = {"donkey_magazine_large_2", "donkey_magazine_large_3", "fid_magazine_ram", "bollard_magazine_crowd", "longshore_barrel_rail", "kedge_barrel_far", "keelson_sight_deep", "windlass_magazine_large_1", "windlass_magazine_large_2", "scupper_stock_heavy_2@tube", "scupper_stock_heavy_3@tube"}      # 640
 
 
 def parts(wanted, out, size, samples):
     """The parts that can be swapped, each with its origin at its slot. The drawings call tier 2 ..._2, the game leaves the number out."""
     import importlib
     os.makedirs(out, exist_ok=True)
-    for f in ("halyard", "halyard_b", "scupper", "scupper_b", "bodkin", "more", "more_b"):
+    for f in ("halyard", "halyard_b", "scupper", "scupper_b", "bodkin", "more", "more_b", "special_a", "special_b", "special_c"):
         m = importlib.import_module("parts_" + f)
         for name, build in m.PARTS.items():
             if not any(name.startswith(w) or w == "all" for w in wanted):

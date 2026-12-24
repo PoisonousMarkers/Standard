@@ -20,6 +20,7 @@ public:
     // no room; what goes out makes room first. `really` false only asks.
     virtual bool swap(const Bill& out, int times, const std::string& item, int count, bool really = true) = 0;
     virtual void giveBack(const std::string& item, int count) = 0;  // always works, even when it is full
+    virtual bool setLevel(const std::string& gun, int level) = 0;   // of one that is as it was built; false: there is none
 };
 
 // The storage of Home.
@@ -32,6 +33,7 @@ public:
     int add(const std::string& item, int count) override { return m_home.add(item, count); }
     bool swap(const Bill& out, int times, const std::string& item, int count, bool really) override;
     void giveBack(const std::string& item, int count) override;
+    bool setLevel(const std::string& gun, int level) override;
 
 private:
     Home& m_home;
@@ -43,6 +45,18 @@ struct Deal {
     i64 money = 0;  // for all of them
     std::string why; // the reason for not all of them; empty when it is all of them
     explicit operator bool() const { return count > 0; }
+};
+// What lies on the counter: any number of things from either side, by item.
+struct Counter {
+    std::map<std::string, int> take, give; // what you get from the trader, and what they get from you
+    bool empty() const { return take.empty() && give.empty(); }
+};
+// Both ways at once. What you give pays for what you take, so an empty purse is enough for a fair exchange.
+struct Exchange {
+    i64 worth = 0, price = 0; // what the trader gives for yours, and wants for theirs
+    std::string why;          // the one reason it can't be done; empty: it can
+    i64 balance() const { return worth - price; } // chits you get; less than 0: you pay
+    explicit operator bool() const { return why.empty(); }
 };
 // Whether something can be done. `why` is one line for the screen, empty when it can.
 struct Can {
@@ -86,6 +100,10 @@ public:
     Deal buy(const std::string& trader, const std::string& item, int count);
     Deal sell(const std::string& trader, const std::string& item, int count);
 
+    // All that is on the counter, or nothing of it.
+    Exchange quote(const std::string& trader, const Counter& on) const;
+    Exchange exchange(const std::string& trader, const Counter& on);
+
     // --- Contracts and morale ---
     const std::vector<std::string>& contracts() const { return m_contracts; } // the ids of those that are up
     Can canDeliver(const std::string& contract) const;
@@ -115,6 +133,9 @@ public:
     Can canRaise(const Stack& gun) const;
     // Pays from the storage, so afterwards `gun` may be at another place: look it up again.
     Can raise(Stack& gun);
+    // A raised gun is lost for good. The next one you build of its kind has its level again, once for each that was lost.
+    void gunLost(const std::string& gun, int level);
+    int lostLevel(const std::string& gun) const; // what the next one built comes back at; 1: none was lost
 
     // --- Drawings and building ---
     bool knows(const Recipe& r) const { return r.drawing.empty() || m_learned.count(r.with.empty() ? r.id : r.with) > 0; }
@@ -162,6 +183,7 @@ private:
     std::set<std::string> m_learned, m_built;
     bool m_table = false; // the upgrade table
     int m_pages = 0;      // told, not saved: Story knows
+    std::map<std::string, std::vector<int>> m_lost; // the levels of guns lost for good, the highest first
 };
 
 // The town's part of the file for everything at home. `seed` is asked for when a new game begins.

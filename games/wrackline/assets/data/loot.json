@@ -26,8 +26,9 @@
     "Pocket Weight": 10
   },
 
-  // Board 09, and the same as in raid.json: free every time, and handed back after the raid.
-  "free kit": [{"item": "bodkin"}, {"item": "bodkin_round", "count": 24}, {"item": "bandage"}, {"item": "small_pack"}],
+  // The same as in raid.json: free every time, and handed back after the raid. The Gaff is the simplest and cheapest rifle.
+  // How many of each is a PLACEHOLDER.
+  "free kit": [{"item": "gaff"}, {"item": "bodkin"}, {"item": "halyard_round", "count": 72}, {"item": "bodkin_round", "count": 60}, {"item": "bandage", "count": 2}, {"item": "small_pack"}],
 
   // Places are [x, y, z, degrees, kind of container] on the site's own ground; the kinds are in containers.json, and
   // where none is named it is a "sealed_case". Some of the places have something in a raid. "kinds" are shares, PLACEHOLDERS throughout;

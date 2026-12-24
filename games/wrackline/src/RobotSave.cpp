@@ -240,6 +240,7 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v.later("about", s.m_wits.about);
     v.later("shut", s.m_wits.shut);
     v("firstHitAt", s.firstHitAt);
+    v.later("partShot", s.partShot);
     // Drover, and what the others share with it
     v("nextBurst", s.m_nextBurst);
     v("warn", s.m_warn);
@@ -290,11 +291,14 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("pitch", s.m_pitch);
     v("roll", s.m_roll);
     // Picker
-    v.pick("rush", s.m_rush, static_cast<int>(Rush::Away) + 1);
+    v.pick("rush", s.m_rush, static_cast<int>(Rush::Fire) + 1);
     v("rushTime", s.m_rushTime);
     v("turnTime", s.m_turnTime);
     v("side", s.m_side);
     v("blocked", s.m_blocked);
+    // Tripped. Only in the save while it lasts: a raid saved before there was a line gun does not know it.
+    v.lately("lies", s.m_lies, 100.0);
+    v.lately("tripRest", s.m_tripRest, 1000.0);
     v.later("headUp", s.m_headUp, 1.0);
     v.later("headYaw", s.m_headYaw, 1.0e3);
     // The end

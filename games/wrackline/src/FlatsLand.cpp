@@ -1,4 +1,5 @@
 #include "FlatsLand.h"
+#include "HudTide.h"
 #include "TideGround.h"
 #include "terrain/Terrain.h"
 #include <algorithm>
@@ -164,6 +165,11 @@ std::vector<RaidLand::Low> FlatsLand::sites() const {
     return out;
 }
 
+std::optional<vec3> FlatsLand::middle(const std::string& site) const {
+    const auto s = std::find_if(m_sites.begin(), m_sites.end(), [&](const SiteFile& f) { return f.name == site; });
+    return s == m_sites.end() ? std::nullopt : std::optional(s->at);
+}
+
 bool FlatsLand::free(const vec3& p) const {
     constexpr float kRoom = 0.8f, kTall = 2.0f;
     for (const SiteFile& s : m_sites) {
@@ -179,6 +185,8 @@ bool FlatsLand::free(const vec3& p) const {
     }
     return true;
 }
+
+std::shared_ptr<HudHazard> FlatsLand::hazard() const { return std::make_shared<HudTide>(); }
 
 RaidMap FlatsLand::map() const {
     RaidMap m;

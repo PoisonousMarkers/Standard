@@ -1,4 +1,5 @@
 #include "PackScreen.h"
+#include "ItemCard.h"
 #include "Fittings.h"
 #include "UiSounds.h"
 #include <algorithm>
@@ -13,7 +14,7 @@ constexpr float kMargin = 36.0f, kInset = 20.0f; // units
 constexpr int kPackColumns = 5, kCaseColumns = 2, kBagColumns = 4; // a case has 8 slots, a lost pack up to 20
 const vec2 kGun(294.0f, 104.0f); // what Hud::gun takes up in the corner
 constexpr float kBeside = 12.0f, kSheetLeast = 600.0f, kSheetMost = 760.0f, kSheetHigh = 800.0f, kSheetTop = 150.0f; // of the parts of a gun: under the clock of a raid
-constexpr float kMessageTime = 4.0f, kFadeTime = 4.0f; // s
+constexpr float kMessageTime = 4.0f; // s
 constexpr float kShowTime = 0.35f; // s: a thing that was found comes up
 
 using Where = Loot::Where;
@@ -33,7 +34,11 @@ struct PackScreen::Impl {
         float age = kShowTime;  // s since it was
         vec3 colour{1.0f};      // of the light it comes with
 
-        SlotNode(Impl& owner, Loot::Slot s) : m(&owner), slot(s) {}
+        SlotNode(Impl& owner, Loot::Slot s) : m(&owner), slot(s) {
+            const bool rack = s.where == Where::Kit && s.index < Pack::kTool; // a gun lies in it at its full length
+            quiet(rack);
+            if (rack) setWidth(px(3.0f * (kSlot.x + kGap) - kGap));
+        }
         const char* typeName() const override { return "pack_slot"; }
         void activate(UiContext&) override { m->press(slot); }
         void update(UiContext& ctx, float dt) override {
@@ -128,12 +133,11 @@ struct PackScreen::Impl {
     Parts parts;
     GunSheet sheet;
     bool sheetOnly = false; // the page was opened for it, so they close together
-    ItemPlate plate;
+    ItemCard card; // what you look at
     UiLabel *messageLine = nullptr;
     KeyHints* hints = nullptr;
     Bar* bar = nullptr;
-    UiNode* hand = nullptr;
-    UiLabel* handText = nullptr;
+    InHand* hand = nullptr;
 
     // --- What can be done ---
     // Loot says in `notice` why something was refused. It stays there for the scene; here is a copy.
@@ -388,8 +392,8 @@ struct PackScreen::Impl {
         Stack s = held.count > 0 ? loot->at(held.from, index) : at ? loot->at(at->slot, index) : Stack{};
         if (held.count > 0) s = s.split(held.count);
         const ItemDef* d = s.empty() ? nullptr : data.find(s.item);
-        if (d) plate.show(d, fullName(data, s), aboutItem(data, s), whatItDoes(data, s));
-        plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
+        if (d) card.show({.thing = s});
+        card.box().opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
         const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "into it or out of it" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
@@ -407,13 +411,13 @@ struct PackScreen::Impl {
     void showHand(vec2 mouse) {
         hand->setVisible(held.count > 0);
         if (held.count <= 0) return;
-        setText(*handText, nameOf(loot->data(), {held.item, held.count}));
-        vec2 at = mouse / ui->scale() + vec2(18.0f, 14.0f);
+        hand->show(loot->data(), {.item = held.item, .count = held.count});
+        vec2 at = mouse / ui->scale() - vec2(50.0f, 46.0f); // under the cursor
         if (ui->focusVisible() && ui->focused()) {
             const UiRect& r = ui->focused()->rect();
-            at = r.pos + vec2(12.0f, r.size.y - 14.0f);
+            at = r.pos + vec2(16.0f, -14.0f); // lifted a little out of it
         }
-        const vec2 room = ui->size() - vec2(320.0f, 60.0f); // its size is only known after the layout
+        const vec2 room = ui->size() - vec2(120.0f, 100.0f);
         hand->anchorTo(anchor::TopLeft, glm::clamp(at, vec2(8.0f), glm::max(room, vec2(8.0f))));
     }
 };
@@ -488,20 +492,15 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     // These keep their height, so nothing jumps when a line comes or goes.
     m->loadLine = &label(right, "", 20.0f, kCream);
     m->loadLine->setHeight(px(24.0f));
-    m->plate.build(right, 76.0f, 22.0f, 18.5f);
-    m->plate.box->setGap(14.0f).setPadding(UiEdges(14.0f, 9.0f)).setHeight(px(102.0f));
+    m->card.build(right, ItemCard::Shape::Small, loot.data(), nullptr);
+    m->card.setHigh(118.0f);
     m->messageLine = &label(right, "", 19.0f, kCream, true);
     m->messageLine->setHeight(px(24.0f));
     m->hints = &right.add<KeyHints>();
     m->hints->size = 16.0f;
     m->hints->setHeight(px(52.0f));
 
-    m->hand = &m->page->add<UiNode>();
-    m->hand->setPadding(UiEdges(10.0f, 5.0f));
-    m->hand->anchorTo(anchor::TopLeft);
-    plateLook(*m->hand, false);
-    m->handText = &label(*m->hand, "", 19.0f, color::hex(0x14181a, 1.0f), true);
-    m->handText->wrap = false;
+    m->hand = &m->page->add<InHand>();
     m->hand->setVisible(false);
 
     m->refresh({});
@@ -633,70 +632,8 @@ void PackScreen::update(Input& in, const Load& load, float dt) {
     }
     m->refresh(load);
     if (!m->ui->focused()) m->setStart();
+    m->card.update(dt);
     m->showHand(in.mousePosition());
-}
-
-// --- While playing ----------------------------------------------------------------------------
-
-struct LootHud::Impl {
-    // Comes with a change and fades after a while, as the HUD page asks of everything.
-    struct Weight : UiNode {
-        std::string shown;
-        float age = 0.0f;
-        void update(UiContext& ctx, float dt) override {
-            UiNode::update(ctx, dt);
-            age += dt;
-            opacity = math::saturate((kFadeTime + 0.5f - age) / 0.5f);
-        }
-    };
-    UiNode *all = nullptr, *prompt = nullptr, *promptBox = nullptr;
-    UiLabel *promptText = nullptr, *kg = nullptr;
-    Bar* bar = nullptr;
-    Weight* weight = nullptr;
-};
-
-void LootHud::build(Scene& scene) {
-    m = std::make_shared<Impl>();
-    UiNode& all = scene.ui().root().add<UiNode>();
-    all.layout.absolute = true;
-    all.setSize(percent(100), percent(100));
-    m->all = &all;
-
-    m->prompt = &all.add<UiNode>();
-    m->prompt->anchorTo(anchor::Bottom, {0.0f, -150.0f}).setAlign(UiAlign::Center).setGap(10.0f);
-    m->promptBox = &m->prompt->add<UiNode>();
-    m->promptBox->setPadding(UiEdges(16.0f, 8.0f));
-    stripLook(*m->promptBox);
-    m->promptText = &label(*m->promptBox, "", 23.0f, kCream);
-    m->promptText->wrap = false;
-    m->bar = &m->prompt->add<Bar>();
-    m->bar->setSize(px(260.0f), px(12.0f));
-    m->prompt->setVisible(false);
-
-    m->weight = &all.add<Impl::Weight>();
-    m->weight->anchorTo(anchor::BottomRight, {-kMargin, -(kMargin + 214.0f)}) // over the row of gadgets
-        .setPadding(UiEdges(12.0f, 6.0f));
-    stripLook(*m->weight);
-    m->kg = &label(*m->weight, "", 21.0f, kCream, true);
-    m->kg->wrap = false;
-}
-
-void LootHud::update(const LootHudState& s) {
-    if (!m) return;
-    m->all->setVisible(s.visible);
-    const bool opening = s.progress > 0.0f;
-    m->prompt->setVisible(opening || !s.prompt.empty());
-    m->promptBox->setVisible(!s.prompt.empty());
-    setText(*m->promptText, s.prompt);
-    m->bar->setVisible(opening);
-    m->bar->share = s.progress;
-    const std::string kg = number("%.0f", s.kg) + number(" of %.0f kg", s.mostKg);
-    if (kg != m->weight->shown) {
-        m->weight->shown = kg;
-        m->weight->age = 0.0f;
-        m->weight->opacity = 1.0f;
-        setText(*m->kg, kg);
-    }
 }
 
 } // namespace wl

@@ -181,7 +181,8 @@ float RippleGrid::height(vec2 xz) const {
     if (!m_active || m_resolution == 0) return 0.0f;
     const int n = m_resolution;
     const vec2 local = (xz - m_origin) / m_cell;
-    if (local.x < 0.0f || local.y < 0.0f || local.x >= static_cast<float>(n - 1) || local.y >= static_cast<float>(n - 1)) return 0.0f;
+    const float last = static_cast<float>(n - 1);
+    if (!(local.x >= 0.0f && local.y >= 0.0f && local.x < last && local.y < last)) return 0.0f; // outside, or NaN
     const int x = static_cast<int>(local.x), z = static_cast<int>(local.y);
     const float fx = local.x - static_cast<float>(x), fz = local.y - static_cast<float>(z);
     const float* h = &m_height[static_cast<size_t>(z * n + x)];

@@ -14,6 +14,8 @@ constexpr float kPausedAmbience = 0.35f; // share of the ambience left under a p
 constexpr float kRoofEvery = 0.2f;       // seconds between two looks up; two that agree count
 constexpr float kRoofHeight = 10.0f;     // metres over your head: more is a sky
 constexpr float kLowHealth = 0.30f;      // share of full health where the heart starts
+constexpr float kWinchLasts = 1.92f;      // seconds, line_winch
+constexpr float kHandsPerMetre = 5.0f / 3.14159265f; // on a line, as PlayerModel moves them
 constexpr float kTalkApart = 2.5f;       // seconds between two machines talking, so that they take turns
 
 // What a machine sounds like while it moves about. `full` is the speed (m/s) of its highest pitch.
@@ -67,7 +69,7 @@ bool Soundscape::load(const std::string& folder, std::string* error, JobSystem* 
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
     m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "drover_talk",
                     "lark_talk", "picker_talk", "bulwark_talk", "locker_talk", "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
-                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "music_walk_out"});
+                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "line_winch", "line_grab", "zip_ride", "music_walk_out"});
     if (jobs) m_bank.prepare(m_bank.wanted()); // else the first shot of every kind stops the game to read a file
     return true;
 }
@@ -77,12 +79,12 @@ void Soundscape::setVolume(float v) {
     m_radio.setVolume(v);
 }
 
-VoiceId Soundscape::once(Audio& audio, const std::string& name, const vec3& at) {
+VoiceId Soundscape::once(Audio& audio, const std::string& name, const vec3& at, float level) {
     const SoundGroup& g = m_bank.group(name);
     if (g.empty() || m_volume <= 0.0f) return kNoVoice;
     const SoundSpec* s = m_bank.find(name);
     PlayParams p;
-    p.volume = s->volume * m_volume;
+    p.volume = s->volume * m_volume * level;
     p.pitchVariation = 0.04f;
     p.minDistance = s->nearest;
     p.maxDistance = s->farthest;
@@ -225,23 +227,57 @@ void Soundscape::body(Audio& audio, const Sim& sim, float dt) {
     const float health = sim.health() / std::max(t.health.health, 1.0f);
     const float heart = !sim.alive() ? 0.0f : math::saturate(1.0f - health / kLowHealth) * 0.6f + (health < kLowHealth ? 0.4f : 0.0f);
     own(audio, m_heart, "heart_low", heart, 1.5f, dt);
+    line(audio, sim, dt);
 }
 
-void Soundscape::flats(Audio& audio, const Sim& sim, float dt) {
-    m_nextGust -= dt;
-    m_nextDetail -= dt;
-    if (m_indoors) return; // they wait until you are out again
-    if (m_nextGust > 0.0f && m_nextDetail > 0.0f) return;
-    // Somewhere around you, far enough off that you don't look for it.
-    const float a = random(0.0f, math::kTau), d = random(18.0f, 35.0f);
-    const vec3 at = sim.motor().feet() + vec3(std::cos(a) * d, 4.0f, std::sin(a) * d);
-    if (m_nextGust <= 0.0f) {
-        once(audio, "amb_wind_gust", at);
-        m_nextGust = random(14.0f, 32.0f);
+// The winch while it pulls, which can stop at any moment, and the trolley as fast as it runs.
+void Soundscape::line(Audio& audio, const Sim& sim, float dt) {
+    const LineGun& gun = sim.line();
+    if (gun.pulling() && !m_winches) m_winch = once(audio, "line_winch", sim.hands().grip);
+    else if (!gun.pulling() && m_winches) audio.stop(m_winch, 0.08f), m_winch = kNoVoice;
+    m_winches = gun.pulling();
+    if (m_winches && audio.playing(m_winch)) { // it lasts as long as the pull, and its note goes up as the plate gives
+        audio.setVoicePosition(m_winch, sim.hands().grip);
+        audio.setVoicePitch(m_winch, kWinchLasts / std::max(sim.tuning().lineGun.winchTime, 0.5f) * (0.88f + 0.24f * gun.pulled()));
     }
-    if (m_nextDetail <= 0.0f) {
-        once(audio, random(0.0f, 1.0f) < 0.6f ? "flats_creak" : "flats_bird", at);
-        m_nextDetail = random(16.0f, 40.0f);
+    const LineGun::Ride* ride = gun.riding();
+    const bool slides = ride && ride->slides;
+    const float fast = slides ? math::saturate(ride->speed / std::max(sim.tuning().lineGun.slideSpeed, 0.1f)) : 0.0f;
+    own(audio, m_trolley, "zip_ride", fast, slides ? 2.0f : 6.0f, dt);
+    if (slides && audio.playing(m_trolley.loop)) audio.setVoicePitch(m_trolley.loop, 0.70f + 0.42f * fast);
+    // One hand after the other: each time one takes hold.
+    const int grabs = ride && !slides && ride->speed > 0.05f ? static_cast<int>(std::floor(ride->at * kHandsPerMetre)) : m_grabs;
+    if (grabs != m_grabs) once(audio, "line_grab", gun.lines()[static_cast<size_t>(ride->line)].at(ride->at));
+    m_grabs = grabs;
+}
+
+vec3 Soundscape::placeOf(const Point& p, const vec3& feet) {
+    const float turn = random(0.0f, math::kTau), far = random(p.nearest, p.farthest);
+    vec2 way(std::cos(turn), std::sin(turn));
+    float metres = far;
+    if (p.toward) {
+        const vec2 there(p.toward->x - feet.x, p.toward->z - feet.z);
+        const float all = glm::length(there);
+        if (all > 0.1f) way = there / all, metres = std::min(far, all);
+    }
+    vec3 at = feet + vec3(way.x * metres, p.height, way.y * metres);
+    if (p.room) at = glm::clamp(at, p.room->min, p.room->max);
+    return at;
+}
+
+void Soundscape::points(Audio& audio, const vec3& feet, float dt) {
+    static const std::vector<Point> yard{{"amb_wind_gust", 14.0f, 32.0f, 18.0f, 35.0f}, {"flats_creak", 27.0f, 66.0f, 18.0f, 35.0f}, {"flats_bird", 40.0f, 100.0f, 18.0f, 35.0f}};
+    static const std::vector<Point> none;
+    for (const Point& p : m_points ? *m_points : m_indoors ? none : yard) { // what is not named waits
+        const auto [it, fresh] = m_waits.try_emplace(p.name);
+        Wait& w = it->second;
+        if (fresh) w = {random(0.3f, 1.0f), random(0.0f, 1.0f)};
+        w.left -= dt / std::max(math::lerp(p.least, p.most, w.share), 0.1f);
+        if (w.left > 0.0f) continue;
+        w = {1.0f, random(0.0f, 1.0f)};
+        const vec3 at = placeOf(p, feet);
+        pointed.emplace_back(p.name, at);
+        once(audio, p.name, at, p.level);
     }
 }
 
@@ -261,8 +297,12 @@ void Soundscape::chatter(const Sim& sim) {
 void Soundscape::quiet(Audio& audio) {
     for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.far, kFade), audio.stop(m.beam, kFade);
     m_machines.clear();
-    audio.stop(m_heart.loop, kFade);
-    m_heart = {};
+    if (m_winches) audio.stop(m_winch, kFade);
+    m_winches = false;
+    for (Own* o : {&m_heart, &m_trolley}) {
+        audio.stop(o->loop, kFade);
+        *o = {};
+    }
     m_falling.clear();
 }
 
@@ -393,7 +433,7 @@ void Soundscape::update(Audio& audio, const Sim& sim, Place place, float dt) {
         machinesSound(audio, sim, dt);
         shellsFall(audio, sim);
         body(audio, sim, dt);
-        flats(audio, sim, dt);
+        points(audio, sim.motor().feet(), dt);
         chatter(sim);
     } else if (m_place == Place::Playing) {
         quiet(audio); // the machines come back with the game

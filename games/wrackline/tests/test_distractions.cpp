@@ -94,6 +94,9 @@ TEST_CASE("distractions: by hand, only what is near and before you") {
     Things t;
     const vec3 at = kCrate.at;
     CHECK(t.things.inReach(at + vec3(0, 0, 1.7f), kNorth) == BreakKind::Crate);
+    REQUIRE(t.things.ahead(at + vec3(0, 0, 1.7f), kNorth));
+    CHECK(t.things.ahead(at + vec3(0, 0, 1.7f), kNorth)->at == at + vec3(0, 1.5f, 0)); // on top of it
+    CHECK_FALSE(t.things.ahead(at + vec3(0, 0, 1.9f), kNorth));
     CHECK_FALSE(t.things.inReach(at + vec3(0, 0, 1.9f), kNorth));
     CHECK_FALSE(t.things.inReach(at + vec3(0, 0, 1.5f), -kNorth));
     CHECK(t.things.inReach(at + vec3(0, 0, 1.5f), yawForward(math::radians(55.0f))));

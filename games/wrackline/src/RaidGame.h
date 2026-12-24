@@ -21,14 +21,31 @@ struct RaidUse {
     int looking = -1;     // beside this case, which is being searched
 };
 
-// What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The last two are
-// for the machines: nobody asks for them yet. And your skills, which come from there too.
+// What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The two about
+// machines wait for them: nobody asks yet. And your skills, which come from there too.
 struct TownHelp {
     std::string boat;          // the exit where a boat waits for you (Boathouse 3); empty: none
     bool heavyPatrols = false; // you know where heavy machines go (Radio room 2)
     bool hearGantry = false;   // you hear where the Gantry is (Radio room 3)
+    float lineLength = 0.0f, winchTime = 0.0f; // of your line gun (Winch room); 0: as gadgets.json has it
+    int lines = 0;
     SkillEffects skills;       // what your own three skills give
     SkillRules practice;       // and what counts towards the next step
+};
+
+// A raid that is not quite the usual one (FirstRaids.h). As it is here it changes nothing.
+struct RaidPlan {
+    std::vector<std::string> exits;         // the ways out there are; empty: all
+    std::optional<Spot> start;
+    std::optional<std::vector<Post>> posts; // the machines, in place of the ground's own
+    std::optional<std::vector<std::string>> cases; // only these of its sites have cases, and nothing else lies about
+    struct Case {
+        std::string site;
+        Loot::Site::Place at;
+        std::vector<Stack> holds;
+    };
+    std::vector<Case> more; // sealed ones besides
+    std::vector<RaidThing> things;
 };
 
 class RaidGame {
@@ -43,6 +60,8 @@ public:
     void begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal = nullptr); // with what Home::setOut gave
     std::function<void(RobotKind)> expects; // called for each machine of a raid before it is built, so that its model can be there
     TownHelp help; // set it before begin() or resume(); without a town there is none
+    // Before begin() or resume(), and the same for both. Before anything is drawn too: map() has only its ways out.
+    void plan(RaidPlan p);
     // Goes on where the profile's checkpoint was made. False: it could not be, and there is no raid.
     bool resume(const RaidProfile& p, std::string* error = nullptr);
     Json checkpoint() const;
@@ -63,6 +82,7 @@ public:
     const RaidLand& ground() const { return *m_land; } // as it is in this raid
     const RaidLand& written() const { return *m_written; } // and as it is in every raid
     const RaidMap& map() const { return m_map; }
+    Spot start() const { return m_plan.start.value_or(m_land->start()); } // of this raid
     const RaidDeal* deal() const { return m_deal ? &*m_deal : nullptr; } // null: a raid without one
     const Happenings& happenings() const { return m_happenings; }
     const PackCarried& carried() const { return m_carried; } // describes things
@@ -84,7 +104,8 @@ public:
     static Json withGuns(const LootData& data, const Json& home, const std::string& guns);
     // The gear you would set out with, and what stays.
     static Pack ownKit(const LootData& data, const Json& home, Json* stays = nullptr);
-    static Pack freeKit(const LootData& data);
+    static Pack freeKit(const LootData& data) { return freeKit(data, data.rules.freeKit); }
+    static Pack freeKit(const LootData& data, const std::vector<LootRules::KitItem>& things);
     // Whether you went out on the raid you are in with it.
     static bool withFreeKit(const LootData& data, const RaidProfile& p);
 
@@ -93,6 +114,7 @@ public:
 private:
     // The ground as it is at the start, on this difficulty and with this deal, with no raid yet. `more`: who came later.
     void prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more = {});
+    void lay(const std::vector<Post>& more = {});
     void follow(bool jump = false); // the tide
     void supply();                  // pack to simulation
     void useUp();                   // and what was used, out of the pack
@@ -107,6 +129,7 @@ private:
     const RaidRules& m_rules;
     const LootData& m_data;
     LandRef m_written, m_land; // as it is written down, and as it is in this raid
+    RaidPlan m_plan;
     RaidMap m_map;
     std::optional<RaidDeal> m_deal;
     Happenings m_happenings;
