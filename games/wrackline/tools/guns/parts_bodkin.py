@@ -110,7 +110,7 @@ def barrel_long(tier):
 
 def barrel_muffled(tier):
     """Little sister of the Halyard's suppressor: six lanes, not eight, a short booster housing behind a long body."""
-    tip = -.126 if tier == 1 else -.196
+    n, tip = drawn(), -.106 if tier == 1 else -.156
     seat(-.001)
     turned([(-.0004, .0145), (-.0014, .0155), (-.0045, .0155), (-.0052, .0145)], "gunmetal", bevel=.0005)
     knurl(-.0050, -.0125, .0188, "anodized" if tier < 3 else "titan", 34)
@@ -125,6 +125,7 @@ def barrel_muffled(tier):
         bands(1, -.0290, r, w=.0028)
         turned([(tip + .0135, r - .0014), (tip + .0125, r + .0003), (tip + .0030, r + .0003), (tip, r - .0030)], "bare", cuts=around(6, tip + .0105, tip + .0050, r + .0003, .0085, .0016, m="bare") + [crown(tip, .0100, .0018, "bare")], bevel=.0005, bore=BORE_R, deep=.02)
         disc(V(0, tip + .0195, 0), (0, 1, 0), BORE_R, .001, "bore", bevel=0)
+        slimmer(n, .86, -.0125, -.020)
         return
     core = METAL[tier]
     turned([(-.0125, .0165), (-.0145, .0165), (-.0195, .0240), (-.0205, .0250), (-.0370, .0250), (-.0376, .0240)], "graphite", bevel=.0005)
@@ -155,6 +156,7 @@ def barrel_muffled(tier):
         for k in range(8):
             u = V(math.cos(math.pi / 4 * k), 0, math.sin(math.pi / 4 * k))
             screw(V(0, y, 0) + u * (fl - .0002), u, .0015, "gunmetal")
+    slimmer(n, .86, -.0125, -.020)
 
 
 # ------------------------------------------------------------------------------------------------ magazines

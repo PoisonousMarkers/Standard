@@ -196,9 +196,9 @@ TEST_CASE("gun mods: a file with a mistake is refused and says where") {
     contains(refusal("\"stat\": \"Heard From\", \"mul\": 0.6", "\"stat\": \"Heard From\", \"mul\": 0"), "above 0");
     contains(refusal("\"stat\": \"Damage To Plates\", \"mul\": 0.75", "\"stat\": \"Heard From\", \"add\": 1"), "changes \"Heard From\" twice");
     contains(refusal("\"set\": 25", "\"set\": 250"), "outside its limits, 20 to 55");
-    contains(refusal("\"muzzle\": {\"HALYARD\": 0.18, \"GAFF\": 0.204, \"LONGSHORE\": 0.09, \"KEELSON\": 0.106, \"DONKEY\": 0.156},", ""), "needs \"muzzle\"");
-    contains(refusal("\"GAFF\": 0.204, ", ""), "\"GAFF\"");
-    contains(refusal("\"GAFF\": 0.204, ", "\"GAFF\": 0.204, \"FID\": 0.1, "), "FID, which is not one of its guns");
+    contains(refusal("\"muzzle\": {\"HALYARD\": 0.1, \"GAFF\": 0.124, \"LONGSHORE\": 0.03, \"KEELSON\": 0.076, \"DONKEY\": 0.046},", ""), "needs \"muzzle\"");
+    contains(refusal("\"GAFF\": 0.124, ", ""), "\"GAFF\"");
+    contains(refusal("\"GAFF\": 0.124, ", "\"GAFF\": 0.124, \"FID\": 0.1, "), "FID, which is not one of its guns");
     contains(refusal("\"guns\": [\"HALYARD\", \"GAFF\"", "\"guns\": [\"HALYARD\", \"HALYARD\""), "HALYARD twice");
     contains(refusal("\"seconds\": {\"barrel\": 6, ", "\"seconds\": {"), "\"barrel\"");
     contains(refusal("\"eye\": [0, 0.128, -0.272],", ""), "needs \"eye\"");
@@ -316,7 +316,7 @@ TEST_CASE("gun mods: one a slot, and only on the guns it is for") {
     CHECK_FALSE(g.fit(kHalyard, GunSlot::Sight, "halyard_barrel_long"));
     CHECK(g.fit(kGaff, GunSlot::Barrel, "halyard_barrel_long")); // the same part on another gun: what it does there is that gun's
     CHECK(g.weapon(kGaff).falloffStart == doctest::Approx(t.weapons[kGaff].falloffStart + 20.0f));
-    CHECK(g.muzzleAhead(kGaff) == doctest::Approx(0.204f));
+    CHECK(g.muzzleAhead(kGaff) == doctest::Approx(0.124f));
     CHECK(g.muzzleAhead(kHalyard) == 0.0f);
     CHECK(g.fit(kGaff, GunSlot::Barrel, ""));
     CHECK_FALSE(g.fit(kHalyard, GunSlot::Stock, ""));
@@ -389,7 +389,7 @@ TEST_CASE("gun mods: any part goes on anywhere, and a magazine empties the gun")
     g.fit(kHalyard, GunSlot::Barrel, "halyard_barrel_long");
     g.fit(kHalyard, GunSlot::Sight, "halyard_sight_magnified");
     CHECK(g.sim.guns().ammo() == 28); // these leave the rounds in
-    CHECK(glm::length(g.sim.gun(1.0f).muzzle - g.sim.gun(1.0f).grip) == doctest::Approx(standard + 0.18f));
+    CHECK(glm::length(g.sim.gun(1.0f).muzzle - g.sim.gun(1.0f).grip) == doctest::Approx(standard + 0.10f));
     CHECK(glm::length(g.sim.eyeAt(1.0f) - eye) == doctest::Approx(glm::length(vec3(0, 0.042f, 0.128f))).epsilon(0.01));
     g.fit(kHalyard, GunSlot::Magazine, "halyard_magazine_long");
     CHECK(g.sim.guns().ammo() == 0);

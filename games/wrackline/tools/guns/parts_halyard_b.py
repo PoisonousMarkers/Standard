@@ -86,7 +86,7 @@ def strip(z0, z1, a, b, n=16, tilt=.09, top=0.0):
 
 
 def magazine_long(tier):
-    zb = -.158 if tier == 1 else -.212                 # where the body ends and the floor plate starts
+    zb = -.148 if tier == 1 else -.162                 # where the body ends and the floor plate starts
     w = {1: .043, 2: .046, 3: .046}[tier]
     hw = METAL[tier]
     m = {1: "bare", 2: "shell2", 3: "shell2"}[tier]
@@ -99,7 +99,7 @@ def magazine_long(tier):
     if tier > 1:                                       # one shallow panel for the fingers; the tier is counted by the bars above
         grooves += both([(yc(zr) - .029, zr + .0020), (yc(zr) + .027, zr - .0030), (yc(zr - .024) + .027, zr - .0270), (yc(zr - .024) - .029, zr - .0220)], w / 2 - .0012, w / 2 + .01, m)
     if tier < 3:
-        z0, z1, n = (-.030, -.107, 8) if tier == 1 else (-.032, -.153, 12)
+        z0, z1, n = (-.030, -.097, 7) if tier == 1 else (-.032, -.106, 7)
         win = way(z0, z1)
         slot = kit.prism(ribbon(win, .0140), .2, m, bevel=0)
         side(m, body, w, [slot, spine] + grooves, ch=.004, deep=.006, bevel=.0022 if tier == 2 else .0030)
@@ -109,7 +109,7 @@ def magazine_long(tier):
             frames(ribbon(win, .0186), ribbon(win, .0136), w / 2 - .003, w / 2 + .0009, "graphite")
         else:                                          # pressed stiffening beads either side of the slot
             for dy in (-.026, .026):
-                for p in both(ribbon(way(-.026, -.108, dy), .0050), w / 2 - .003, w / 2 + .0011, m):
+                for p in both(ribbon(way(-.026, -.098, dy), .0050), w / 2 - .003, w / 2 + .0011, m):
                     finish(p, .0009)
     # floor plate, its locking button and the rubber bumper
     fw = w + (.0060 if tier == 1 else .0120)
@@ -130,22 +130,22 @@ def magazine_long(tier):
 
 def skeleton(body, w, m, zb, grooves):
     """Tier 3: the shell is only a frame with slanted struts; the titanium cage and two columns of rounds show behind it."""
-    cs, z0, z1, n = [], -.036, -.166, 5
+    cs, z0, z1, n = [], -.036, -.114, 3
     h = (z0 - z1) / n
     for i in range(n):
         a, b = z0 - i * h, z0 - (i + 1) * h + .0058
         q = [(yc(a) - .033, a - .006), (yc(a) + .031, a + .006), (yc(b) + .031, b + .006), (yc(b) - .033, b - .006)]
         cs.append(rounded(q, .0050, w * 3, m))
-    notch = [kit.rod((-.1, yc(z) - .0475, z), (.1, yc(z) - .0475, z), .0085, m, seg=40) for z in (-.045, -.071, -.097, -.123, -.149)]
+    notch = [kit.rod((-.1, yc(z) - .0475, z), (.1, yc(z) - .0475, z), .0085, m, seg=40) for z in (-.045, -.071, -.097)]
     side(m, body, w, cs + grooves + notch, ch=.004, deep=.006, bevel=.0018)
-    prism(strip(-.026, -.176, -.0365, .0365, tilt=0), w - .024, "glass", bevel=0)
+    prism(strip(-.026, -.124, -.0365, .0365, tilt=0), w - .024, "glass", bevel=0)
     for k in (-1, 1):
         for i in range(n):                             # two whole rounds of each column in every window, in line with its slant
             zc = (z0 - i * h + z0 - (i + 1) * h + .0058) / 2
             heads([(yc(zc) + k * .0066 + q * .0010, zc + k * .0066 * .19 + q * .0050) for q in (-1, 1)], .0048, w / 2 - .0065)
     for s in (-1, 1):                                  # cage: two uprights
         for dy in (-.024, .024):
-            for p in [kit.prism(ribbon(way(-.030, -.172, dy), .0050), .0040, "titan", at=s * (w / 2 - .0095), bevel=0)]:
+            for p in [kit.prism(ribbon(way(-.030, -.120, dy), .0050), .0040, "titan", at=s * (w / 2 - .0095), bevel=0)]:
                 finish(p, .0008)
 
 
@@ -264,6 +264,24 @@ def glassware(y, r, out, m="coated"):
 
 
 def sight_magnified(tier):
+    """Drawn larger than it is: made smaller about the line of sight, so that this stays where it is. Only the feet under the rings reach down to the rail as before."""
+    n, k = drawn(), .88 if tier == 1 else .80
+    scope(tier)
+    r = .0180 if tier == 1 else .0200
+    a, b, foot = ZA - r, ZA - k * r, .0040
+    front, back = (-.036, .050) if tier == 1 else (-.040, .060)     # the rings
+
+    def smaller(p):
+        if p.z > .0065 and not front - .0202 < p.y < back + .0202:  # the bell and the eye end hang lower than the tube
+            p.x, p.y, p.z = p.x * k, p.y * k, ZA + (p.z - ZA) * k
+            return
+        t = max(0.0, min(1.0, (p.z - foot) / (a - foot)))
+        p.x, p.y = p.x * (1 + (k - 1) * t), p.y * k
+        p.z = ZA + (p.z - ZA) * k if p.z > a else foot + (b - foot) * t if p.z > foot else p.z
+    since(n, smaller)
+
+
+def scope(tier):
     (f, b), hw = ((-.119, .113) if tier == 1 else (-.149, .138)), METAL[tier]
     dark = "bare" if tier == 1 else "graphite"
     r = .0170 if tier == 1 else .0190                  # main tube
