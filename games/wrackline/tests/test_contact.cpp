@@ -126,10 +126,33 @@ TEST_CASE("the knees do not rattle the gun in a run") {
         }
 }
 
-// Not a check: prints how deep every gun is in the body, in millimetres. CONTACT_GUN, CONTACT_DO: only these.
+TEST_CASE("a gun on the back lies against whatever is worn there") {
+    Touching f;
+    for (const auto bag : {PlayerPose::Pack::None, PlayerPose::Pack::Small, PlayerPose::Pack::Standard, PlayerPose::Pack::Big})
+        for (const float vest : {0.0f, 75.0f}) {
+            CAPTURE(static_cast<int>(bag));
+            CAPTURE(vest);
+            f.bag = bag;
+            float least = 1.0f;
+            f.run(kOpen, kEast, 60.0f, 1.5f, [&](float t) {
+                if (t < 0.001f) f.give({kHalyard, kScupper}, kHalyard), f.sim->wearVest(vest, vest);
+                if (t < 1.4f) return;
+                const Solid gun = f.gunNow(kScupper);
+                for (const Touching::Worn& w : f.all)
+                    if (const Solid s = f.worn(w.model, w.shape); s.shape())
+                        for (const vec3& at : gun.shape()->few) least = std::min(least, s.touch(vec3(gun.of(0) * vec4(at, 1.0f)), 0.4f).distance);
+            });
+            CHECK(least > -0.012f);
+            CHECK(least < 0.030f); // it hung 0.15 m behind the small one
+        }
+}
+
+// Not a check: prints how deep every gun is in the body, in millimetres. CONTACT_GUN, CONTACT_DO: only these. CONTACT_VEST: 50 or 75, with that vest on.
+// CONTACT_PACK: 0 none .. 3 the big one.
 TEST_CASE("contact table" * doctest::skip()) {
     Touching f;
-    const char *only = std::getenv("CONTACT_GUN"), *what = std::getenv("CONTACT_DO");
+    const char *only = std::getenv("CONTACT_GUN"), *what = std::getenv("CONTACT_DO"), *vest = std::getenv("CONTACT_VEST"), *bag = std::getenv("CONTACT_PACK");
+    if (bag) f.bag = static_cast<PlayerPose::Pack>(std::atoi(bag));
     for (int g = 0; g < kWeaponCount; ++g) {
         if (only && std::string(",") .append(only).append(",").find("," + std::to_string(g) + ",") == std::string::npos) continue;
         for (const Doing& d : doings()) {
@@ -140,6 +163,7 @@ TEST_CASE("contact table" * doctest::skip()) {
             double score = 0.0;
             f.run(kOpen, kEast, 60.0f, d.to, [&](float t) {
                 if (t < 0.001f) isPistol(g) ? f.give({g, kHalyard, kScupper}, g) : f.give({g, other, kBodkin}, g);
+                if (t < 0.001f && vest) f.sim->wearVest(static_cast<float>(std::atof(vest)), static_cast<float>(std::atof(vest)));
                 if (t > d.from && n++ % 3 == 0) {
                     const auto now = f.now(t);
                     for (size_t w = 0; w < 2; ++w)

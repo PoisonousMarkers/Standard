@@ -202,6 +202,7 @@ const std::array<Carry, 3> kEasy{{{{0.190f, -0.135f, -0.175f}, {0.60f, -0.44f, 0
 const std::array<Carry, 3> kRunning{{{{0.175f, -0.120f, -0.175f}, {1.08f, -0.52f, 0.30f}}, {{0.175f, -0.120f, -0.185f}, {1.06f, -0.54f, 0.30f}}, {{0.25f, -0.27f, -0.02f}, {0.20f, 0.10f, -0.10f}}}};
 // Of the long guns on the back, how far the thicker side stands off the pack.
 constexpr std::array<float, kWeaponCount> kOnPack{0.325f, 0.330f, 0.0f, 0.327f, 0.0f, 0.0f, 0.350f, 0.335f, 0.385f, 0.338f, 0.340f, 0.0f};
+constexpr float kStandardReach = 0.282f; // m behind the middle of the body, the back of the standard pack
 // What a shot does to each gun: metres back, radians up, sideways and round.
 struct Push {
     float back, up, yaw, roll;
@@ -359,6 +360,7 @@ struct PlayerModel::Impl {
     float speed = 0.0f, forwardSpeed = 0.0f, sideSpeed = 0.0f;
     Spring hips, chest;                 // yaw
     Spring push, lean;                  // forward and sideways, from speeding up and slowing down
+    Spring nearer;                      // how much nearer a gun lies on the back than on the standard pack
     Spring lagYaw, lagPitch;            // the gun trails a quick turn of the view
     Spring crossing;                    // the shoulder it is drawn at
     Spring reachOut; // longReach() of the gun in the hands
@@ -782,8 +784,8 @@ void PlayerModel::build(World& world, const Art& art) {
             b.pieces.back().stim = true;
             if (auto* mr = world.tryGet<MeshRenderer>(b.pieces.back().entity)) mr->material = p.material;
         }
-    if (const Prop* model = art.player && art.props ? art.props->find("gear_holster") : nullptr)
-        for (const int hip : {0, 1})
+    for (const int hip : {0, 1})
+        if (const Prop* model = art.player && art.props ? art.props->find(hip ? "gear_holster_left" : "gear_holster") : nullptr)
             for (const PropPart& p : model->parts) {
                 add(hip ? kHolsterL : kHolsterR, p.mesh, vec3(0.0f), vec3(1.0f), vec3(1.0f));
                 b.pieces.back().holster = hip;
@@ -1663,6 +1665,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     std::array<Frame, kWeaponCount> carried;
     std::array<bool, 4> taken{};
     std::array<bool, 2> holsters{};
+    std::array<int, kWeaponCount> inHolster{}; // 1 the right one, 2 the left, 0 none
     std::array<float, kWeaponCount> ofHip{}; // 1 the right one, -1 the left
     for (int g = 0; g < kWeaponCount; ++g) {
         const size_t i = static_cast<size_t>(g);
@@ -1672,7 +1675,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         taken[place] = true;
         carried[i] = places[place];
         ofHip[i] = place == 3 ? -1.0f : 1.0f;
-        if (place >= 2 && p.has[i]) holsters[place - 2] = true, j[place == 2 ? kHolsterR : kHolsterL] = {places[place].point(b.models[i].origin), places[place].turn};
+        // The Sprat is too thick for the holster: it hangs from the belt.
+        if (place >= 2 && p.has[i]) holsters[place - 2] = g != kSprat, inHolster[i] = g != kSprat ? static_cast<int>(place) - 1 : 0, j[place == 2 ? kHolsterR : kHolsterL] = {places[place].point(b.models[i].origin), places[place].turn};
     }
     std::array<float, kWeaponCount> round{}; // metres further back the way of a gun goes, round behind the pack to the other side
     if (straps) {
@@ -1709,6 +1713,15 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const float low = b.slide * (1.0f - close), slant = math::lerp(0.30f + 0.15f * p.crouch * ground, 0.45f, low) * (1.0f - both) + 0.06f * both + b.slingAside.at;
         const float back = 0.05f + (0.30f * p.crouch * ground + 0.60f * b.slide) + b.sling.at; // the one at the side, and both when there are two
         const Frame pack{chest.point({0.0f, 0.0f, 0.12f}), chest.turn * b.life.pack}; // they go with it
+        // kOnPack is for the standard pack. On a flatter one, or on the bare back, a gun lies nearer.
+        float reach = kStandardReach;
+        if (b.flesh.shape()) {
+            reach = b.flesh.shape()->bounds.max.z;
+            for (int n = 0; n < Impl::kWears; ++n)
+                if (n != Impl::QuietBoots && Impl::wears(p, n) && b.gear[static_cast<size_t>(n)].shape()) reach = std::max(reach, b.gear[static_cast<size_t>(n)].shape()->bounds.max.z);
+        }
+        if (starting) b.nearer.put(kStandardReach - reach);
+        const float nearer = b.nearer.to(kStandardReach - reach, 12.0f, 1.0f, dt);
         for (int g = 0; g < kWeaponCount; ++g) {
             if (isPistol(g)) continue;
             const size_t i = static_cast<size_t>(g);
@@ -1717,7 +1730,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             const float aside = o >= 0 && g != held ? 0.17f * smooth(b.outEased[static_cast<size_t>(o)].at) * math::saturate(1.0f - std::abs(b.slotEased[i].at - b.slotEased[static_cast<size_t>(o)].at)) : 0.0f;
             const float moved = math::saturate(b.slotEased[i].at); // 0: across the back, 1: at the side
             if (moved < 0.999f) {
-                const vec3 barrel(std::sin(slant), -std::cos(slant), 0.0f), middle(-0.035f, -0.29f - 0.10f * p.aim * (1.0f - b.slide) + 0.20f * low + 0.02f * both * b.slide, kOnPack[i] - 0.12f + aside + (0.10f - 0.08f * low * (1.0f - both)) * std::max(b.sling.at, 0.0f));
+                const vec3 barrel(std::sin(slant), -std::cos(slant), 0.0f), middle(-0.035f, -0.29f - 0.10f * p.aim * (1.0f - b.slide) + 0.20f * low + 0.02f * both * b.slide, kOnPack[i] - nearer - 0.12f + aside + (0.10f - 0.08f * low * (1.0f - both)) * std::max(b.sling.at, 0.0f));
                 const float tilt = 0.7f * both * (back - 0.05f); // about its upper end, or that goes into the pack
                 const quat turn = rx(-tilt) * facing(barrel, {std::cos(slant), std::sin(slant), 0.0f});
                 carried[i] = {pack.point(middle + vec3(0.0f, 0.0f, 0.44f * std::max(tilt, 0.0f)) + turn * vec3(0.0f, 0.03f, 0.46f)), pack.turn * turn};
@@ -1844,6 +1857,27 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         for (size_t i = 0; i < doing.size(); ++i) begins += std::abs(doing[i] - b.didBefore[i]) / std::max(dt, 1e-4f);
         b.didBefore = doing;
         b.newDoing = std::max(b.newDoing * std::exp(-5.0f * dt), math::saturate(0.6f * begins));
+        // A holster hangs clear of the leg, and the pistol in it goes along.
+        std::array<Frame, 2> hangs{};
+        const auto putAway = [&](size_t i) { return smooth(math::saturate((b.outEased[i].at - 0.6f) / 0.4f)); };
+        for (const size_t hip : {size_t(0), size_t(1)}) {
+            if (starting) b.holsterYields[hip] = {};
+            Solid& s = b.holsterSolid[hip];
+            if (!holsters[hip] || !s.shape()) continue;
+            Frame& h = j[hip ? kHolsterL : kHolsterR];
+            const mat4 on = glm::translate(mat4(1.0f), h.at) * glm::mat4_cast(h.turn);
+            Yield& gives = b.holsterYields[hip];
+            const Yield before = gives;
+            gives.ease(math::lerp(1.0f, 14.0f, b.newDoing), dt);
+            s.moveAll(on);
+            yield(s, {}, on, vec3(0.0f), body, {vec3(1.0f, 0.5f, 0.3f), vec3(0.35f), 0.12f, 0.5f}, gives, starting ? 8 : 3);
+            if (!starting) {
+                if (const float l = glm::length(gives.move - before.move), most = 4.5f * dt; l > most) gives.move = before.move + (gives.move - before.move) * (most / l);
+                if (const float l = glm::length(gives.turn - before.turn), most = 11.0f * dt; l > most) gives.turn = before.turn + (gives.turn - before.turn) * (most / l);
+            }
+            const mat4 to = yielded(on, vec3(0.0f), gives);
+            h = hangs[hip] = {vec3(to[3]), glm::normalize(glm::quat_cast(mat3(to)))};
+        }
         for (const bool inHandsNow : {false, true})
             for (int g = 0; g < kWeaponCount; ++g) {
                 const size_t i = static_cast<size_t>(g);
@@ -1852,6 +1886,12 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 Yield& gives = b.gunYields[i];
                 if (starting) gives = {}, b.hungWell = {};
                 Frame& f = j[static_cast<size_t>(kGun0) + i];
+                if (inHolster[i]) {
+                    const Frame& h = hangs[static_cast<size_t>(inHolster[i] - 1)];
+                    const Frame home = b.gunFrom(g, glm::translate(mat4(1.0f), h.at) * glm::mat4_cast(h.turn));
+                    f = Frame::mix(f, home, putAway(i));
+                    carried[i] = home;
+                }
                 mat4 at = b.ofGun(g, f);
                 s.moveAll(at);
                 gives.ease(math::lerp(1.0f, 14.0f, std::max(b.newDoing, bump(b.outEased[i].at, 0.0f, 0.1f, 0.9f, 1.0f))), dt);
@@ -2086,6 +2126,11 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                         yield(s, {}, up, about, in, {vec3(1.0f, 1.0f, 0.1f), vec3(0.35f), 0.15f, 0.5f}, aside, 3);
                         f = b.gunFrom(g, yielded(up, about, aside));
                     }
+                }
+                if (inHolster[i]) { // what the grip still had to give way, the holster does too
+                    const mat4 on = b.ofGun(g, f);
+                    Frame& h = j[inHolster[i] == 2 ? kHolsterL : kHolsterR];
+                    h = Frame::mix(h, {vec3(on[3]), glm::normalize(glm::quat_cast(mat3(on)))}, putAway(i));
                 }
                 gunsNow.push_back({&s, magazineOff ? withoutMagazine(g) : std::vector<uint8_t>{}, 0.003f});
             }
@@ -2570,8 +2615,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             // Plates that have taken hits look it: black where it struck, all over once they are spent.
             if (n == Impl::Vest50 || n == Impl::Vest75)
                 for (RobotModel::Look& look : gear.looks) look.scorch = p.vestMost > 0.0f ? 0.75f * (1.0f - math::saturate(p.vest / p.vestMost)) : 0.0f;
-            // It has its own straps and soles, and those of the suit stay under it.
-            const char* under = n == Impl::Vest50 || n == Impl::Vest75 ? "body_harness" : n == Impl::QuietBoots ? "body_boots" : nullptr;
+            // It has its own breast armour or soles, and those of the suit stay under it.
+            const char* under = n == Impl::Vest50 || n == Impl::Vest75 ? "body_torso" : n == Impl::QuietBoots ? "body_boots" : nullptr;
             if (under && (on || n != Impl::Vest75)) b.bare(under, on);
             place(e, p.feet, quat(1, 0, 0, 0));
         }
