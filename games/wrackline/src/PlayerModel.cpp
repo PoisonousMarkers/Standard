@@ -896,7 +896,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     ease(b.sideSpeed, across, 10.0f);
     ease(b.sprint, p.sprinting && st == MoveState::Ground ? 1.0f : 0.0f, 12.0f);
     ease(b.air, st == MoveState::Air ? 1.0f : 0.0f, fluid && st != MoveState::Air ? 22.0f : 14.0f); // the feet find the floor at once, the knees give after them
-    ease(b.slide, st == MoveState::Slide ? 1.0f : 0.0f, fluid ? 10.0f : 16.0f);
+    ease(b.slide, st == MoveState::Slide ? 1.0f : 0.0f, fluid ? (st == MoveState::Slide ? 8.0f : 10.0f) : 16.0f);
     ease(b.climb, st == MoveState::Climb ? 1.0f : 0.0f, 20.0f);
     ease(b.roll, st == MoveState::Roll ? 1.0f : 0.0f, 22.0f);
     ease(b.bandage, p.bandage < 1.0f && p.alive ? 1.0f : 0.0f, 12.0f);
@@ -1107,7 +1107,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     const float getsUp = !fluid ? 0.0f : st != MoveState::Slide ? 1.0f : smooth((4.75f - b.speed) / 1.7f);
     const ThighSlide lie = fluid && b.slide > 0.0f ? thighSlide(b.slid, quick, b.getUp.to(getsUp, 26.0f, 1.0f, dt), b.sit.at - b.slide) : ThighSlide{};
     if (b.slide < 0.01f) b.getUp.put(0.0f);
-    const float hipsLie = std::pow(b.slide, 1.2f), legLies = 1.0f - std::pow(1.0f - b.slide, 1.5f);
+    const float hipsLie = std::pow(b.slide, st == MoveState::Slide ? 1.6f : 1.2f), legLies = 1.0f - std::pow(1.0f - b.slide, 1.5f);
     height = math::lerp(height, fluid ? lie.hips + 0.007f * shaken + 0.009f * rocks : 0.30f, fluid ? hipsLie : b.slide);
     height = math::lerp(height, 0.92f, b.climb);
     height = math::lerp(height, fluid ? 1.22f : 1.02f, b.swim);
@@ -2198,7 +2198,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             const vec3 ledge = p.feet + lookF * 0.42f + lookR * (out * 0.24f) + vec3(0, math::lerp(1.75f, 0.35f, smooth(c)), 0);
             instead({ledge, lookF, vec3(0, -1, 0), 0.2f}, flat, b.climb * (1.0f - smooth((c - 0.75f) / 0.25f)) * (p.gunLowered ? 1.0f : 1.0f - trigger));
             // The free hand balances a slide, low behind.
-            const vec3 down = chest.point({out * (0.42f + 0.02f * rocks), -0.34f + 0.05f * rocks, 0.20f - 0.03f * rocks});
+            const vec3 down = chest.point({out * (0.50f + 0.02f * rocks), -0.33f + 0.04f * rocks, 0.05f - 0.03f * rocks});
             instead({vec3(down.x, std::max(down.y, p.feet.y + 0.09f), down.z), inChest({out, 0, 0.6f}), vec3(0, -1, 0), 0.8f}, {0.12f, 0.08f, 0.1f}, b.slide * freeHand * (1.0f - reloadTilt) * (1.0f - p.aim) * loose);
             // Into a roll the free hand goes to the ground first, and the body over it.
             if (over.reach > 0.0f) {
@@ -2296,6 +2296,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             ask.elbow = math::lerp(ask.elbow, vec3(out * 0.22f, -0.75f, 0.75f), freeRun * running), ask.hang += 3.0f * freeRun * running; // it drives back, not out to the side
             ask.elbow += vec3(0.5f * out, 0.0f, 0.0f) * std::max(b.air, 0.0f);
             ask.elbow = math::lerp(ask.elbow, vec3(out, -0.25f, 0.25f), tuck * freeHand), ask.hang += 14.0f * tuck * freeHand; // round over the ground it is out at the side all the way
+            if (fluid) { // the free arm in a slide: out over the ground, bent a little, however the back rocks
+                const float slides = b.slide * freeHand * (1.0f - reloadTilt) * (1.0f - p.aim) * loose;
+                ask.elbow = math::lerp(ask.elbow, vec3(out, -0.30f, 0.55f), slides), ask.hang += 14.0f * slides;
+            }
             if ((held == kHalyard || held == kKeelson) && trigger > 0.5f && offGun < 0.5f) { // it stands right behind the grip
                 const vec3 at = b.models[hand0].origin + vec3(0.0f, 0.0f, 0.265f);
                 ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.08f;
