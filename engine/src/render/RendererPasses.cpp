@@ -1348,9 +1348,36 @@ void Renderer::passComposite(SDL_GPUCommandBuffer* cmd) {
     if (debug) u.wet = vec4(0.0f);
     SDL_GPUTexture* bloom = m_bloom.empty() ? m_white->handle() : m_bloom[0].texture;
     SDL_GPUTexture* glare = m_bloom.empty() ? m_white->handle() : m_bloom[std::min<size_t>(3, m_bloom.size() - 1)].texture;
-    fullscreen(cmd, m_compositePipeline, m_ldr,
+    fullscreen(cmd, m_compositePipeline, styled() ? m_plain : m_ldr,
                {m_resolved->texture, bloom, m_exposure[m_exposureIndex].texture, glare, (m_lensDirt ? m_lensDirt : m_white)->handle()}, &u,
                sizeof(u), 0, false, {m_linearClamp, m_linearClamp, m_pointClamp, m_linearClamp, m_linearClamp});
+}
+
+// 10b. The finished picture shown another way (PostProcess::style).
+bool Renderer::styled() const {
+    const PostProcess& pp = m_env.post;
+    return pp.style != PictureStyle::None && pp.style < PictureStyle::Count && pp.styleAmount > 0.0f && m_stylizePipeline && m_plain.texture &&
+           (m_settings.debugView == RenderSettings::Debug::None || m_settings.debugView == RenderSettings::Debug::Lighting);
+}
+
+void Renderer::passStylize(SDL_GPUCommandBuffer* cmd) {
+    SD_PROFILE_SCOPE("Style");
+    const PostProcess& pp = m_env.post;
+    struct { // shaders/stylize.frag.hlsl
+        mat4 invViewProj;
+        vec4 size, style, ink, paper, proj, jitter, eye;
+    } u;
+    u.invViewProj = glm::inverse(m_viewProjNoJitter);
+    u.size = vec4(1.0f / static_cast<float>(m_plain.width), 1.0f / static_cast<float>(m_plain.height), m_plain.width, m_plain.height);
+    u.style = vec4(static_cast<float>(pp.style), std::clamp(pp.styleAmount, 0.0f, 1.0f), static_cast<float>(std::fmod(m_time, 3600.0)), m_shaderGamma ? 1.0f : 0.0f);
+    u.ink = vec4(pp.styleInk, 0.0f);
+    u.paper = vec4(pp.stylePaper, 0.0f);
+    u.proj = vec4(m_proj[2][2], m_proj[3][2], m_proj[2][3] == 0.0f ? 1.0f : 0.0f, 0.0f);
+    // Depth and normals are this frame's own, moved by its jitter; the picture is steady.
+    u.jitter = vec4(m_jitter, 1.0f / static_cast<float>(m_sceneDepth.width), 1.0f / static_cast<float>(m_sceneDepth.height));
+    u.eye = vec4(m_camera.position, 0.0f);
+    fullscreen(cmd, m_stylizePipeline, m_ldr, {m_plain.texture, m_sceneDepth.texture, m_normals.texture}, &u, sizeof(u), 0, false,
+               {m_linearClamp, m_pointClamp, m_linearClamp});
 }
 
 // 11. 2D overlay (HUD, text, fades) on top of the final image, with the game UI

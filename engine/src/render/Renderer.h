@@ -553,6 +553,9 @@ public:
     // Seconds since the previous frame, for animated effects and eye adaptation. The
     // Application sets it every frame (fixed under --frames, so captures repeat exactly);
     // if nobody does, the renderer measures wall-clock time itself.
+    // Changes how every frame is graded, on top of what its scene says, without the scene knowing: a switch of
+    // looks that works in all scenes of a game. nullptr: nothing.
+    void setPostFilter(std::function<void(PostProcess&)> filter) { m_postFilter = std::move(filter); }
     void setFrameTime(float seconds) { m_externalDt = seconds; }
 
     // Forget temporal history (TAA, exposure) after a camera cut or teleport.
@@ -778,6 +781,8 @@ private:
     void passBloom(SDL_GPUCommandBuffer* cmd);
     void passExposure(SDL_GPUCommandBuffer* cmd);
     void passComposite(SDL_GPUCommandBuffer* cmd);
+    bool styled() const;
+    void passStylize(SDL_GPUCommandBuffer* cmd);
     void passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount, u32 fadeStart);
     void uploadUiFonts(const UiDrawList& list);
     // World-space debug lines (RendererLines.cpp).
@@ -844,6 +849,7 @@ private:
     SDL_GPUGraphicsPipeline* m_lumDownPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_exposurePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_compositePipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_stylizePipeline = nullptr;
 
     SDL_GPUSampler* m_sampler = nullptr;      // trilinear, anisotropic, repeat (materials)
     float m_samplerBias = 0.0f;
@@ -889,6 +895,7 @@ private:
     std::vector<Target> m_bloom;     // mip chain, half res and down
     std::vector<Target> m_lumChain;  // 64x64 -> 16 -> 4 -> 1 log luminance
     Target m_exposure[2];            // 1x1 adapted exposure, ping-pong
+    Target m_plain;                  // m_ldr's size: the tonemapped picture that passStylize changes; made when first wanted
     Target m_ldr;                    // final image (window res), overlay drawn here
     Target m_shadowMaps;             // cube array, 6 * maxShadowedLights layers
     // Sun shadows: one depth layer per cascade.
@@ -992,6 +999,7 @@ private:
     UiDrawList m_ui;
     bool m_inFrame = false;
     bool m_shaderGamma = false;
+    std::function<void(PostProcess&)> m_postFilter;
 
     // Temporal state
     u64 m_frameIndex = 0;

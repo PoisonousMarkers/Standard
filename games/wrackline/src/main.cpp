@@ -62,6 +62,9 @@
 //                               --bench-stops N for only the first N places, --bench-at NAME for only that one ("Fight")
 //   --bake-ways FOLDER          writes the machines' ways over the Flats as the assets have them now, for assets/sites/ways
 //                               (ENVIRONMENTS.md); shows nothing
+//   --picture-look N or NAME    starts with one of the looks that L goes through (PictureLooks.h); --picture-look-named
+//                               shows its name too, also in a picture
+//   --every-look FOLDER         with --shot, --raid-shot, --view and the like: a picture of that in every look
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
@@ -78,6 +81,7 @@
 #include "MachineScene.h"
 #include "ModelScene.h"
 #include "OpeningReel.h"
+#include "PictureLooks.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
@@ -136,6 +140,9 @@ int main(int argc, char** argv) {
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
+    int look = 0;
+    bool lookNamed = false;
+    std::string everyLook;
     int drawn = 2;
     bool film = false;
     int fit = 0, locker = 0, gantry = 0, steps = 0, raidShot = 0, deal = 0;
@@ -186,6 +193,14 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--site-shot") && more) raid = true, raidShot = 1, siteShot = argv[++i];
         else if (!std::strcmp(a, "--view") && more) raid = true, raidShot = 1, views = argv[++i];
         else if (!std::strcmp(a, "--fx-at") && more) fxAt = argv[++i];
+        else if ((!std::strcmp(a, "--picture-look") || !std::strcmp(a, "--picture-look-named")) && more) {
+            lookNamed = a[14] != '\0';
+            if (look = wl::pictureLookOf(argv[++i]); look < 0) {
+                std::fprintf(stderr, "%s: '%s' is none of these:\n", a, argv[i]);
+                for (int k = 0; k < wl::pictureLooks(); ++k) std::fprintf(stderr, "  %2d  %s\n", k + 1, wl::pictureLook(k).name);
+                return 2;
+            }
+        } else if (!std::strcmp(a, "--every-look") && more) everyLook = argv[++i], cfg.maxFrames = 1 << 30, scripted = true;
         else if (!std::strcmp(a, "--drawn") && more) drawn = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--capture-from")) film = true; // the engine's own; the scene stays at its first picture then
         else if (!std::strcmp(a, "--screenshot") && more) cfg.capturePath = argv[++i], cfg.maxFrames = 40, scripted = true;
@@ -349,6 +364,11 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
+        if (!tide) { // whose own L is something else
+            auto& looks = static_cast<wl::LookSwitch&>(*app.attachLayer(std::make_unique<wl::LookSwitch>(look, lookNamed || (everyLook.empty() && cfg.capturePath.empty() && picturesTo.empty()))));
+            if (lookNamed) looks.show(look);
+            if (!everyLook.empty()) looks.takeAll(everyLook);
+        }
         wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
         if (loop) test = static_cast<wl::LoopTest*>(app.attachLayer(std::make_unique<wl::LoopTest>()));
         if (flatsBench) {

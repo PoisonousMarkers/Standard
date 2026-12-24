@@ -900,6 +900,10 @@ void YardScene::selftestStep() {
         else SD_ERROR("selftest: FAILED  {}", what);
         if (!ok) ++m_failures;
     };
+    const auto look = [&] { // LookSwitch.h: it lies over the scene, and says which one in a card of its own
+        const UiNode* card = ui().find("picture_look");
+        return card ? static_cast<int>(card->value()) : -1;
+    };
     auto next = [&] {
         ++m_phase;
         m_phaseStart = m_step;
@@ -970,6 +974,11 @@ void YardScene::selftestStep() {
         if (t == 22 || t == 32) press(SDL_SCANCODE_F4, false);
         if (t == 26) check(!m_tuning.motion.fluid, "F4 goes to the old movement");
         if (t == 36) check(m_tuning.motion.fluid, "and back to the new one");
+        if (t == 4 || t == 10 || t == 56) press(SDL_SCANCODE_L, true);
+        if (t == 7 || t == 13 || t == 58) press(SDL_SCANCODE_L, false);
+        if (t == 16) check(look() == 2, "L twice shows the third look, also while you run");
+        if (t == 38) press(SDL_SCANCODE_O, true);
+        if (t == 41) press(SDL_SCANCODE_O, false), check(look() == 1, "O goes back");
         if (t > 50) m_seen |= 1u << static_cast<u32>(m_sim->motor().state());
         if (t == 60) press(SDL_SCANCODE_SPACE, false); // over the first one
         if (t == 110) press(SDL_SCANCODE_SPACE, true);  // and up the second
