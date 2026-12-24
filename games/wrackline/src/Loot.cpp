@@ -361,8 +361,14 @@ Entity Loot::addModel(const Case& c, const std::string& name, const Transform& w
 void Loot::buildWreck(Case& c) {
     if (!m_art.cube) return;
     const vec3 half = halfOf(c);
-    // On its side, with a skid and the torn duct on the ground.
-    if (c.body && addModel(c, "wreck_" + c.machine, Transform{{0.0f, 0.07f, 0.0f}, glm::angleAxis(0.4f, vec3(0, 0, 1)) * glm::angleAxis(-0.07f, math::kRight)}) == kNullEntity) {
+    // On its side, with a skid and the torn duct on the ground. PLACEHOLDER: a flier without a wreck of its own leaves a
+    // Lark's, as much larger as it is itself, but never more than twice.
+    const auto lying = [&](const char* what, float size) {
+        return addModel(c, std::string("wreck_") + what, Transform{{0.0f, 0.07f * size, 0.0f}, glm::angleAxis(0.4f, vec3(0, 0, 1)) * glm::angleAxis(-0.07f, math::kRight), vec3(size)}) != kNullEntity;
+    };
+    const auto lark = m_data.machines.find("lark");
+    const float larger = lark != m_data.machines.end() ? std::clamp(half.z / lark->second.half.z, 1.0f, 2.0f) : 1.0f;
+    if (c.body && !lying(c.machine.c_str(), 1.0f) && !lying("lark", larger)) {
         const quat tilt = glm::angleAxis(0.35f, math::kForward); // STAND-IN: a hull and a torn plate
         addBox(c, {0.0f, half.y * 0.55f, 0.0f}, {half.x * 1.1f, half.y * 1.0f, half.z * 1.3f}, tilt, 0x30363a);
         addBox(c, {half.x * 0.7f, half.y * 0.2f, -half.z * 0.2f}, {half.x * 0.7f, 0.04f, half.z * 0.7f}, glm::angleAxis(0.25f, math::kRight), 0xcfcdc4);
