@@ -19,6 +19,7 @@ import dress as D
 import hulks as K
 import groundworks as GW
 import far as FAR
+import landform as LF
 
 GAME = Path(__file__).resolve().parents[2]
 SIZE, N = 900.0, 1025
@@ -128,18 +129,39 @@ def land():
         w = smooth(1 - outside(X, Z, key, 4) / 28); ok = 1 - smooth(c * 1.2) * (outside(X, Z, key, 4) > 0) * .85
         h = h * (1 - w * ok) + y * w * ok
     for key, (x, z, y) in SITES.items(): h[outside(X, Z, key, 4) <= 0] = y
+    # The shape between the places (landform.py): bars, ledges of old mud, hollows, and the side creeks that cut through all of it
+    k = LF.calm(X, Z, away, road, SHIPS + [HULK], [(x, z, 12) for x, z in SKIPS] + [(x, z + 24, 4) for x, z in SKIPS] + [(x + 5, z, 14) for x, z in BELLS] + [(x, z, 8) for x, z, _ in SHELTERS], [(g_, 2.5) for g_ in GROYNES])
+    for x in {x for x, _ in SKIPS}: k = np.minimum(k, smooth((np.abs(X - x - 3.4) - 2.0) / 5) + (Z > dict(SKIPS)[x] + 30))      # under the skips' masts and cables
+    real = []
+    for p in CREEKS:                                                 # the beds' middles on the map: the land was bent by `warp`
+        q = curve(p, 5.0); x = q.copy(); at_ = lambda a, e: float(a[int(np.clip(round(e[1] / STEP), 0, N - 1)), int(np.clip(round(e[0] / STEP), 0, N - 1))])
+        for _ in range(14): x = x * .4 + .6 * (q - np.array([(at_(warp[0], e), at_(warp[1], e)) for e in x]))
+        real.append(x)
+    cut, bed, bank_ = LF.carve(X, Z, LF.rills(X, Z, creek, real, k, STEP), STEP)
+    where = noise(61, 120); bold = .55 + .45 * smooth(where * 1.4 + .75); n1 = LF.stretched(62, X + warp[0] * .8, Z + warp[1] * .8, 52, 21, .16, STEP) + .10 * noise(63, 8)
+    bar = smooth((n1 - .06) / .40) * (.80 + .20 * smooth((n1 - .3) / .8)); bar_h = bar * 1.45 * bold * (.85 + .3 * noise(64, 45))      # sand and shell
+    n2 = noise(65, 40) + .16 * noise(66, 7); mud = smooth((noise(67, 105) + .15 - .1 * bar) / .30); ledge = (.50 * smooth((n2 - .02) / .085) + .55 * smooth((n2 - .40) / .10)) * mud      # old mud, worn back in steps
+    levee = .75 * np.exp(-((creek / wide - 15.5) / 4.2) ** 2) * smooth(noise(68, 38) * 1.4 + .35)
+    hollow = smooth((noise(69, 25) - .34) / .34) * (1 - smooth(bar * 2)) * (1 - smooth(ledge * 2))
+    k = k * (1 - smooth(c * 1.5)); raised = np.maximum(np.maximum(bar_h, ledge), levee) * (1 - .92 * smooth(1 - bank_ / 3.2) * (cut < 2) * (cut > .02))
+    deeper = np.maximum(cut - 1.9 * c, 0) * np.minimum(1, k + (c > .05) * smooth((away - 5) / 12) * (1 - onroad))
+    h = h + k * (raised - .50 * hollow) - deeper; h = np.maximum(h, np.minimum(-9 + .04 * noise(26, 12), h + 1))
+    bar, ledge, hollow, bed = bar * bold * k, smooth(ledge * 2) * k, hollow * k, bed * smooth(deeper / .25)
     # what the ebb left standing where the sand is nearly level: round pools, long ones between the ribs, and small ones, 5 to 15 cm deep
     lie = np.hypot(*np.gradient(gaussian_filter(h, 4), STEP)); level = smooth(1.2 - lie / .11) * smooth((away - 5) / 6) * (1 - onroad) * (1 - smooth(c * 4))
     zone = noise(30, 90); wetland = .45 * zone + .25 * smooth(1.4 - creek / 70)      # more of them in some parts of the flats, and near the creeks
     soaked = smooth((zone + .35 * smooth(1.3 - creek / 60) + .15 * noise(45, 22) + .02) / .30)      # where water stays at all: whole reaches of it, and whole reaches without
-    pool = smooth((noise(28, 13) + wetland - .66) / .30) * level
+    pool = np.maximum(smooth((noise(28, 13) + wetland - .66) / .30), smooth((hollow - .45) / .4)) * level * (1 - smooth(bar * 3)) * (1 - bed)
     there = smooth((noise(31, 30) + wetland - .15) / .45) * level * smooth(sandy * 2)
     between = smooth((-.15 - wave) / .45) * there                   # the troughs fill to one level: water lies flat
     h = h + (np.maximum(ribs, ribs * 0 - .012) - ribs) * there
     puddle = smooth((noise(32, 6) + .6 * wetland - .95) / .25) * level
     h = h + (gaussian_filter(h, 5) - .10 - h) * pool - .05 * puddle; pool = np.maximum(pool, np.maximum(between, .85 * puddle))
-    for _ in range(8):                                              # soft banks: nothing steeper than about 1 in 2.4
-        s = np.hypot(*np.gradient(h, STEP)); w = gaussian_filter(np.maximum(smooth((s - .30) / .14), 0), 1.2); h = h + (gaussian_filter(h, 1.6) - h) * np.clip(w * 1.6, 0, 1) * (away > 0)
+    for _ in range(14):                                             # soft banks: nothing steeper than about 1 in 2
+        s = np.hypot(*np.gradient(h, STEP)); w = gaussian_filter(np.maximum(smooth((s - .30 - .08 * k) / .12), 0), 1.0); h = h + (gaussian_filter(h, 1.4) - h) * np.clip(w * 1.6, 0, 1) * (away > 0)
+    for _ in range(12):                                             # and no single step to stumble over
+        s = np.zeros_like(h); a, b = np.abs(np.diff(h, axis=0)), np.abs(np.diff(h, axis=1)); s[1:] = a; s[:-1] = np.maximum(s[:-1], a); s[:, 1:] = np.maximum(s[:, 1:], b); s[:, :-1] = np.maximum(s[:, :-1], b)
+        h = h + (gaussian_filter(h, .9) - h) * gaussian_filter((s > .43).astype(float), .8).clip(0, .5) * 1.6 * (away > 0)
     for i, (x, z) in enumerate(SKIPS):                              # level ground to board from
         d = np.maximum(np.abs(X - x), np.abs(Z - z)); y = float(h[(np.abs(X - x) < 4) & (np.abs(Z - z) < 4)].mean()); w = smooth(1 - (d - 5.5) / 9); h = h * (1 - w) + y * w
     slope = np.hypot(*np.gradient(h, STEP))
@@ -147,13 +169,13 @@ def land():
     flat = lambda k: smooth(1.6 - slope / k)                        # water does not lie on a slope
     stream = smooth((c - .22) / .3) * smooth((3.4 * wide - run) / 1.1) * flat(.12); spit = smooth((c - .6) / .3) * (1 - stream)      # the creek itself, and the spits it leaves on its inner bends
     pools = smooth(pool * 1.9 - .35) * soaked; gully = .8 * smooth(g1 * 1.6 - .4) + .55 * smooth(g2 * 1.6 - .5)
-    deep = np.maximum(np.maximum(pools, gully) * flat(.075) * (1 - onroad), stream); deep = np.maximum(deep, smooth(scour * 1.7 - .75) * flat(.11) * .95)
-    silt = np.clip(smooth((c - .05) / .3) * (1 - .75 * spit) + .8 * g1 + .6 * g2 + .9 * scour + smooth(1 - sandy * 1.6) + .5 * smooth(pool * 3) * soaked, 0, 1)
+    deep = np.maximum(np.maximum(pools, gully) * flat(.075) * (1 - onroad), stream); deep = np.maximum(deep, smooth(scour * 1.7 - .75) * flat(.11) * .95); deep = np.maximum(deep, smooth((bed - .35) / .4) * flat(.16) * (1 - onroad)); deep = np.maximum(deep, smooth(hollow * 2.2 - .9) * flat(.10))
+    silt = np.clip(smooth((c - .05) / .3) * (1 - .75 * spit) + .8 * g1 + .6 * g2 + .9 * scour + smooth(1 - sandy * 1.6) + .5 * smooth(pool * 3) * soaked + .85 * ledge + .9 * smooth(cut / .35) * k, 0, 1)
     tides = (h + .10 * noise(33, 9)) / .62                          # each tide left a band of mud along its line
     silt = np.maximum(silt, .8 * smooth(np.sin(tides * math.tau) * 1.6 - .5) * smooth(noise(34, 60) + .5))
     silt = np.maximum(silt, .85 * smooth(1 - (away + 5 * noise(29, 16)) / 12)); silt = np.maximum(silt, .9 * smooth((noise(46, 80) + .2 * noise(47, 14) - .28) / .22))      # and reaches of smooth mud, whole
     # what dries first: the backs of the banks, pale and full of broken shell. The road's ground, thin enough to stay soft underfoot
-    dry = smooth((bars / .28 - .35) / .5) * (1 - soaked) + .8 * smooth((noise(48, 95) + .3 * noise(49, 20) - .45) / .3) * (1 - soaked); dry = np.clip(dry, 0, 1) * smooth((creek - 9) / 8) * (1 - scour) * smooth(away / 10); silt = silt * (1 - .8 * dry)
+    dry = smooth((bars / .28 - .35) / .5) * (1 - soaked) + .8 * smooth((noise(48, 95) + .3 * noise(49, 20) - .45) / .3) * (1 - soaked); dry = np.clip(dry, 0, 1) * smooth((creek - 9) / 8) * (1 - scour) * smooth(away / 10); dry = np.maximum(dry, smooth((bar - .42) / .35) * (.45 + .55 * smooth(noise(70, 30) + .5)) * (1 - ledge)); silt = silt * (1 - .8 * dry) * (1 - .75 * smooth(bar * 2.2) * (1 - ledge))
     # the road: two wheel tracks in packed ground, with water in long stretches of them, and shoulders that the tide has frayed
     line = np.min([dseg(X, Z, p) for p in ROADS], 0); edge = line + .9 * noise(27, 5) + .5 * noise(50, 2.6); r = smooth((4.3 - edge) / 1.7) * smooth((away + 1) / 5) * (1 - .8 * smooth(c * 1.6))
     rut = np.exp(-((line - 1.25) / .50) ** 2) * smooth(away / 4) * smooth((away + 1) / 5); stands = smooth(noise(35, 14) * 1.5 + .25)
@@ -162,7 +184,19 @@ def land():
     layers = np.zeros((N, N, 4)); left = np.ones_like(h)
     for i, a in ((3, r), (2, deep), (1, silt)): layers[..., i] = left * a; left = left * (1 - a)
     layers[..., 0] = left
-    return dict(h=h, layers=layers, dry=dry, soaked=soaked, warp=warp, wander=wander, wide=wide, stands=stands, creek=creek, c=c, road=road, away=away, slope=slope, sandy=sandy)
+    fresh = np.clip(np.maximum(bed, .8 * smooth(1 - bank_ / 3)) * smooth(cut / .3) + .5 * smooth(1.6 - creek / 14), 0, 1) * smooth((away - 2) / 6)
+    # For what grows and what lies here (growth.py, relics.py): ask with field(name, x, z), 0..1 if not said otherwise
+    #   bar     backs of sand and shell, up to 1.5 m over their surroundings, first dry: lyme grass and shell on top (> .7), things washed up at the foot (.1 to .3)
+    #   ledge   steps of firm old mud, .5 and 1 m high: glasswort, cord grass, small cliffs at their rims
+    #   bank    slopes of 1 in 5 and more, of creeks and bars: tufts that hang over, mussels low down. Nothing wide stands well here
+    #   bed     the bottom of the side creeks, under water: only stones and what sank
+    #   pool    standing water, a hand deep: weed, stones with a wet foot
+    #   fresh   soft mud beside running water: weed, tracks, no heavy things
+    #   calm    1 where the ground has its new shape, 0 where it was kept level: beside roads, places, exits, wrecks, posts' ways, shelters
+    #   open    quiet reaches meant to stay empty (> .5): ripples, water, one large thing at most
+    #   creek, road, away (from the places' bounds): metres. slope: rise over run. sandy, dry, soaked as before
+    bank = smooth((slope - .16) / .16) * (away > 2); open_ = smooth((.12 - np.maximum(gaussian_filter(np.maximum(bar, ledge), 9), gaussian_filter(bank, 9))) / .06) * smooth((creek - 14) / 8) * smooth((away - 8) / 8)
+    return dict(h=h, layers=layers, bar=bar, ledge=ledge, bank=bank, bed=bed, pool=np.clip(pool, 0, 1) * soaked, fresh=fresh, calm=k, open=open_, dry=dry, soaked=soaked, warp=warp, wander=wander, wide=wide, stands=stands, creek=creek, c=c, road=road, away=away, slope=slope, sandy=sandy)
 
 
 def height(x, z):
@@ -178,6 +212,13 @@ def write_land():
     np.clip(np.round((L["h"] + 16) / 32 * 65535), 0, 65535).astype("<u2").tofile(out / "flats.height")
     a = np.round(L["layers"] * 255).astype(np.uint8); Image.fromarray(a, "RGBA").save(out / "flats.layers.png", optimize=True)
     return L
+
+
+@lru_cache(None)
+def shelter():
+    """Where the ground itself hides who crouches behind it: crests that stand a metre and more over the foot of their bank. [z, x]"""
+    from scipy.ndimage import minimum_filter
+    h = land()["h"]; return h - minimum_filter(h, 13) > 1.05
 
 
 G = lambda x, z: float(height(x, z))
@@ -1076,7 +1117,7 @@ TALL = dict(bank=("prop_concrete_d", "prop_concrete_e"), middle=("prop_concrete_
 def allowed(s, points):
     """Where cover off the roads may stand, for an array of places [n, 2] in the file's coordinates."""
     i = np.clip(np.round((points + 450) / STEP), 0, N - 1).astype(int); L = land(); at = lambda k: L[k][i[:, 1], i[:, 0]]; x, z = points.T
-    ok = (at("away") > 9) & (at("road") > 9) & (at("c") < .5) & (np.abs(x) < 431) & (z > -434) & (z < DAM["face"] - 14)
+    ok = (at("away") > 9) & (at("road") > 9) & (at("c") < .5) & (at("bed") < .15) & (at("slope") < .30) & (np.abs(x) < 431) & (z > -434) & (z < DAM["face"] - 14)
     for a, b, c, d in clear(): ok &= (np.abs(x - a) > c) | (np.abs(z - b) > d)
     return ok
 
@@ -1096,6 +1137,8 @@ def infill(s, rng, gap=27.2):
     for q in s.turned:
         (x, y, z), (w, t, d) = q["at"], q["size"]; h = G(x, z)
         if y + t > h + 1.05 and y < h + .5 and max(w, d) > .7 and min(w, d) > .25: cover(x, z, max(w, d) / 2)
+    from scipy.ndimage import distance_transform_edt
+    D_ = np.minimum(D_, (distance_transform_edt(~shelter()) * STEP)[i[:, 1], i[:, 0]])      # banks and bars are cover too
     n = dict(bank=0, middle=0, dam=0); last = [2.5]
     def one(kind_, x, z, square, zone):
         """One piece of a group, if there is room for it."""
@@ -1449,7 +1492,7 @@ def check():
                 if v > T[b] + 1e-6: T[b] = v; heapq.heappush(Q, (-v, b))
         print("     last call home,", name, {q: mm(T[e]) for q, e in zip(keys, at)})
     # cover
-    d = distance_transform_edt(~hide) * STEP; off = (L["away"] > 4) & (np.abs(np.meshgrid(g, g)[0]) < 436) & (np.abs(np.meshgrid(g, g)[1] + 8) < 430); i = np.unravel_index(np.where(off, d, 0).argmax(), d.shape); print(f"     to the nearest cover: median {np.median(d[off]):.0f} m, 95% within {np.percentile(d[off], 95):.0f} m, farthest {d[i]:.0f} m at plan {g[i[1]] + 450:.0f}, {g[i[0]] + 450:.0f}"); say(np.percentile(d[off], 95) < 22, "no crossing is bare")
+    hide |= shelter(); d = distance_transform_edt(~hide) * STEP; off = (L["away"] > 4) & (np.abs(np.meshgrid(g, g)[0]) < 436) & (np.abs(np.meshgrid(g, g)[1] + 8) < 430); i = np.unravel_index(np.where(off, d, 0).argmax(), d.shape); print(f"     to the nearest cover: median {np.median(d[off]):.0f} m, 95% within {np.percentile(d[off], 95):.0f} m, farthest {d[i]:.0f} m at plan {g[i[1]] + 450:.0f}, {g[i[0]] + 450:.0f}"); say(np.percentile(d[off], 95) < 22, "no crossing is bare")
     print("     dry at", {t: f"{(h > tide(t)).mean():.0%}" for t in (2, 3, 13, 16.4, 18.5, 21, 24)}, "| posts", len(s.posts), "loot", len(s.loots), "solids", len(s.solids) + len(s.turned))
     print("all well" if ok else "SOMETHING IS WRONG"); return ok
 
