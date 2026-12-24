@@ -23,7 +23,8 @@ using GunCuts = std::array<MeshData, kGunCuts>;
 // Which of kGunCuts each triangle of a gun belongs to. action: the bone of the bolt or slide.
 std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlotCount>& places, int action, int magazine = -1);
 // The same for one mesh of a gun's file, which it gives at rest. A file whose meshes are called after the slots, and "bolt"
-// or "slide", comes in pieces already; one that is a single mesh is cut by the boxes. magazine: its bone, for a gun
+// or "slide", comes in pieces already ("foretip" is the end of the body, which goes with a short barrel); one that
+// is a single mesh is cut by the boxes. magazine: its bone, for a gun
 // without places; -1: only the places count.
 std::vector<size_t> cutMesh(const ModelData& gun, size_t part, const std::array<GunPlace, kSlotCount>& places, MeshData& whole, int magazine = -1);
 // A model part as it stands in its file, without bones.
@@ -45,6 +46,7 @@ vec3 partSlides(GunSlot slot);  // metres it moves to come clear of the gun, in 
 struct GunPiece {
     MeshRef mesh;
     Material material;
+    bool tip = false; // of the body, round the standard barrel: a shorter one leaves it nothing to sit on
 };
 using GunPieces = std::vector<GunPiece>;
 
@@ -56,6 +58,8 @@ struct GunArt {
     // What is drawn in a slot, and where in the gun file's space. A mod without a model shows the standard part.
     const GunPieces& part(int gun, GunSlot slot, const GunMod* mod) const;
     mat4 at(int gun, GunSlot slot, const GunMod* mod) const;
+    // The body without what a shorter barrel takes away.
+    static bool keepsTip(const GunMod* barrel) { return !barrel || barrel->muzzle > -0.05f; }
 };
 // A gun without a model has the pieces of the one it is like.
 std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeaponCount>& guns);

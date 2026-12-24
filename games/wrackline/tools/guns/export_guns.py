@@ -41,7 +41,7 @@ C, D = bpy.context, bpy.data
 SUPPORT = {"halyard": (-.204, -.023), "scupper": (-.290, -.044), "gaff": (-.170, -.010), "longshore": (-.205, -.014), "keelson": (-.232, -.024), "donkey": (-.218, -.070),
            "windlass": (-.290, -.070), "bollard": (-.262, -.048), "sprat": (-.180, -.040)}
 GRIP, PISTOL_GRIP = (.151, -.087), (.013, -.061)
-EYE = {"halyard": (.206, .162), "scupper": (.035, .171), "gaff": (.128, .156), "longshore": (.206, .188), "keelson": (.153, .164), "donkey": (.100, .171), "windlass": (.035, .171), "bollard": (.034, .147)}
+EYE = {"halyard": (.206, .162), "scupper": (.035, .171), "gaff": (.128, .156), "longshore": (.206, .188), "keelson": (.153, .164), "donkey": (.100, .171), "windlass": (.035, .171), "bollard": (.042, .1345)}
 # What the free hand takes in a reload, (y, z): PlayerModel reckons the palm from here.
 MAGAZINE = {"halyard": (.226, -.060), "scupper": (-.155, -.060), "gaff": (-.106, -.008), "longshore": (-.112, -.017), "keelson": (.234, -.098), "donkey": (-.127, -.063), "windlass": (-.136, -.140), "bollard": (-.158, -.078),
             "sprat": (.052, -.216), "fid": (.016, -.093), "kedge": (.016, -.091), "bodkin": (.016, -.091)}
@@ -64,9 +64,8 @@ class Solid:
 
     def __init__(self, ob, piece):
         self.piece, self.made, self.material = piece, ob["made"], ob.data.materials[0].name
-        m = ob.modifiers.new("t", "TRIANGULATE")
-        m.min_vertices, m.ngon_method, m.keep_custom_normals = 4, "BEAUTY", True
-        R._apply(ob)
+        L.outward(ob)
+        L.triangles(ob)
         me = ob.data
         n = len(me.polygons)
         co, vi, no = np.empty(len(me.vertices) * 3, np.float32), np.empty(n * 3, np.int32), np.empty(n * 9, np.float32)
@@ -101,6 +100,9 @@ def draw(build):
     with L.dense():
         build()
     high = {o["made"]: o for p in kit.S.parts.values() for o in p["objs"]}
+    for o in high.values():
+        L.outward(o)
+        L.mend(o)
     missing = [s.made for s in low if s.made not in high]
     assert not missing, f"the two runs differ: {missing}"
     return low, high, guests, stands, order, pivots
@@ -523,7 +525,7 @@ def main():
     for m, colour in SHELL.items():
         R.LIB[m]["col"] = colour
     if "--parts" in sys.argv:
-        return parts(arg("--parts", "all").split(","), arg("--out", os.path.join(GAME, "assets/models/gun-parts")), int(arg("--size", 512)), samples)
+        return parts(arg("--parts", "all").split(","), arg("--out", os.path.join(GAME, "assets/models/gun-parts")), int(arg("--size", 0)), samples)
     out = arg("--out", os.path.join(GAME, "assets/models/stage-03"))
     os.makedirs(out, exist_ok=True)
     for name in sys.argv[1].split(","):
@@ -534,16 +536,21 @@ def main():
         write(os.path.join(out, name + ".glb"), name, low, order, pics, at, action)
 
 
+# Parts that would get less than .8 pixels to the millimetre out of a sheet of 512.
+LARGE = {f"{n}_{t}" for n in ("scupper_barrel_choke", "scupper_stock_heavy") for t in (1, 2, 3)} | {"halyard_barrel_muffled_3", "halyard_barrel_long_3", "halyard_magazine_long_3"}
+
+
 def parts(wanted, out, size, samples):
     """The parts that can be swapped, each with its origin at its slot. The drawings call tier 2 ..._2, the game leaves the number out."""
     import importlib
     os.makedirs(out, exist_ok=True)
     for f in ("halyard", "halyard_b", "scupper", "scupper_b", "bodkin"):
         m = importlib.import_module("parts_" + f)
+        L.fine("small" if m.GUN == "bodkin" else "long")
         for name, build in m.PARTS.items():
             if not any(name.startswith(w) or w == "all" for w in wanted):
                 continue
-            low, order, _, _, pics = make(build, G.GUNS[m.GUN][4], size, samples)
+            low, order, _, _, pics = make(build, G.GUNS[m.GUN][4], size or (768 if name in LARGE else 512), samples)
             own = name[:-2] if name.endswith("_2") else name
             write(os.path.join(out, own + ".glb"), own, low, order, pics)
 
