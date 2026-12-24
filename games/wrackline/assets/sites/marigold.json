@@ -615,7 +615,7 @@
     {"name": "shed", "eye": [23.6, 1.7, 18.4], "look": [14.6, 1.2, 24.4], "fov": 68, "minute": 9},
     {"name": "engine room", "eye": [8.4, 2.0, -1.2], "look": [2.8, 1.5, 1.8], "fov": 74, "minute": 9},
     {"name": "deck aft", "eye": [7.9, 5.75, 3.3], "look": [-6.0, 5.6, 2.2], "fov": 70, "minute": 9},
-    {"name": "side", "eye": [13.5, 1.7, 15.0], "look": [12.0, 2.6, 0.0], "fov": 66, "minute": 9},
+    {"name": "side", "eye": [10.6, 1.7, 15.6], "look": [12.0, 2.6, 0.0], "fov": 66, "minute": 9},
     {"name": "over", "eye": [-40.0, 26.0, -40.0], "look": [0.0, 3.0, 0.0], "fov": 50, "minute": 9}
   ]
 }

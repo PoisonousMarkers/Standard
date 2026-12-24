@@ -45,7 +45,7 @@ def buttress(m, u, H, w=1.2, d=.8, base=0.0):
     pier(m, u, w + .16, [(base, d + .08), (base + .34, d + .08), (base + .42, d)], .16, base)
     pier(m, u, w, [(base + .40, d), (base + 2.9, d), (base + 3.05, d - .1), (H - 1.1, d * .42), (H - 1.02, d * .42 + .09), (H - .36, d * .42 + .09), (H - .16, d * .42 - .06), (H + .02, d * .42 - .06)], .15, base)
     for y in (4.6, H - 2.0):
-        z = -(d - .1 + (d * .42 - d + .1) * (y - base - 3.05) / (H - 1.1 - base - 3.05)); m.box((u - .2, y - .2, z - .05), (u + .2, y + .2, z + .08), .03, "steel", skip="s", near=True); m.lathe((u, y, z - .05), "z", [(-.07, 0), (-.07, .06), (0, .06)], 6, "iron", True)
+        z = -(d - .1 + (d * .42 - d + .1) * (y - base - 3.05) / (H - 1.1 - base - 3.05)); m.box((u - .2, y - .2, z - .05), (u + .2, y + .2, z + .08), 0, "steel", skip="s", near=True); m.lathe((u, y, z - .05), "z", [(-.07, 0), (-.07, .06), (0, .06)], 6, "iron", True)
     m.weed((u - w / 2 - .08, -d - .09), (u + w / 2 + .08, -d - .09), (0, -1), base, .5, 3)
 
 
@@ -79,18 +79,18 @@ def downpipe(m, u, y1, base=0.0, r=.085, broken=False):
     if broken:
         cut = base + (y1 - base) * .36; m.tube([*top, (u, cut + 1.3, z), (u + .06, cut + .5, z - .05)], r, 9, "steel"); m.tube([(u, cut - .5, z), *foot], r, 9, "steel")
     else: m.tube([*top, *foot], r, 9, "steel")
-    for y in np.arange(base + .8, y1 - .7, 1.9): m.lathe((u, y, z), "y", [(-.05, 0), (-.05, r * 1.32), (.05, r * 1.32), (.05, 0)], 10, "steel", True); m.box((u - .17, y - .03, -.03), (u + .17, y + .03, .01), 0, "iron", skip="s", near=True)
+    for y in np.arange(base + .8, y1 - .7, 2.4): m.lathe((u, y, z), "y", [(-.05, 0), (-.05, r * 1.32), (.05, r * 1.32), (.05, 0)], 8, "steel", True); m.box((u - .17, y - .03, -.03), (u + .17, y + .03, .01), 0, "iron", skip="s", near=True)
 
 
 def tray(m, u0, u1, y, n=5, out=.55, big=.05, sag=.05, near=False):
     """A cable ladder on brackets, over your head, with cables lying in it."""
     z0, z1 = -.08, -out
     for z in (z0, z1): m.box((u0, y - .05, z - .02), (u1, y + .05, z + .02), 0, "steel", skip="")
-    for c in np.arange(u0 + .3, u1, .62): m.box((c - .02, y - .045, z1), (c + .02, y - .02, z0), 0, "steel", skip="ns", near=True)
+    for c in np.arange(u0 + .3, u1, .8): m.box((c - .02, y - .045, z1), (c + .02, y - .02, z0), 0, "steel", skip="ns", near=True)
     for c in np.arange(u0 + .5, u1, 2.4): m.prism([(0, y - .05), (-out - .04, y - .05), (-out - .04, y - .1), (0, y - .42)], "x", c - .03, c + .03, "steel")
-    k = max(2, round((u1 - u0) / 1.6)); us = np.linspace(u0 - .05, u1 + .05, k + 1)
+    k = max(2, round((u1 - u0) / 2.4)); us = np.linspace(u0 - .05, u1 + .05, k + 1)
     for i in range(n):
-        r = big * m.rng.uniform(.7, 1.15); z = z1 + .09 + (out - .22) * (i + .5) / n; m.tube([(c, y - .02 + r + (m.rng.uniform(0, sag) if m.rng.uniform() < .2 else 0), z + m.rng.uniform(-.018, .018)) for c in us], r, 7, "cable", near)
+        r = big * m.rng.uniform(.7, 1.15); z = z1 + .09 + (out - .22) * (i + .5) / n; m.tube([(c, y - .02 + r + (m.rng.uniform(0, sag) if m.rng.uniform() < .2 else 0), z + m.rng.uniform(-.018, .018)) for c in us], r, 6, "cable", near)
 
 
 def pipe(m, path, r=.12, clips=3.0, near=False, sides=10):
@@ -292,3 +292,12 @@ def coping(m, u0, u1, y, t=.6, out=.09, high=.3, step=3.0, gone=()):
     """Cast stones along the top of a wall, each a little out of line."""
     for i, (a, b) in enumerate(D.segments(u0, u1, step)):
         if i not in gone: e = m.rng.uniform(-.015, .015); m.box((a + .012, y - high + .1, -out + e), (b - .012, y + .1, t + out + e), .06, style="clean", skip="")
+
+
+def by_the_way(m, routes, near=5.0, rest=.15, room=0, seed=9):
+    """Wrack and silt cost the same wherever they are, and there is only so much of both: thick along the ways, a little elsewhere."""
+    g = np.random.default_rng(seed); W_ = [np.array([(p[0], p[1]) for p in r[2]], float) for r in routes]
+    def far(c): return min(np.linalg.norm(c - (a + (b - a) * np.clip((c - a) @ (b - a) / max((b - a) @ (b - a), 1e-9), 0, 1))) for w in W_ for a, b in zip(w, w[1:]))
+    m.growth = [q for q in m.growth if q[4] > 8.5 or min(far(np.asarray(q[0])[[0, 2]] * (1 - k) + np.asarray(q[1])[[0, 2]] * k) for k in (0, .25, .5, .75, 1)) < near and (np.linalg.norm(q[1] - q[0]) > 1.4 or g.random() < .5) or g.random() < rest]
+    if room: m.worn = [(at, .10, box) for at, _, box in m.worn]      # the room is for the wrack, not for chips
+    if room: m.limit = sum(sum(len(i) for i in v[3]) // 3 for v in m.parts.values()) + 66 * len(m.worn) + room      # counted dearer than it is: about a third of it is drawn
