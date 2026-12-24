@@ -235,8 +235,7 @@ void Happenings::step(Sim& sim, Raid& raid, Loot& loot, float dt) {
                 if (n.fallen < kFall) break;
                 loot.add(kLoadSite, goodCase(h.way.front(), h.yaw), "load " + std::to_string(i));
                 say("The load is down, " + whereOf(h), h.way.front(), kLoadHeard);
-                sim.fx.push_back({Fx::RobotFall, h.way.front()}); // as heavy as one of them, and into the wet
-                sim.fx.push_back({.type = Fx::Splash, .position = h.way.front() + vec3(0.0f, 0.05f, 0.0f), .strength = 1.0f});
+                sim.fx.push_back({.type = Fx::RobotFall, .position = h.way.front(), .value = FxEvent::kLoadFell});
             }
             if (t >= h.to) n.stage = Stage::Over;
             break;

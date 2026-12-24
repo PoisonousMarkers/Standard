@@ -744,6 +744,27 @@ struct Effects::Impl {
         }
     }
 
+    // A case onto wet sand: what lay under it goes out on all sides and up, and it is seen past the case.
+    void loadFell(const vec3& at) {
+        constexpr float kRound = 1.05f; // m from its middle to just outside it
+        const float turn = random() * math::kTau;
+        const int ways = std::max(static_cast<int>(std::lround(12.0f * detail)), 6);
+        for (int i = 0; i < ways; ++i) {
+            const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.3f, 0.3f)) / static_cast<float>(ways);
+            const vec3 out(std::sin(w), 0.0f, std::cos(w)), on = at + out * kRound;
+            const vec3 up = glm::normalize(out * 0.55f + math::kUp);
+            emit(kCrown, from(on, math::kUp, kFoam, random(1.2f, 1.9f)));
+            ParticleSpray d = from(on + vec3(0, 0.05f, 0), up, kFoam, random(0.9f, 1.4f));
+            d.speed = random(1.1f, 1.7f);
+            spray(kDrops, 4, d);
+            ParticleSpray clods = from(on + vec3(0, 0.05f, 0), up, kMud, random(0.9f, 1.6f));
+            clods.speed = random(0.6f, 1.1f);
+            clods.ground = at.y;
+            spray(kChips, 3, clods);
+        }
+        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.8f), 3.2f));
+    }
+
     // --- Going on ---
     void gun(float dt) {
         sinceShot += dt;
@@ -1042,7 +1063,8 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     case Fx::RobotFall:
         b.thump(at, 1.5f, 11);
-        {
+        if (e.value == FxEvent::kLoadFell) b.loadFell(at);
+        else {
             ParticleSpray s = Impl::from(at + vec3(0, 0.4f, 0), up, vec4(vec3(kDarkSmoke), 0.6f)); // as dark as the column RobotSigns starts from it
             s.radius = 8.0f;
             b.spray(kSmoke, 6, s);

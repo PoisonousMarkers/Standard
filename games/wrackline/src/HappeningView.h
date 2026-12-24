@@ -31,8 +31,12 @@ private:
 
     World* m_world = nullptr;
     const Art* m_art = nullptr;
-    Load m_falls, m_rides, m_sled, m_bar;
+    Load m_falls, m_slings, m_rides, m_sled, m_bar;
     std::array<Load, 2> m_down; // the frames of those that are cases by now
+    vec3 m_fell{0.0f}; // where the last one came down,
+    double m_fellAt = -100.0; // and when, in s of the raid
+    float m_yaw = 0.0f;
+    float m_middle = 0.5f; // m from the floor of a box to its middle
     float m_hangs = 4.0f; // m from the rope to the floor of what hangs there
 };
 

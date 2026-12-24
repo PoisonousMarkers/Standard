@@ -14,6 +14,8 @@ void visible(World& world, Entity e, bool on) {
     if (MeshRenderer* m = world.tryGet<MeshRenderer>(e)) m->visible = on;
     for (const Entity c : world.children(e)) visible(world, c, on);
 }
+// How a load hangs whose sling at the corner +X -Z has parted.
+quat tilted() { return glm::angleAxis(0.30f, glm::normalize(glm::cross(vec3(1, 0, -1), vec3(0, -1, 0)))); }
 } // namespace
 
 HappeningView::Load HappeningView::made() {
@@ -75,15 +77,21 @@ void HappeningView::build(World& world, const Art& art, const LootData& data) {
     box(m_falls, *kind);
     frame(m_falls, s);
     m_hangs = s.y + kSling + 0.25f;
-    const vec3 hook(0.0f, s.y + kSling, 0.0f);
-    for (const float x : {-1.0f, 1.0f})
-        for (const float z : {-1.0f, 1.0f})
-            if (x < 0.0f || z < 0.0f) beam(m_falls, {0.5f * s.x * x, s.y + 0.08f, 0.5f * s.z * z}, hook, 0.04f, kRope);
-    // The fourth has parted: half of it hangs from the hook, half from its corner.
-    beam(m_falls, hook, hook + vec3(0.16f, -1.15f, 0.12f), 0.04f, kRope);
-    beam(m_falls, {0.5f * s.x, s.y + 0.08f, 0.5f * s.z}, {0.5f * s.x + 0.10f, s.y - 0.95f, 0.5f * s.z + 0.10f}, 0.04f, kRope);
-    piece(m_falls, hook + vec3(0.0f, 0.02f, 0.0f), {0.30f, 0.12f, 0.30f}, kAmber);
-    piece(m_falls, hook + vec3(0.0f, 0.18f, 0.0f), {0.10f, 0.30f, 0.34f}, kSteel); // the clip round the cable, which goes along z
+    m_middle = 0.5f * s.y;
+    // Three slings of four hold it, so that the corner of the fourth hangs low.
+    m_slings = made();
+    const vec3 hook(0.0f, s.y + kSling, 0.0f), middle(0.0f, m_middle, 0.0f);
+    const auto corner = [&](float x, float z) { return middle + tilted() * vec3(0.5f * s.x * x, 0.5f * s.y + 0.08f, 0.5f * s.z * z); };
+    for (const vec2 c : {vec2(-1, -1), vec2(-1, 1), vec2(1, 1)}) beam(m_slings, corner(c.x, c.y), hook, 0.04f, kRope);
+    // Half of that hangs from the hook, half from its corner.
+    beam(m_slings, hook, hook + vec3(0.10f, -0.75f, -0.12f), 0.04f, kRope);
+    beam(m_slings, hook + vec3(0.10f, -0.75f, -0.12f), hook + vec3(0.34f, -1.25f, -0.10f), 0.04f, kRope);
+    const vec3 low = corner(1.0f, -1.0f), out = low + vec3(0.16f, -0.35f, -0.16f);
+    beam(m_slings, low, out, 0.04f, kRope);
+    beam(m_slings, out, out + vec3(0.05f, -1.25f, -0.04f), 0.04f, kRope);
+    piece(m_slings, hook + vec3(0.0f, 0.02f, 0.0f), {0.30f, 0.12f, 0.30f}, kAmber);
+    piece(m_slings, hook + vec3(0.0f, 0.18f, 0.0f), {0.10f, 0.30f, 0.34f}, kSteel); // the clip round the cable, which goes along z
+    show(m_slings, false);
     show(m_falls, false);
 
     m_rides = made();
@@ -150,12 +158,25 @@ void HappeningView::place(const RaidGame& game, bool jump) {
     if (const auto f = now.falling()) {
         // Loose already, so it swings; once it has let go it tips a little on its way down.
         const float t = game.raid() ? static_cast<float>(std::fmod(game.raid()->seconds(), 1000.0)) : 0.0f, down = f->share;
-        // Three slings of four: that corner hangs low. In the last seconds it goes from side to side harder and harder.
-        const float up = 1.0f - down, wild = 0.045f + 0.10f * f->soon;
-        const quat turn = glm::angleAxis(f->yaw + 0.10f * std::sin(0.45f * t), math::kUp) * glm::angleAxis(up * (0.13f + wild * std::sin(1.75f * t)), vec3(1, 0, 0)) * glm::angleAxis(up * (-0.20f + 0.5f * wild * std::sin(2.3f * t + 1.0f)), vec3(0, 0, 1));
-        const vec3 hangs = f->rope - turn * vec3(0.0f, m_hangs, 0.0f); // from the cable, so its clip stays there
-        put(m_falls, Transform{glm::mix(hangs, f->at, down), turn}, jump);
-    } else show(m_falls, false);
+        // In the last seconds it goes from side to side harder and harder.
+        const float up = 1.0f - down, wild = up * (0.045f + 0.10f * f->soon);
+        const quat turn = glm::angleAxis(f->yaw + 0.10f * std::sin(0.45f * t), math::kUp) * glm::angleAxis(wild * std::sin(1.75f * t), vec3(1, 0, 0)) * glm::angleAxis(0.5f * wild * std::sin(2.3f * t + 1.0f), vec3(0, 0, 1));
+        const vec3 hangs = f->rope - turn * vec3(0.0f, m_hangs, 0.0f), at = glm::mix(hangs, f->at, down); // from the cable, so its clip stays there
+        put(m_slings, Transform{at, turn}, jump);
+        const quat leans = glm::slerp(tilted(), quat(1, 0, 0, 0), down * down); // it comes down flat
+        const vec3 middle(0.0f, m_middle, 0.0f);
+        put(m_falls, Transform{at + turn * (middle - leans * middle), turn * leans}, jump);
+        m_fell = f->at, m_fellAt = game.raid() ? game.raid()->seconds() : 0.0, m_yaw = f->yaw;
+    } else {
+        // Its slings come down on top of it and to one side.
+        show(m_falls, false);
+        const float since = game.raid() ? static_cast<float>(game.raid()->seconds() - m_fellAt) : 1.0f, gone = since / 0.42f;
+        if (since < 0.0f || gone >= 1.0f) show(m_slings, false);
+        else {
+            const float left = 1.0f - gone * gone, lid = 2.0f * m_middle;
+            put(m_slings, Transform{m_fell + vec3(0.0f, lid * (1.0f - left), 0.0f), glm::angleAxis(m_yaw, math::kUp) * glm::angleAxis(0.35f * gone, vec3(0, 0, 1)), vec3(1.0f, left, 1.0f)}, jump);
+        }
+    }
 
     if (const auto s = now.sled()) {
         const RaidLand& land = game.ground();
