@@ -345,6 +345,7 @@ def ground(m, s, step=4.0):
     under = lambda x, z: any(r["lo"][0] - .01 < x < r["hi"][0] + .01 and r["lo"][2] - .01 < z < r["hi"][2] + .01 for r in dry)
     plain_ = lambda x, z: next((f[4] for f in reversed(s.floors) if f[0] < x < f[1] and f[2] < z < f[3]), "silt")
     kind = lambda x, z: (lambda k: "floor_in" if k == "floor" and under(x, z) else k)(plain_(x, z))
+    stands = lambda x, z: any(b["lo"][0] <= x <= b["hi"][0] and b["lo"][2] <= z <= b["hi"][2] and b["lo"][1] < .05 and b["hi"][1] > .3 for b in s.solids if "ramp" not in b)
     for x0, x1 in zip(X, X[1:]):
         for z0, z1 in zip(Z, Z[1:]):
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; c = level(cx, cz); q = lambda y: [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
@@ -356,9 +357,9 @@ def ground(m, s, step=4.0):
             y = c[0]; m.face(q(y), (0, 1, 0), "silt" if c[1] or y > -2.05 else "deep")
             if c[1]: m.face(q(-.3), (0, -1, 0))
             for (ax, sd) in ((0, -1), (0, 1), (2, -1), (2, 1)):
-                e = 8e-3; p = [cx, cz]; p[0 if ax == 0 else 1] = (x0 if sd < 0 else x1) + sd * e if ax == 0 else (z0 if sd < 0 else z1) + sd * e
+                e = 1e-3; p = [cx, cz]; p[0 if ax == 0 else 1] = (x0 if sd < 0 else x1) + sd * e if ax == 0 else (z0 if sd < 0 else z1) + sd * e
                 if not (s.x0 < p[0] < s.x1 and s.z0 < p[1] < s.z1): continue
-                o = level(*p); n = (-sd, 0, 0) if ax == 0 else (0, 0, -sd)
+                o = level(*p); n = (-sd, 0, 0) if ax == 0 else (0, 0, -sd); p[0 if ax == 0 else 1] += sd * (7e-3 if stands(*p) else -e)      # on the very edge: when settle.py lifts the ground, the top of the side goes with it. Behind the foot of a wall that stands there
                 side = lambda ya, yb: m.face([(p[0], ya, z0), (p[0], ya, z1), (p[0], yb, z1), (p[0], yb, z0)] if ax == 0 else [(x0, ya, p[1]), (x1, ya, p[1]), (x1, yb, p[1]), (x0, yb, p[1])], n, base=y, style="block")
                 top = -.3 if c[1] else 0
                 if o is None: side(y, top)
