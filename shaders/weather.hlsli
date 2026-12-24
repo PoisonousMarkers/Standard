@@ -79,7 +79,7 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
         float level = lerp(0.80, 0.40, pools);
         float deep = m - level + (0.5 - relief) * 0.17;
         float hold = smoothstep(0.90, 0.992, geomN.y) * flatness;  // water runs off a slope
-        w.puddle = smoothstep(-blur, 0.018 + blur, deep) * hold;
+        w.puddle = smoothstep(-0.008 - blur, 0.05 + blur, deep) * hold;  // thins out into what is only damp
         w.damp = smoothstep(-0.20 - blur, 0.0, deep) * hold;
         float close = saturate(1.8 - length(P - CameraPos.xyz) * 0.1);  // to 18 m; the rings are too small beyond
         if (WetParams.z * open * w.puddle * close > 0.0) w.slope = rainRings(P.xz, timeSeconds(), WetParams.z * open) * close;

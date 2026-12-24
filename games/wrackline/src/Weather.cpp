@@ -18,12 +18,13 @@ constexpr float kWetLineSoft = 0.45f;               // m
 constexpr int kDaylightRays = 1500;                  // a frame, while a room that has come near is not worked out yet (RoomDaylight.h)
 constexpr float kRoomEdge = 2.5f;                   // m into a room until its mood is all there
 
-constexpr int kMostDrops = 1100, kMostSplashes = 140; // at full detail in the heaviest rain
+constexpr int kMostDrops = 2400, kMostSplashes = 220, kMostVeils = 64; // at full detail in the heaviest rain
 const vec3 kRainBox(22.0f, 13.0f, 22.0f);           // m, round a point ahead of the camera
 constexpr float kFallSpeed = 9.5f, kLean = 0.35f;   // m/s; share of the clouds' wind that drops lean with
 constexpr float kRoofCell = 2.0f;                   // m: what is over the ground is looked up once per cell
 constexpr int kRoofCells = 13;                      // cells per side; more than the box is wide
 constexpr int kRoofRays = 4, kSplashRays = 10;      // a frame at most
+constexpr float kVeilsRound = 150.0f;                // m: the square that the sheets of heavy rain fill
 constexpr float kSplashArea = 20.0f, kSplashTime = 0.30f; // m a side; s
 
 // What a kind is like at low water, and when the sea is back.
@@ -61,7 +62,7 @@ Kind kindOf(WeatherKind k) {
         a.sun = 2.6f, a.sunSize = 2.2f, a.cover = 0.60f, a.heavy = 0.9f, a.cloudShadow = 0.7f, a.cloud = {0.61f, 0.64f, 0.70f}, a.opens = 11.0f, a.wet = 0.42f, a.puddles = 0.30f, a.wind = {9.0f, 5.0f};
         b = a;
         b.sun = 0.45f, b.sunSize = 7.0f, b.cover = 1.0f, b.heavy = 1.0f, b.cloud = {0.30f, 0.335f, 0.385f}, b.fog = {0.27f, 0.305f, 0.35f}, b.fogSun = {0.52f, 0.535f, 0.52f}, b.fogNarrow = 5.0f;
-        b.opens = 4.0f, b.open = 0.9f, b.fogDensity = 0.0048f, b.fogTop = 0.01f, b.fogWisps = 0.3f;
+        b.opens = 4.0f, b.open = 0.9f, b.fogDensity = 0.0078f, b.fogTop = 0.01f, b.fogWisps = 0.3f;
         b.rain = 1.0f, b.wet = kMostWet, b.puddles = 0.6f, b.wind = {18.0f, 9.0f}, b.shafts = 0.1f, b.exposure = -0.50f, b.contrast = 1.20f;
         break;
     case WeatherKind::SeaMist: // the sun a pale coin, things come out of white one by one
@@ -149,7 +150,8 @@ SkyLook skyLook(const SkyClock& clock, WeatherKind kind) {
         return still;
     }
     const float share = static_cast<float>(math::clamp(clock.seconds / clock.length, 0.0, 1.0));
-    const float turned = roughness(share);
+    // The squall brings its own sky with it, and does not wait for the end of the raid.
+    const float turned = kind == WeatherKind::Squall ? std::max(roughness(share), 0.95f * rainAt(w, kind, share, clock.seed)) : roughness(share);
     SkyLook s = mix(w.calm, w.rough, turned);
     const float height = glm::mix(kSunFirst, kSunLast, share);
     s.sunHeight = std::round(height / kSunStep) * kSunStep;
@@ -279,7 +281,9 @@ struct Weather::Impl {
         bool on = false;
     };
     std::array<Splash, kMostSplashes> splashes;
-    std::vector<ParticleInstance> drops, rings;
+    std::vector<ParticleInstance> drops, rings, veils;
+    vec2 blown{0.0f};   // m that the wind has carried them
+    float under = 0.0f; // how much of the sky is missing where the eye is
 
     void rainOver(PhysicsWorld& physics, const SkyClock& clock);
     void lookUp(PhysicsWorld& physics);
@@ -324,12 +328,13 @@ void Weather::Impl::lookUp(PhysicsWorld& physics) {
 void Weather::Impl::rainOver(PhysicsWorld& physics, const SkyClock& clock) {
     drops.clear();
     rings.clear();
+    veils.clear();
     if (rain <= 0.01f) return;
     lookUp(physics);
     const vec3 half = 0.5f * kRainBox;
     const auto wrapped = [](float v, float size) { return v - size * std::floor(v / size); };
 
-    const int count = static_cast<int>(static_cast<float>(kMostDrops) * detail * rain);
+    const int count = static_cast<int>(static_cast<float>(kMostDrops) * detail * rain * (0.45f + 0.55f * rain));
     // The box is filled with drops that all fall alike and come in again at the top. In double: hours of falling.
     const vec3 moved(static_cast<float>(std::fmod(fall.x * time, static_cast<double>(kRainBox.x))), static_cast<float>(std::fmod(fall.y * time, static_cast<double>(kRainBox.y))),
                      static_cast<float>(std::fmod(fall.z * time, static_cast<double>(kRainBox.z))));
@@ -343,7 +348,24 @@ void Weather::Impl::rainOver(PhysicsWorld& physics, const SkyClock& clock) {
         const Roof* roof = roofOver(p.x, p.z);
         if (!roof || p.y < std::max(roof->top, clock.water)) continue;
         const float size = glm::mix(0.006f, 0.011f, random01(n, 14u)) * (1.0f + 0.05f * std::sqrt(far2)); // thinner than a pixel further off would only flicker
-        drops.push_back({vec4(p, size), vec4(vec3(0.95f), 0.20f), vec4(fall, 0.0f), vec4(0.0f)});
+        drops.push_back({vec4(p, size), vec4(vec3(0.95f), 0.19f + 0.09f * rain), vec4(fall, 0.0f), vec4(0.0f)});
+    }
+
+    // Further off no drop shows, but heavy rain comes down in sheets that the wind drives past, paler than the cloud
+    // behind them and dark before a bright horizon. Each hangs in its place round the eye, sinks and drifts through it.
+    if (const float heavy = math::saturate(1.4f * rain - 0.4f) * (1.0f - under); heavy > 0.01f) {
+        constexpr float kRound = kVeilsRound, kTall = 34.0f; // m
+        const int sheets = static_cast<int>(static_cast<float>(kMostVeils) * std::max(detail, 0.5f));
+        for (int i = 0; i < sheets; ++i) {
+            const auto n = static_cast<u32>(i);
+            const float x = wrapped(random01(n, 31u) * kRound + blown.x - eye.x, kRound) - 0.5f * kRound;
+            const float z = wrapped(random01(n, 32u) * kRound + blown.y - eye.z, kRound) - 0.5f * kRound;
+            const float away = std::sqrt(x * x + z * z), sunk = glm::fract(static_cast<float>(std::fmod(time * 0.30 + static_cast<double>(random01(n, 33u)), 1.0)));
+            const float shows = glm::smoothstep(16.0f, 30.0f, away) * (1.0f - glm::smoothstep(56.0f, 74.0f, away)) * std::sin(math::kPi * sunk);
+            if (shows < 0.02f) continue;
+            const float wide = glm::mix(1.6f, 4.2f, random01(n, 34u));
+            veils.push_back({vec4(eye.x + x, eye.y + 13.0f - kTall * (sunk - 0.35f), eye.z + z, wide), vec4(vec3(0.80f, 0.84f, 0.88f), 0.11f * heavy * shows * glm::mix(0.5f, 1.0f, random01(n, 35u))), vec4(fall, 0.0f), vec4(0.0f)});
+        }
     }
 
     // Where drops land: a short white tick on whatever is under the sky there.
@@ -458,7 +480,9 @@ void Weather::update(Scene& scene, const SkyClock& now, float dt) {
 
     m->time += static_cast<double>(dt);
     m->rain = s.rain;
+    m->under = std::min(dark * 1.3f, 1.0f);
     m->fall = vec3(s.wind.x * kLean, -kFallSpeed, s.wind.y * kLean);
+    m->blown = glm::mod(m->blown + 2.4f * dt * vec2(m->fall.x, m->fall.z), vec2(kVeilsRound));
     m->eye = eye;
     vec3 ahead = scene.camera.forward();
     ahead.y = 0.0f;
@@ -467,7 +491,7 @@ void Weather::update(Scene& scene, const SkyClock& now, float dt) {
 }
 
 void Weather::draw(Renderer& renderer) {
-    if (!m || (m->drops.empty() && m->rings.empty())) return;
+    if (!m || (m->drops.empty() && m->rings.empty() && m->veils.empty())) return;
     ParticleDrawParams p;
     p.blend = ParticleBlend::Alpha;
     p.softness = 0.0f;
@@ -478,6 +502,11 @@ void Weather::draw(Renderer& renderer) {
     p.mode = ParticleRenderMode::Stretched;
     p.stretch = 0.032f;
     renderer.drawParticles(m->drops, p);
+    if (m->veils.empty()) return;
+    p.stretch = 1.9f;
+    p.softness = 6.0f;
+    p.bounds = AABB::fromCenterHalf(m->eye, vec3(95.0f, 60.0f, 95.0f));
+    renderer.drawParticles(m->veils, p);
 }
 
 void Weather::clear() {
@@ -486,6 +515,7 @@ void Weather::clear() {
     for (Impl::Splash& s : m->splashes) s = {};
     m->drops.clear();
     m->rings.clear();
+    m->veils.clear();
 }
 
 } // namespace wl

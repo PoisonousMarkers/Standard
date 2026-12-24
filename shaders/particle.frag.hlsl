@@ -86,7 +86,7 @@ float4 main(PSInput input) : SV_Target0 {
     float3 light = float3(1.0, 1.0, 1.0), fire = 0.0;
     if (Params3.x > 0.5) {
         float side = tex.r * 2.0 - 1.0, top = tex.g;
-        light = input.sky.rgb * (0.30 + 0.75 * throughGas(input.upWay, side, top, tex.a)) + input.sun * throughGas(input.sunWay, side, top, tex.a);
+        light = input.sky.rgb * (0.14 + 0.98 * throughGas(input.upWay, side, top, tex.a)) + input.sun * throughGas(input.sunWay, side, top, tex.a);
         fire = lerp(kEmber, kFire, tex.b) * (tex.b * tex.b * Params3.y);
         tex.rgb = 1.0;
         // What fades is eaten away from its thin places, instead of paling all over.

@@ -61,14 +61,16 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
         zBefore = z;
         if (s >= last) break;
     }
-    // Out at the left or right of the picture: what stands there goes on beyond the edge more often than it gives way
-    // to open sky, and the sky would lie on the ground as a white wedge in the corner.
+    // Out of the picture: what stands at its edge goes on beyond more often than it gives way to open sky, and the
+    // sky would lie on the ground as a white wedge in the corner, or a white slab in front of a hall.
     float beside = 1.0;
     if (hit < 0.0) {
-        if (selfBias < 1.0 || last >= 1.0 || leave.x > leave.y) return 0.0;  // water shows the seam
+        if (selfBias < 1.0 || last >= 1.0) return 0.0;  // water shows the seam
         hit = last * 0.998;
         float z = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * hit, 0).r);
         beside = saturate(2.0 - z / (0.5 * kReach));
+        // Over the top the ray still has to climb to there: the further that is, the less likely it stands so high.
+        if (leave.x > leave.y) beside *= saturate(1.6 - 0.8 * z * lerp(k0, k1, hit));
         if (beside <= 0.0) return 0.0;
     }
 
@@ -76,13 +78,20 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
     if (beside < 1.0 || hit == last * 0.998) beside *= saturate((hitWorld.y - P.y) * 2.5 - 0.5);  // ground is no wall
     float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
-    float2 edge = float2(1.0, smoothstep(0.0, 0.05, min(hitUv.y, 1.0 - hitUv.y))) * float2(1.0, smoothstep(0.0, 0.02, min(prevUv.y, 1.0 - prevUv.y)));
+    float2 edge = float2(1.0, (beside < 1.0 ? 1.0 : smoothstep(0.0, 0.05, min(hitUv.y, 1.0 - hitUv.y)))) * float2(1.0, (beside < 1.0 ? 1.0 : smoothstep(0.0, 0.02, min(prevUv.y, 1.0 - prevUv.y))));
     confidence = edge.x * edge.y * sure * beside;
     confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);                   // fade out on rough surfaces
     confidence *= saturate(1.0 + way.w * 3.0);                                 // what faces away from the eye is not in the picture
     confidence *= saturate((1.0 - length(hitWorld - P) / kReach) * 4.0);
     float3 c = PrevColor.SampleLevel(PrevColorSampler, prevUv, 0).rgb;
     return min(c, 64.0);  // tame fireflies
+}
+
+// The average over the two by two pixels that are shaded together: four rays for the price of one. rgb already times a.
+float4 sharedByFour(float4 mine, float2 pixel) {
+    float2 other = 0.5 - float2(uint2(pixel) & 1u);  // half way to the neighbour in the block
+    mine += ddx_fine(mine) * other.x;
+    return mine + ddy_fine(mine) * other.y;
 }
 
 #endif

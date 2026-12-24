@@ -153,8 +153,10 @@ float4 main(PSInput input) : SV_Target0 {
             float3 lo = min(min(min(up, down), min(left, right)), center), hi = max(max(max(up, down), max(left, right)), center);
             lo /= 1.0 + lo;
             hi /= 1.0 + hi;
-            sharpT = clamp(sharpT, lo - (hi - lo) * 0.12, hi + (hi - lo) * 0.12);
-            sharpT = saturate(sharpT);
+            // Where dark stands against bright it is sharp already, and more would draw a dark line round it.
+            const float room = sqrt(saturate(min(luminance(lo), 1.0 - luminance(hi)) / max(luminance(hi), 1e-4)));
+            sharpT = lerp(tc, sharpT, room);
+            sharpT = saturate(clamp(sharpT, lo * 0.94, hi * 1.04));
         }
         float3 sharp = sharpT / max(1.0 - sharpT, 1e-3);
         color += sharp - center;

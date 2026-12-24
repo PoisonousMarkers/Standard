@@ -1774,6 +1774,7 @@ void Renderer::renderFrame() {
     m_historyIndex ^= 1u;
     m_exposureIndex ^= 1u;
     m_frameIndex++;
+    m_sinceReset = m_resetHistory ? 1u : m_sinceReset + 1u;
     m_resetHistory = false;
 
     SD_PROFILE_SCOPE("Submit");

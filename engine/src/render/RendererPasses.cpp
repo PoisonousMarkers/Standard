@@ -159,7 +159,7 @@ void Renderer::updateFrameConstants() {
                        static_cast<float>(std::clamp(m_settings.ssaoSamples, 2u, 32u)));
     fc.jitter = vec4(m_jitter, m_camera.nearPlane, m_camera.farPlane);
     const PostProcess& pp = m_env.post;
-    fc.temporal = vec4(m_resetHistory ? 0.0f : 1.0f, m_settings.antiAliasing == AntiAliasing::TAA ? 1.0f : 0.0f,
+    fc.temporal = vec4(m_resetHistory ? 0.0f : static_cast<float>(std::min(m_sinceReset, 1000u)), m_settings.antiAliasing == AntiAliasing::TAA ? 1.0f : 0.0f,
                        pp.motionBlur, m_settings.motionBlur ? 1.0f : 0.0f);
     // Thin-lens circle of confusion in pixels: c = A * f / (s - f) * |1/s - 1/z| * s ... folded into one scale.
     const float f = pp.focalLength * 0.001f;

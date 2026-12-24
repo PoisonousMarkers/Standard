@@ -722,13 +722,22 @@ float4 main(PSInput input) : SV_Target0 {
         float3 ambientDiffuse = (ambient + bounce) * diffuseColor * ao;
 
 #ifndef PROBE
+        float4 found = 0.0;
         if (Options.y > 0.5 && s.roughness < 0.6) {
             float conf;
             // A grain that is not a mirror itself would send each pixel's ray somewhere else, and the picture sparkle.
             float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), 0.85 * smoothstep(0.06, 0.25, s.roughness)));
+            // Each frame another ray out of the lobe of a surface this rough: what is mirrored goes soft with its
+            // distance and is drawn out towards the eye, and a reflection has no edge like a stencil.
+            float turn = ign(pixel.yx + 47.0, frameIndex()) * 6.2831853, wide = ign(pixel + 113.0, frameIndex());
+            float spread = min(s.roughness * s.roughness, 0.16) * 0.9 * sqrt(wide / (1.02 - wide)) * 0.6;
+            float3 side = normalize(cross(traced, abs(traced.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+            traced = normalize(traced + (side * cos(turn) + cross(traced, side) * sin(turn)) * min(spread, 0.25));
             float3 ssr = traceReflection(input.worldPos, traced, v, s.roughness, noise, kSelfBias, conf);
-            reflection = lerp(reflection, ssr, conf);
+            found = float4(ssr, 1.0) * conf;
         }
+        found = sharedByFour(found, pixel);
+        reflection = reflection * (1.0 - found.a) + max(found.rgb, 0.0);
 #endif
         float specAO = saturate(pow(NoV + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao);
         float3 ambientSpec = reflection * specWeight * energy * specAO;

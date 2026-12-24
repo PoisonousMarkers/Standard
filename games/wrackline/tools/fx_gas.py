@@ -30,16 +30,30 @@ def smooth(a, b, v):
     return t * t * (3 - 2 * t)
 
 
+def blur(a, wide):
+    k = np.exp(-0.5 * (np.arange(-3 * int(wide + 1), 3 * int(wide + 1) + 1) / wide) ** 2)
+    k /= k.sum()
+    return np.apply_along_axis(np.convolve, 1, np.apply_along_axis(np.convolve, 0, a, k, "same"), k, "same")
+
+
 def cool(heat, cover, t):
-    """The gas stays hot far too evenly in the simulation. Here it goes dark from the outside in: at first all of it
-    glows, after a tenth of a second only seams and pockets do, and after a fifth nothing."""
-    if t > 0.26:
+    """The gas stays hot far too evenly in the simulation, and its heat stops at the skin of each curl. Here it goes
+    dark from the outside in, as one mass: the heat that is left is wide and has no edges, the curls only show in it as
+    darker folds. All of it glows at first, half of it after a fifth of a second, and after half a second nothing."""
+    if t > 0.50:
         return np.zeros_like(heat)
-    inside = heat[cover > 0.5]
-    share = np.interp(t, [0, 0.02, 0.05, 0.10, 0.16, 0.22, 0.26], [0, 8, 25, 52, 78, 95, 100])  # percent that is dark
-    lo, hi = np.percentile(inside, share), np.percentile(inside, min(share + 38, 100)) + 0.03
-    left = np.interp(t, [0, 0.03, 0.10, 0.18, 0.26], [1.0, 0.95, 0.80, 0.55, 0.25])
-    return smooth(lo - 0.02, hi, heat) * left
+    s = heat.shape[0]
+    body = np.where(cover > 0.02, heat, 0) * np.clip(cover, 0, 1)
+    wide = blur(body, s * 0.035) / np.maximum(blur(np.clip(cover, 0, 1), s * 0.035), 0.05)
+    wide = 0.72 * wide / max(np.percentile(wide[cover > 0.5], 95), 1e-4)
+    folds = heat / max(np.percentile(heat[cover > 0.5], 95), 1e-4) - 0.5
+    glow = np.clip(np.minimum(wide, 0.80) + 0.55 * np.clip(folds, -0.5, 0.45), 0, None)
+    # How deep in the cloud: its rim is the first to be soot.
+    deep = blur(np.clip(cover, 0, 1), s * 0.05) ** 2
+    glow = glow * (0.35 + 0.65 * deep)
+    dark = np.interp(t, [0, 0.03, 0.08, 0.16, 0.26, 0.38, 0.50], [-0.6, -0.35, -0.08, 0.16, 0.40, 0.62, 0.85])
+    left = np.interp(t, [0, 0.05, 0.12, 0.22, 0.34, 0.50], [1.0, 1.0, 0.95, 0.82, 0.62, 0.35])
+    return smooth(dark, dark + 0.75, glow) * left
 
 
 def shrink(a, n):
@@ -84,6 +98,16 @@ def round_foot(a):
     return a
 
 
+def round_base(a):
+    """The simulated ground is a plane, and the picture would end on a ruled line: its foot is worn away unevenly."""
+    s = a.shape[0]
+    x, up = np.meshgrid(np.linspace(-1, 1, s), 1 - np.linspace(0, 1, s))
+    foot = up[a[..., 3].max(1) > 0.05].min() if (a[..., 3] > 0.05).any() else 0
+    worn = 0.020 * (1 + np.sin(23 * x + 1.3) * 0.5 + np.sin(51 * x) * 0.35) + 0.055 * np.clip(np.abs(x) / 0.55, 0, 1) ** 2
+    a[..., 3] *= smooth(0, 1, (up - foot - 0.2 * worn) / np.maximum(worn, 1e-3))
+    return a
+
+
 def soften(a):
     """Dust near the ground is thin and has no skin: without this a puff of it looks like cotton wool."""
     s = a.shape[0]
@@ -100,6 +124,8 @@ def soften(a):
 
 def cell(folder, scene, i, count, n):
     a = read(folder, scene, i)
+    if scene == "blast":
+        a = round_base(a)
     if scene == "flame":  # goes round: the last pictures lead back into the first
         if i < 8:
             t = (i + 1) / 9

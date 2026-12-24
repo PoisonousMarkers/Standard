@@ -993,6 +993,7 @@ private:
     u32 m_historyIndex = 0;
     u32 m_exposureIndex = 0;
     bool m_resetHistory = true;
+    u32 m_sinceReset = 0; // frames that the history holds
     mat4 m_viewProj{1.0f}, m_viewProjNoJitter{1.0f}, m_prevViewProj{1.0f}, m_invViewProj{1.0f};
     mat4 m_view{1.0f}, m_proj{1.0f};
     vec2 m_jitter{0.0f};

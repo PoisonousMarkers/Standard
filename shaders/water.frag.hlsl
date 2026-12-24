@@ -82,7 +82,7 @@ float4 seaSurface(float2 pixel, float3 P, float3 V, float dist, float viewDepth,
     float rest = kSeaFinest + 2.0 * lost + max(wide.z - dot(wide.xy, wide.xy), 0.0) * much.x * much.x + max(fine.z - dot(fine.xy, fine.xy), 0.0) * much.y * much.y;
     if (WetParams.z > 0.0) {
         slope += rainRings(xz, time, WetParams.z) * saturate(1.8 - dist * 0.1);
-        rest += WetParams.z * 0.012 * saturate(dist * 0.06 - 0.3);
+        rest += WetParams.z * (0.012 + 0.030 * WetParams.z) * saturate(dist * 0.07 - 0.2);  // beaten matt
     }
     float3 N = normalize(float3(-slope.x, 1.0, -slope.y));
 
@@ -112,7 +112,7 @@ float4 seaSurface(float2 pixel, float3 P, float3 V, float dist, float viewDepth,
     float3 specular;
     float rough = pow(rest, 0.25);
     float3 light = liquidLight(P, F, V, rough, noise, specular);
-    float film = saturate(depth * 45.0);
+    float film = saturate(0.55 + depth * 22.0);  // at its very edge it is what the wet ground beside it is: a mirror too
     float3 silt = max(WaterLook.tint.rgb, 0.002);
     // Thin crests with the light behind them glow a little.
     float3 body = below * through + silt * light * (1.0 - exp(-clears * (path * 1.6))) * (1.0 + 0.25 * clamp(wide.w, -1.0, 2.0) * shallows.x);
@@ -134,7 +134,8 @@ float4 seaSurface(float2 pixel, float3 P, float3 V, float dist, float viewDepth,
         float found;
         float lean = (ign(pixel.yx + 17.0, frameIndex()) - 0.5) * 0.9 * spread;
         float3 image = traceReflection(P, normalize(F + here * lean), V, 0.0, noise, 0.03, found);
-        seen = lerp(seen, image, found);
+        float4 found4 = sharedByFour(float4(image, 1.0) * found, pixel);
+        seen = seen * (1.0 - found4.a) + max(found4.rgb, 0.0);
     }
     mirror *= film;
     float3 color = body * (1.0 - mirror) + seen * mirror + specular * film;

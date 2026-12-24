@@ -28,7 +28,7 @@ cbuffer FrameFS : SD_FRAME_REGISTER {
     float4 Options2;          // x shadow softness, y frame index, z debug view, w volumetric steps
     float4 Options3;          // x shadow resolution, y fog noise scale, z volumetric shadows, w ssao samples
     float4 Jitter;            // xy current jitter (uv), zw camera near/far
-    float4 Temporal;          // x history valid (0 after a reset), y TAA on, z motion blur strength, w motion blur on
+    float4 Temporal;          // x frames in the history (0 after a reset), y TAA on, z motion blur strength, w motion blur on
     float4 DepthOfField;      // x focus distance, y CoC scale (px per 1/m), z max CoC (px), w DoF on
     float4 Probe;             // xyz capture position, w highest mip (0 = no probe)
     float4 ProbeBoxMin;       // xyz room box for parallax correction, w 1 = box on

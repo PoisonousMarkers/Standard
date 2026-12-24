@@ -192,7 +192,7 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
         p.shock = shaken;
         p.shockAt = i.blastAt;
         p.shockRadius = shaken > 0.0f ? 0.05f + kRingGrows * i.blast : 0.0f;
-        p.radialBlur = kBlastSmear * shaken;
+        p.radialBlur = kBlastSmear * shaken * i.blastStrength; // far off you are not thrown, and want to see what it hit
     }
     i.shown = p;
     i.changed = true;

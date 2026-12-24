@@ -15,7 +15,7 @@ const vec3 kAmberGlow = color::hex(0xffa326), kColdGlow = color::hex(0xcfe2ff), 
 vec4 tint(unsigned rgb, float alpha = 1.0f) { return vec4(color::toLinear(color::hex(rgb)), alpha); }
 const vec4 kWhiteHot = tint(0xfff4e4), kWhite = tint(0xffffff), kCold = tint(0xcfe2ff), kAmber = tint(0xffa01c);
 const vec4 kSearing = tint(0xff9a78); // of a Gantry's beam: hot, on the red side
-const vec3 kMuzzleLight = color::hex(0xffe8cc), kBlastLight = color::hex(0xffdcb4), kWhiteLight = color::hex(0xfff3e2);
+const vec3 kMuzzleLight = color::hex(0xffe8cc), kBlastLight = color::hex(0xffdcb4), kFireLight = color::hex(0xffa660), kWhiteLight = color::hex(0xfff3e2);
 // What is thrown up is as pale or dark as what it comes off; the scene lights it.
 const vec4 kConcrete = tint(0xb9b8b3), kDampConcrete = tint(0x6f6d68), kConcreteChip = tint(0xc2bfb6), kSilt = tint(0x5d5344), kMud = tint(0x4a4136), kShellChip = tint(0xe4e1d6);
 const vec4 kRust = tint(0x5a4030), kSplinter = tint(0x9a8262), kWoodDust = tint(0x7d6e5a);
@@ -494,7 +494,10 @@ struct Effects::Impl {
     // What a bullet went into: the ground, or the smallest thing that is drawn round that place.
     Ground hitGround(const vec3& at, const vec3& n) const {
         const Ground ground = groundAt(at, n);
-        if (things.empty() || ground == Ground::Silt) return ground;
+        if (ground == Ground::Silt) return ground;
+        const Field* field = sim ? sim->field() : nullptr;
+        if (field && field->steel && field->steel(at)) return Ground::Steel;
+        if (things.empty()) return ground;
         float least = 1.0e9f;
         Entity found = kNullEntity;
         for (auto [e, t, mr] : world->view<Transform, MeshRenderer>().each()) {
@@ -547,7 +550,9 @@ struct Effects::Impl {
     Ground struck(const vec3& at, const vec3& n, float share) {
         const Ground ground = hitGround(at, n);
         const auto some = [share](int count) { return std::max(static_cast<int>(std::lround(share * static_cast<float>(count))), 1); };
-        const float size = 0.6f + 0.4f * share;
+        // From afar a true one is a pixel or two, and you could not see where you shoot: it grows with the distance.
+        const float far = math::saturate((glm::length(at - muzzle) - 8.0f) / 32.0f);
+        const float size = (0.6f + 0.4f * share) * (1.0f + 1.3f * far);
         if (ground == Ground::Silt) { // wet: a dark spike that falls back, and no haze
             emit(kThrow, from(at - n * 0.02f, n, vec4(vec3(kMud), 1.0f), random(0.65f, 1.05f) * size));
             ParticleSpray clods = from(at + n * 0.03f, n, 0.8f * kMud, 0.75f);
@@ -555,8 +560,8 @@ struct Effects::Impl {
             clods.ground = at.y;
             spray(kChips, some(5), clods);
         } else if (ground == Ground::Steel) { // a crack of sparks, flakes of rust and a breath of smoke
-            flash(at + n * 0.02f, kSmall, 0.20f * size, kWhiteHot);
-            sparks(at + n * 0.02f, n, some(9), kWhiteHot, 0.8f, 0.8f);
+            flash(at + n * 0.02f, kSmall, 0.30f * size, kWhiteHot, 1.4f);
+            sparks(at + n * 0.02f, n, some(14), kWhiteHot, 0.8f + 1.2f * far, 0.9f + 0.4f * far);
             ParticleSpray flakes = from(at + n * 0.03f, n, kRust, 0.55f);
             flakes.ground = groundUnder(at + n * 0.05f);
             spray(kChips, some(4), flakes);
@@ -574,11 +579,15 @@ struct Effects::Impl {
             ParticleSpray grit = from(at - n * 0.02f, n, vec4(0.62f * dust, 1.0f), random(0.45f, 0.70f) * size);
             grit.life = 0.6f;
             emit(kThrow, grit);
-            spray(kJets, some(2), from(at + n * 0.01f, n, vec4(dust, 0.75f), size));
+            spray(kJets, some(3), from(at + n * 0.01f, n, vec4(1.25f * dust, 0.85f), 1.15f * size));
+            if (share >= 1.0f) { // a stone in it, now and then, and the bullet's own jacket
+                flash(at + n * 0.015f, kSmall, 0.12f * size, kWhiteHot);
+                sparks(at + n * 0.02f, n, 3, kWhiteHot, 0.6f + far, 0.7f);
+            }
             ParticleSpray chips = from(at + n * 0.03f, n, kConcreteChip, 0.8f);
             chips.ground = n.y > 0.7f ? at.y : groundUnder(at + n * 0.05f);
             spray(kChips, some(5), chips);
-            ParticleSpray d = from(at + n * 0.08f, n, vec4(1.1f * dust, 0.40f), 0.65f * size);
+            ParticleSpray d = from(at + n * 0.08f, n, vec4(1.3f * dust, 0.50f), 0.75f * size);
             spray(kDust, some(2), d);
         }
         return ground;
@@ -597,6 +606,7 @@ struct Effects::Impl {
         const vec3 middle = at + n * (0.45f * size);
         flash(middle, kBurst, 3.4f * size, kWhiteHot, 1.3f);
         light(at + n * (0.5f + 0.6f * size) + math::kUp * 0.3f, 30.0f + 130.0f * size, kBlastLight, 0.09f + 0.05f * size, kLightReach * (1.0f + 1.8f * size));
+        light(at + n * (0.8f * size) + math::kUp * 0.5f, 9.0f + 34.0f * size, kFireLight, 0.34f + 0.20f * size, kLightReach * (1.0f + 1.4f * size)); // of the fire, which goes on after the flash
         sparks(at + n * (0.15f * size), n, 8 + static_cast<int>(26.0f * size), kWhiteHot, 1.1f + 0.5f * size, 1.1f + 1.0f * size);
 
         const bool floor = n.y > 0.7f, soft = floor && groundAt(at, n) == Ground::Silt;
@@ -937,7 +947,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
             break;
         }
         b.blast(at, up, 1.0f, true, b.floorDust(at, 1.0f));
-        m_marks.scorch(at, up, 1.2f);
+        m_marks.scorch(at, up, 2.6f);
         break;
     case Fx::PodUp: // the dust of the yard off its hinge
         puff(kDust, at, up, 4, vec4(vec3(kConcrete), 0.6f), 0.6f);
@@ -956,7 +966,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         }
         b.blast(at, n, size, heavy, n.y > 0.7f ? b.floorDust(at, 1.0f) : kConcrete);
         // 1: it burst on you. On a wall lower and smaller: rockets come in just under the edge of low cover.
-        if (e.value != 1) n.y > 0.7f ? m_marks.scorch(at, n, 1.5f * size) : m_marks.scorch(at - up * 0.2f, n, size);
+        if (e.value != 1) n.y > 0.7f ? m_marks.scorch(at, n, 3.0f * size) : m_marks.scorch(at - up * 0.2f, n, 1.9f * size);
         break;
     }
     case Fx::RobotPulse:
