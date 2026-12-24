@@ -90,26 +90,36 @@ def plate(name, seed, body, dark, rust, plank=(4.0, 1.3333), low=None):
     env.save(name, col, c.normal(.0035 * weld + .010 * buckle + .00025 * fine - .0010 * chip), sat(.46 + .30 * chip + .10 * grime + .03 * fine), .35 * chip)
 
 
+def shell():
+    """The machines' ceramic: pale, dense, worn to grey where things touch it, dirt in what the hand does not reach."""
+    c = Canvas(91, 1024, 1024, 2, 2); blot, fine = c.noise(.9), c.noise(.02, 1, .9)
+    col = mix(rgb("#cbc7bb"), rgb("#dfdcd3"), sat(.55 + .16 * blot + .05 * fine))
+    scratch = np.zeros((c.h, c.w), "f4"); im = Image.new("L", (c.w, c.h)); d = ImageDraw.Draw(im)
+    for _ in range(90):
+        x, y, a, l = c.rng.uniform(0, c.w), c.rng.uniform(0, c.h), c.rng.normal(0, .5), c.rng.uniform(15, 130)
+        for ox in (-c.w, 0, c.w):
+            for oy in (-c.h, 0, c.h): d.line((x + ox, y + oy, x + ox + l * np.cos(a), y + oy + l * np.sin(a)), fill=int(c.rng.uniform(60, 190)), width=1)
+    scratch = np.asarray(im, "f4") / 255; chip = smooth(c.noise(.05, 1, 1.0) + .5 * blot, 3.0, 3.3); grime = sat(c.noise(.7, .35) * .5) ; run = c.runs([.4, 1.4], .5, .03, .5)
+    col = mix(col, rgb("#8f8f8a"), sat(scratch * .5 + chip * .8)); col = mix(col, rgb("#8a8375"), sat(grime * .22 + run * .22))
+    env.save("shell", col, c.normal(-.0007 * chip - .0002 * scratch + .0002 * blot + .00005 * fine), sat(.42 + .05 * blot + .2 * grime + .2 * chip))
+
+
+def graphite():
+    """The frame under the shell: a dark, dense composite, a little polished on the edges by use."""
+    c = Canvas(93, 512, 512, 1, 1); blot, fine = c.noise(.5), c.noise(.012, 1, .7)
+    env.save("graphite", mix(rgb("#25292b"), rgb("#3b4043"), sat(.45 + .15 * blot + .10 * fine)), c.normal(.00025 * fine + .0004 * blot), sat(.56 + .05 * blot + .04 * fine), .25)
+
+
 def deck():
-    """The car deck: green paint worn to steel where wheels, then feet, went; raised studs; lashing pots."""
-    c = Canvas(31, 1024, 1024, 4, 4)
-    blot, fine = c.noise(1.4), c.noise(.04, 1, 1.1)
-    p = .125
-    ix, iz = np.floor(c.x / p), np.floor(c.z / p)
-    a = np.where((ix + iz) % 2 == 0, 1, -1)
-    x, z = c.x % p - p / 2, c.z % p - p / 2
-    s, t = (x + a * z) * .7071, (x - a * z) * .7071
-    stud = sat(1.25 - np.sqrt((s / .034) ** 2 + (t / .010) ** 2)) ** .6
-    seam = np.maximum(np.exp(-((np.minimum(c.z % 2, 2 - c.z % 2)) / .010) ** 2), np.exp(-((np.minimum(c.x % 4, 4 - c.x % 4)) / .010) ** 2))
-    worn = smooth(blot * .55 + .35 * fine + .9 * stud, 1.0, 1.7)
-    col = mix(rgb("#20302b"), rgb("#36493f"), sat(.5 + .18 * blot + .08 * fine))
-    steel = mix(rgb("#4b4742"), rgb("#7d7970"), sat(.5 + .25 * fine))
-    rust = smooth(c.noise(.35) + .8 * seam, 1.3, 2.2)
-    col = col * (1 - worn[..., None]) + steel * worn[..., None]
-    col = mix(col, rgb("#5a3a28"), rust * .6)
-    dust = sat(.35 + .35 * c.noise(.9)) * (1 - stud)
-    col = mix(col, rgb("#6d675a"), dust * .30)
-    env.save("deck", col, c.normal(.0022 * stud + .003 * seam + .0002 * fine), sat(.55 - .16 * worn + .22 * dust + .15 * rust), .7 * worn * (1 - rust))
+    """The car deck: dark tiles laid over the ship's plates, finely grooved; pale where feet go; some still have the ferry's green."""
+    c = Canvas(31, 1024, 1024, 4, 4); blot, fine = c.noise(1.4), c.noise(.03, 1, 1.0)
+    ix, iz = np.floor(c.x), np.floor(c.z / 2); u, v = c.x % 1, c.z % 2; edge = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 2 - v)); corner = np.minimum(u, 1 - u) + np.minimum(v, 2 - v)
+    seam = 1 - smooth(np.minimum(edge, (corner - .09) * .7071), .006, .012); who = c.rng.random((2, 4)).astype("f4")[(iz.astype(int) % 2), (ix.astype(int) % 4)]
+    inner = smooth(edge, .10, .105) * smooth(corner, .26, .27); groove = inner * (np.abs(((c.x + (who > .5) * (c.z - c.x)) / .05) % 1 - .5) < .10)
+    worn = smooth(blot * .6 + .3 * fine, .6, 1.9); col = mix(rgb("#3a4042"), rgb("#4d5354"), sat(.5 + .5 * (who - .5) + .12 * blot + .06 * fine))
+    col = mix(col, rgb("#3d5a4e"), (who > .82) * .7 * (1 - worn)); col = mix(col, rgb("#7b7f7c"), worn * .45); col = mix(col, rgb("#6d675a"), sat(.25 + .35 * c.noise(.9)) * .22)
+    col = col * (1 - .75 * seam - .35 * groove)[..., None]
+    env.save("deck", col, c.normal(-.004 * seam - .0012 * groove + .0002 * fine), sat(.50 - .10 * worn + .25 * seam + .06 * blot), .15 * worn)
 
 
 def weave(c, size=.004):
@@ -162,60 +172,60 @@ WORDS = dict(breaker="Breaker's yard", gunsmith="Gunsmith", chandler="Ship's cha
 def signs():
     S = 2048
     c = Canvas(71, S, S, 4, 4)
-    im = Image.new("RGB", (S, S), "#6b4a30"); d = ImageDraw.Draw(im)
+    im = Image.new("RGB", (S, S), "#0d1215"); d = ImageDraw.Draw(im)
     bold = lambda s: ImageFont.truetype(str(FONTS / "Jost-SemiBold.ttf"), s)
     thin = lambda s: ImageFont.truetype(str(FONTS / "Barlow-Medium.ttf"), s)
-    ink, cream, green, dark = "#2a2c2a", "#d8cfb8", "#2c5746", "#22302c"
+    ink, cream, green, dark = "#e9eef0", "#e9eef0", "#7fb3a0", "#0d1215"
     rng = np.random.default_rng(5)
     for name, text in WORDS.items():
         x, y, w, h = SIGNS[name]
-        back, front = {"breaker": (dark, cream), "gunsmith": (green, cream), "chandler": (cream, green), "staithe": (cream, green)}.get(name, (cream, ink) if w > 700 else (green, cream))
+        back, front = ("#d9d6cc", "#23282a") if name == "staithe" else (dark, cream)
         d.rectangle((x, y, x + w - 1, y + h - 1), fill=back)
-        d.rectangle((x + 12, y + 12, x + w - 13, y + h - 13), outline=front, width=5)
+        for k in range(3): d.line((x + 34 + k * 13, y + h - 30, x + 44 + k * 13, y + h - 58), fill=front, width=5)      # the three slits all their plates have
+        d.line((x + 90, y + h - 32, x + w - 34, y + h - 32), fill="#5b6468", width=3)
         size = int(h * .60)
-        while bold(size).getlength(text) > w * .84: size -= 2
+        while bold(size).getlength(text) > w * .72: size -= 2
         d.text((x + w / 2, y + h * .49), text, font=bold(size), fill=front, anchor="mm")
     for i in range(4):
         x, y, w, h = SIGNS[f"paper{i}"]
-        d.rectangle((x, y, x + w, y + h), fill=["#ddd5c0", "#cfc6ad", "#e2dccb", "#c9c3a9"][i])
+        d.rectangle((x, y, x + w, y + h), fill=dark)
         d.text((x + 24, y + 22), ["Wanted", "Lost", "Work", "Thanks"][i], font=bold(48), fill=ink)
         for k in range(8 - i):
-            d.line((x + 26, y + 104 + 26 * k, x + int(rng.uniform(150, 230)), y + 104 + 26 * k + rng.uniform(-2, 2)), fill="#55544c", width=5)
-        if i % 2 == 0: d.rectangle((x + 140, y + 250, x + 226, y + 326), outline="#55544c", width=5)
+            d.line((x + 26, y + 104 + 26 * k, x + int(rng.uniform(150, 230)), y + 104 + 26 * k + rng.uniform(-2, 2)), fill="#9aa4a8", width=5)
+        if i % 2 == 0: d.rectangle((x + 140, y + 250, x + 226, y + 326), outline="#9aa4a8", width=5)
     x, y, w, h = SIGNS["chart"]                                     # the coming tides, as somebody drew them
-    d.rectangle((x, y, x + w, y + h), fill="#d9d2bd")
-    for k in range(9): d.line((x + 40 + k * 70, y + 30, x + 40 + k * 70, y + h - 30), fill="#a89f8a", width=2)
+    d.rectangle((x, y, x + w, y + h), fill=dark)
+    for k in range(9): d.line((x + 40 + k * 70, y + 30, x + 40 + k * 70, y + h - 30), fill="#2c3438", width=2)
     t = np.linspace(0, 1, 200); d.line([(x + 40 + 560 * a, y + h / 2 - 130 * np.sin(a * 14) * (1 - .3 * a)) for a in t], fill=green, width=9)
     d.line((x + 40, y + h / 2, x + 600, y + h / 2), fill=ink, width=4)
     x, y, w, h = SIGNS["tides"]; d.rectangle((x, y, x + w, y + h), fill=dark)
     d.text((x + 30, y + 20), "Tides", font=bold(60), fill=cream)
-    for k, line in enumerate(["low    06 12", "high   12 31", "low    18 44", "high   00 58", "wind   west"]): d.text((x + 30, y + 110 + 62 * k), line, font=thin(46), fill="#bdb7a4")
+    for k, line in enumerate(["low    06 12", "high   12 31", "low    18 44", "high   00 58", "wind   west"]): d.text((x + 30, y + 110 + 62 * k), line, font=thin(46), fill="#b9c3c7")
     x, y, w, h = SIGNS["prices"]; d.rectangle((x, y, x + w, y + h), fill=dark)
     d.text((x + 30, y + 22), "We buy", font=bold(58), fill=cream)
     for k, line in enumerate(["bolts", "wiring", "cable", "shell plate", "cores"]):
-        d.text((x + 30, y + 116 + 74 * k), line, font=thin(50), fill="#bdb7a4"); d.line((x + 290, y + 150 + 74 * k, x + 350, y + 150 + 74 * k), fill="#bdb7a4", width=5)
-    x, y, w, h = SIGNS["dial"]; d.rectangle((x, y, x + w, y + h), fill=dark); d.ellipse((x + 14, y + 14, x + w - 14, y + h - 14), fill="#e3dcc8", outline=ink, width=6)
+        d.text((x + 30, y + 116 + 74 * k), line, font=thin(50), fill="#b9c3c7"); d.line((x + 290, y + 150 + 74 * k, x + 350, y + 150 + 74 * k), fill="#b9c3c7", width=5)
+    x, y, w, h = SIGNS["dial"]; d.rectangle((x, y, x + w, y + h), fill=dark); d.ellipse((x + 14, y + 14, x + w - 14, y + h - 14), fill="#141b1f", outline=ink, width=6)
     for k in range(11):
         a = np.radians(210 - k * 24); q = lambda r: (x + w / 2 + r * np.cos(a), y + h / 2 - r * np.sin(a)); d.line((q(84), q(102)), fill=ink, width=6)
-    d.line((x + w / 2, y + h / 2, x + w / 2 + 62, y + h / 2 - 58), fill="#2c5746", width=9)
-    x, y, w, h = SIGNS["map"]; d.rectangle((x, y, x + w, y + h), fill="#cfc8b2")
-    for k in range(6): d.line([(x + 30 + a * 580, y + 60 + k * 62 + 22 * np.sin(a * 9 + k) + 14 * np.sin(a * 23 + 2 * k)) for a in t], fill="#8f9a8c", width=4)
+    d.line((x + w / 2, y + h / 2, x + w / 2 + 62, y + h / 2 - 58), fill="#7fc4ee", width=9)
+    x, y, w, h = SIGNS["map"]; d.rectangle((x, y, x + w, y + h), fill=dark)
+    for k in range(6): d.line([(x + 30 + a * 580, y + 60 + k * 62 + 22 * np.sin(a * 9 + k) + 14 * np.sin(a * 23 + 2 * k)) for a in t], fill="#3c474c", width=4)
     for k in range(7): px, py = x + rng.uniform(70, 570), y + rng.uniform(60, 390); d.rectangle((px, py, px + 34, py + 24), outline=ink, width=5)
-    d.line([(x + 320, y + h - 30), (x + 290, y + 300), (x + 400, y + 210), (x + 360, y + 70)], fill="#8a3b2a", width=6)
+    d.line([(x + 320, y + h - 30), (x + 290, y + 300), (x + 400, y + 210), (x + 360, y + 70)], fill="#7fc4ee", width=6)
     x, y, w, h = SIGNS["flags"]
     for k, a in enumerate(["#2c5746", "#d8cfb8", "#4a6f86", "#8f9a8c", "#b39c70"]): d.rectangle((x + k * 128, y, x + k * 128 + 127, y + h), fill=a)
     im = im.filter(ImageFilter.GaussianBlur(.8))
     a = np.asarray(im, "f4") / 255
     fine, blot = c.noise(.03, 1, 1.0), c.noise(.5)
-    lost = smooth(c.noise(.07, 1, 1.1) + .35 * fine, 2.5, 2.9)
-    y = SIGNS["paper0"][1]; lost[y:] *= .15                          # paper does not flake
-    a = a * (1 - .14 * sat(blot * .5) - .05 * fine)[..., None]
-    a = a * (1 - lost[..., None]) + rgb("#5b412c") * lost[..., None]
-    env.save("signs", a, c.normal(-.0009 * lost + .0002 * fine), sat(.66 + .15 * lost + .02 * fine))
+    a = a * (1 - .05 * sat(blot * .5))[..., None]; lit = smooth(a.max(-1), .30, .75); y0, h0 = SIGNS["staithe"][1], SIGNS["staithe"][3]; lit[y0:y0 + h0] = 0
+    plate_ = np.zeros((S, S), "f4"); plate_[y0:y0 + h0] = 1
+    env.save("signs", a, c.normal(.0001 * fine), sat(.12 + .03 * fine + .36 * plate_))
+    Image.fromarray((sat(a * lit[..., None]) * 255).astype("u1")).save(OUT / "signs_e.jpg", quality=92)
 
 
 ALL = dict(wood=wood, green=lambda: paint("green", 21, "#4c6a5f", "#2f463f", "#9a7a54", .15), cream=lambda: paint("cream", 22, "#c9c0a6", "#a89d82", "#8a6a48", .25),
-           hull_in=lambda: plate("hull_in", 41, "#b9b5a2", "#98937f", "#7a4a2f"), hull_green=lambda: plate("hull_green", 42, "#3c5b50", "#2a4239", "#74452c"),
+           hull_in=lambda: plate("hull_in", 41, "#8f9594", "#767c7b", "#6b5a4c"), hull_green=lambda: plate("hull_green", 42, "#33403c", "#262f2d", "#5a4638"), shell=shell, graphite=graphite,
            deck=deck, awning=lambda: canvas("awning", 81, "#3a6653"), awning2=lambda: canvas("awning2", 82, "#4d6d80"), cloth=cloth, rope=rope, signs=signs)
 if __name__ == "__main__":
     for k in sys.argv[1:] or ALL: ALL[k]()
