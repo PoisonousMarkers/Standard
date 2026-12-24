@@ -679,7 +679,9 @@ void RaidPages::end(const RaidEndInfo& info) {
         label(sum, info.out ? "What you found is worth" : "What you lost was worth", 21.0f, kSoft);
         label(sum, std::to_string(worth) + " " + info.coins, 52.0f, info.out ? kPlayer : kWhite, true);
     } else {
-        label(*left, info.out ? "You found nothing this time" : "You lost nothing", 26.0f, kWhite, true).setWidth(fill());
+        // A page of the register is worth nothing to a trader, and is still a find.
+        const bool none = counts.empty();
+        label(*left, info.out ? (none ? "You found nothing this time" : "You found nothing a trader would pay for") : none ? "You lost nothing" : "You lost nothing a trader would pay for", 26.0f, kWhite, true).setWidth(fill());
     }
     const auto best = std::max_element(counts.begin(), counts.end(), [](const EndThing& a, const EndThing& b) { return a.worth * b.count < b.worth * a.count; }); // one of them
     if (best != counts.end() && best->worth > 0) {

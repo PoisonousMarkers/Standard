@@ -5,6 +5,7 @@
 #include "Forecast.h"
 #include "Looks.h"
 #include "RaidGame.h"
+#include "Story.h"
 #include "Town.h"
 
 namespace wl {
@@ -17,6 +18,7 @@ struct RaidReport {
     std::vector<std::string> contracts; // that can be delivered now, with something you found
     bool freeKit = false;               // you had it with you
     SkillReport skills;
+    int pages = 0;                      // of the register, new on your table
 };
 
 class Campaign {
@@ -31,6 +33,7 @@ public:
         RaidRules rules;
         LookData looks;
         SkillData skills;
+        StoryData story;
         bool load(std::string* error = nullptr); // from the assets
     };
     Campaign(SaveSystem& saves, Data all, std::string slot = kSlot);
@@ -41,6 +44,7 @@ public:
     Home home;
     HomeHoldings holdings;
     Town town;
+    Story story;         // what you have read, and how it ended
     Wardrobe wardrobe;   // how you look, and what you have bought for it
     Skills skills;
     RaidProfile profile; // its list of things at home stays empty: those are in `home`

@@ -16,10 +16,11 @@ constexpr float kDt = 1.0f / 60.0f;
 const Campaign::Data& shipped() {
     static const Campaign::Data d = [] {
         TownFiles f = shippedTown();
-        Campaign::Data all{std::move(f.items), std::move(f.data), RaidRules{}, LookData{}, SkillData{}};
+        Campaign::Data all{std::move(f.items), std::move(f.data), RaidRules{}, LookData{}, SkillData{}, StoryData{}};
         std::string error;
         REQUIRE_MESSAGE(parseRaidRules(all.rules, dataText("raid.json"), &error), error);
         REQUIRE_MESSAGE(parseSkills(all.skills, dataText("skills.json"), &error), error);
+        REQUIRE_MESSAGE(all.story.parse(dataText("story.json"), dataText("townspeople.json"), all.market, &error), error);
         return all;
     }();
     return d;
@@ -680,4 +681,41 @@ TEST_CASE("campaign: skills grow by what you did, also when you go down, and are
     CHECK(a.game.skills.save() == now);
     REQUIRE(a.game.save());
     CHECK(Start(d).game.skills.save() == now);
+}
+
+TEST_CASE("campaign: a page of the register brought home is on the table, once, and in the file") {
+    Folder d("pages");
+    Start a(d);
+    REQUIRE(a.game.startNew());
+    const int before = a.game.story.pages();
+    Ground g(a.game);
+    a.game.goOut(g.raid);
+    g.find("ledger_page", 2);
+    g.leave();
+    const RaidReport report = a.game.finish(g.raid);
+    CHECK(report.pages == 2);
+    CHECK(a.game.story.pages() == before + 2);
+    CHECK(owned(a.game).count("ledger_page") == 0); // read, not kept
+    REQUIRE(a.game.save());
+    CHECK(Start(d).game.story.pages() == before + 2);
+}
+
+TEST_CASE("campaign: a file from before the story, the skills and the looks opens, and its pages come to the table") {
+    Folder d("before-story");
+    {
+        Start a(d);
+        outfit(a.game);
+        a.game.home.add("ledger_page", 3);
+        REQUIRE(a.game.save());
+        a.saves.setGameVersion(Campaign::kVersion, Campaign::kVersion);
+        SaveData s;
+        REQUIRE(a.saves.read(Campaign::kSlot, s).ok());
+        for (const char* later : {"story", "skills", "looks"}) CHECK_MESSAGE(s.game["sections"].erase(later) == 1, later);
+        REQUIRE(a.saves.write(Campaign::kSlot, s).ok());
+    }
+    Start b(d);
+    CHECK_MESSAGE(b.file == Campaign::File::Read, b.note);
+    CHECK(b.game.story.pages() == 3);
+    CHECK(b.game.story.unread() >= 3);
+    CHECK(owned(b.game)["bolts"] == 30);
 }

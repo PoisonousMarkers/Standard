@@ -18,6 +18,7 @@ public:
         // With a place behind the pages (StaitheView.h): they leave the left of the picture free for it, and Esc only
         // shuts them, which this hears. The button `leave` still leaves.
         std::function<void()> back = {};
+        std::function<std::string(const std::string& id)> nameOf = {}; // of who asks for a contract; without it nobody is named
     };
     // A page that somebody else fills, such as the storage. `parent` is a column as large as the page.
     // Q, W, LT and RT change the page and are not for `update`; it is asked before G and View (the way to

@@ -483,6 +483,7 @@ void RaidScene::openEnd() {
         e.notes.push_back("What you lost is gone for good.");
     }
     if (m_oldPackGone) e.notes.push_back("The pack you lost in raid " + std::to_string(m_oldPackRaid) + " was not fetched. It is gone.");
+    if (m_report.pages > 0) e.contracts.push_back(m_report.pages == 1 ? "A page of Morrow's register. It lies on your table at home." : std::to_string(m_report.pages) + " pages of Morrow's register. They lie on your table at home.");
     for (const std::string& c : m_report.contracts) e.contracts.push_back("You have what a contract asks for: " + c);
     if (m_freeKit) e.notes.push_back("The free kit goes back. You can have it again for every raid.");
     if (m_report.skills.any)
