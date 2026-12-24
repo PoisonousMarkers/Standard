@@ -15,7 +15,10 @@ struct PlayerPose {
     float yaw = 0.0f, pitch = 0.0f;  // where the player looks
     MoveState state = MoveState::Ground;
     bool sprinting = false, gunLowered = false, alive = true;
+    bool bare = false;               // it has no gun at all
     float crouch = 0.0f, aim = 0.0f, stride = 0.0f, climb = 0.0f; // stride in radians, the rest 0..1
+    bool climbsLedge = false;        // the next two are known
+    vec3 ledge{0.0f}, ledgeWay{0.0f, 0.0f, -1.0f}; // the edge it climbs, before the middle of the body, and the way over it
     float reload = 1.0f, swap = 1.0f, kick = 0.0f;                // progress; 1 = not doing it
     float swapTime = 0.45f, sinceShot = 10.0f, dip = 0.0f;        // seconds, seconds, metres a landing pushes the view down
     int weapon = 0, nextWeapon = 0;

@@ -94,6 +94,9 @@ public:
     float rollProgress(float alpha = 1.0f) const { // 0..1
         return m_state == MoveState::Roll ? math::saturate((m_rollTime - (1.0f - alpha) / 60.0f) / std::max(m_t->rollTime, 0.05f)) : 0.0f;
     }
+    const vec3& climbEdge() const { return m_climbEdge; } // where the hands find the ledge, before the middle of the body
+    const vec3& climbDirection() const { return m_climbDir; }
+    bool climbsHigh() const { return m_climbHigh; }
     float climbProgress(float alpha = 1.0f) const { // 0..1
         return m_state == MoveState::Climb ? math::saturate((m_climbTime - (1.0f - alpha) / 60.0f) / m_climbDuration) : 0.0f;
     }
@@ -150,7 +153,7 @@ private:
     vec3 m_accel{0.0f};
     float m_turn = 0.0f; // radians a second
     // climb
-    vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f};
+    vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f}, m_climbEdge{0.0f};
     float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbSpeed = 0.0f, m_climbExitSpeed = 0.0f;
     bool m_climbHigh = false, m_climbCrouch = false;
 };
