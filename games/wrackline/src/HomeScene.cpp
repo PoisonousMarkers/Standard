@@ -21,6 +21,7 @@ constexpr const char* kFile = "home-test"; // not the file of the real game, see
 constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
+constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr float kNewsTime = 6.0f;          // s, PLACEHOLDER: a line over the town
 constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
 
@@ -38,19 +39,24 @@ std::string HomeScene::testGame() {
     if (!m_own.items.load(&error)) throw std::runtime_error("the loot files: " + error);
     if (!m_own.market.load(m_own.items, &error)) throw std::runtime_error("the town's files: " + error);
     if (!m_own.looks.load(&error)) throw std::runtime_error("the looks: " + error);
+    if (!m_own.tale.load(m_own.market, &error)) throw std::runtime_error("the story: " + error);
     m_own.home = std::make_unique<Home>(m_own.items);
     m_own.holdings = std::make_unique<HomeHoldings>(*m_own.home);
     m_own.town = std::make_unique<Town>(m_own.market, m_own.items, *m_own.holdings);
     m_own.wardrobe = std::make_unique<Wardrobe>(m_own.looks);
+    m_own.story = std::make_unique<Story>(m_own.tale, *m_own.town, *m_own.holdings);
     m_own.file = std::make_unique<HomeFile>(app().saves(), kFile, kVersions);
     m_items = &m_own.items;
     m_market = &m_own.market;
     m_home = m_own.home.get();
     m_town = m_own.town.get();
     m_wardrobe = m_own.wardrobe.get();
+    m_tale = &m_own.tale;
+    m_story = m_own.story.get();
     m_file = m_own.file.get();
     m_file->add(*m_home);
     m_file->add(townSection(*m_town, [this] { return m_homeOptions.seed ? m_homeOptions.seed : static_cast<u64>(std::random_device{}()); }));
+    m_file->add(storySection(*m_story));
     m_file->add(m_wardrobe->section());
     if (m_homeOptions.shot > 0 || m_options.selftest) m_homeOptions.seed = 1; // the same every time
     std::string notice;
@@ -86,6 +92,8 @@ void HomeScene::onEnter() {
         m_home = &g.home;
         m_town = &g.town;
         m_wardrobe = &g.wardrobe;
+        m_tale = &g.data.story;
+        m_story = &g.story;
     } else {
         notice = testGame();
     }
@@ -109,8 +117,13 @@ void HomeScene::onEnter() {
                       [this](bool shown) { m_looks.show(shown); }, [this](Input& in, float dt) { m_looks.update(in, dt); }, true});
     m_looks.changed = [this] { save(); };
     m_looks.say = [this](const std::string& text) { m_screen.say(text); };
+    m_screen.addPage({"Ledger", [this](UiNode& parent) { m_ledger.build(*this, *m_story, parent); },
+                      [this](bool shown) { m_ledger.show(shown); }, [this](Input& in, float dt) { m_ledger.update(in, dt); }, true});
+    m_ledger.changed = [this] { save(); };
+    m_ledger.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {.goOut = [this] { real() ? openOut() : goOut(); }, .closed = [this] { leave(); }, .changed = [this] { save(); }, .leave = real() ? "Main menu" : "Close",
-                                    .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr});
+                                    .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr,
+                                    .nameOf = [this](const std::string& id) { const Townsperson* p = m_tale->person(id); return p ? p->name : std::string(); }});
     m_staithe.keep([this](const std::string& page) { return page == "Out" || m_screen.has(page) || m_homeOptions.shot >= 30; });
     m_storage.useLevels(m_market->gunLevels);
     m_storage.changed = [this] { save(); };
@@ -168,20 +181,25 @@ void HomeScene::onEnter() {
         m_out.build(*this, std::move(a), "the Long Flats");
     }
 
+    papers();
     dress();
     m_staithe.there() ? walk() : m_screen.open();
     if (!notice.empty()) tell(notice);
 
-    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json"})
+    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json", "data/story.json", "data/townspeople.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData items;
             TownData town;
+            StoryData tale;
             std::string why;
-            if (!items.load(&why) || !town.load(items, &why)) return tell(std::string(file) + " has a mistake: " + why);
+            if (!items.load(&why) || !town.load(items, &why) || !tale.load(town, &why)) return tell(std::string(file) + " has a mistake: " + why);
             *m_items = std::move(items);
             *m_market = std::move(town);
+            *m_tale = std::move(tale);
             m_home->fit();
             m_town->fit();
+            m_story->fit();
+            m_ledger.dataChanged();
             m_storage.dataChanged();
             tell(std::string(file) + " loaded");
         }));
@@ -210,7 +228,15 @@ void HomeScene::leave() {
     else app().quit();
 }
 
+void HomeScene::papers() {
+    const int pages = m_story->pages();
+    if (m_story->collect() == 0) return;
+    const int found = m_story->pages() - pages;
+    tell(found > 1 ? std::to_string(found) + " pages for the ledger lie on your table" : found == 1 ? "A page for the ledger lies on your table" : "Somebody left a note on your table");
+}
+
 void HomeScene::save() {
+    papers();
     m_staithe.grown(); // it is called after everything that changes the town
     dress();
     if (m_homeOptions.shot > 0) return;
@@ -331,7 +357,8 @@ void HomeScene::update(float dt) {
         m_screen.say("Some of everything, and 500 chits");
     }
     const std::string before = m_screen.visible() ? m_screen.page() : "";
-    m_screen.update(in, dt);
+    if (m_ledger.telling()) m_ledger.update(in, dt); // and nothing else hears the keys
+    else m_screen.update(in, dt);
     walkAbout(in, dt);
     if (m_staithe.there() && m_screen.visible()) {
         m_stay &= before.empty() || before == m_screen.page();
@@ -467,6 +494,7 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
+    if (n >= kTaleShots) return stageTale();
     if (n >= kTownShots) return stageTown();
     if (n >= 2) sampleThings(300);
     if (m_staithe.there()) m_staithe.finish(app().renderer()), m_screen.open();
@@ -523,6 +551,53 @@ void HomeScene::stage() {
 }
 
 // 20 a new game; 21 with morale and workshops grown; from 30 on: in front of each place in turn; from 50 on: its page.
+// 100: a new game. From 101 on: every sheet, in order. 140: the last sheet, 141 with a line chosen, 142 signed.
+// 143 to 145: the contracts that carry the story. 146: half of part 2 found. From 150, 160 and 170 on: the endings, step by step.
+void HomeScene::stageTale() {
+    const int n = m_homeOptions.shot;
+    if (m_staithe.there()) m_staithe.finish(app().renderer());
+    const auto find = [this](int pages) {
+        m_home->add(Story::kPage, pages);
+        m_story->collect();
+        for (int i = 0; i < 20 && (m_story->unread() > 0 || m_story->collect() > 0); ++i)
+            for (const std::string& id : std::vector<std::string>(m_story->sheets())) m_story->read(id);
+    };
+    const auto deliver = [this](int opens) {
+        for (const Contract& c : m_market->contracts)
+            if (c.opens == opens) {
+                for (const Amount& a : c.wants) m_home->add(a.item, a.count);
+                m_town->deliver(c.id);
+            }
+        m_story->collect();
+    };
+    if (n > kTaleShots) {
+        const int until = n == 143 || n == 146 ? 1 : n == 144 ? 2 : 3;
+        for (int act = 1; act <= until; ++act) {
+            find(8);
+            if (act < until || n < 143 || n > 145) deliver(act + 1);
+        }
+        if (n == 146) {
+            m_home->add(Story::kPage, 4);
+            m_story->collect();
+        } else find(0);
+        m_town->news.clear();
+    }
+    const auto& ends = m_tale->endings;
+    if (n == 142) m_story->sign(ends[1].id);
+    m_screen.open(n >= 143 && n <= 145 ? "Contracts" : "Ledger");
+    if (n > 100 && n < 140) {
+        const size_t i = static_cast<size_t>(n - 101);
+        if (i < m_tale->pages.size()) m_ledger.read(m_tale->pages[i].id);
+        else if (i - m_tale->pages.size() < m_tale->notes.size()) m_ledger.read(m_tale->notes[i - m_tale->pages.size()].id);
+    } else if (n >= 140 && n <= 142) {
+        m_ledger.read("form");
+        if (n == 141) m_keys = {SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN};
+    } else if (n >= 150) {
+        const size_t e = std::min(static_cast<size_t>((n - 150) / 10), ends.size() - 1);
+        m_ledger.tell(ends[e].id, (n - 150) % 10);
+    }
+}
+
 void HomeScene::stageTown() {
     if (!m_staithe.there()) return;
     const int n = m_homeOptions.shot;

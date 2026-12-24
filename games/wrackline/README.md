@@ -253,7 +253,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 17; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its looks |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 17; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its looks. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loading and memory
@@ -436,6 +436,27 @@ parts need them. They are violet on every page, and nothing else is.
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
 goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
 `--raider slow|usual|good`, `--data DIR`. It is built with the tests.
+
+## The story, and the ledger
+
+All of it is a proposal and easy to change. In 24 pages of a dead company's register you learn why the machines are here, who
+is keeping them off the town, and what it costs; then you write the last sheet yourself, one of three ways.
+
+- Every ledger page (`ledger_page`) you bring home becomes the next page of the register, on the page "Ledger" (the table in your
+  stores). They come in their order wherever you found them, so no raid and no map is tied to one, and none of it hangs on the tide.
+- There are three parts of eight pages. Pages of a part that isn't open wait in your storage. A contract opens the next: it comes
+  up beside the others as soon as you have the pages for it, and says who asks.
+- Notes from people in town come by themselves, when you have read or done what they are about.
+- After the third contract the last sheet lies on top. Choose a line and press twice, and it is told. Nothing is posted until the
+  morning: raids go on, and you can come back and write another.
+
+The words are in `assets/data/story.json` (pages, notes, endings) and `townspeople.json` (who lives in the town, and what they say as
+the story goes on; `Story::say` gives a line, nothing shows them yet). The contracts are in `market.json`: `"story"`, `"opens"`, and the
+needs `"act"` and `"pages"`. The game reads all three again when you save them, and says what is wrong with them.
+
+`Story` has the rules without a screen, `Sheet` draws a sheet of paper with print, type and hands on it, `LedgerScreen` is the page.
+The paper comes from `tools/art/wrackline_ui/paper.py`, the pictures of the endings from `endings.py` beside it. The ten hands are
+free fonts under the Open Font License, in `assets/fonts` with their licences.
 
 ## How the player looks
 

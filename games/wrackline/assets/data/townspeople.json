@@ -1,0 +1,202 @@
+// The people of High Staithe: who they are and what they say. The ids are those of "folk" in assets/town/staithe.json,
+// which says where each of them stands. Written with story.json, and a PROPOSAL like it.
+// "since" and "until": when a line begins and stops being true, in the words of "when" in story.json: "act 2", "read boat",
+// "morale 10", "gun_bench 2", "done seal". Left out: always. Keep a line under 90 characters, so it fits beside a person.
+{
+  "operator": {
+    "name": "Rhoda Pell", "about": "Runs the Radio room, and is the voice you hear on raids.",
+    "lines": [
+      {"text": "Kettle's on. It's been on since about March."},
+      {"text": "I say good morning to everyone who goes out. It's good luck. I've decided it is.", "until": "act 3"},
+      {"text": "Bring me paper, if you see any. They wrote everything down.", "until": "pages 1"},
+      {"text": "Nineteen of the staff used to take sugar. Funny, what stays with you.", "since": "pages 2", "until": "read payroll"},
+      {"text": "Listen. That one's reading out numbers. That's us it's counting.", "since": "act 2", "until": "act 3"},
+      {"text": "He sat where you're sitting and couldn't look at the radio. I couldn't look at him.", "since": "act 3"},
+      {"text": "Coach 4, this is works radio. I still say it, some nights. Quietly.", "since": "read radio"},
+      {"text": "They go round me like furniture. Six years, and I never said.", "since": "read return"},
+      {"text": "You write it. I'll sign it. That's the most I can promise.", "since": "act 4"}
+    ]
+  },
+  "breaker": {
+    "name": "Joss Marrable", "about": "Takes machines apart in the Breaker's yard.",
+    "lines": [
+      {"text": "Every bolt in them's done up right. You've got to respect that. Then undo it."},
+      {"text": "Bring me the heavy bits. I'll carry them from the ramp. I won't carry them from there."},
+      {"text": "No maker's plate on the new ones. They've been building each other.", "since": "raids 3"},
+      {"text": "Found a sticker inside one. INSPECTED BY UNIT. Inspected by who, though?", "since": "raids 6"},
+      {"text": "If they get switched off I'm out of work. I'd like to be out of work.", "since": "act 3"},
+      {"text": "Half of this yard's got somebody's name on it, if you scrape.", "since": "read lost"}
+    ]
+  },
+  "gunsmith": {
+    "name": "Ines Cato", "about": "Buys guns and drawings, and sells rounds.",
+    "lines": [
+      {"text": "I sell rounds. I don't buy them back. Ask yourself why you'd want to."},
+      {"text": "Aim where it's amber. The rest is just noise, and they come to noise."},
+      {"text": "Company guns. Good ones. They were for wolves, on paper. We never had wolves.", "since": "raids 2"},
+      {"text": "You're holding it lower. That's better. That's somebody who's been shot at.", "since": "raids 5"},
+      {"text": "A Gantry? Then buy two of everything, and pay me before you go.", "since": "act 3", "until": "act 4"}
+    ]
+  },
+  "chandler": {
+    "name": "Winifred Tully", "about": "Keeps the ship's chandlery. Cass is her granddaughter.",
+    "lines": [
+      {"text": "If I haven't got it, you don't need it. If you do need it, it's dear."},
+      {"text": "Cass! Not on the ramp! She can hear me."},
+      {"text": "An old gentleman buys one pencil every market day. Lovely manners.", "until": "read rooms"},
+      {"text": "I sold him the pencils. Every one. I keep adding it up.", "since": "read rooms", "until": "act 3"},
+      {"text": "He came and paid me for the pencils he'd still got left. I ask you.", "since": "act 3"},
+      {"text": "I say perhaps when I mean no. Lately I've been meaning perhaps.", "since": "act 4"}
+    ]
+  },
+  "smith": {
+    "name": "Kofi Dunn", "about": "Works at the Gun bench.",
+    "lines": [
+      {"text": "Put it on the bench. Not that end toward me."},
+      {"text": "It pulls left because you do. I can fix one of those."},
+      {"text": "Now we're a proper workshop. We've got a second vice.", "since": "gun_bench 2"},
+      {"text": "Look at that. Three lamps, and I can see my own mistakes.", "since": "gun_bench 3"},
+      {"text": "Ames was my dad's clerk. Did you know that? Every Friday, exact to the penny.", "since": "act 3"}
+    ]
+  },
+  "netmaker": {
+    "name": "Hester Sligh", "about": "Mends and sews in the Net loft, and looks after the sick.",
+    "lines": [
+      {"text": "Shut the door. It's a ship, not a barn. Oh, you did. Well, keep doing it."},
+      {"text": "I've sewn that shoulder up three times. Try getting shot in the other one.", "since": "raids 4"},
+      {"text": "I need a second pair of hands and a first pair of eyes.", "until": "net_loft 1"},
+      {"text": "That vest won't stop everything. It'll stop you being stupid twice.", "since": "net_loft 2"},
+      {"text": "He was going to put my chair on his list. This one! It hasn't got a back leg.", "since": "read rooms"},
+      {"text": "Bea's girl has a good pair of lungs. They'll have heard her at Works 3.", "since": "act 2"}
+    ]
+  },
+  "winchman": {
+    "name": "Piet Lund", "about": "Runs the Winch room and everything that pulls.",
+    "lines": [
+      {"text": "Anything will move, if you find where it wants to go."},
+      {"text": "Rope tells you before it breaks. Wire doesn't. Prefer rope."},
+      {"text": "New drum. Listen to it. No, that's it. It's quiet. That's the point.", "since": "winch_room 2"},
+      {"text": "I used to wave to the coaches. They always waved back. Company people. Nice people.", "since": "pages 4"},
+      {"text": "Four coaches. I only ever saw three go by. I thought I'd miscounted.", "since": "read coaches"}
+    ]
+  },
+  "boatman": {
+    "name": "Alby Crane", "about": "Has the Boathouse, and fetches people off the Flats.",
+    "lines": [
+      {"text": "Ring the bell and I'll come. Ring it twice and I'll come cross."},
+      {"text": "I took this ship's last sailing. Hit the bank at four knots. Best parking I ever did."},
+      {"text": "Don't look back at it, I say. Gives you a crick in the neck, and dreams."},
+      {"text": "Thirty seconds now, dock to buoy. I was that quick once in my own legs.", "since": "boathouse 2"},
+      {"text": "I'd miss it, you know. If there was nobody to fetch.", "since": "act 3"}
+    ]
+  },
+  "cook": {
+    "name": "Mags Okoro", "about": "Feeds the whole ship from two hotplates.",
+    "lines": [
+      {"text": "It's soup. If you ask what kind, it's yesterday's."},
+      {"text": "Boots off by the stove. I don't care what's chasing you."},
+      {"text": "Smokes in an east wind. The CHEEK of it.", "since": "read stove", "until": "read rooms"},
+      {"text": "It won't take me. It took my stove, and it won't take me. Warm, it says.", "since": "read persons"},
+      {"text": "He has seconds. He asks every time if there's enough. There's enough.", "since": "act 3"},
+      {"text": "164 for breakfast. That's all the politics I've got.", "since": "act 4"}
+    ]
+  },
+  "sitter": {
+    "name": "Dov Harker", "about": "Sits by the wall in the mess. His wife worked the pumps.",
+    "lines": [
+      {"text": "Seat's free. The other one isn't."},
+      {"text": "She's late, that's all. That's what I said the first night."},
+      {"text": "I pump the tyre up. It goes down again. It's something to do.", "since": "read bicycle"},
+      {"text": "I asked him the time, and he told me the truth. That's more than I'd had.", "since": "act 3"},
+      {"text": "Green coat. Left cuff. I've had the button in my pocket for six years.", "since": "read lost"}
+    ]
+  },
+  "carrier": {
+    "name": "Len Abbott", "about": "Carries whatever has to be somewhere else.",
+    "lines": [
+      {"text": "Mind your back. Mind the other one. That's it."},
+      {"text": "You bring it to the ramp, I bring it to the bench. Fair's fair."},
+      {"text": "Somebody's always moved something. I moved it. But somebody told me to."},
+      {"text": "I went to lift the stove out. Rhoda went white. So it's staying.", "since": "act 2"}
+    ]
+  },
+  "girl": {
+    "name": "Jory Cato", "about": "Twenty. Ines's cousin, and her apprentice when there's nothing better on.",
+    "lines": [
+      {"text": "Ines says I'm to learn the trade. So far the trade is sweeping."},
+      {"text": "Cass Tully told me her boat's on a list now. She's unbearable."},
+      {"text": "I went as far as the toll barrier once. For a bet. I didn't collect.", "since": "raids 3"},
+      {"text": "Mr Ames asked me what I'd like put down as mine. Nobody's ever asked me that.", "since": "act 3"},
+      {"text": "I'd quite like to see the sea from the other side. Is that a stupid thing to vote on?", "since": "act 4"}
+    ]
+  },
+  "oldman": {
+    "name": "Mr Fenn", "about": "Teaches the school, which is eleven children and a globe.",
+    "lines": [
+      {"text": "Today was long division. Morale was low."},
+      {"text": "A list is a kind of story. The interesting part is who's holding the pen."},
+      {"text": "They're reading above the waterline now. The bridge has marvellous light.", "since": "done library"},
+      {"text": "Inventory. From invenire: to come upon. They came upon us.", "since": "read line"},
+      {"text": "I taught the pump crew's children. I still have a drawer of their drawings.", "since": "read coaches"}
+    ]
+  },
+  "sweeper": {
+    "name": "Nils Ackroyd", "about": "Started sweeping one day, and nobody told him to stop.",
+    "lines": [
+      {"text": "It's a clean ship. It's an old ship, but it's a clean one."},
+      {"text": "You find things, sweeping. Buttons, mostly. I ask round.", "until": "read lost"},
+      {"text": "Swept up a pencil sharpening by the bench. Nobody here's got a pencil.", "since": "read boat", "until": "read rooms"}
+    ]
+  },
+  "mother": {
+    "name": "Ada Reeve", "about": "Came from the village at Works 7, with her son.",
+    "lines": [
+      {"text": "We had a green, with a bus shelter. You could sit there. There wasn't a bus."},
+      {"text": "I sleep nearest the door. Every night I tell myself I needn't."},
+      {"text": "Switch them off. I don't need it to be clever.", "since": "act 4"}
+    ]
+  },
+  "lad": {
+    "name": "Tom Reeve", "about": "Ada's boy. He was the first one out.",
+    "lines": [
+      {"text": "I can get through anything I can get my head through."},
+      {"text": "Mum counts us. There's only two of us. She still counts.", "since": "read count7"}
+    ]
+  },
+  "singer": {
+    "name": "Bea Lomax", "about": "Sings by the stove in the mess.",
+    "lines": [
+      {"text": "I'm singing to the bump. It kicks on the chorus.", "until": "act 2"},
+      {"text": "It's the only song that works on her, so now it's the only song I know.", "since": "act 2"},
+      {"text": "She's not on any list. She hasn't even got a name yet. I'm in no hurry.", "since": "act 2"}
+    ]
+  },
+  "sitter2": {
+    "name": "Colm Dray", "about": "Leads the band, which is four people and a drum.",
+    "lines": [
+      {"text": "We only play when you bring something good. So we're badly out of practice."},
+      {"text": "We've got a new one ready. For when it's over. Nobody's asked what 'over' means.", "since": "act 4"}
+    ]
+  },
+  "ames": {
+    "name": "Mr Ames", "about": "Morrow's stock clerk. Sits where he's put. Stands nowhere in town yet.",
+    "lines": [
+      {"text": "I haven't touched anything. I haven't written anything down.", "since": "act 3"},
+      {"text": "They gave me a hook for my coat. I don't know what to do about it.", "since": "act 3"},
+      {"text": "Bring it back full, if you can. Bring yourself back first. In that order. No. The other.", "since": "act 3", "until": "act 4"},
+      {"text": "Take your time. It's six years late already.", "since": "act 4"}
+    ]
+  },
+
+  // Nine, so she has no figure in the town yet: every one there is grown up.
+  "cass": {
+    "name": "Cass Tully", "about": "Nine. Has a boat called PERHAPS.",
+    "lines": [
+      {"text": "It's not a toy. It's just small."},
+      {"text": "Mr Fenn says the capital of Peru is Lima. The globe's got a dent there."},
+      {"text": "My boat's PROTECTED. Yours isn't.", "since": "read boat"},
+      {"text": "I sharpened all his pencils. He said that was very thorough.", "since": "act 3"},
+      {"text": "If they're not cross with us, why don't we just tell them?", "since": "act 4"}
+    ]
+  }
+}

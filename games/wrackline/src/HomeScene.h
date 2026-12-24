@@ -8,6 +8,7 @@
 #include "FlatsLand.h"
 #include "HomeScreen.h"
 #include "ItemUi.h"
+#include "LedgerScreen.h"
 #include "LookScreen.h"
 #include "RaidHud.h"
 #include "StaitheView.h"
@@ -21,7 +22,7 @@ namespace wl {
 struct HomeOptions {
     bool on = false;
     u64 seed = 0; // of a new game. 0: another one each time
-    int shot = 0; // a staged moment for screenshots, 1..15; from 20 on: walking in the town
+    int shot = 0; // a staged moment for screenshots, 1..15; from 20 on: walking in the town; from 100 on: the ledger
     bool arrived = false; // you come from a raid, so you stand on the ramp
     int part = 0, failures = 0; // the self-test goes through two scenes
     std::function<std::unique_ptr<Scene>()> back; // where "Close" leads. Nothing: out of the game
@@ -62,9 +63,11 @@ private:
     void walkAbout(Input& in, float dt); // keys, and what the screen says meanwhile
     void buildSigns();
     void tell(const std::string& text);  // on the page, or over the town while you walk
+    void papers();                       // what is new of the story comes to your table
     void dress();                        // you wear what is packed
     void stage();        // --home-shot
     void stageTown();
+    void stageTale();
     void selftestStep(); // --selftest
 
     Options m_options;
@@ -79,6 +82,8 @@ private:
         std::unique_ptr<Town> town;
         LookData looks;
         std::unique_ptr<Wardrobe> wardrobe;
+        StoryData tale;
+        std::unique_ptr<Story> story;
         std::unique_ptr<HomeFile> file;
     };
     Own m_own;
@@ -88,6 +93,8 @@ private:
     Home* m_home = nullptr;
     Town* m_town = nullptr;
     Wardrobe* m_wardrobe = nullptr;
+    StoryData* m_tale = nullptr;
+    Story* m_story = nullptr;
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;
@@ -95,6 +102,7 @@ private:
     StorageScreen m_storage;
     UpgradeScreen m_upgrades;
     LookScreen m_looks;
+    LedgerScreen m_ledger;
     HomeScreen m_screen;
     TownSounds m_rooms;
     StaitheView m_staithe;

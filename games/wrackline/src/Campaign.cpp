@@ -10,14 +10,15 @@ namespace wl {
 
 bool Campaign::Data::load(std::string* error) {
     loadRaidRules(rules);
-    return items.load(error) && market.load(items, error) && looks.load(error);
+    return items.load(error) && market.load(items, error) && looks.load(error) && story.load(market, error);
 }
 
 Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
-    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), wardrobe(data.looks), m_saves(saves), m_slot(slot),
+    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), story(data.story, town, holdings), wardrobe(data.looks), m_saves(saves), m_slot(slot),
       m_file(saves, std::move(slot), {kVersion, kVersion, kVersion}) {
     m_file.add(home);
     m_file.add(townSection(town, [this] { return seed ? seed : (static_cast<u64>(std::random_device{}()) << 32 | std::random_device{}()); }));
+    m_file.add(storySection(story));
     m_file.add(wardrobe.section());
     m_file.add({"raid",
                 [this] {
@@ -148,6 +149,9 @@ RaidReport Campaign::finish(const RaidGame& game) {
     profile.finish(r);
     profile.home = Json::array();
     town.raidOver();
+    const int before = story.pages();
+    story.collect();
+    report.pages = story.pages() - before;
 
     std::set<std::string> found;
     double worth = 0.0;

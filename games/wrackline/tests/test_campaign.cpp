@@ -19,6 +19,7 @@ const Campaign::Data& shipped() {
         Campaign::Data all{std::move(f.items), std::move(f.data), RaidRules{}};
         std::string error;
         REQUIRE_MESSAGE(parseRaidRules(all.rules, dataText("raid.json"), &error), error);
+        REQUIRE_MESSAGE(all.story.parse(dataText("story.json"), dataText("townspeople.json"), all.market, &error), error);
         return all;
     }();
     return d;
