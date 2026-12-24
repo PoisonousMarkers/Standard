@@ -220,7 +220,7 @@ TEST_CASE("storage screen: shelves and orders") {
     CHECK(b.shown() == 2);
     CHECK(b.says(kFirst) == "Medicine");
     b.key(SDL_SCANCODE_6);
-    CHECK(b.says(kFirst) == "Weapon drawing");
+    CHECK(b.says(kFirst) == "Weapon schematic");
     b.button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER); // round to all
     CHECK(b.shown() == 6);
 
@@ -230,7 +230,7 @@ TEST_CASE("storage screen: shelves and orders") {
     CHECK(b.says(kFirst) == "Bolts");
     b.press("storage_order"); // weight: a shell plate and the rifle are 4 kg each
     CHECK((b.says(kFirst) == "Halyard rifle" || b.says(kFirst) == "Shell plate"));
-    CHECK(b.says({Where::Storage, 4}) == "Weapon drawing");
+    CHECK(b.says({Where::Storage, 4}) == "Weapon schematic");
     b.press("storage_order");
     CHECK(b.says(kFirst) == "Bolts");
     CHECK(b.changed == 0);        // only looked at

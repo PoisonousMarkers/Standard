@@ -740,7 +740,7 @@ TEST_CASE("drawings: you choose, it is used up, and stays learned") {
     CHECK(h.town.news[0].type == TownNews::Type::Learned);
     CHECK(h.town.news[0].text == "Learned to build: Radio");
     CHECK(h.town.news[0].something());
-    refused(h, "This drawing does not teach that", [&] { std::string why; h.town.study("sketch", "radio", &why); return why; });
+    refused(h, "This schematic does not teach that", [&] { std::string why; h.town.study("sketch", "radio", &why); return why; });
     for (int raid = 0; raid < 5; ++raid) h.town.raidOver();
     CHECK(h.town.knows(*h.data.recipe("radio")));
 }
@@ -863,7 +863,7 @@ TEST_CASE("town: whatever is refused changes nothing") {
     refused(h, "Needs 4 more Nail", deliver("roof"));
     refused(h, "There is no such workshop", upgrade("nowhere"));
     refused(h, "Needs 5 more Nail", upgrade("bench"));
-    refused(h, "You have no such drawing", study("sketch", "radio"));
+    refused(h, "You have no such schematic", study("sketch", "radio"));
     refused(h, "There is nothing more to learn from it", study("nail", "radio"));
     refused(h, "There is nothing more to learn from it", study("", ""));
     refused(h, "This can't be built", build("nothing", 1));
@@ -878,8 +878,8 @@ TEST_CASE("town: whatever is refused changes nothing") {
     refused(h, "", sell("smith", "nail", -5));
     refused(h, "Needs 2 more Plank", deliver("roof"));
     refused(h, "Needs 1 more Coil", build("lamp", 2));
-    refused(h, "This drawing does not teach that", study("sketch", "lamp"));
-    refused(h, "This drawing does not teach that", study("sketch", ""));
+    refused(h, "This schematic does not teach that", study("sketch", "lamp"));
+    refused(h, "This schematic does not teach that", study("sketch", ""));
     h.town.earn(-98);
     refused(h, "You don't have the money", buy("smith", "nail", 1));
     refused(h, "Needs 38 beads more", upgrade("bench"));

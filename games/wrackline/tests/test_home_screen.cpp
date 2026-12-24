@@ -551,7 +551,7 @@ TEST_CASE("home screen: says what an item is still wanted for") {
     CHECK(b.reads("Scupper shotgun 8"));
     CHECK_FALSE(b.reads("Short barrel, Scupper")); // not learned yet
     b.click("Ship's chandler");
-    b.focus(b.rowOf(1, "Tools"));
+    b.focus(b.rowOf(1, "Tool kit"));
     CHECK(b.reads("Net loft level 1 needs 1"));
     CHECK_FALSE(b.reads("Contract \"")); // the carpenter's isn't up
 }
@@ -585,7 +585,7 @@ TEST_CASE("home screen: contracts") {
     CHECK(b.marks(b.node("0 / 4")) == "0");
     CHECK(b.node("60 chits")); // a line each, with its sign
     CHECK(b.node("Town morale +2"));
-    CHECK(b.reads("Needs 1 more Tools"));
+    CHECK(b.reads("Needs 1 more Tool kit"));
     UiNode* first = b.ui().focused();
     CHECK(first->text() == "Deliver");
     const i64 money = b.town->money();
@@ -734,7 +734,7 @@ TEST_CASE("home screen: workshops") {
     b.open("Workshops");
     for (const Workshop& w : b.data.workshops) CHECK(b.node(w.name));
     CHECK(b.reads("Bandages and a real pack"));
-    CHECK(b.reads("Needs 1 more Tools"));
+    CHECK(b.reads("Needs 1 more Tool kit"));
     CHECK(b.reads("Level 1 of 3"));
     CHECK(b.marks(b.node("Level 1 of 3")) == "100");
     CHECK(b.marks(b.node("Not built yet")) == "000");
@@ -775,7 +775,7 @@ TEST_CASE("home screen: a level that uses up a drawing asks once") {
     const int drawings = b.have("workshop_drawing");
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.reads("Upgrade Gun bench to level 3?"));
-    CHECK(b.reads("This uses up 1 Workshop drawing."));
+    CHECK(b.reads("This uses up 1 Workshop schematic."));
     CHECK(b.town->level("gun_bench") == 2);
     CHECK(b.ui().find("home_dialog")->screenRect().size == b.size); // dark to the edges
     b.key(SDL_SCANCODE_W); // no page turns behind the question
@@ -862,11 +862,11 @@ TEST_CASE("home screen: building") {
     b.ui().find("home_tier_2")->click();
     b.frame();
     CHECK(b.rowOf(0, "Long barrel 1, rifles") == nullptr);
-    CHECK(b.column(b.rowOf(0, "Long barrel 2, rifles"), 1) == "Needs level 2 and a drawing");
+    CHECK(b.column(b.rowOf(0, "Long barrel 2, rifles"), 1) == "Needs level 2 and a schematic");
     b.ui().find("home_tier_3")->click();
     b.frame();
-    CHECK(b.column(b.rowOf(0, "Long barrel 3, rifles"), 1) == "Needs level 3 and a drawing");
-    CHECK(b.reads("Needs a Weapon drawing to learn it from\nNeeds Gun bench level 3"));
+    CHECK(b.column(b.rowOf(0, "Long barrel 3, rifles"), 1) == "Needs level 3 and a schematic");
+    CHECK(b.reads("Needs a Weapon schematic to learn it from\nNeeds Gun bench level 3"));
     b.focus(b.rowOf(0, "Muffled barrel 1, rifles"));
     b.focus(b.rowOf(0, "Long barrel 3, rifles")); // it stays as you left it
     b.focus(b.rowOf(0, "Heavy rounds, Halyard"));
@@ -892,9 +892,9 @@ TEST_CASE("home screen: studying a drawing") {
     HomeBench b;
     b.give("weapon_drawing", 2);
     b.open("Build");
-    CHECK(b.reads("Drawings you own"));
+    CHECK(b.reads("Schematics you own"));
     UiNode* drawing = b.list(0).front();
-    CHECK(HomeBench::nameOf(drawing) == "Weapon drawing");
+    CHECK(HomeBench::nameOf(drawing) == "Weapon schematic");
     b.click(drawing);
     const auto could = b.town->teaches("weapon_drawing");
     CHECK(b.list(1).size() == could.size());
@@ -914,7 +914,7 @@ TEST_CASE("home screen: studying a drawing") {
         b.key(SDL_SCANCODE_RETURN);
         b.key(SDL_SCANCODE_DOWN);
         b.key(SDL_SCANCODE_RETURN);
-        CHECK(b.focusName() == "Keep the drawing");
+        CHECK(b.focusName() == "Keep the schematic");
         b.key(SDL_SCANCODE_RETURN);
         CHECK(b.have("weapon_drawing") == 2);
         CHECK(b.focusName() == name);
@@ -945,7 +945,7 @@ TEST_CASE("home screen: studying a drawing") {
     b.key(SDL_SCANCODE_RIGHT);
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.have("weapon_drawing") == 0);
-    CHECK_FALSE(b.reads("Drawings you own"));
+    CHECK_FALSE(b.reads("Schematics you own"));
     CHECK(b.focusName() == "Pistol rounds");
     b.focusIsSeen();
 }
@@ -962,7 +962,7 @@ TEST_CASE("home screen: a drawing that teaches by chance") {
         b.key(SDL_SCANCODE_RETURN);
         CHECK(b.focusName() == "Study it");
         b.key(SDL_SCANCODE_RETURN);
-        CHECK(b.reads("Study the Weapon drawing?"));
+        CHECK(b.reads("Study the Weapon schematic?"));
         b.key(SDL_SCANCODE_RIGHT);
         b.key(SDL_SCANCODE_RETURN);
     }
@@ -994,7 +994,7 @@ TEST_CASE("home screen: long lists keep the focus in view") {
         CHECK(b.ui().focused() == b.list(0)[i - 1]);
         b.focusIsSeen();
     }
-    CHECK(b.node("Drawings you own")->clipRect().size.y > 5.0f); // the heading above the first too
+    CHECK(b.node("Schematics you own")->clipRect().size.y > 5.0f); // the heading above the first too
 
     // The wheel scrolls for the mouse, and leaves the focus alone.
     UiNode* first = b.ui().focused();

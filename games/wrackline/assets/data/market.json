@@ -76,7 +76,7 @@
       ]
     },
     {
-      "id": "gunsmith", "name": "Gunsmith", "about": "Buys guns, mods and drawings. Sells rounds, but never takes them back.",
+      "id": "gunsmith", "name": "Gunsmith", "about": "Buys guns, mods and schematics. Sells rounds, but never takes them back.",
       "buys": ["gun", "mod", "plan", "tool", "limpet_charge"],
       "sells": [
         {"item": "bodkin_round", "stock": [40, 80]},
@@ -115,8 +115,8 @@
     {"id": "fair_copy", "from": "ames", "name": "Spare copies", "about": "The same sheets again. I'll buy them. I don't like to think of them lying about.", "wants": {"ledger_page": 3}, "money": 70, "needs": {"act": 3, "pages": 24}},
 
     {"id": "infirmary", "from": "netmaker", "name": "Fill the infirmary", "about": "I've been cutting up good sailcloth for bandages. It's a waste of sailcloth.", "wants": {"medicine": 5}, "money": 60, "morale": 2},
-    {"id": "winter_stores", "from": "cook", "name": "Winter stores", "about": "Tins keep. Fish doesn't. Neither do I, if I have to do fish again.", "wants": {"tinned_food": 8}, "money": 55, "morale": 2},
-    {"id": "school", "from": "oldman", "name": "Books for the school", "about": "Any subject. We have done the lifeboat manual twice.", "wants": {"books": 4}, "money": 45, "morale": 2},
+    {"id": "winter_stores", "from": "cook", "name": "Winter stores", "about": "Rations keep. Fish doesn't. Neither do I, if I have to do fish again.", "wants": {"tinned_food": 8}, "money": 55, "morale": 2},
+    {"id": "school", "from": "oldman", "name": "Slates for the school", "about": "Any subject. We have done the lifeboat manual twice.", "wants": {"books": 4}, "money": 45, "morale": 2},
     {"id": "deck_repairs", "from": "winchman", "name": "Deck repairs", "about": "Rain comes through over the bunks. I've moved the bunks. The rain moved too.", "wants": {"shell_plate": 4, "bolts": 10}, "money": 65, "morale": 1},
     {"id": "carpenter", "from": "smith", "name": "Tools for the bench", "about": "I lent my good set to somebody. Nobody remembers being somebody.", "wants": {"tools": 2}, "money": 45, "morale": 1},
     {"id": "lamps", "from": "chandler", "name": "Lights on the ramp", "about": "I'd like to see who I'm selling to before they're at the counter.", "wants": {"wiring": 5, "copper_cable": 4, "battery": 1}, "money": 80, "morale": 2},

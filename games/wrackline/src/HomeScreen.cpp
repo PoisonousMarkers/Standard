@@ -1154,7 +1154,7 @@ struct HomeScreen::Impl {
         if (from.empty()) return;
         const Recipe* r = town->data().recipe(what);
         const std::string text = r ? "Learn to build " + itemName(r->makes.item) + "?" : "Study the " + itemName(from) + "? You learn one of its things, by chance.";
-        ask(text + "\nThis uses up 1 " + itemName(from) + ". You have " + std::to_string(town->holdings().count(from)) + ".", r ? "Learn it" : "Study it", "Keep the drawing", [this, from, what] {
+        ask(text + "\nThis uses up 1 " + itemName(from) + ". You have " + std::to_string(town->holdings().count(from)) + ".", r ? "Learn it" : "Study it", "Keep the schematic", [this, from, what] {
             std::string why;
             if (!town->study(from, what, &why)) return say(why);
             acted();
@@ -1168,7 +1168,7 @@ struct HomeScreen::Impl {
             const bool teaches = std::any_of(data.recipes.begin(), data.recipes.end(), [&](const Recipe& r) { return r.drawing == d.id; });
             if ((d.kind != ItemKind::Plan && !teaches) || town->holdings().count(d.id) <= 0) continue;
             keys.push_back("?" + d.id);
-            heads.push_back(keys.size() == 1 ? "Drawings you own" : "");
+            heads.push_back(keys.size() == 1 ? "Schematics you own" : "");
         }
         for (const Workshop& w : data.workshops) {
             bool first = true;
@@ -1203,7 +1203,7 @@ struct HomeScreen::Impl {
             const Recipe& r = *data.recipe(key);
             std::string state;
             if (levelMissing(r)) state = "Needs level " + std::to_string(r.level);
-            if (!town->knows(r)) state += state.empty() ? "Needs a drawing" : " and a drawing";
+            if (!town->knows(r)) state += state.empty() ? "Needs a schematic" : " and a schematic";
             const bool locked = !state.empty();
             const int most = mostTimes(r);
             if (!locked) state = most > 0 ? "Can build " + std::to_string(most) : partsFor(r) > 0 ? "No room for it" : "Not enough yet";

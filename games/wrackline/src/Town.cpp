@@ -396,13 +396,13 @@ const Recipe* Town::study(const std::string& drawing, const std::string& recipe,
     if (m_data.rules.chooseFromDrawing) {
         for (const Recipe* c : could)
             if (c->id == recipe) r = c;
-        if (!r) return no("This drawing does not teach that");
+        if (!r) return no("This schematic does not teach that");
     } else {
         // Fixed by what you have learned so far, so loading again teaches the same.
         Dice dice(m_seed, "drawing " + std::to_string(m_learned.size()) + " " + drawing);
         r = could[static_cast<size_t>(dice.between(0, static_cast<int>(could.size()) - 1))];
     }
-    if (!m_holdings.take(drawing, 1)) return no("You have no such drawing");
+    if (!m_holdings.take(drawing, 1)) return no("You have no such schematic");
     m_learned.insert(r->id);
     const ItemDef* d = m_items.find(r->makes.item);
     news.push_back({TownNews::Type::Learned, "Learned to build: " + (d ? d->name : r->id)});

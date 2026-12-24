@@ -29,7 +29,7 @@
     ]
   },
   "gunsmith": {
-    "name": "Ines Cato", "about": "Buys guns and drawings, and sells rounds.",
+    "name": "Ines Cato", "about": "Buys guns and schematics, and sells rounds.",
     "lines": [
       {"text": "I sell rounds. I don't buy them back. Ask yourself why you'd want to."},
       {"text": "Aim where it's amber. The rest is just noise, and they come to noise."},

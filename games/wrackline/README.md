@@ -113,8 +113,8 @@ Guns of a class share their parts:
 | Tier | Does | Costs you | Built at | In 100 found parts |
 |---|---|---|---|---|
 | 1 | about half | nothing | Gun bench 1 | 50 |
-| 2 | all of it | something | Gun bench 2, with a Weapon drawing | 30 |
-| 3 | as much as tier 2 | half as much as tier 2 | Gun bench 3, with that same drawing | 14 |
+| 2 | all of it | something | Gun bench 2, with a Weapon schematic | 30 |
+| 3 | as much as tier 2 | half as much as tier 2 | Gun bench 3, with that same schematic | 14 |
 | 4, special | changes what the gun is for, one each for Halyard, Scupper and Bodkin | something | Gun bench 3, learned from a Beam emitter | 6 |
 
 No tier does more damage for being a higher tier. A part's own model shows its tier: plain grey metal, cream shell, light cream with champagne. The ids
@@ -498,7 +498,7 @@ stores, a board with what the town asks for, and the ramp to the Flats. In front
 place stays in view beside it. **Tab** opens the pages from anywhere, so nobody has to walk to sell a coil of cable. What
 you build is there afterwards, and with the town's morale come more people, flags and lamps.
 
-The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
+The storage, three traders, the town's contracts, five workshops, and building with what you learned from schematics (the ids and data still say `drawing`).
 In the test town (`--home`, or "Test town" among the test areas) **Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
 and two in three come home. Then the traders restock and new contracts come up.
 

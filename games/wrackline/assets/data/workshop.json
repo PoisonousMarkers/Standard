@@ -10,7 +10,7 @@
       "id": "gun_bench", "name": "Gun bench", "about": "Rounds, guns and the parts that go on them.", "start": 1,
       "levels": [
         {"gives": "Make rounds, build the Scupper, the Gaff and tier 1 gun parts"},
-        {"gives": "Build the Halyard, Sprat and Fid. Tier 2 gun parts from drawings",
+        {"gives": "Build the Halyard, Sprat and Fid. Tier 2 gun parts from schematics",
          "cost": {"bolts": 10, "wheel_motor": 2, "gun_coil": 1}, "money": 200},
         {"gives": "Build the six heaviest guns, such as the Longshore. Tier 3 gun parts",
          "cost": {"locker_core": 1, "gun_barrels": 2, "gun_coil": 4, "workshop_drawing": 1}, "money": 440}

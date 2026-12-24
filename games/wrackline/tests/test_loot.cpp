@@ -675,8 +675,8 @@ TEST_CASE("sorting: a refusal gives the reason that holds") {
     bag.slots[2] = {"bolts", 10};
     bag.slots[3] = {"bolts", 4};
     pouch.slots[0] = {"medicine", 5};
-    CHECK(why({W::Pouch, 0}, {W::Pack, 1}, 5) == "Too big for the dry pouch: Tools");
-    CHECK(why({W::Pack, 1}, {W::Pouch, 1}, 1) == "Too big for the dry pouch: Tools");
+    CHECK(why({W::Pouch, 0}, {W::Pack, 1}, 5) == "Too big for the dry pouch: Tool kit");
+    CHECK(why({W::Pack, 1}, {W::Pouch, 1}, 1) == "Too big for the dry pouch: Tool kit");
     CHECK(why({W::Pouch, 0}, {W::Pack, 1}, 2) == "That slot is taken");
     CHECK(why({W::Pack, 3}, {W::Pack, 2}, 4) == "That stack is full");
     CHECK(why({W::Pack, 3}, {W::Pouch, 0}, 4) == "These two can't change places"); // four bolts are 4 kg
