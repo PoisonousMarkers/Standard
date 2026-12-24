@@ -41,9 +41,9 @@ struct SkyLook {
     float fogNarrow = 2.6f;                             // how narrow that is, 1 .. 8
     float opens = 3.0f, open = 0.40f;                   // far out the clouds end about this many degrees over the horizon; how open, 0..1
     float horizon = 16.0f;                              // how low the haze keeps: 4 half the sky .. 30 a thin band
-    float fogDensity = 0.0018f, fogFrom = 30.0f, fogTop = 0.08f, fogWisps = 0.0f; // per metre; metres; how fast it thins upwards; 0..1
+    float fogDensity = 0.0018f, fogFrom = 60.0f, fogTop = 0.08f, fogWisps = 0.0f; // per metre; metres; how fast it thins upwards; 0..1
     float fogBase = -5.0f;                              // the height it thins out from: it lies on the low ground, and towers stand out of it
-    float shafts = 0.7f;
+    float shafts = 0.5f;
     float rain = 0.0f, wet = 0.5f, puddles = 0.38f;     // 0..1
     float wetLine = 0.0f, wetLineStrength = 0.0f;      // everything below this height has just come out of the sea
     float exposure = -0.2f, contrast = 1.06f, saturation = 1.0f;

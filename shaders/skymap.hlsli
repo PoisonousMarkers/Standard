@@ -43,7 +43,7 @@ float4 skyMapSmooth(float3 dir, float lod) {
            (SkyMap.SampleLevel(SkyMapSampler, float2(a.x, b.y), lod) * g0.x + SkyMap.SampleLevel(SkyMapSampler, b, lod) * g1.x) * g1.y;
 }
 // The colour that far things fade into: the sky behind them, blurred.
-#define SKY_HAZE(dir) skyMapSmooth(normalize(float3((dir).x, max((dir).y, 0.06), (dir).z)), max(SkyMapParams.y - 3.0, 0.0)).rgb
+#define SKY_HAZE(dir) skyMapSmooth(normalize(float3((dir).x, max((dir).y, 0.12), (dir).z)), max(SkyMapParams.y - 2.0, 0.0)).rgb
 #endif
 
 #endif
