@@ -56,10 +56,10 @@
     "tech": {
       "name": "Tech", "about": "Hear what is out there, get into containers, do more with gadgets.",
       "steps": [
-        {"name": "Faint sounds",    "does": "Marks for machines", "gives": {"hears machines": 30}, "new": "Machines you hear get a mark: the nearest four that have not noticed you."},
+        {"name": "Faint sounds",    "does": "Marks for machines", "gives": {"hears machines": 30}, "new": "Machines you hear get a mark on the compass: the nearest four that have not noticed you."},
         {"name": "Soft latch",      "does": "Open more quietly", "gives": {"container heard": 0.4}},
         {"name": "Light or heavy",  "does": "Tells which, and further", "gives": {"tells weight": 1, "hears machines": 45}},
-        {"name": "Known by ear",    "does": "Name, distance, way", "gives": {"tells name": 1, "tells way": 1}, "new": "The mark names the machine, says how far off it is and whether it comes or goes."},
+        {"name": "Known by ear",    "does": "Name, distance, way", "gives": {"tells name": 1, "tells way": 1}, "new": "Look towards a mark, and it names the machine, how far off it is and whether it comes or goes."},
         {"name": "Quick fingers",   "does": "Open and search faster", "gives": {"open time": 0.7, "search time": 0.6}},
         {"name": "Good ears",       "does": "Marks for containers", "gives": {"hears cases": 20, "hears machines": 60}},
         {"name": "Long fuse",       "does": "Longer bells and fog", "gives": {"bell time": 1.5, "fog time": 1.5}},

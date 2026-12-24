@@ -43,14 +43,16 @@ public:
     UiNode& root() { return *m_root; }
 
     // --- Scaling ---
-    void setReferenceResolution(vec2 size, float matchWidthOrHeight = 0.5f);
+    /// `matchWhenWider`: the same for screens wider than the reference; below 0: no other. With 1 an ultrawide screen shows
+    /// everything as large as an ordinary one of its height does, with more room at the sides.
+    void setReferenceResolution(vec2 size, float matchWidthOrHeight = 0.5f, float matchWhenWider = -1.0f);
     vec2 referenceResolution() const { return m_reference; }
     /// Pixels per UI unit for the current screen size.
     float scale() const { return m_scale; }
     vec2 screenSize() const { return m_screen; }
     /// Screen size in UI units (the root's size).
     vec2 size() const { return m_screen / m_scale; }
-    static float computeScale(vec2 screen, vec2 reference, float match);
+    static float computeScale(vec2 screen, vec2 reference, float match, float matchWhenWider = -1.0f);
 
     // --- Theme and fonts ---
     const UiTheme& theme() const { return m_theme; }
@@ -152,7 +154,7 @@ private:
     std::unordered_map<u32, UiNode*> m_nodes;
 
     vec2 m_reference{1920.0f, 1080.0f};
-    float m_match = 0.5f;
+    float m_match = 0.5f, m_matchWider = -1.0f;
     float m_scale = 1.0f;
     vec2 m_screen{1920.0f, 1080.0f};
     float m_time = 0.0f;

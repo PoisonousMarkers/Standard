@@ -197,7 +197,6 @@ void RaidScene::opened() {
         m_chart.prepare(ChartSheet::load(map, &why), app().renderer());
         if (!m_chart.ready()) SD_WARN("no map: {}", why);
     }
-    m_earsView.build(*this);
     RaidSounds::prepare(m_soundscape.bank());
     RaidPageActions a;
     a.goOn = [this] { goOn(); };
@@ -709,8 +708,6 @@ RaidHudState::Spot RaidScene::spot(const vec3& p) const { return {bearing(p), me
 // What the use key does for the raid comes before what lies about.
 void RaidScene::fillHud(HudState& s) {
     PackScene::fillHud(s);
-    m_dangers.clear();
-    for (const HudState::Watcher& w : s.watchers) m_dangers.push_back({w.angle, w.mood == Mood::Hostile});
     const Raid* raid = m_game->raid();
     if (!raid || raid->ended()) {
         s.prompt = {};
@@ -775,29 +772,13 @@ void RaidScene::draw(float alpha, float dt) {
     }
 }
 
-// The marks for what you hear, on the ring of those who watch you.
-void RaidScene::updateEars(float dt) {
-    const bool shows = m_page == Page::Play && !m_screen.visible() && !m_chart.visible() && !m_siteShot && m_game->raid();
-    m_earsView.setVisible(shows);
-    if (!shows) return;
-    m_ears.update(*m_game, m_game->help.skills, m_game->help.practice, dt);
-    EarsView::State s;
-    s.marks = &m_ears.marks();
-    s.feet = m_sim->motor().feet();
-    s.yaw = m_sim->yaw();
-    s.figureFrom = m_figureFrom, s.figureTo = m_figureTo;
-    for (const auto& r : m_sim->robots())
-        if (!r->dead() && (r->mood() != Mood::Working || r->notice() >= 0.05f)) s.watchers.push_back(bearing(r->position()));
-    m_earsView.update(s, dt);
-}
-
 void RaidScene::updateHud(float dt) {
     const bool bare = m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
     m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
     PackScene::updateHud(dt);
-    updateEars(dt);
+    if (m_page == Page::Play && m_game->raid()) m_ears.update(*m_game, m_game->help.skills, m_game->help.practice, dt);
     RaidHudState s;
     s.error = m_saveError;
     if (m_page == Page::Ending) {
@@ -816,7 +797,8 @@ void RaidScene::updateHud(float dt) {
     // +X is east on the map (ENVIRONMENTS.md, and so are the names in it), so north is -Z, out to the bank, and the
     // Barrage with the sea behind it lies south. A yaw grows to the left.
     s.heading = std::fmod(math::kTau - std::fmod(m_view.yaw, math::kTau), math::kTau);
-    s.dangers = m_dangers;
+    if (m_page == Page::Play && !m_screen.visible())
+        for (const HeardMark& h : m_ears.marks()) s.heard.push_back({bearing(h.at), h});
     if (m_task) {
         s.task = m_task;
         if (m_taskAt) s.task->where = spot(*m_taskAt);

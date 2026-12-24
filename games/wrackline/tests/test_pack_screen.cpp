@@ -1,7 +1,9 @@
 // The pack on the screen, driven the way the application does it: real input state goes through the
 // scene's UI first, then through the screen. Nothing is drawn on a device.
+#include "Hud.h"
 #include "ItemUi.h"
 #include "PackScreen.h"
+#include "RaidHud.h"
 #include <doctest/doctest.h>
 #include <fstream>
 #include <sstream>
@@ -45,6 +47,7 @@ struct Bench {
         t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-SemiBold.ttf");
         REQUIRE(t.font);
         scene.ui().setTheme(t);
+        scene.ui().setReferenceResolution({1920.0f, 1080.0f}, 0.5f, 1.0f); // as applyUiLook does
         loot = std::make_unique<Loot>(scene.world(), scene.physics(), art, data);
         screen.build(scene, *loot, [this] { ++closed; });
         body.eye = vec3(0, 1.6f, 0);
@@ -792,4 +795,60 @@ TEST_CASE("pack screen: Take all during a search takes what turns up, also after
     CHECK(c.holds.empty() == room);
     if (room) CHECK(b.loot->carried() == doctest::Approx(core + rest));
     else CHECK(b.loot->carried() >= least);
+}
+
+// In a window of an ultrawide screen the compass and the clock lay on the pack, and a wreck's panel on your health.
+TEST_CASE("pack screen: nothing of the display lies under its panels, and they not on one another, however wide the screen") {
+    for (const vec2 size : {vec2(1920, 1080), vec2(1366, 768), vec2(1920, 1200), vec2(1280, 1024), vec2(2560, 1080), vec2(3440, 1440), vec2(3440, 1378), vec2(2576, 1048), vec2(5120, 1440), vec2(3840, 1080)})
+        for (const bool wreck : {false, true}) {
+            CAPTURE(size.x);
+            CAPTURE(size.y);
+            CAPTURE(wreck);
+            Bench b;
+            b.size = size;
+            if (wreck) b.openBag({{"bolts", 6}, {"copper_cable", 2}});
+            else b.openPack();
+            for (int i = 0; i < 3; ++i) b.frame();
+            std::vector<UiRect> panels;
+            const std::function<void(UiNode&)> walk = [&](UiNode& n) {
+                if (!n.visible()) return;
+                if (dynamic_cast<UiPanel*>(&n) && n.screenRect().size.y > 300.0f) return panels.push_back(n.screenRect());
+                for (const auto& c : n.children()) walk(*c);
+            };
+            walk(b.ui().root());
+            REQUIRE(panels.size() == (wreck ? 2 : 1)); // without a case what you wear is there only in a raid
+            CHECK(panels.front().intersect(panels.back()).empty() == wreck);
+            for (const UiRect& p : panels) CHECK((p.pos.x >= 0.0f && p.pos.y >= 0.0f && p.max().x <= size.x && p.max().y <= size.y));
+
+            Scene over;
+            Hud hud;
+            RaidHud top;
+            over.ui().setReferenceResolution({1920.0f, 1080.0f}, 0.5f, 1.0f);
+            over.ui().setTheme(b.ui().theme());
+            hud.build(over), top.build(over);
+            HudState s;
+            s.screen = size, s.area = wl::Area::Raid, s.packOpen = true, s.showAim = false, s.gadgets = true, s.maxVest = 75.0f, s.vest = 40.0f, s.bandages = 2, s.stims = 1;
+            RaidHudState r;
+            r.screen = size, r.packOpen = true, r.length = 1500.0, r.seconds = 400.0, r.place = "Between two sites", r.lostPack = true;
+            r.dangers = {{1.0f, true}, {-1.0f, false}};
+            tellBody(r, s);
+            Input in;
+            UiDrawList list;
+            for (int i = 0; i < 90; ++i) { // all of it has moved to where it stays
+                hud.update(s, 1.0f / 60.0f), top.update(r, 1.0f / 60.0f);
+                over.ui().update(in, size, 1.0f / 60.0f);
+            }
+            over.ui().draw(list, size);
+            const auto& v = list.vertices();
+            size_t under = 0;
+            REQUIRE(v.size() % 6 == 0);
+            for (size_t i = 0; i < v.size(); i += 6) {
+                if (v[i].params.z > 2.0f || v[i].color.a < 0.1f) continue; // a soft shadow
+                vec2 from = v[i].position, to = from;
+                for (size_t c = 1; c < 6; ++c) from = glm::min(from, v[i + c].position), to = glm::max(to, v[i + c].position);
+                for (const UiRect& p : panels) under += !p.intersect({from + vec2(2.0f), glm::max(to - from - vec2(4.0f), vec2(0.0f))}).empty();
+            }
+            CHECK(v.size() > 600);
+            CHECK(under == 0);
+        }
 }

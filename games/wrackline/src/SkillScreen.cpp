@@ -122,7 +122,8 @@ struct Steps : UiNode {
     }
 };
 
-// What your ears show you in a raid with a step, drawn as the raid draws it. The same few things are always there.
+// What your ears show you in a raid with a step: a piece of the compass with its marks, and what is said of the machine you
+// look towards. The same few things are always there.
 struct EarSample : UiNode {
     SkillEffects can, was; // with the step, and with the one before it
     SkillRules rules;
@@ -131,22 +132,21 @@ struct EarSample : UiNode {
     const char* typeName() const override { return "skill_hearing"; }
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
         const float s = std::max(p.scale, 1e-3f);
-        const vec2 at = p.rect.pos / s, size = p.rect.size / s, middle = at + size * 0.5f - vec2(0.0f, 8.0f), reach(0.5f * size.x - 92.0f, 0.5f * size.y - 48.0f);
-        if (reach.y < 20.0f) return;
+        const vec2 at = p.rect.pos / s, size = p.rect.size / s, middle = at + size * 0.5f;
+        const float half = std::min(0.5f * size.x - 24.0f, 300.0f), top = middle.y - 38.0f;
+        if (half < 60.0f || size.y < 84.0f) return;
         ink.begin(ctx, list, p, 0.0f);
         ink.k = s; // this picture has a scale of its own
-        // You, seen from above, facing up.
-        drawPicture(list, sign("you"), {(middle - vec2(17.0f)) * s, vec2(34.0f) * s}, kPlayer, p.opacity);
-        // They stand on a ring about you, as in a raid: it says where, the words say how far.
-        const int dots = 96;
-        for (int i = 0; i < dots; ++i) {
-            const float a = 2.0f * math::kPi * static_cast<float>(i) / dots;
-            list.rect((middle + vec2(std::sin(a), -std::cos(a)) * reach - vec2(1.0f)) * s, vec2(2.0f) * s, {vec3(kSoft), 0.30f * p.opacity}, s);
+        ink.box({middle.x - half, top}, {2.0f * half, 46.0f}, hud::fade(hud::kGraphite, 0.95f), 4.0f);
+        for (int i = -11; i <= 11; ++i) {
+            const bool wide = i % 3 == 0;
+            ink.box({middle.x + static_cast<float>(i) * half / 12.0f - 0.8f, top + 45.0f - (wide ? 9.0f : 6.0f)}, {1.6f, wide ? 9.0f : 6.0f}, hud::fade(kSoft, wide ? 0.85f : 0.5f));
         }
-        struct Thing { HeardMark::Kind kind; RobotKind machine; float metres; int way; float angle; }; // degrees from ahead of you
+        ink.wedge({middle.x, top + 44.0f}, 0.0f, 7.0f, 5.0f, kPlayer);
+        struct Thing { HeardMark::Kind kind; RobotKind machine; float metres; int way; float along; }; // -1 to 1 on it; 0 is ahead of you
         using K = HeardMark::Kind;
-        for (const Thing& t : {Thing{K::Machine, RobotKind::Lark, 20.0f, -1, -48.0f}, {K::Machine, RobotKind::Drover, 25.0f, 1, 48.0f}, {K::Machine, RobotKind::Locker, 40.0f, 0, -116.0f},
-                               {K::Machine, RobotKind::Bulwark, 55.0f, 1, 180.0f}, {K::Case, RobotKind::Lark, 10.0f, 0, 95.0f}, {K::Case, RobotKind::Lark, 18.0f, 0, 0.0f}, {K::Core, RobotKind::Lark, 20.0f, 0, 128.0f}}) {
+        for (const Thing& t : {Thing{K::Machine, RobotKind::Drover, 25.0f, 1, 0.0f}, {K::Machine, RobotKind::Lark, 20.0f, -1, -0.40f}, {K::Machine, RobotKind::Locker, 40.0f, 0, 0.56f}, {K::Machine, RobotKind::Bulwark, 55.0f, 1, -0.78f},
+                               {K::Case, RobotKind::Lark, 10.0f, 0, 0.30f}, {K::Case, RobotKind::Lark, 18.0f, 0, -0.20f}, {K::Core, RobotKind::Lark, 20.0f, 0, 0.80f}}) {
             const bool machine = t.kind == K::Machine;
             const float hears = machine ? std::min(can.hearsMachines, soundCarries(rules, t.machine)) : t.kind == K::Case ? can.hearsCases : can.hearsCores;
             if (hears < t.metres) continue;
@@ -159,10 +159,10 @@ struct EarSample : UiNode {
                 m.way = can.tellsWay > 0.0f ? t.way : 0;
             }
             // What the step before showed just the same stands back.
-            const bool before = machine ? was.hearsMachines >= t.metres && was.tellsWeight == can.tellsWeight && was.tellsName == can.tellsName && was.tellsWay == can.tellsWay
+            const bool before = machine ? was.hearsMachines >= t.metres && was.tellsWeight == can.tellsWeight
                                         : (t.kind == K::Case ? was.hearsCases : was.hearsCores) >= t.metres;
-            const vec2 way(std::sin(math::radians(t.angle)), -std::cos(math::radians(t.angle)));
-            drawHeard(ink, m, middle + way * reach, glm::normalize(way * reach), before ? 0.45f : 1.0f);
+            drawHeard(ink, m, {middle.x + t.along * half, top + 14.0f}, before ? 0.45f : 1.0f);
+            if (machine && t.along == 0.0f && !m.name.empty()) sayHeard(ink, m, {middle.x - 0.5f * heardWidth(ink, m, 21.0f), top + 68.0f}, 21.0f);
         }
     }
 };
@@ -300,10 +300,10 @@ struct SkillScreen::Impl {
             if (const float carries = soundCarries(data().rules, k); carries < to.hearsMachines) quiet += (quiet.empty() ? "" : ", ") + std::string(robotName(k)) + number(" %.0f m", carries);
         ends->setVisible(gives("hears machines") && !quiet.empty());
         setText(*ends, "Quieter ones not from as far: " + quiet);
-        setText(*key, gives("tells weight") ? "In a raid you see: one wave for a light machine, three for a heavy one"
-                      : gives("tells way")  ? "In a raid you see: arrows to you when it comes closer, away from you when it leaves"
-                      : gives("hears cores") ? "In a raid you see: violet for a wreck with a core"
-                                             : "In a raid you see");
+        setText(*key, gives("tells weight") ? "On the compass: one stroke for a light machine, three for a heavy one"
+                      : gives("tells way")  ? "Beside the clock, for the one you look towards: up when it comes closer, down when it leaves"
+                      : gives("hears cores") ? "On the compass: violet for a wreck with a core"
+                                             : "On the compass in a raid");
 
         const SkillReport& last = skills->last();
         setText(*ways, "How to improve " + data().line(skill).name);

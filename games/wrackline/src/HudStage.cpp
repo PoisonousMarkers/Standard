@@ -25,7 +25,7 @@ constexpr int kLast = 73;
 // 44 hurt while you turn      45 hits, glances and weak points, ten a second      46 the same with a pad in the hand, empty
 // 47 a prompt that wanders over the picture, changes and goes
 // 54 the machine you aim at, plate after plate, jittery hands; then another one, and one that dies     55 the line gun: too far, a plate, a line to fix
-// 56 its winch pulls     57 machines all round, on the ring only     58 hurt a little, more, much, from all sides at once
+// 56 its winch pulls     57 machines all round     59 eight machines while you look about: before you, hidden, far off     58 hurt a little, more, much, from all sides at once
 // 48 the line gun is wound in, finds that are needed, a load that slows you     49 a belt gun, the line gun in the hand, too much to carry
 // Another map's hazard, and none:
 // 30 none     31 a storm, which no map has: only to try the place out     32 the storm is near, out in the open     33 none, the last minutes
@@ -144,6 +144,24 @@ HudState body(int n, float t, vec2 screen) {
     if (n == 56) s.showAim = false, s.lineGun = s.lineAimed = true, s.linePulls = std::fmod(t / 2.4f, 1.0f) + 0.01f, s.lineReady = 0.0f;
     if (n == 57)
         s.watchers = {watcher(-150, 0.4f, Mood::Curious, false, RobotKind::Mantlet, 88), watcher(-62, 0, Mood::Searching, false, RobotKind::Lurcher, 33), watcher(2, 1, Mood::Hostile, t > 1.0f, RobotKind::Heron, 120), watcher(75, 1, Mood::Hostile, false, RobotKind::Bulwark, 54)};
+    if (n == 59) { // you look about and walk on, and they do too
+        struct Machine { RobotKind kind; float from, metres, walks, joins; bool behind; }; // degrees on the compass; behind: something stands before it
+        static constexpr Machine kAll[] = {{RobotKind::Drover, 10, 24, 6, 0, false}, {RobotKind::Drover, 48, 31, -5, 0.6f, false}, {RobotKind::Bulwark, 150, 44, 3, 1.0f, false}, {RobotKind::Lark, -75, 38, 14, 1.6f, false},
+                                           {RobotKind::Picker, 172, 27, -9, 2.4f, true}, {RobotKind::Lurcher, -20, 19, 11, 3.0f, true}, {RobotKind::Gantry, -140, 138, 1, 0, true}, {RobotKind::Picker, 95, 88, -2, 0, true}};
+        const float look = 50.0f * std::sin(0.9f * t) + 22.0f * std::sin(2.3f * t);
+        s.heading = math::radians(look);
+        s.aimBlend = math::saturate(4.0f * std::sin(1.1f * t)), s.spreadPixels = math::lerp(48.0f, 16.0f, s.aimBlend) * px.y;
+        int id = 0;
+        for (const Machine& a : kAll) {
+            const float off = std::remainder(a.from + a.walks * t - look, 360.0f), beat = std::fmod(t + 0.7f * static_cast<float>(id), 3.1f);
+            const Mood mood = a.metres > 60.0f ? (id % 2 ? Mood::Searching : Mood::Curious) : t > a.joins + 0.8f ? Mood::Hostile : Mood::Curious;
+            HudState::Watcher w = watcher(off, 0.5f, mood, mood == Mood::Hostile && beat > 2.3f, a.kind, a.metres + 3.0f * std::sin(0.6f * t + static_cast<float>(id)));
+            w.id = 100 + id++;
+            w.inView = std::abs(off) < 42.0f && !a.behind && std::fmod(t + 0.4f * static_cast<float>(id), 2.2f) > 0.25f; // a post goes by
+            if (w.inView) w.at = vec2(960.0f + 960.0f * std::tan(math::radians(off)) / std::tan(math::radians(43.0f)), 500.0f - 6.0f * static_cast<float>(id)) * px;
+            if (t > a.joins) s.watchers.push_back(w);
+        }
+    }
     if (n == 47 && t < 4.2f) {
         const vec2 at = vec2(1500.0f - 260.0f * t, 640.0f + 40.0f * std::sin(5.0f * t));
         s.prompt = t < 2.4f ? HudPrompt{.key = "E", .verb = "Take", .thing = "Copper cable", .more = "6.0 kg", .item = "copper_cable", .count = 3, .at = at * px} : HudPrompt{.key = "E", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = (at + vec2(60, 30)) * px};
@@ -233,11 +251,19 @@ RaidHudState raid(int n, float t, vec2 screen) {
         e.spot = spot(w.bearing, e.distance, w.kind == ExitKind::Skip ? 6.0f : 0.0f, w.kind == ExitKind::Skip ? 120.0f : 40.0f);
         s.exits.push_back(e);
     }
-    if (n == 2 || n == 7) s.dangers = {{math::radians(4.0f), true}, {math::radians(-40.0f), false}};
     if (n == 11 || n == 4 || n == 39 || n == 5) s.lostPack = true, s.packSpot = spot(141, 38, -1.0f, 10), s.packDistance = 38, s.packAngle = s.packSpot.angle;
     if (n == 10) s.task = RaidHudState::Task{"First raid", "Ring the bell at the buoy", t > 2.5f ? "E" : "", 1, 3, spot(133, t > 2.5f ? 2.0f : 27.0f, 0, 0), false};
     if (n == 36) s.task = RaidHudState::Task{"First raid", "Take three things home", "", std::min(static_cast<int>(t), 3), 3, spot(133, 27, 0, 0), t > 3.2f};
     if (n == 39) s.task = RaidHudState::Task{"First raid", "Go to the gate at the far end of the causeway and wait for the bell", "", 0, 0, spot(310, 212, 0, 0), false};
+    if (n == 59) { // and three that only the ears know of
+        const auto hears = [&](RobotKind kind, float at, float far, int way) {
+            RaidHudState::Heard h{.angle = std::remainder(math::radians(at - 50.0f * std::sin(0.9f * t) - 22.0f * std::sin(2.3f * t)), hud::kTurn)};
+            h.mark.id = static_cast<int>(at), h.mark.metres = static_cast<int>(far), h.mark.shown = 1.0f, h.mark.name = robotName(kind), h.mark.way = way;
+            h.mark.weight = heavyMachine(kind) ? HeardMark::Weight::Heavy : HeardMark::Weight::Light;
+            s.heard.push_back(h);
+        };
+        hears(RobotKind::Drover, 28.0f, 25.0f, 1), hears(RobotKind::Bulwark, -34.0f, 40.0f, -1), hears(RobotKind::Lark, 100.0f, 45.0f, 0);
+    }
     if (n == 70 && t > 1.0f && t < 2.2f) s.dangers = {{math::radians(24.0f), true}, {math::radians(-31.0f), false}};
     if (n == 71) s.goalOf = "First raid", s.goal = "Take the cable from the crew locker", s.mark = true, s.markAhead = t < 2.5f, s.markAt = vec2(0.6f + 0.25f * t, 0.5f), s.markDistance = 34.0f - 9.0f * t;
     if (n == 72) s.all = t > 1.0f && t < 2.5f;
