@@ -14,7 +14,7 @@
   //   hints       come when "when" is so, one at a time, the first of the list before the others, and go when "gone" is
   //               so or after "stays" seconds. "now": in place of one that shows, if that is no "now" from higher up the list. One you don't act on comes back after
   //               "again" seconds, "most" times in a raid; one without a "gone" comes once in a raid.
-  //               "pack": shows over the pack too; the others wait until it is closed
+  //               "pack": shows over the pack too; the others wait until it is closed. "open": what it says then
   //   danger      which machines are out, and "keys": the controls it is about; both for the page before it
   // The words of "until", "when" and "gone" are in src/FirstRaids.cpp, the {keys} too. Keep a hint to ten words or so.
   "hint times": {"until next": 2.5, "at least": 2, "stays": 12, "again": 40, "most": 3}, // seconds
@@ -70,7 +70,7 @@
         ]}
       ],
       "case sites": ["causeway", "flats"],
-      "cases": [{"site": "pumphouse", "place": 13, "holds": {"bodkin": 1, "bodkin_round": 36}}],
+      "cases": [{"site": "pumphouse", "place": 13, "holds": {"bodkin": 1, "bodkin_round": 60}}],
       "goals": [
         {"line": "Follow the Drover to Pumphouse Nine", "until": "at Pumphouse Nine", "mark": "machine"},
         {"line": "Find the Bodkin in the hall", "until": "have bodkin", "mark": "case"},
@@ -84,7 +84,7 @@
         {"id": "notice", "text": "It has heard you. Stay still, out of its sight.", "when": "noticed 25", "stays": 7, "now": true},
         {"id": "crouch", "text": "{crouch} to crouch. Low, you are harder to notice.", "when": "machine 45", "gone": "crouched"},
         {"id": "rounds", "text": "Take the pistol rounds too. Without them the Bodkin can't shoot.", "when": "have bodkin", "gone": "have bodkin_round", "now": true, "pack": true},
-        {"id": "packed", "text": "{pack}, point at the Bodkin, and {place} puts it in your hands.", "when": "packed", "gone": "gun", "stays": 20, "now": true, "pack": true},
+        {"id": "packed", "text": "{pack}, point at the Bodkin, and {place} puts it in your hands.", "open": "Point at the Bodkin. {place} puts it in your hands.", "when": "packed", "gone": "gun", "stays": 20, "now": true, "pack": true},
         {"id": "reload", "text": "{reload} to reload.", "when": "rounds 4, gun, have bodkin_round", "gone": "reloaded", "now": true},
         {"id": "aim", "text": "{aim} to aim, {fire} to shoot.", "when": "gun, have bodkin_round", "gone": "fired"},
         {"id": "weak", "text": "The amber radiator at its back is weak. It opens when the Drover stops.", "when": "gun, sees 45", "gone": "broke", "stays": 10},
@@ -100,7 +100,7 @@
       "damage": 0.6, "notice": 1.5, "safe": true,
       "start": {"site": "The Long Flats", "at": [126, -338], "yaw": 80},
       "exits": ["Causeway gate"],
-      "kit": {"small_pack": 1, "bodkin": 1, "bodkin_round": 48, "bandage": 3, "decoy_bell": 1},
+      "kit": {"small_pack": 1, "bodkin": 1, "bodkin_round": 72, "bandage": 3, "decoy_bell": 1},
       "machines": [
         {"id": "gate drover", "kind": "Drover", "round": [
           {"site": "Causeway", "at": [0, 42]},
@@ -112,7 +112,7 @@
         {"line": "Get to the ditch along the wall", "until": "there 5 or gate 30", "mark": "place", "to": {"site": "Causeway", "at": [54, -8.5]}},
         {"line": "Follow it to the road, and slip out of the gate", "mark": "exit"}
       ],
-      "money": 100, "gives": {"small_pack": 1, "bodkin_round": 24, "bandage": 2},
+      "money": 100, "gives": {"small_pack": 1, "gaff": 1, "halyard_round": 48, "bodkin_round": 36, "bandage": 2},
       "done": "The way home is open, and the town saw how you did it.",
       "failed": "The Drover still stands before the gate. Keep to the ditch, or ring the bell.",
       "hints": [

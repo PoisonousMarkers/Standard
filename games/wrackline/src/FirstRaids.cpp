@@ -271,8 +271,9 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
         one.stays = times.stays;
         take(h, "id", one.id, in + " hint", true);
         const std::string at = in + " hint \"" + one.id + "\"";
-        only(h, at, {"id", "text", "when", "gone", "stays", "now", "pack"});
+        only(h, at, {"id", "text", "open", "when", "gone", "stays", "now", "pack"});
         take(h, "text", one.text, at, true);
+        take(h, "open", one.open, at);
         one.when = conditions(h, "when", at);
         one.gone = conditions(h, "gone", at);
         take(h, "stays", one.stays, at);
@@ -282,7 +283,8 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
         for (const Conditions* c : {&one.when, &one.gone})
             for (const std::vector<Condition>& all : *c)
                 if (std::any_of(all.begin(), all.end(), [](const Condition& w) { return w.word == "there"; })) wrong(at + ": \"there\" is for goals only");
-        if (keyText(one.text, false, {}).find('{') != std::string::npos) wrong(at + " asks for a key there isn't");
+        if (!one.open.empty() && !one.pack) wrong(at + ": \"open\" needs \"pack\"");
+        if (keyText(one.text + one.open, false, {}).find('{') != std::string::npos) wrong(at + " asks for a key there isn't");
         r.hints.push_back(std::move(one));
     }
     return r;
@@ -707,7 +709,10 @@ std::optional<vec3> FirstRaids::mark(const RaidGame& game) const {
     };
     switch (g->mark) {
     case FirstRaid::Goal::Mark::Case:
-        if (const auto at = placeOf(game.ground(), game.loot().data(), r->cases.front().site, r->cases.front().place)) offer(at->spot.position + vec3(0, 1.0f, 0));
+        if (const auto at = placeOf(game.ground(), game.loot().data(), r->cases.front().site, r->cases.front().place)) {
+            const Container* c = game.loot().data().container(at->piece);
+            offer(at->spot.position + vec3(0, (c ? c->mount + c->size.y : 1.0f) + 0.4f, 0)); // over its lid
+        }
         break;
     case FirstRaid::Goal::Mark::Place:
         if (const auto at = g->to->position(game.ground())) offer(*at + vec3(0, 1.0f, 0));
@@ -719,8 +724,8 @@ std::optional<vec3> FirstRaids::mark(const RaidGame& game) const {
             const Raid::ExitState state = raid.exit(i).state;
             const bool here = state == Raid::ExitState::Coming || state == Raid::ExitState::Here;
             if (state == Raid::ExitState::Used || raid.window(i).from >= kNever) continue;
-            // One that is on its way before all, and what can't be used yet last.
-            offer(raid.afloat(here ? p.board : p.at) + vec3(0, 2.0f, 0), here ? -1.0e4f : raid.open(i) ? 0.0f : 1.0e4f);
+            // One that is on its way before all, and what can't be used yet last. A buoy is a small tower.
+            offer(raid.afloat(here ? p.board : p.at) + vec3(0, p.kind == ExitKind::Boat && !here ? 3.8f : 2.0f, 0), here ? -1.0e4f : raid.open(i) ? 0.0f : 1.0e4f);
         }
         break;
     case FirstRaid::Goal::Mark::Machine:

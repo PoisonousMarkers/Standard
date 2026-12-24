@@ -59,6 +59,11 @@ struct LootRules {
     enum class KitWeight { OnTop, Inside, None } kitWeight = KitWeight::OnTop; // how what you wear counts
     struct KitItem { std::string item; int count = 1; };
     std::vector<KitItem> freeKit;
+    int inFreeKit(const std::string& item) const {
+        int n = 0;
+        for (const KitItem& k : freeKit) n += k.item == item ? k.count : 0;
+        return n;
+    }
 };
 
 // Where a supply place is, and what stands there.

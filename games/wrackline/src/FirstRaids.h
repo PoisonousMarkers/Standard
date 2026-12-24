@@ -79,6 +79,7 @@ struct FirstRaid {
 
     struct Hint {
         std::string id, text; // with {crouch} and such for a key, see keyText()
+        std::string open;     // in place of the text while the pack is open, if it says something else then
         Conditions when, gone;
         float stays = 0.0f;   // seconds at most
         bool now = false;     // it can't wait: in place of one that shows

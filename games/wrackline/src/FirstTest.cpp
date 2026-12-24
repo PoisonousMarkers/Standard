@@ -93,14 +93,14 @@ void FirstTest::home(bool met, int next) {
 
 void FirstTest::openCase(const char* item) {
     const auto at = [this] { return *raid()->campaign()->first.mark(raid()->game()); };
-    then("to the box that is marked", {}, [this, at] { return to(at(), 1.9f); });
+    then("to the box that is marked", {}, [this, at] { return to(at() - vec3(0.0f, 1.2f, 0.0f), 1.9f); });
     then("E opens it, and it is searched", {}, [this, at] {
         if (raid()->searching()) {
             press(SDL_SCANCODE_E, false);
             const Loot& loot = raid()->game().loot();
             return std::none_of(loot.cases().begin(), loot.cases().end(), [&](const Loot::Case& c) { return loot.searching(c) && across(c.spot.position, at()) < 0.5f; });
         }
-        face(at() - vec3(0.0f, 0.7f, 0.0f));
+        face(at() - vec3(0.0f, 0.6f, 0.0f)); // the sign is over its lid
         if (m_frame % 20 == 0) tap(SDL_SCANCODE_E);
         return false;
     }, [this] { picture(std::to_string(raid()->campaign()->first.number()) + " box"); });

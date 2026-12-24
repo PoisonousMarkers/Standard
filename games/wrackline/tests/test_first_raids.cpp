@@ -359,7 +359,7 @@ TEST_CASE("first raids: a new game plays the four in turn, and then the usual ra
     Ground g(a.game);
     a.game.goOut(g.raid);
     CHECK(g.raid.map().exits.size() == land()->map().exits.size());
-    CHECK(g.raid.sim().robots().size() == land()->field().posts.size());
+    CHECK(g.raid.sim().robots().size() == g.raid.ground().field().posts.size());
     g.fall();
     CHECK_FALSE(a.game.finish(g.raid).first.has_value());
 }
@@ -451,7 +451,9 @@ TEST_CASE("first raids: into the last you take what the town gave, without havin
     }
     const Pack& pack = a.game.home.pack;
     CHECK(pack.count("bodkin") == 1);
-    CHECK(pack.count("bodkin_round") == 24);
+    CHECK(pack.count("gaff") == 1);
+    CHECK(pack.count("halyard_round") == 48);
+    CHECK(pack.count("bodkin_round") == 36);
     CHECK(pack.count("bandage") == 2);
     CHECK(pack.count("small_pack") == 1);
     CHECK(pack.carries == doctest::Approx(shipped().items.find("small_pack")->most));
@@ -638,7 +640,7 @@ TEST_CASE("first raids: the first has one Drover far off, no gun, only the gate,
     // To the lightship and back on foot it is never near, and never notices you. But it is there to be seen.
     float nearest = 1.0e9f;
     const float before = static_cast<float>(g.raid.raid()->seconds());
-    CHECK(g.go(*valve, 2.5f, false, 200.0f, [&] { nearest = std::min(nearest, glm::length(r.position() - g.feet())); }));
+    CHECK(g.go(*valve - vec3(0, 1.2f, 0), 2.5f, false, 200.0f, [&] { nearest = std::min(nearest, glm::length(r.position() - g.feet())); }));
     const float there = static_cast<float>(g.raid.raid()->seconds()) - before;
     MESSAGE("to the valve in ", there, " s, the Drover ", nearest, " m away at least");
     CHECK(there < 110.0f);

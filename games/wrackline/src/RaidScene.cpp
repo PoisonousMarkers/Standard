@@ -828,7 +828,7 @@ void RaidScene::updateHud(float dt) {
     if (const FirstRaid* f = first()) {
         s.goalOf = f->name;
         s.goal = m_campaign->first.goal()->line;
-        if (const FirstRaid::Hint* h = m_campaign->first.hint()) s.hint = keyText(h->text, in.lastDevice() == InputDevice::Gamepad, m_tuning.controls);
+        if (const FirstRaid::Hint* h = m_campaign->first.hint()) s.hint = keyText(m_screen.visible() && !h->open.empty() ? h->open : h->text, in.lastDevice() == InputDevice::Gamepad, m_tuning.controls);
         if (const std::optional<vec3> at = m_campaign->first.mark(*m_game)) {
             const float side = angleTo(*at);
             s.mark = true;
@@ -873,9 +873,9 @@ void RaidScene::stageFirst(const std::function<void(float, bool)>& run, const st
     switch (m_raidShot - kFirstShots) {
     case 0: hint("walk"); break;
     case 1: { // at the box that the goal is about
-        const vec3 at = *f.mark(*m_game);
-        look(at + vec3(1.6f, -0.9f, 2.4f), at, -0.12f);
-        m_sim->motor().teleport(at + vec3(1.0f, -0.9f, 1.2f));
+        const vec3 at = *f.mark(*m_game) - vec3(0.0f, 1.55f, 0.0f); // its floor: the sign is over the lid
+        look(at + vec3(1.6f, 0.0f, 2.4f), at, -0.12f);
+        m_sim->motor().teleport(at + vec3(1.0f, 0.0f, 1.2f));
         break;
     }
     case 2: // home with it
@@ -895,7 +895,8 @@ void RaidScene::stageFirst(const std::function<void(float, bool)>& run, const st
     case 4: // the gun is in the bag, and the pack open
         give("bodkin_round", 36);
         give("bodkin", 1);
-        look(place("Pumphouse Nine", -12.0f, 8.0f), place("Pumphouse Nine", 0.0f, 0.0f), 0.0f);
+        m_game->skipAhead(200.0f); // the hall is dry by the time you get there
+        look(place("Pumphouse Nine", -14.4f, 10.6f), place("Pumphouse Nine", 0.0f, 14.0f), 0.0f);
         hint("packed");
         openPack(-1);
         break;
@@ -1527,7 +1528,7 @@ void RaidScene::selftestStep() {
             const Json& was = m_profile.raid;
             check(m_resumed["raid"] == was["raid"] && m_resumed["raid"]["seconds"] == m_secondsWas, "the clock and the exits are as they were");
             check(m_resumed["parts"]["game"] == was["parts"]["game"] && glm::length(m_sim->motor().feet() - m_feetWas) < 0.1f, "you stand where you stood");
-            check(m_resumed["carried"] == was["carried"] && m_loot->pack.count("bodkin_round") == 24, "with the same pack");
+            check(m_resumed["carried"] == was["carried"] && m_loot->pack.count("bodkin_round") == m_data.rules.inFreeKit("bodkin_round"), "with the same pack");
             check(m_resumed == was, "and everything else is the same too");
             m_round = 0;
             go(5);

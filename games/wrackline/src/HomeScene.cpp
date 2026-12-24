@@ -312,7 +312,7 @@ void HomeScene::openOut(RaidOutFocus from) {
         const std::vector<std::string>& ways = f->goals.back().leave.empty() ? f->exits : f->goals.back().leave;
         o.expect = {{"Machines", f->danger}, {ways.size() > 1 ? "Ways home" : "Way home", all(ways)}, {"The sea is back", "In " + std::to_string(std::lround(rules.rules(g.profile.difficulty).minutes)) + " minutes"}};
     }
-    o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack.";
+    if (!o.lent) o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack."; // a lent kit is not yours to weigh
     std::string without = "gun"; // what you may have forgotten
     for (int i = Pack::kGuns; i < Pack::kTool; ++i) {
         const Stack& gun = pack.kit.slots[static_cast<size_t>(i)];
@@ -326,7 +326,7 @@ void HomeScene::openOut(RaidOutFocus from) {
         });
         if (!rounds) without += (without.empty() ? "rounds for the " : " and the ") + d->name;
     }
-    if (!without.empty()) o.load += " You take no " + without + ".";
+    if (!without.empty()) o.load += (o.load.empty() ? "You take no " : " You take no ") + without + ".";
     if (g.profile.pack) {
         o.pack = carried.lines(g.profile.pack->things);
         o.packNote = std::string("At ") + [&] {

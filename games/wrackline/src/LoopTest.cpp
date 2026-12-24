@@ -65,7 +65,7 @@ bool LoopTest::page(const char* name) const { return home() && home()->screen().
 
 const Loot::Case& LoopTest::lightshipCase() const {
     const std::vector<Loot::Case>& all = raid()->game().loot().cases();
-    return *std::find_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.site == "raid_lightship"; });
+    return *std::find_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.site == "lightship"; });
 }
 // The last steps to the gate, on foot.
 void LoopTest::walkOut() {
@@ -178,7 +178,7 @@ void LoopTest::script() {
         g.sim().motor().teleport(c.spot.position + front * 1.0f + vec3(0.0f, 0.05f, 0.0f));
         g.sim().setLook(std::atan2(front.x, front.z), -0.55f);
     }, [this] { return raid()->game().loot().target().type == Loot::Target::Type::Case; });
-    then("E opens it", key(SDL_SCANCODE_E), [this] { return raid()->game().casesOpened() == 1; });
+    then("E opens it", key(SDL_SCANCODE_E), [this] { return !lightshipCase().sealed; });
     then("its things turn up", {}, [this] { return !raid()->game().loot().searching(lightshipCase()); });
     then("E takes what is chosen", key(SDL_SCANCODE_E), [this] { return raid()->game().loot().pack.count("radio_valve") + raid()->game().loot().pack.count("bolts") > 0; });
     then("and E the rest", [this] { if (raid()->game().loot().pack.count("radio_valve") == 0) tap(SDL_SCANCODE_E); }, [this] { return raid()->game().loot().pack.count("radio_valve") == 1; });
@@ -222,7 +222,7 @@ void LoopTest::script() {
     then("M folds it up", key(SDL_SCANCODE_M), [this, focused] { return !home()->chart().visible() && home()->goingOut() && focused("out_go"); });
     then("Enter goes out", key(SDL_SCANCODE_RETURN), playing, [this] {
         const Pack& p = raid()->game().loot().pack;
-        check(p.count("bodkin") == 1 && p.count("bodkin_round") == 24 && p.count("halyard") == 0, "with the free kit");
+        check(p.count("bodkin") == 1 && p.count("gaff") == 1 && p.count("bodkin_round") == raid()->game().loot().data().rules.inFreeKit("bodkin_round") && p.count("halyard") == 0, "with the free kit");
         check(disk()->out() && disk()->where().starts_with("In raid 2"), "and the file has the raid at once");
         tap(SDL_SCANCODE_T);
         tap(SDL_SCANCODE_K);
