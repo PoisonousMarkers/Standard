@@ -1,5 +1,6 @@
 #include "Gantry.h"
 #include "Locker.h"
+#include "Machine.h"
 #include <algorithm>
 
 namespace wl {
@@ -31,6 +32,15 @@ const char* robotName(RobotKind k) {
     case RobotKind::Dummy: return "Still Drover";
     case RobotKind::Locker: return "Locker";
     case RobotKind::Gantry: return "Gantry";
+    case RobotKind::Skua: return "Skua";
+    case RobotKind::Rookery: return "Rookery";
+    case RobotKind::Lurcher: return "Lurcher";
+    case RobotKind::Mantlet: return "Mantlet";
+    case RobotKind::Bailiff: return "Bailiff";
+    case RobotKind::Heron: return "Heron";
+    case RobotKind::Gannet: return "Gannet";
+    case RobotKind::Urchin: return "Urchin";
+    case RobotKind::Conger: return "Conger";
     }
     return "";
 }
@@ -140,6 +150,7 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
     case RobotKind::Gantry: Gantry::build(*this, c); break;
     case RobotKind::Board: buildBoard(c); break;
     case RobotKind::RackPlate: buildRackPlate(c); break;
+    default: Machine::build(*this, c); break;
     }
     if (m_chassis) {
         // One smooth shape for the player to bump into.
@@ -193,11 +204,12 @@ void Robot::hullShapePose(World& w) {
 
 // --- Senses --------------------------------------------------------------------------
 
-vec3 Robot::facing() const { return yawForward(m_chassis ? m_turretYaw : m_yaw); }
+vec3 Robot::facing() const { return m_machine ? m_machine->facing(*this) : yawForward(m_chassis ? m_turretYaw : m_yaw); }
 
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
     if (m_gantry) return m_gantry->eye();
+    if (m_machine) return m_machine->eye(*this);
     const vec3 up(0.0f, m_kind == RobotKind::Picker ? 0.45f : m_kind == RobotKind::Bulwark ? 2.18f : m_kind == RobotKind::Locker ? 0.69f : kDroverEye, 0.0f);
     return m_position + (m_chassis && m_chassis->leans() ? upright() * up : up);
 }
@@ -262,7 +274,15 @@ void Robot::loosen(RobotContext& c, const Piece& p, const vec3& push) {
 
 HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, float plateShare, const vec3& point, const vec3& direction) {
     (void)shape;
-    const HitResult r = m_body.hit(part, damage, plateShare, c.tuning->shooting);
+    const int struck = part;
+    if (m_machine && !m_dead && !m_machine->struck(*this, c, part, damage)) { // it is shut, or all steel there
+        emit(c, Fx::PlateHit, point, -direction);
+        HitResult none;
+        none.kind = PartKind::Plate;
+        return none;
+    }
+    HitResult r = m_body.hit(part, damage, plateShare, c.tuning->shooting);
+    if (m_machine && r.kind == PartKind::Part && m_machine->weak(struck)) r.kind = PartKind::Weak;
     if (m_dead) return r;
     m_lastHit = point;
     m_lastPush = direction;
@@ -277,6 +297,8 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
         losesPart(c, part, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
     } else if (m_gantry && r.partBroke) {
         m_gantry->loses(*this, c, part);
+    } else if (m_machine && (r.plateBroke || r.partBroke)) {
+        m_machine->loses(*this, c, part);
     } else if (r.plateBroke) { // on the rack
         for (const Piece& p : m_pieces)
             if (p.part == part) loosen(c, p, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
@@ -293,7 +315,7 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
         m_lastSeen = c.player.feet;
         setMood(c, Mood::Hostile);
         pickerDoes(Rush::Weave);
-    } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker || m_gantry) && m_mood != Mood::Hostile) {
+    } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker || m_gantry || m_machine) && m_mood != Mood::Hostile) {
         m_lastSeen = c.player.feet;
         setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
     }
@@ -307,6 +329,7 @@ void Robot::die(RobotContext& c) {
     halt();
     if (m_chassis) droverDies(c);
     if (m_gantry) m_gantry->dies(*this, c);
+    if (m_machine) m_machine->dies(*this, c);
     std::erase_if(c.taken, [&](const RobotContext::Taken& t) { return t.robot == m_id; });
     emit(c, m_kind == RobotKind::Board ? Fx::BoardDown : Fx::RobotDown, eye());
 }
@@ -339,6 +362,7 @@ void Robot::stepDead(RobotContext& c, float dt) {
     if (m_kind == RobotKind::Picker) pickerShutsDown(c, dt);
     else if (m_locker) m_locker->shutsDown(*this, c, dt);
     else if (m_gantry) m_gantry->shutsDown(*this, c, dt);
+    else if (m_machine) m_machine->shutsDown(*this, c, dt);
     else if (m_chassis) droverShutsDown(c, dt);
     if (m_kind == RobotKind::Lark) {
         m_clock += dt;
@@ -418,7 +442,10 @@ void Robot::stepMind(RobotContext& c, float dt) {
         }
         break;
     case RobotKind::Board: break;
+    default: m_machine->step(*this, c, dt); break;
     }
 }
+
+bool Robot::attacks() const { return m_machine && m_machine->threatens(*this); }
 
 } // namespace wl

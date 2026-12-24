@@ -6,6 +6,7 @@
 #include "GadgetTuning.h"
 #include "GantryTuning.h"
 #include "LockerTuning.h"
+#include "MachineTuning.h"
 #include <Standard.h>
 #include <array>
 #include <string>
@@ -183,6 +184,15 @@ struct Tuning {
     RobotTuning robots;
     LockerTuning locker;
     GantryTuning gantry;
+    SkuaTuning skua;
+    RookeryTuning rookery;
+    LurcherTuning lurcher;
+    MantletTuning mantlet;
+    BailiffTuning bailiff;
+    HeronTuning heron;
+    GannetTuning gannet;
+    UrchinTuning urchin;
+    CongerTuning conger;
     HearingTuning hearing; // GadgetTuning.h
     GadgetTuning gadgets;
     Tuning();

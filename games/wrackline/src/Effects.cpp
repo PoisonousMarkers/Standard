@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include "Machine.h"
 #include "Gantry.h"
 #include "ThreatFx.h"
 #include <algorithm>
@@ -269,7 +270,7 @@ float height(RobotKind k) { // where it smokes, over where it stands
     default: return 0.0f;
     }
 }
-bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker; }
+bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker || Machine::is(k); }
 
 } // namespace
 

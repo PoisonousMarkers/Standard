@@ -215,6 +215,8 @@ static float wreckScorch(RobotKind k) {
     case RobotKind::Bulwark: return 3.9f;
     case RobotKind::Locker: return 2.8f;
     case RobotKind::Picker:
+    case RobotKind::Lurcher:
+    case RobotKind::Urchin:
     case RobotKind::Lark: return 2.4f;
     default: return 3.1f;
     }

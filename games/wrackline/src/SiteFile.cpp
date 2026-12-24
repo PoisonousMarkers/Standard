@@ -24,7 +24,7 @@ SiteFile::Solid solidFrom(const std::string& kind) {
     wrong("there is no kind \"" + kind + "\"");
 }
 RobotKind robotFrom(const std::string& kind) {
-    for (const auto& [name, k] : {std::pair<const char*, RobotKind>{"Drover", RobotKind::Drover}, {"Picker", RobotKind::Picker}, {"Lark", RobotKind::Lark}, {"Locker", RobotKind::Locker}, {"Bulwark", RobotKind::Bulwark}, {"Gantry", RobotKind::Gantry}})
+    for (const auto& [name, k] : {std::pair<const char*, RobotKind>{"Drover", RobotKind::Drover}, {"Picker", RobotKind::Picker}, {"Lark", RobotKind::Lark}, {"Locker", RobotKind::Locker}, {"Bulwark", RobotKind::Bulwark}, {"Gantry", RobotKind::Gantry}, {"Skua", RobotKind::Skua}, {"Rookery", RobotKind::Rookery}, {"Lurcher", RobotKind::Lurcher}, {"Mantlet", RobotKind::Mantlet}, {"Bailiff", RobotKind::Bailiff}, {"Heron", RobotKind::Heron}, {"Gannet", RobotKind::Gannet}, {"Urchin", RobotKind::Urchin}, {"Conger", RobotKind::Conger}})
         if (kind == name) return k;
     wrong("there is no machine \"" + kind + "\"");
 }

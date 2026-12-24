@@ -20,10 +20,14 @@ constexpr float kTalkApart = 2.5f;       // seconds between two machines talking
 struct Drive {
     const char *loop, *talk; // `talk`: what it says to itself on its round
     float full, still;       // `still`: volume when it stands
+    float pitch = 1.0f;
 };
 const Drive* driveFor(RobotKind k) {
     static const Drive drover{"drover_drive", "drover_talk", 6.0f, 0.40f}, lark{"lark_fly", "lark_talk", 9.0f, 0.85f}, picker{"picker_run", "picker_talk", 6.0f, 0.15f},
         bulwark{"bulwark_drive", "bulwark_talk", 7.0f, 0.45f}, locker{"locker_drive", "locker_talk", 2.5f, 0.45f}, gantry{"gantry_idle", nullptr, 2.0f, 0.75f};
+    // PLACEHOLDERS: the second set borrows the loops of the first, higher or lower, until it has its own.
+    static const Drive skua{"lark_fly", "lark_talk", 8.0f, 0.90f, 0.80f}, rookery{"lark_fly", "lark_talk", 5.0f, 0.92f, 0.62f}, lurcher{"picker_run", "picker_talk", 7.0f, 0.10f, 0.86f}, mantlet{"bulwark_drive", "bulwark_talk", 2.0f, 0.45f, 1.15f},
+        bailiff{"gantry_idle", "drover_talk", 2.4f, 0.55f, 1.25f}, heron{"lark_fly", "lark_talk", 11.0f, 0.0f, 0.95f}, gannet{"lark_fly", "lark_talk", 13.0f, 0.8f, 0.52f}, urchin{"locker_drive", "locker_talk", 9.0f, 0.12f, 1.2f}, conger{"drover_drive", "drover_talk", 6.0f, 0.2f, 0.7f};
     switch (k) {
     case RobotKind::Drover: return &drover;
     case RobotKind::Lark: return &lark;
@@ -31,6 +35,15 @@ const Drive* driveFor(RobotKind k) {
     case RobotKind::Bulwark: return &bulwark;
     case RobotKind::Locker: return &locker;
     case RobotKind::Gantry: return &gantry;
+    case RobotKind::Skua: return &skua;
+    case RobotKind::Rookery: return &rookery;
+    case RobotKind::Lurcher: return &lurcher;
+    case RobotKind::Mantlet: return &mantlet;
+    case RobotKind::Bailiff: return &bailiff;
+    case RobotKind::Heron: return &heron;
+    case RobotKind::Gannet: return &gannet;
+    case RobotKind::Urchin: return &urchin;
+    case RobotKind::Conger: return &conger;
     default: return nullptr; // targets
     }
 }
@@ -112,7 +125,7 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
                 }
             audio.setVoicePosition(voice, at);
             audio.setVoiceVolume(voice, volume);
-            audio.setVoicePitch(voice, math::lerp(0.88f, 1.14f, share));
+            audio.setVoicePitch(voice, drive->pitch * math::lerp(0.88f, 1.14f, share));
         };
         if (const SoundSpec* s = m_bank.find(drive->loop)) {
             const SoundSpec* far = m_bank.find(s->far);

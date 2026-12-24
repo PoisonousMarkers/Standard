@@ -101,6 +101,7 @@ public:
     const GunRack& guns() const { return *m_guns; }
     const Tuning& tuning() const { return m_t; }
     PhysicsWorld& physics() const { return m_physics; }
+    void setGuests(std::vector<RobotKind> kinds); // these fight in the yard's arena from now on, in place of its own
 
     // --- Gun mods (SimMods.cpp) ---
     const GunLoadout& loadout() const { return m_loadout; }
@@ -198,6 +199,7 @@ private:
         std::vector<Entity> pieces;
     };
     void spawnArea(Area a);
+    std::vector<RobotKind> m_guests; // instead of the arena's own
     void spawnPosts();
     void clearRobots(const std::function<bool(const Robot&)>& which);
     Robot& spawn(Area area, RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});

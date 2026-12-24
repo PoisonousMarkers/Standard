@@ -14,6 +14,7 @@ float sizeOf(RobotKind k) { // the Drover is 1
     case RobotKind::Locker: return 0.85f;
     case RobotKind::Picker: return 0.6f;
     case RobotKind::Lark: return 0.6f;
+    case RobotKind::Skua: return 0.9f;
     default: return 1.0f;
     }
 }

@@ -5,6 +5,8 @@
 #include "PlayerMotor.h"
 #include <array>
 #include <functional>
+#include <map>
+#include <string>
 
 namespace wl {
 
@@ -16,6 +18,7 @@ struct Art {
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
     ModelRef drover, lark, picker, bulwark; // boxes stand in without them
     ModelRef locker, gantry;
+    std::map<std::string, ModelRef, std::less<>> machines; // the second set, by file name: only those that are on the ground (loadMachine)
     std::array<ModelRef, kWeaponCount> guns; // by WeaponId; none: it borrows the model of gunLike()
     std::shared_ptr<struct GunArt> gunArt;  // the same taken apart, with the parts that can go on
     ModelRef player, pack;                  // the figure, and what it wears on its back
@@ -24,6 +27,7 @@ struct Art {
     // What burns or is about to, painted white with the shape in the alpha (ThreatFx.h).
     TextureRef warnRing, warnClose, beam, beamGround;
     TextureRef beamMouth, beamMouthGlow; // what the Gantry's beam comes out of, and where that is alight
+    void loadMachine(Renderer& r, const std::string& file); // "skua"; again does nothing
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom

@@ -22,6 +22,7 @@ namespace wl {
 class Gantry;
 class Locker;
 class Rockets;
+class Machine; // the second set: Machine.h
 
 // On every entity that belongs to a robot and can be shot.
 struct HitShape {
@@ -36,6 +37,7 @@ enum class Fx {
     RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RailCharge, RailLocked, Rail, Lob, Shell, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     PodUp, Rocket, RocketBurst, // the Locker's
     GantryStep, GantryRing, GantryMissiles, GantryKneel,
+    RobotStep, PileDriver, Unfolds, // the second set (Machine.h); strength of a step: how heavy
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     ReloadHands, MagazineFree, MagazineIn, BoltBack, BoltHome, // the new reload (Reload.h); `value` is the gun
@@ -59,7 +61,8 @@ struct PlayerView {
     vec3 chest() const { return feet + vec3(0.0f, height * 0.65f, 0.0f); }
 };
 
-enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark, Locker, Gantry };
+enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark, Locker, Gantry,
+                       Skua, Rookery, Lurcher, Mantlet, Bailiff, Heron, Gannet, Urchin, Conger };
 const char* robotName(RobotKind k);
 enum class Mood { Working, Curious, Hostile, Searching };
 const char* moodName(Mood m);
@@ -72,7 +75,7 @@ struct RobotContext {
     Navigation* wideNav = nullptr; // for the Bulwark, which needs 3 m
     Navigation* smallNav = nullptr; // for the Picker, on ground that has one
     Navigation* navFor(RobotKind k) const {
-        Navigation* own = k == RobotKind::Bulwark ? wideNav : k == RobotKind::Picker ? smallNav : nullptr;
+        Navigation* own = k == RobotKind::Bulwark || k == RobotKind::Mantlet || k == RobotKind::Bailiff ? wideNav : k == RobotKind::Picker ? smallNav : nullptr;
         return own ? own : nav;
     }
     const Art* art = nullptr;
@@ -156,7 +159,7 @@ public:
     float finishedFor() const { return m_finishedTime; }
     bool warning() const { return m_warn > 0.0f; }
     // For the drawing (RobotSigns.h).
-    bool threatens() const { return !m_dead && (m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram); } // an attack is on its way
+    bool threatens() const { return !m_dead && (attacks() || m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram); } // an attack is on its way
     bool rams() const { return m_ramming || m_rush == Rush::Ram; }
     float deadFor() const { return m_deadTime; }
     Entity lamp() const { return m_eye; }
@@ -178,6 +181,7 @@ public:
     const TideRetreat& tide() const { return m_tide; }
     const Locker* locker() const { return m_locker.get(); }
     const Gantry* gantry() const { return m_gantry.get(); }
+    const Machine* machine() const { return m_machine.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
     mat4 mouth(const World& world, float alpha) const { return world.interpolatedWorldMatrix(m_muzzle, alpha); } // of its gun, with the way it points
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
@@ -189,6 +193,19 @@ public:
 private:
     friend class Locker; // Locker.cpp: a Locker's own weapon, body and end
     friend class Gantry; // Gantry.cpp: all of a Gantry
+    friend class Machine; // and of each of these, in its own file
+    friend class Flyer;
+    friend class Driver;
+    friend struct MachineGun;
+    friend class Skua;
+    friend class Rookery;
+    friend class Lurcher;
+    friend class Mantlet;
+    friend class Bailiff;
+    friend class Heron;
+    friend class Gannet;
+    friend class Urchin;
+    friend class Conger;
     struct Piece {
         Entity entity = kNullEntity;
         int part = -1;       // -1: decoration
@@ -210,6 +227,7 @@ private:
     void buildRackPlate(RobotContext& c);
 
     void stepMind(RobotContext& c, float dt);
+    bool attacks() const; // one of the second set, with something other than its gun
     // Drover.cpp
     void stepDrover(RobotContext& c, float dt);
     void stepDummy(RobotContext& c, float dt);
@@ -325,6 +343,7 @@ private:
     std::unique_ptr<Chassis> m_chassis;
     std::shared_ptr<Locker> m_locker; // only a Locker has one
     std::shared_ptr<Gantry> m_gantry; // and only a Gantry this
+    std::shared_ptr<Machine> m_machine; // each of the second set
     TideRetreat m_tide;
     float m_wet = -1.0e9f; // ground below this is under water, or soon will be
 

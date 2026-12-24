@@ -81,6 +81,10 @@ void Art::loadModels(Renderer& r, bool pass02) {
     props->load(r);
 }
 
+void Art::loadMachine(Renderer& r, const std::string& file) {
+    if (!machines.contains(file)) machines[file] = r.loadModel("models/stage-03/" + file + ".glb");
+}
+
 MeshData Art::tyre(int sides) {
     MeshData m;
     m.append(tube(0.5f, sides), glm::mat4_cast(glm::angleAxis(0.5f * math::kPi, vec3(0, 0, 1))));

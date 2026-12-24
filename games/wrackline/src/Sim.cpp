@@ -1,4 +1,5 @@
 #include "Sim.h"
+#include "Machine.h"
 #include "Props.h"
 #include "GunParts.h"
 #include <algorithm>
@@ -137,6 +138,11 @@ void Sim::spawnPosts() {
     for (const Post& p : m_field->posts) spawn(Area::Raid, p.kind, p.at.position, p.at.yaw, p.home, p.route);
 }
 
+void Sim::setGuests(std::vector<RobotKind> kinds) {
+    m_guests = std::move(kinds);
+    spawnArea(Area::Arena);
+}
+
 void Sim::spawnArea(Area area) {
     refreshContext();
     if (m_field) {
@@ -156,6 +162,14 @@ void Sim::spawnArea(Area area) {
     case Area::Heavy: spawn(area, RobotKind::Bulwark, m_yard.heavyRoute[0], west, m_yard.heavy, m_yard.heavyRoute); break;
     case Area::Locker: spawn(area, RobotKind::Locker, m_yard.lockerRoute[0], -west, m_yard.locker, m_yard.lockerRoute); break;
     case Area::Arena: {
+        m_arenaTimer = 0.0f;
+        if (!m_guests.empty()) {
+            for (size_t i = 0; i < m_guests.size(); ++i) {
+                const vec3 at = m_yard.arenaRoute[(2 * i) % m_yard.arenaRoute.size()];
+                spawn(area, m_guests[i], Machine::flies(m_guests[i]) ? at + vec3(0, 7.5f, 0) : at, west, m_yard.arena, m_yard.arenaRoute);
+            }
+            break;
+        }
         const auto& s = m_yard.pickerSpots;
         spawn(area, RobotKind::Drover, {48, 0, -14}, west, m_yard.arena, m_yard.arenaRoute);
         spawn(area, RobotKind::Lark, {42, 7.5f, -10}, west, m_yard.arena);
