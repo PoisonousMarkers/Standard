@@ -45,12 +45,14 @@ struct Lying {
     quat turn{1, 0, 0, 0};
     float scale = 1.0f;
     vec3 half{0.1f};            // of the upright box round it as it lies there
+    float floor = 0.0f;         // of the shelf it is on
 };
-// Finds room for one more thing of half size `thing` in a box: on the floor, or on what lies there. It is turned over
-// or stood against the back if that is how it fits, and made smaller only if nothing else helps. The same `chance`
-// gives the same place.
+// Finds room for one more thing of half size `thing` in a box, beside what lies there. It is turned over or stood
+// against the back if that is how it fits, and made smaller if nothing else helps. The same `chance` gives the same place.
 Lying layInside(const vec3& middle, const vec3& half, const vec3& thing, const std::vector<Lying>& there, u64 chance);
+// The same with every shelf an opened container has: wherever it can stay largest, and rather in the main place.
+Lying layIn(const Opening& o, const vec3& thing, const std::vector<Lying>& there, u64 chance);
 // Something was taken out: what lay on it comes down.
-void settle(std::vector<Lying>& things, float floor);
+void settle(std::vector<Lying>& things);
 
 } // namespace wl

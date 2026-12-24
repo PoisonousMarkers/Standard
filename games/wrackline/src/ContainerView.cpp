@@ -222,18 +222,15 @@ void ContainerView::fill(World& world, const Art& art, const LootData& data, con
         taken = true;
     }
     if (taken) {
-        settle(m_lying, o.inside.y - o.insideHalf.y);
+        settle(m_lying);
         for (size_t i = 0; i < m_things.size(); ++i) world.get<Transform>(m_things[i].entity).position = m_lying[i].at;
     }
-    // A drawer is open to the top: what is in it may stick out a little.
-    const bool tray = std::any_of(o.parts.begin(), o.parts.end(), [](const Opening::Part& p) { return !p.fastening() && p.angle == 0.0f; });
-    const float more = tray ? 0.5f * o.insideHalf.y : 0.0f;
     for (int slot = 0; slot < std::min(searched, static_cast<int>(holds.slots.size())) && static_cast<int>(m_things.size()) < kMost; ++slot) {
         const Stack& s = holds.slots[static_cast<size_t>(slot)];
         if (s.empty() || std::any_of(m_things.begin(), m_things.end(), [&](const Thing& t) { return t.slot == slot; })) continue;
         vec3 half;
         const Entity e = drawItem(world, art, data, s, Transform{}, half);
-        const Lying l = layInside(o.inside + vec3(0.0f, more, 0.0f), o.insideHalf + vec3(0.0f, more, 0.0f), half, m_lying, Dice(static_cast<u64>(slot), s.item).next());
+        const Lying l = layIn(o, half, m_lying, Dice(static_cast<u64>(slot), s.item).next());
         world.get<Transform>(e) = Transform{l.at, l.turn, vec3(l.scale)};
         world.setParent(e, m_root, false);
         m_things.push_back({slot, s.item, s.mods, e});

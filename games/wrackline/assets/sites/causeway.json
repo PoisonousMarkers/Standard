@@ -434,7 +434,7 @@
     {"piece": "safe", "at": [19.39, 0.0, -0.9], "yaw": 90, "tier": 2, "label": "ledger, tools", "supply": true},
     {"piece": "medicine_box", "at": [-32.69, 3.6, 7.4], "yaw": -90, "tier": 2, "label": "medicine", "supply": true},
     {"piece": "medicine_box", "at": [-28.0, 3.6, 11.49], "yaw": 0, "tier": 1, "label": "medicine"},
-    {"piece": "steel_drum", "at": [26.8, -2.0, -1.5], "yaw": 12, "tier": 3, "label": "sump", "supply": true},
+    {"piece": "steel_drum", "at": [26.4, -2.0, -1.5], "yaw": 12, "tier": 3, "label": "sump", "supply": true},
     {"piece": "wood_crate", "at": [24.5, -2.0, -1.55], "yaw": -5, "tier": 2, "label": "sump", "supply": true},
     {"piece": "steel_drum", "at": [-41.8, -1.6, -7.5], "yaw": 16, "tier": 2, "label": "washed in", "supply": true},
     {"piece": "cargo_box", "at": [-20.45, 1.2, 18.0], "yaw": 3, "tier": 1, "label": "cargo", "supply": true},

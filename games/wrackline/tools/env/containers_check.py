@@ -215,7 +215,10 @@ def judge(p, i):
         elif q["node"] == "door":
             h = q["hinge"]; R = 2 * abs(h[0]) + .02; t = np.radians(np.linspace(4, q["degrees"], 24))[:, None]; rr = np.linspace(.05, R, 14)[None]; sg = -math.copysign(1, h[0])
             pts = b.world(np.stack([h[0] + sg * rr * np.cos(t), np.minimum(h[2] - rr * np.sin(t), -b.d - .005)], -1).reshape(-1, 2)); a0, a1 = b.y0 + .1, b.y1
-        elif q["node"] == "lid" and b.kind == "steel_drum": pts = b.world(grid(-.3, .3, -.3, .3) + (.33, .05)); a0, a1 = b.y1 - .02, b.y1 + .35
+        elif q["node"] == "lid" and b.kind == "steel_drum":                                                 # over its side, then it leans there
+            got = p.full(b.world(grid(.31, .44, -.27, .27)), b.y0 + .06, b.y1, b)
+            if got: say("no room beside it for its lid:", got)
+            pts = b.world(grid(-.3, .3, -.3, .3) + (.58, 0)); a0, a1 = b.y1 - .02, b.y1 + .12
         elif q["node"] == "lid": pts = b.world(grid(-b.w + .02, b.w - .02, -b.d + .02, b.d - .02)); a0, a1 = b.y1 + .02, b.y1 + .6
         else: continue
         got = p.full(pts, a0, a1, b)

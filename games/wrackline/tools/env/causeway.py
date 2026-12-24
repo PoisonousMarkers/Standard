@@ -481,7 +481,7 @@ def layout():
     s.loot("crew_locker", 8.56, 6.4, yaw=E, label="ammunition"); s.loot("chart_drawers", 13.2, 7.315, yaw=N, label="any", supply=True)
     s.loot("tool_drawers", 16, 7.44, yaw=N, tier=2, label="tools"); s.loot("safe", 19.39, -.9, yaw=W, tier=2, label="ledger, tools", supply=True)
     s.loot("medicine_box", -32.69, 7.4, 3.6, yaw=E, tier=2, label="medicine", supply=True); s.loot("medicine_box", -28, 11.49, 3.6, yaw=N, label="medicine")
-    s.loot("steel_drum", 26.8, -1.5, -2, yaw=12, tier=3, label="sump", supply=True); s.loot("wood_crate", 24.5, -1.55, -2, yaw=-5, tier=2, label="sump", supply=True)
+    s.loot("steel_drum", 26.4, -1.5, -2, yaw=12, tier=3, label="sump", supply=True); s.loot("wood_crate", 24.5, -1.55, -2, yaw=-5, tier=2, label="sump", supply=True)
     s.loot("steel_drum", -41.8, -7.5, -1.6, yaw=16, tier=2, label="washed in", supply=True); s.loot("cargo_box", -20.45, 18, 1.2, yaw=3, label="cargo", supply=True)
     s.loot("stores_box", 31.4, 9.7, 1.2, yaw=95, label="cargo", supply=True)
     s.thing("bodkin_round", 17, 3.4, count=24); s.thing("bandage", -30, 8, 3.6, 2); s.thing("halyard_round", 6.4, -19, count=30); s.thing("tinned_food", -43.2, 15.6, 1.2); s.thing("stim", 23.6, -3, -2.0)

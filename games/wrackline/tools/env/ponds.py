@@ -111,7 +111,7 @@ def layout():
     road(s, [(26, -49.6), (39.6, -40), (39.8, 20), (42.6, 49.6)], seed=9, across=1, w=4.0, keep=.8, clear=[(14, 36, -42, 42)])
 
     # --- Loot, machines, the hatch ---
-    s.loot("sealed_case", -2.2, -1.65, -3.2, yaw=174, tier=3, label="hopper", supply=True); s.loot("steel_drum", -1.85, 1.7, -3.2, yaw=10, tier=3, label="hopper", supply=True)
+    s.loot("sealed_case", -2.2, -1.65, -3.2, yaw=174, tier=3, label="hopper", supply=True); s.loot("steel_drum", -2.3, 1.7, -3.2, yaw=10, tier=3, label="hopper", supply=True)
     s.loot("sealed_case", -58.8, -9.55, -2.8, yaw=5, tier=3, label="backwash gallery", supply=True); s.loot("switch_cabinet", -59.34, -15, -2.8, yaw=E, tier=3, label="backwash gallery")
     s.loot("wood_crate", 16.9, -40.9, -2, yaw=169, tier=2, label="washed in"); s.loot("steel_drum", -34.6, 26.3, -2, yaw=14, tier=2, label="washed in", supply=True)
     s.loot("sealed_case", 35.4, 24.4, -1.6, yaw=84, tier=2, label="any", supply=True); s.loot("cargo_box", -24.9, 3.95, -1.6, yaw=-4, tier=2, label="any", supply=True)

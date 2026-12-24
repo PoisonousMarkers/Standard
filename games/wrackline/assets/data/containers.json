@@ -21,7 +21,7 @@
   "wood_crate": {
     "name": "Wooden crate", "size": [1.10, 0.72, 0.72], "stacks": [1, 3], "sound": "wood",
     "opening": {
-      "parts": [{"node": "lid", "hinge": [0, 0.68, 0.35], "axis": [1, 0, 0], "degrees": 80, "when": [0.15, 1]}],
+      "parts": [{"node": "lid", "hinge": [0, 0.68, 0.35], "axis": [1, 0, 0], "degrees": 86, "when": [0.12, 1], "also": {"slide": [0, -0.34, 0.05], "when": [0.66, 1]}}],
       "grips": [{"at": [0.30, 0.69, -0.38], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 0},
                 {"at": [-0.30, 0.69, -0.38], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 1}],
       "inside": [0, 0.49, 0], "inside half": [0.46, 0.15, 0.28], "rim": [0.30, 0.66, -0.35], "low": 1}
@@ -37,16 +37,17 @@
     "name": "Cargo box", "size": [2.00, 1.20, 1.20], "stacks": [2, 3], "sound": "steel",
     "opening": {
       "parts": [{"node": "door", "hinge": [0.44, 0.60, -0.58], "axis": [0, -1, 0], "degrees": 105, "when": [0.35, 1]},
-                {"node": "lever", "on": 0, "hinge": [-0.30, 0.62, -0.62], "axis": [0, 0, 1], "degrees": 90, "when": [0.0, 0.35]}],
+                {"node": "lever", "on": 0, "hinge": [-0.30, 0.62, -0.62], "axis": [0, 1, 0], "degrees": 100, "when": [0.0, 0.35]}],
       "grips": [{"at": [-0.12, 0.62, -0.66], "along": [1, 0, 0], "off": [0, 0, -1], "on": 1}],
       "inside": [0, 0.71, -0.08], "inside half": [0.38, 0.29, 0.34], "rim": [-0.44, 0.90, -0.60], "stand": 1.1, "low": 1}
   },
   "crew_locker": {
     "name": "Crew locker", "size": [0.80, 1.80, 0.50], "stacks": [1, 2], "sound": "sheet",
     "opening": {
-      "parts": [{"node": "door", "hinge": [0.38, 0.95, -0.24], "axis": [0, -1, 0], "degrees": 105, "when": [0.12, 1]}],
-      "grips": [{"at": [0.07, 1.05, -0.285], "along": [0, 1, 0], "off": [0, 0, -1], "on": 0}],
-      "inside": [0.20, 1.10, 0], "inside half": [0.16, 0.35, 0.18], "rim": [0.02, 1.25, -0.24], "low": 0}
+      "parts": [{"node": "door", "hinge": [0.38, 0.95, -0.24], "axis": [0, -1, 0], "degrees": 105, "when": [0.14, 1]},
+                {"node": "lever", "on": 0, "slide": [0, 0.022, 0], "when": [0.0, 0.12]}],
+      "grips": [{"at": [0.07, 1.05, -0.285], "along": [0, 1, 0], "off": [0, 0, -1], "on": 1}],
+      "inside": [0.20, 1.10, 0], "inside half": [0.16, 0.35, 0.18], "more": [{"inside": [0.20, 0.41, 0], "inside half": [0.16, 0.30, 0.18]}], "rim": [0.02, 1.25, -0.24], "low": 0}
   },
   "switch_cabinet": {
     "name": "Switch cabinet", "size": [0.80, 1.80, 0.50], "stacks": [1, 2], "sound": "sheet",
@@ -74,8 +75,8 @@
   "steel_drum": {
     "name": "Steel drum", "size": [0.60, 0.90, 0.60], "round": true, "stacks": [1, 2], "sound": "drum",
     "opening": {
-      "parts": [{"node": "lid", "hinge": [0.30, 0.89, 0], "axis": [0, 0, -1], "degrees": 22, "slide": [0.33, 0.02, 0.05], "when": [0.35, 1]},
-                {"node": "lever", "hinge": [0.10, 0.87, -0.31], "axis": [0, -1, 0], "degrees": 130, "when": [0.0, 0.32]}],
+      "parts": [{"node": "lid", "hinge": [-0.295, 0.875, 0], "axis": [0, 0, -1], "degrees": 80, "slide": [0.02, -0.29, 0], "when": [0.50, 1], "also": {"slide": [0.60, 0.05, 0], "when": [0.33, 0.64]}},
+                {"node": "lever", "on": 0, "hinge": [0.10, 0.87, -0.31], "axis": [0, -1, 0], "degrees": 130, "when": [0.0, 0.32]}],
       "grips": [{"at": [-0.08, 0.87, -0.34], "along": [1, 0, 0], "off": [0, 0, -1], "on": 1, "hand": 1, "when": [0, 0.32]},
                 {"at": [-0.24, 0.90, -0.14], "along": [0.5, 0, -0.87], "off": [-0.87, 0, -0.5], "on": 0, "when": [0.36, 1]}],
       "inside": [0, 0.71, 0], "inside half": [0.20, 0.14, 0.20], "rim": [0, 0.90, -0.29], "stand": 0.55, "low": 0}
@@ -99,7 +100,8 @@
     "name": "Ship's safe", "size": [0.62, 0.80, 0.60], "stacks": [2, 3], "sound": "heavy",
     "opening": {
       "parts": [{"node": "door", "hinge": [0.27, 0.42, -0.30], "axis": [0, -1, 0], "degrees": 110, "when": [0.38, 1]},
-                {"node": "lever", "on": 0, "hinge": [-0.12, 0.44, -0.33], "axis": [0, 0, 1], "degrees": 100, "when": [0.0, 0.36]}],
+                {"node": "lever", "on": 0, "hinge": [-0.12, 0.44, -0.33], "axis": [0, 0, 1], "degrees": 100, "when": [0.0, 0.34]},
+                {"node": "bolts", "on": 0, "slide": [0.036, 0, 0], "when": [0.04, 0.36]}],
       "grips": [{"at": [-0.12, 0.54, -0.37], "along": [0, 1, 0], "off": [0, 0, -1], "on": 1}],
       "inside": [0, 0.42, 0], "inside half": [0.20, 0.26, 0.18], "rim": [-0.28, 0.75, -0.30], "stand": 0.85, "low": 1}
   }

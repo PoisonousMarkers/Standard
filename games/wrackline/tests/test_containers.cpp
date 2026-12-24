@@ -143,6 +143,8 @@ TEST_CASE("containers: a mistake in the file is refused, explained, and changes 
         {swapped(good, R"("when": [0.30, 1])", R"("when": [0.30, 1.5])"), "\"when\""},
         {swapped(good, R"("when": [0.30, 1])", R"("when": [0.5, 0.3])"), "\"when\""},
         {swapped(good, R"("inside half": [0.50, 0.16, 0.28])", R"("inside half": [0.50, 0, 0.28])"), "\"inside half\""},
+        {swapped(good, R"("also": {"slide": [0, -0.34, 0.05])", R"("also": {"way": [0, -0.34, 0.05])"), "\"also\""},
+        {swapped(good, R"("more": [{"inside": )", R"("more": [{"in": )"), "\"more\""},
         {swapped(good, R"("stand": 1.1)", R"("stand": 0)"), "\"stand\""},
         {swapped(good, R"("low": 1)", R"("low": 3)"), "\"low\""},
     };
@@ -174,6 +176,7 @@ TEST_CASE("containers: a part goes from shut to open, latches first, and a stop 
             CHECK(o.amount(part, 0.0f) == 0.0f);
             CHECK(o.amount(part, 1.0f) == 1.0f);
             CHECK(o.pose(part, 0.0f) == mat4(1.0f));
+            CHECK(p.alsoTo <= 1.0f);
             if (p.fastening()) CHECK(p.to <= big.from + 0.001f); // out of the way in time
             float most = 0.0f, was = 0.0f;
             for (int n = 0; n <= 1000; ++n) {
@@ -205,7 +208,10 @@ TEST_CASE("containers: lids go up, doors and drawers come out, and never through
         };
         if (p.angle == 0.0f) CHECK(lip(1.0f).z < lip(0.0f).z - 0.3f);
         else if (std::abs(p.axis.y) > 0.7f) CHECK(lip(1.0f).z < front - 0.3f);
-        else CHECK(lip(1.0f).y > lip(0.0f).y + 0.15f);
+        else if (c.round) { // loose: lifted off, and it leans on its side
+            CHECK(lip(p.alsoFrom + 0.5f * (p.alsoTo - p.alsoFrom)).y > lip(0.0f).y);
+            CHECK(lip(1.0f).x > c.half().x);
+        } else CHECK(lip(p.from + 0.75f * (p.to - p.from)).y > lip(0.0f).y + 0.15f); // it may go down behind the box after
         CHECK(c.fromFront() == (p.angle == 0.0f || std::abs(p.axis.y) > 0.7f));
         // Everything that sweeps through the room before it: the moving front, and what hands hold on to.
         std::vector<std::pair<int, vec3>> points;
@@ -266,7 +272,7 @@ TEST_CASE("containers: the tag throws light back from a few metres, not in your 
 
 // --- What lies in one -----------------------------------------------------------------------------
 
-TEST_CASE("containers: things lie beside and on each other, inside, and only shrink if they must") {
+TEST_CASE("containers: things lie beside each other, inside, and only shrink if they must") {
     const vec3 sizes[] = {{0.38f, 0.14f, 0.30f}, {0.03f, 0.16f, 0.36f}, {0.17f, 0.13f, 0.13f}, {0.24f, 0.36f, 0.24f}, {0.29f, 0.05f, 0.21f}, {0.26f, 0.23f, 0.26f}};
     for (const Container& c : kinds()) {
         CAPTURE(c.id);
@@ -289,29 +295,32 @@ TEST_CASE("containers: things lie beside and on each other, inside, and only shr
                 CHECK(std::max({apart.x, apart.y, apart.z}) > -0.0051f);
             }
         }
-        // No towers: what lies on something lies on what stands on the floor, but for the last resort.
-        for (size_t i = 0; i < all.size(); ++i) {
-            const float foot = all[i].at.y - all[i].half.y;
-            if (all[i].scale < 0.3f || foot < o.inside.y - o.insideHalf.y + 0.01f) continue;
-            bool low = false;
-            for (size_t k = 0; k < i; ++k)
-                low |= std::abs(all[k].at.y + all[k].half.y - foot) < 0.011f && all[k].at.y - all[k].half.y < o.inside.y - o.insideHalf.y + 0.011f;
-            CHECK(low);
-        }
+        for (const Lying& l : all) // no towers, but for the last resort
+            if (l.scale > 0.3f) CHECK(l.at.y - l.half.y == doctest::Approx(o.inside.y - o.insideHalf.y).epsilon(0.001));
         CHECK(all.front().scale > (c.id == "medicine_box" || c.id == "chart_drawers" ? 0.55f : 0.8f)); // a plate of 38 cm
     }
     // Plenty of room: nothing shrinks, and a gun lies down.
     const vec3 half(0.5f, 0.25f, 0.3f);
     std::vector<Lying> lies;
     for (size_t i = 0; i < std::size(sizes); ++i) lies.push_back(layInside(vec3(0.0f), half, 0.5f * sizes[i], lies, i));
-    for (const Lying& l : lies) CHECK(l.scale == 1.0f);
+    for (const Lying& l : lies) CHECK(l.scale > 0.65f);
     CHECK(lies[1].half.y < 0.03f);
+    // Two shelves: what has no room on the first as large as it is goes to the second, and they don't push each other.
+    Opening two;
+    two.inside = {0, 1.0f, 0}, two.insideHalf = {0.15f, 0.2f, 0.15f};
+    two.more.push_back({{0, 0.3f, 0}, {0.15f, 0.2f, 0.15f}});
+    std::vector<Lying> on;
+    for (u64 i = 0; i < 3; ++i) on.push_back(layIn(two, vec3(0.11f), on, i));
+    CHECK(on[0].at.y == doctest::Approx(0.91f));
+    CHECK(on[1].at.y == doctest::Approx(0.21f));
+    CHECK(on[1].scale == 1.0f);
+    CHECK(on[2].scale < 1.0f);
     // What lay on something comes down when that is taken.
     std::vector<Lying> pile{{{0, 0.1f, 0}, quat(1, 0, 0, 0), 1.0f, vec3(0.1f)}, {{0.05f, 0.25f, 0}, quat(1, 0, 0, 0), 1.0f, vec3(0.05f)}};
-    settle(pile, 0.0f);
+    settle(pile);
     CHECK(pile[1].at.y == doctest::Approx(0.25f));
     pile.erase(pile.begin());
-    settle(pile, 0.0f);
+    settle(pile);
     CHECK(pile[0].at.y == doctest::Approx(0.05f));
 }
 

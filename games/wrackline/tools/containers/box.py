@@ -42,7 +42,7 @@ def g(x, y, z):
 
 # ------------------------------------------------------------------------------------------------ surfaces
 # kind: paint (on steel), bare (metal), wood, plastic, soft (rubber, foam, cloth, paper), glow
-# col, and col2 for the patches; wear 0..1 chips at the edges; rust 0..1 how much of it; dirt 0..1; fade 0..1 on what faces up
+# patches 0..1: rust in the middle of a sheet, where nothing caused it. The rest is at edges, in corners, at the foot. wear 0..1 chips at the edges; rust 0..1 how much of it; dirt 0..1; fade 0..1 on what faces up
 LIB = {
     "rubber": dict(kind="soft", col="#1A1A19", rough=.82, dirt=.5),
     "foam": dict(kind="soft", col="#26282A", rough=.97, grain=.004, bump=.5, dirt=.25),
@@ -53,7 +53,7 @@ LIB = {
     "iron": dict(kind="bare", col="#4A4745", rough=.6, rust=.6, dirt=.5),           # hinges, bolts, bars
     "steel": dict(kind="bare", col="#8B8D8D", rough=.36, rust=.15, dirt=.3),        # what hands keep bright
     "brass": dict(kind="bare", col="#8C7443", rough=.42, rust=0, dirt=.5),
-    "tag": dict(kind="soft", col="#E8E5DA", rough=.55, dirt=.12),
+    "tag": dict(kind="soft", col="#B7AC90", rough=.75, dirt=.30, grain=.003),
     "lamp": dict(kind="glow", col="#F4F7FA"),
 }
 DRIPS = []                                                               # (at, normal, radius of what rusts, "wood" or "paint")
@@ -61,7 +61,7 @@ DECALS = {}                                                              # mater
 
 
 def paint(name, col, **kw):
-    LIB[name] = {**dict(kind="paint", col=col, rough=.55, wear=.5, rust=.4, dirt=.5, fade=.4, primer="#33200F"), **kw}
+    LIB[name] = {**dict(kind="paint", col=col, rough=.55, wear=.5, rust=.4, dirt=.5, fade=.4, primer="#33200F", patches=.6), **kw}
     return name
 
 
@@ -263,7 +263,7 @@ def surface(m):
         # Chips: at the edges, a few in the flats, and scratches. Round them the primer shows, in the middle bare steel that has rusted.
         ragged = n.add(n.mul(n.noise(.028, 9, rough=.72), .7), n.mul(n.noise(.007, 5), .3))
         at_edge = n.mul(edge, n.step(big, .25, .6, .55, 1.0))
-        place = n.max(n.mul(at_edge, .27), n.mul(n.step(n.noise(.16, 3), .47, .68), .08 + .13 * rust), n.mul(n.step(cave, .3, .9), .10 * rust))
+        place = n.max(n.mul(at_edge, .27), n.mul(n.step(n.noise(.16, 3), .47, .68), (.08 + .13 * rust) * p["patches"]), n.mul(n.step(cave, .3, .9), .10 * rust))
         low = n.mul(n.inv(n.step(height, .0, .16)), .13 * (.4 + rust))
         worn = n.add(ragged, n.add(place, low))
         t = .78 - .17 * wear
@@ -534,6 +534,7 @@ def louvre(at, w, material, normal="-y", h=.022, out=.009):
         o.data.transform(Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z"))
 
 
+LIB["print"] = dict(kind="soft", col="#2A2824", rough=.9, dirt=.1)
 LIB["slot"] = dict(kind="soft", col="#070707", rough=1.0, dirt=0)
 
 
@@ -546,13 +547,40 @@ def seal(at, on=None, normal=(0, -1, 0), turn=8, loop=None):
     m = Matrix((side, -n, V(0, 0, 1))).transposed().to_4x4()
     m.translation = at
     tilt = m @ Matrix.Rotation(math.radians(turn), 4, "Y")
-    w, h = .036, .072
-    pts = [(-w / 2, -.030), (-w / 2 + .010, -.018), (w / 2 - .010, -.018), (w / 2, -.030), (w / 2, -.018 - h), (-w / 2, -.018 - h)]
-    ob = kit.prism(pts, .0022, "tag", axis="y", bevel=.0004)
-    ob.data.transform(tilt @ Matrix.Translation((0, -.006, 0)))
-    for z, k in ((-.044, .7), (-.054, .45), (-.075, .7)):                 # a stamped number would be read: these are only bars
-        b = kit.box((w * k, .0006, .0035), (0, -.0074, z), "slot", bevel=0)
+    r = random.Random(S.seed * 13 + 5)                                   # each kind's tag has been through something else
+    w, h = .040 * r.uniform(.92, 1.15), .076 * r.uniform(.92, 1.2)
+    lost = r.choice((.004, .010, .018))                                  # a corner of it
+    cols, rows, curl = 6, 10, r.uniform(-.006, .008)
+    bm = bmesh.new()
+    skin = []
+    for side_of in (0, 1):
+        g_ = {}
+        for j in range(rows + 1):
+            v = j / rows                                                 # 0 at the top
+            z = -.016 - h * v
+            half = w / 2 - max(0, .012 - h * v) * .85
+            for i in range(cols + 1):
+                u = i / cols * 2 - 1
+                x = u * half
+                zz = z + max(0, lost - (w / 2 - x) - (h - h * v)) * .7
+                y = -.006 - curl * v * v - .0025 * u * u * v + .0012 * mnoise.noise(V(x * 60, z * 60, S.seed)) + side_of * .0009
+                g_[i, j] = bm.verts.new((x, y, zz))
+        for j in range(rows):
+            for i in range(cols):
+                f = (g_[i, j], g_[i, j + 1], g_[i + 1, j + 1], g_[i + 1, j])
+                bm.faces.new(f if not side_of else f[::-1])
+        skin.append(g_)
+    rim = [(i, 0) for i in range(cols)] + [(cols, j) for j in range(rows)] + [(i, rows) for i in range(cols, 0, -1)] + [(0, j) for j in range(rows, 0, -1)]
+    for p, q in zip(rim, rim[1:] + rim[:1]):
+        bm.faces.new((skin[0][p], skin[0][q], skin[1][q], skin[1][p]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = kit._finish(bm, "tag", angle=50)
+    ob.data.transform(tilt)
+    for c, k in ((-.40, .7), (-.52, .45), (-.80, .7)):                    # a stamped number would be read: these are only bars
+        at_z = -.016 + h * c
+        b = kit.box((w * k, .0007, .0035), (-w * (.72 - k) / 2, -.0072 - curl * c * c, at_z), "print", bevel=0)
         b.data.transform(tilt)
+    torus(tilt @ V(0, -.0068, -.024), tilt.to_3x3() @ V(0, 1, 0), .0042, .0012, "zinc", seg=14, rseg=6)
     eye = [tilt @ V(0, -.006, -.024)]
     path = loop or [m @ V(-.006, -.002, -.004), m @ V(-.004, .004, .004), m @ V(.005, .003, .003)]
     cable([eye[0], *path, eye[0] + V(.001, 0, .001)], .0011, "zinc", res=4)
@@ -595,6 +623,9 @@ def poses(kind, t):
         s = smooth((t - a) / (b - a))
         h = g(*p.get("hinge", [0, 0, 0]))
         m = Matrix.Translation(h + g(*p.get("slide", [0, 0, 0])) * s) @ Matrix.Rotation(math.radians(p.get("degrees", 0)) * s, 4, _axis(p.get("axis", [1, 0, 0]))) @ Matrix.Translation(-h)
+        also = p.get("also", {"slide": [0, 0, 0], "when": [0, 1]})
+        a, b = also["when"]
+        m = Matrix.Translation(g(*also["slide"]) * smooth((t - a) / (b - a))) @ m
         on = p.get("on", -1)
         out[p["node"]] = (out[parts[on]["node"]] if on >= 0 else Matrix()) @ m
     return out

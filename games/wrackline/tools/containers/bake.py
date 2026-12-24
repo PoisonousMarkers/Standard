@@ -52,7 +52,7 @@ def faces_seen(kind):
             for p in [a + (b - a) * ((u + .34) / k) + (c - a) * ((v + .34) / k) for u in range(k) for v in range(k - u)]:
                 p = p + no * 2e-4
                 if any(w.dot(no) > .05 and tree.ray_cast(p, w)[0] is None for w in ways) or any(_sees(tree, p, no, e) for e in eyes):
-                    seen[o][index] = (.4 if no.z < -.7 else .55 if no.y > .7 else 1.0) if t == 0 else .6
+                    seen[o][index] = (.35 if no.z < -.7 else .4 if no.y > .7 else 1.25 if no.y < -.7 else .9) if t == 0 else .6
                     break
     return seen
 

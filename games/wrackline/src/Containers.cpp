@@ -65,7 +65,7 @@ Opening::Part readPart(const Json& j, const std::string& kind, const std::vector
     if (!j.is_object() || !j.contains("node")) wrong(kind + " has a part without a \"node\"");
     p.node = j["node"].get<std::string>();
     const std::string where = kind + ", \"" + p.node + "\"";
-    only(j, where, {"node", "on", "hinge", "axis", "degrees", "slide", "when"});
+    only(j, where, {"node", "on", "hinge", "axis", "degrees", "slide", "when", "also"});
     if (p.node.empty() || p.node == "body" || p.node == "lamp" || p.node.starts_with("seal") || p.node.find('.') != std::string::npos) wrong(where + " is no name for a part");
     if (std::any_of(before.begin(), before.end(), [&](const Opening::Part& o) { return o.node == p.node; })) wrong(where + " is there twice");
     p.on = carrier(j, where, before);
@@ -77,6 +77,11 @@ Opening::Part readPart(const Json& j, const std::string& kind, const std::vector
     if (p.angle != 0.0f && (!j.contains("hinge") || !j.contains("axis"))) wrong(where + " turns, so it needs a \"hinge\" and an \"axis\"");
     if (p.angle == 0.0f && p.slide == vec3(0.0f)) wrong(where + " doesn't move: it needs \"degrees\" or a \"slide\"");
     span(j, where, p.from, p.to);
+    if (j.contains("also")) {
+        only(j["also"], where + ": \"also\"", {"slide", "when"});
+        p.also = triple(j["also"].at("slide"), where + ": \"slide\"");
+        span(j["also"], where, p.alsoFrom, p.alsoTo);
+    }
     return p;
 }
 
@@ -94,7 +99,7 @@ Opening::Grip readGrip(const Json& j, const std::string& where, const std::vecto
 }
 
 Opening readOpening(const Json& j, const std::string& kind) {
-    only(j, kind + ": \"opening\"", {"parts", "grips", "inside", "inside half", "rim", "stand", "low"});
+    only(j, kind + ": \"opening\"", {"parts", "grips", "inside", "inside half", "more", "rim", "stand", "low"});
     Opening o;
     for (const Json& p : j.at("parts")) o.parts.push_back(readPart(p, kind, o.parts));
     if (o.parts.empty()) wrong(kind + " has no part that moves");
@@ -103,6 +108,12 @@ Opening readOpening(const Json& j, const std::string& kind) {
     o.inside = triple(j.at("inside"), kind + ": \"inside\"");
     o.insideHalf = triple(j.at("inside half"), kind + ": \"inside half\"");
     if (glm::any(glm::lessThanEqual(o.insideHalf, vec3(0.0f)))) wrong(kind + ": \"inside half\" has to be more than 0");
+    if (j.contains("more"))
+        for (const Json& m : j["more"]) {
+            only(m, kind + ": \"more\"", {"inside", "inside half"});
+            o.more.push_back({triple(m.at("inside"), kind + ": \"more\""), triple(m.at("inside half"), kind + ": \"more\"")});
+            if (glm::any(glm::lessThanEqual(o.more.back().half, vec3(0.0f)))) wrong(kind + ": \"more\" has to have a size");
+        }
     o.rim = triple(j.at("rim"), kind + ": \"rim\"");
     o.stand = j.value("stand", o.stand);
     if (o.stand <= 0.0f || o.stand > 3.0f) wrong(kind + ": \"stand\" lies between 0 and 3 m");
@@ -201,29 +212,22 @@ float tagGlint(const vec3& tag, const vec3& eye, const vec3& way) {
 namespace {
 // How much of two upright boxes' footprints is on top of each other, in square metres.
 float overlap(const Lying& a, const Lying& b) {
+    if (std::abs(a.floor - b.floor) > 0.001f) return 0.0f; // on another shelf
     constexpr float kTouch = 0.005f;
     const float x = std::min(a.at.x + a.half.x, b.at.x + b.half.x) - std::max(a.at.x - a.half.x, b.at.x - b.half.x);
     const float z = std::min(a.at.z + a.half.z, b.at.z + b.half.z) - std::max(a.at.z - a.half.z, b.at.z - b.half.z);
     return x > kTouch && z > kTouch ? x * z : 0.0f;
 }
-struct Hold {
-    float y;    // the height it comes to lie at
-    float held; // how much of it is held up there
-    bool third; // on something that lies on something itself
-};
-Hold support(const Lying& l, const std::vector<Lying>& there, size_t count, float floor) {
+// The height it comes to lie at, and how much of it is held up there.
+std::pair<float, float> support(const Lying& l, const std::vector<Lying>& there, size_t count, float floor) {
     float y = floor;
     for (size_t i = 0; i < count; ++i)
         if (overlap(l, there[i]) > 0.0f) y = std::max(y, there[i].at.y + there[i].half.y);
-    if (y <= floor) return {floor, 1.0f, false};
+    if (y <= floor) return {floor, 1.0f};
     float held = 0.0f;
-    bool third = false;
-    for (size_t i = 0; i < count; ++i) {
-        const float over = there[i].at.y + there[i].half.y > y - 0.01f ? overlap(l, there[i]) : 0.0f;
-        held += over;
-        third |= over > 0.0f && there[i].at.y - there[i].half.y > floor + 0.01f;
-    }
-    return {y, math::saturate(held / (4.0f * l.half.x * l.half.z)), third};
+    for (size_t i = 0; i < count; ++i)
+        if (there[i].at.y + there[i].half.y > y - 0.01f) held += overlap(l, there[i]);
+    return {y, math::saturate(held / (4.0f * l.half.x * l.half.z))};
 }
 vec3 boxRound(const quat& turn, const vec3& half) {
     const mat3 m = glm::mat3_cast(turn);
@@ -254,13 +258,15 @@ Lying layInside(const vec3& middle, const vec3& half, const vec3& thing, const s
     const float skew = math::radians(13.0f) * (2.0f * dice.share() - 1.0f);
     const auto ways = waysDown(thing);
     Lying best;
-    // As it is, if there is room somewhere. On the last round it goes in whatever it rests on.
+    best.floor = lo.y;
+    // Beside the others, smaller if it must be: a tower would fall over. Only on the last round it goes on top of them.
     for (const float scale : {1.0f, 0.85f, 0.7f, 0.58f, 0.48f, 0.4f, 0.32f, 0.25f}) {
         const bool last = scale == 0.25f;
         float least = 1.0e9f;
         for (const Way& w : ways)
             for (const float quarter : {0.0f, 0.5f * math::kPi}) {
                 Lying l;
+                l.floor = lo.y;
                 l.scale = scale;
                 l.turn = glm::angleAxis(quarter + (w.leans ? 0.25f * skew : skew), math::kUp) * w.turn;
                 if (w.leans) l.turn = glm::angleAxis(math::radians(7.0f), math::kRight) * l.turn; // its top to the back
@@ -271,8 +277,8 @@ Lying layInside(const vec3& middle, const vec3& half, const vec3& thing, const s
                 for (int iz = 0; iz <= nz; ++iz)
                     for (int ix = 0; ix <= nx; ++ix) {
                         l.at = {middle.x - room.x + 2.0f * room.x * static_cast<float>(ix) / static_cast<float>(nx), 0.0f, middle.z - room.z + 2.0f * room.z * static_cast<float>(iz) / static_cast<float>(nz)};
-                        const auto [y, held, third] = support(l, there, there.size(), lo.y);
-                        if (!last && (y + 2.0f * l.half.y > hi.y + 0.001f || held < 0.7f || third)) continue; // no towers, and nothing wide on something narrow
+                        const auto [y, held] = support(l, there, there.size(), lo.y);
+                        if (!last && (y > lo.y || 2.0f * l.half.y > hi.y - lo.y + 0.001f)) continue;
                         const float cost = w.cost + 1.5f * (y - lo.y) / (2.0f * half.y) + 1.2f * (1.0f - held) + 0.25f * glm::length(vec2(l.at.x, l.at.z) - wish) / (half.x + half.z)
                                          + (w.leans ? 2.0f * (hi.z - l.half.z - l.at.z) / half.z : 0.0f);
                         if (cost >= least) continue;
@@ -290,8 +296,18 @@ Lying layInside(const vec3& middle, const vec3& half, const vec3& thing, const s
     return best;
 }
 
-void settle(std::vector<Lying>& things, float floor) {
-    for (size_t i = 0; i < things.size(); ++i) things[i].at.y = support(things[i], things, i, floor).y + things[i].half.y;
+Lying layIn(const Opening& o, const vec3& thing, const std::vector<Lying>& there, u64 chance) {
+    Lying best = layInside(o.inside, o.insideHalf, thing, there, chance);
+    for (const Opening::Room& m : o.more) {
+        if (best.scale >= 0.99f) break;
+        const Lying l = layInside(m.middle, m.half, thing, there, chance);
+        if (l.scale > best.scale) best = l;
+    }
+    return best;
+}
+
+void settle(std::vector<Lying>& things) {
+    for (size_t i = 0; i < things.size(); ++i) things[i].at.y = support(things[i], things, i, things[i].floor).first + things[i].half.y;
 }
 
 } // namespace wl
