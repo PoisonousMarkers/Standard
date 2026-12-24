@@ -712,7 +712,8 @@ void Renderer::createCloudNoise() {
         SD_ERROR("Cloud noise texture creation failed: {}", SDL_GetError());
         return;
     }
-    const std::vector<u8> texels = cloudNoise(kCloudNoiseSize);
+    m_cloudNoiseJob.finish();
+    const std::vector<u8> texels = std::move(*m_cloudNoiseTexels);
     SDL_GPUTransferBufferCreateInfo ti{};
     ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     ti.size = static_cast<u32>(texels.size());

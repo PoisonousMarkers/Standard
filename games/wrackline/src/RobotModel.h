@@ -31,6 +31,7 @@ struct RobotModel {
     std::vector<int> partsOf(std::string_view piece) const;
     // One matrix a bone for drawSkinnedMesh, seen from `root`, the entity this is on.
     std::vector<mat4> pose(const World& world, Entity root, float alpha) const; // alpha below zero: right now
+    std::vector<mat4> pose(const World& world, Entity root, WorldMatrices& now) const;
 };
 
 // On a loose object: some pieces of a model, in the pose they came off in, moved along with it.

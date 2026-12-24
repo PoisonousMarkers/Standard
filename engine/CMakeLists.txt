@@ -12,6 +12,7 @@ target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdl
 # (see physics/PhysicsWorld.h, scripting/ScriptEngine.h, navigation/Navigation.h).
 target_compile_definitions(standard_engine PUBLIC
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL
+  $<$<NOT:$<CONFIG:Debug>>:GLM_FORCE_INLINE> # else a product of two matrices is 28 calls: a third of the processor's frame
   SD_HAVE_DXIL=$<BOOL:${SD_HAVE_DXIL}>)
 if(WIN32)
   target_link_libraries(standard_engine PUBLIC ws2_32) # net/LocalSocket

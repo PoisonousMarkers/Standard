@@ -47,7 +47,7 @@
 //   --bench-graphics [file]     what a frame costs here, to a table and a JSON (GraphicsBench.h), at --quality or at all four;
 //                               --bench-frames N (200), --bench-short leaves out the single features. Esc stops it.
 //   --bench-flats [file]        the same for a raid on the real Flats: loading, memory, hitches, every site (FlatsBench.h);
-//                               --bench-stops N for only the first N places
+//                               --bench-stops N for only the first N places, --bench-at NAME for only that one ("Fight")
 //   --bake-ways FOLDER          writes the machines' ways over the Flats as the assets have them now, for assets/sites/ways
 //                               (ENVIRONMENTS.md); shows nothing
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
@@ -132,6 +132,7 @@ int main(int argc, char** argv) {
     std::optional<wl::FlatsBenchOptions> flatsBench;
     bool sized = false;
     int benchStops = 0;
+    std::string benchAt;
     float scale = 0.0f;
     bool focusBlur = false;
     bool scripted = false; // nobody there to close a message box
@@ -216,6 +217,7 @@ int main(int argc, char** argv) {
             flatsBench.emplace();
             if (more && argv[i + 1][0] != '-') flatsBench->file = argv[++i];
         } else if (!std::strcmp(a, "--bench-stops") && more) benchStops = std::max(std::atoi(argv[++i]), 0);
+        else if (!std::strcmp(a, "--bench-at") && more) benchAt = argv[++i];
         else if (!std::strcmp(a, "--bench-frames") && more) benchHow.frames = std::clamp(std::atoi(argv[++i]), 1, 100000);
         else if (!std::strcmp(a, "--bench-short")) benchHow.features = false;
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
@@ -242,7 +244,7 @@ int main(int argc, char** argv) {
         raid = flats = setOut = scripted = true;
         flatsBench->frames = benchHow.frames;
         flatsBench->settle = std::min(flatsBench->settle, benchHow.frames);
-        flatsBench->stops = benchStops;
+        flatsBench->stops = benchStops, flatsBench->only = benchAt;
         cfg.vsync = false;
         cfg.maxFrames = 1 << 30;
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;

@@ -1,5 +1,7 @@
 #include "render/TerrainRenderer.h"
 #include "assets/Assets.h"
+#include "assets/AsyncLoader.h"
+#include "core/Jobs.h"
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "render/Color.h"
@@ -10,6 +12,8 @@
 #include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <cmath>
 #include <cstring>
 
@@ -503,7 +507,11 @@ void TerrainRenderer::buildLayers(SDL_GPUCopyPass* copy, Gpu& gpu, const Terrain
         SD_ERROR("Terrain: layer texture arrays failed: {}", SDL_GetError());
         return;
     }
-    auto solid = [&](u8 r, u8 g, u8 b, u8 a) {
+    // Every layer's pictures with all their sizes, each on a worker: reading and shrinking them took most of a second.
+    struct Pictures {
+        std::vector<Image> albedo, normal; // the largest first
+    };
+    const auto solid = [size](u8 r, u8 g, u8 b, u8 a) {
         Image img;
         img.width = img.height = size;
         img.pixels.resize(static_cast<size_t>(size) * size * 4);
@@ -515,7 +523,7 @@ void TerrainRenderer::buildLayers(SDL_GPUCopyPass* copy, Gpu& gpu, const Terrain
         }
         return img;
     };
-    auto fromFile = [&](const std::string& path, Image& out) {
+    const auto fromFile = [size](const std::string& path, Image& out) {
         auto bytes = assets::readBytes(path);
         auto decoded = bytes ? Image::decode(bytes->data(), bytes->size()) : std::nullopt;
         if (!decoded) {
@@ -525,49 +533,63 @@ void TerrainRenderer::buildLayers(SDL_GPUCopyPass* copy, Gpu& gpu, const Terrain
         out = terrain::resizeImage(*decoded, size, size);
         return true;
     };
-    auto uploadChain = [&](SDL_GPUTexture* texture, u32 layer, Image image) { // returns the last level's texel
-        for (u32 level = 0; level < levels; ++level) {
-            uploadTexture(copy, texture, layer, level, 0, 0, image.width, image.height, image.pixels.data(), static_cast<u32>(image.pixels.size()));
-            if (image.width > 1) image = terrain::halveImage(image);
-        }
-        return color::toLinear(vec3(image.pixels[0], image.pixels[1], image.pixels[2]) / 255.0f);
+    const auto chain = [levels](Image image) {
+        std::vector<Image> out;
+        out.push_back(std::move(image));
+        while (out.size() < levels) out.push_back(terrain::halveImage(out.back()));
+        return out;
     };
-    // Every array layer gets something, so no sample ever reads undefined memory.
-    for (u32 i = 0; i < kLayers; ++i) {
+    const auto make = [=](const std::optional<TerrainLayer>& layer) {
         Image albedo, normal;
         bool haveAlbedo = false, haveNormal = false;
-        if (i < settings.layers.size()) {
-            const TerrainLayer& layer = settings.layers[i];
+        if (layer) {
             Image builtinAlbedo, builtinNormal;
             auto builtin = [&](const std::string& path) {
                 return path.rfind("builtin:", 0) == 0 && terrain::builtinLayerImages(path.substr(8), size, builtinAlbedo, builtinNormal);
             };
-            if (layer.albedo.rfind("builtin:", 0) == 0) {
-                if (builtin(layer.albedo)) {
+            if (layer->albedo.rfind("builtin:", 0) == 0) {
+                if (builtin(layer->albedo)) {
                     albedo = builtinAlbedo;
                     haveAlbedo = true;
                 } else {
-                    SD_WARN("Terrain: unknown built-in layer '{}'", layer.albedo);
+                    SD_WARN("Terrain: unknown built-in layer '{}'", layer->albedo);
                 }
-            } else if (!layer.albedo.empty()) {
-                haveAlbedo = fromFile(layer.albedo, albedo);
+            } else if (!layer->albedo.empty()) {
+                haveAlbedo = fromFile(layer->albedo, albedo);
             }
-            if (layer.normal.rfind("builtin:", 0) == 0) {
-                if (layer.normal == layer.albedo && haveAlbedo) {
+            if (layer->normal.rfind("builtin:", 0) == 0) {
+                if (layer->normal == layer->albedo && haveAlbedo) {
                     normal = std::move(builtinNormal);
                     haveNormal = true;
-                } else if (builtin(layer.normal)) {
+                } else if (builtin(layer->normal)) {
                     normal = std::move(builtinNormal);
                     haveNormal = true;
                 }
-            } else if (!layer.normal.empty()) {
-                haveNormal = fromFile(layer.normal, normal);
+            } else if (!layer->normal.empty()) {
+                haveNormal = fromFile(layer->normal, normal);
             }
         }
-        if (!haveAlbedo) albedo = solid(255, 255, 255, 128);
-        if (!haveNormal) normal = solid(128, 128, 255, 255);
-        gpu.layerMean[i] = uploadChain(gpu.albedo, i, std::move(albedo));
-        uploadChain(gpu.normal, i, std::move(normal));
+        return Pictures{chain(haveAlbedo ? std::move(albedo) : solid(255, 255, 255, 128)), chain(haveNormal ? std::move(normal) : solid(128, 128, 255, 255))};
+    };
+    const auto made = std::make_shared<std::array<Pictures, kLayers>>();
+    std::array<AheadJob, kLayers> jobs;
+    for (u32 i = 0; i < kLayers; ++i)
+        jobs[i].start(m_renderer.asyncLoader().jobSystem(), [made, make, i, layer = i < settings.layers.size() ? std::optional(settings.layers[i]) : std::nullopt] { (*made)[i] = make(layer); });
+    // Every array layer gets something, so no sample ever reads undefined memory.
+    for (u32 i = 0; i < kLayers; ++i) {
+        jobs[i].finish();
+        Pictures& p = (*made)[i];
+        const auto upload = [&](SDL_GPUTexture* texture, const std::vector<Image>& levelsOf) {
+            for (u32 level = 0; level < levels; ++level) {
+                const Image& image = levelsOf[level];
+                uploadTexture(copy, texture, i, level, 0, 0, image.width, image.height, image.pixels.data(), static_cast<u32>(image.pixels.size()));
+            }
+        };
+        upload(gpu.albedo, p.albedo);
+        upload(gpu.normal, p.normal);
+        const std::vector<u8>& last = p.albedo.back().pixels; // the last level's texel
+        gpu.layerMean[i] = color::toLinear(vec3(last[0], last[1], last[2]) / 255.0f);
+        p = {};
     }
 }
 

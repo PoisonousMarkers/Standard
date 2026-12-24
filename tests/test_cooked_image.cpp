@@ -6,6 +6,7 @@
 #include "render/Texture.h"
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 

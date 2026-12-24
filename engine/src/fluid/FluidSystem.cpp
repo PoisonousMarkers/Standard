@@ -268,11 +268,13 @@ void FluidSystem::gatherColliders() {
     // a level's hundreds of static bodies are not worth a look every step.
     const bool solids = !m_fluids.empty();
     auto bodies = world.view<Transform, RigidBody, CollisionShape>();
-    if (bodies.begin() != bodies.end()) m_physics->sync(); // bodies of new entities exist from here on
+    if (solids && bodies.begin() != bodies.end()) m_physics->sync(); // bodies of new entities exist from here on
     std::vector<vec3> triangles;
-    for (auto [e, t, rb, shape] : bodies.each()) {
+    const auto gather = [&](Entity e, const Transform& t, const RigidBody& rb, const CollisionShape& shape) {
         const bool dynamic = rb.type == RigidBody::Type::Dynamic;
-        if (rb.isSensor || (!solids && !dynamic) || world.pendingDestroy(e)) continue;
+        if (rb.isSensor || (!solids && !dynamic) || world.pendingDestroy(e)) return;
+        const bool moves = rb.type != RigidBody::Type::Static;
+        const vec3 velocity = moves ? m_physics->linearVelocity(e) : vec3(0.0f); // a new entity gets its body here at the latest
         const Transform pose = worldPose(world, e, t);
         const vec3 s = glm::abs(pose.scale);
         const vec3 centre = pose.position + pose.rotation * (shape.offset * pose.scale);
@@ -350,12 +352,12 @@ void FluidSystem::gatherColliders() {
             break;
         }
         }
-        if (!made) continue;
+        if (!made) return;
         c.friction = rb.friction;
         c.user = rb.layer;
         ColliderOwner owner{e, 0.0f, true};
-        if (rb.type != RigidBody::Type::Static) {
-            c.linearVelocity = m_physics->linearVelocity(e);
+        if (moves) {
+            c.linearVelocity = velocity;
             c.angularVelocity = m_physics->angularVelocity(e);
         }
         if (dynamic) {
@@ -364,7 +366,9 @@ void FluidSystem::gatherColliders() {
         }
         m_colliders.push_back(std::move(c));
         m_owners.push_back(owner);
-    }
+    };
+    if (solids) bodies.each(gather);
+    else world.registry().view<Transform, RigidBody, CollisionShape>(entt::exclude<FixedInPlace>).each(gather); // those are thousands, and none floats
 
     if (solids) {
         // Plain Colliders on entities without a physics body: world-aligned boxes and spheres.

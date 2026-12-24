@@ -5,6 +5,7 @@
 #include "render/Texture.h"
 #include "render/WaterGrid.h"
 #include "render/SeaWaves.h"
+#include "assets/AsyncLoader.h"
 #include "rhi/GpuDevice.h"
 #include "rhi/GpuMemory.h"
 #include <algorithm>
@@ -340,8 +341,9 @@ FluidRenderer::FluidRenderer(Renderer& renderer) : m_renderer(renderer), m_devic
         if (s) SDL_ReleaseGPUShader(m_device, s);
     if (!m_ok) return;
 
-    m_detail = std::make_shared<Texture>(device, makeDetailImage(), false, true);
-    m_foam = std::make_shared<Texture>(device, makeFoamImage(), false, true);
+    m_patterns = std::make_shared<Patterns>();
+    m_detailJob.start(renderer.asyncLoader().jobSystem(), [p = m_patterns] { p->detail = makeDetailImage(); });
+    m_foamJob.start(renderer.asyncLoader().jobSystem(), [p = m_patterns] { p->foam = makeFoamImage(); });
     SDL_GPUTextureCreateInfo tiles{};
     tiles.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
     tiles.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM;
@@ -384,6 +386,8 @@ FluidRenderer::~FluidRenderer() {
     for (SDL_GPUTexture* t : {m_flatRipple, m_seaTiles, m_seaBed})
         if (t) releaseGpuTexture(m_device, t);
     if (m_particleBuffer) releaseGpuBuffer(m_device, m_particleBuffer);
+    for (const Staging* s : {&m_seaStaging, &m_staging})
+        if (s->buffer) SDL_ReleaseGPUTransferBuffer(m_device, s->buffer);
 }
 
 void FluidRenderer::releaseTargets() {
@@ -414,12 +418,32 @@ void FluidRenderer::beginFrame() {
     m_particles.clear();
     m_stats = {};
     m_underWater = false;
+    m_seaStarted = false;
     ++m_frame;
+}
+
+void FluidRenderer::startSea(const WaterDraw& sea) {
+    if (!m_sea) m_sea = std::make_shared<SeaWaves>();
+    m_seaJob.finish(); // that of a frame that was never drawn
+    m_seaStarted = true;
+    m_seaJob.start(m_renderer.asyncLoader().jobSystem(), [waves = m_sea, time = sea.time, windAngle = sea.windAngle] { waves->update(time, windAngle); });
+}
+
+SDL_GPUTransferBuffer* FluidRenderer::room(Staging& staging, u32 bytes) {
+    if (staging.buffer && bytes <= staging.size) return staging.buffer;
+    if (staging.buffer) SDL_ReleaseGPUTransferBuffer(m_device, staging.buffer);
+    SDL_GPUTransferBufferCreateInfo info{};
+    info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    info.size = std::max(bytes + bytes / 2, 64u * 1024u);
+    staging.buffer = SDL_CreateGPUTransferBuffer(m_device, &info);
+    staging.size = staging.buffer ? info.size : 0;
+    return staging.buffer;
 }
 
 void FluidRenderer::submit(const WaterDraw& water) {
     if (!m_ok) return;
     m_waters.push_back(water);
+    if (water.wind > 0.0f && !m_seaStarted) startSea(water);
     // The heights are copied: the caller's may change before the frame is drawn.
     m_rippleData.emplace_back(water.ripples.begin(), water.ripples.end());
     WaterDraw& stored = m_waters.back();
@@ -459,8 +483,8 @@ void FluidRenderer::prepareSea(SDL_GPUCommandBuffer* cmd) {
     const auto sea = std::find_if(m_waters.begin(), m_waters.end(), [](const WaterDraw& w) { return w.wind > 0.0f; });
     if (sea == m_waters.end()) return;
     SD_PROFILE_SCOPE("Sea waves");
-    if (!m_sea) m_sea = std::make_unique<SeaWaves>();
-    m_sea->update(sea->time, sea->windAngle);
+    m_seaJob.finish();
+    const SeaWaves& waves = *m_sea;
 
     const WaterBed* bed = sea->bed != m_seaBedOf && sea->bed && sea->bed->width > 1 && sea->bed->height > 1 &&
                                   sea->bed->heights.size() == static_cast<size_t>(sea->bed->width) * static_cast<size_t>(sea->bed->height)
@@ -486,14 +510,11 @@ void FluidRenderer::prepareSea(SDL_GPUCommandBuffer* cmd) {
             if (!m_seaBed) bed = nullptr;
         }
     }
-    const size_t tileBytes = m_sea->texels(0).size() * sizeof(std::int16_t), bedCount = bed ? bed->heights.size() : 0;
-    SDL_GPUTransferBufferCreateInfo tinfo{};
-    tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tinfo.size = static_cast<u32>(SeaWaves::kTiles * tileBytes + bedCount * sizeof(u16));
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &tinfo);
+    const size_t tileBytes = waves.texels(0).size() * sizeof(std::int16_t), bedCount = bed ? bed->heights.size() : 0;
+    SDL_GPUTransferBuffer* transfer = room(m_seaStaging, static_cast<u32>(SeaWaves::kTiles * tileBytes + bedCount * sizeof(u16)));
     if (!transfer) return;
-    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, transfer, false));
-    for (int t = 0; t < SeaWaves::kTiles; ++t) std::memcpy(mapped + static_cast<size_t>(t) * tileBytes, m_sea->texels(t).data(), tileBytes);
+    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, transfer, true));
+    for (int t = 0; t < SeaWaves::kTiles; ++t) std::memcpy(mapped + static_cast<size_t>(t) * tileBytes, waves.texels(t).data(), tileBytes);
     auto* ground = reinterpret_cast<u16*>(mapped + SeaWaves::kTiles * tileBytes);
     for (size_t i = 0; i < bedCount; ++i) ground[i] = static_cast<u16>(std::lround((bed->heights[i] - m_seaBedRange.x) / m_seaBedRange.y * 65535.0f));
     SDL_UnmapGPUTransferBuffer(m_device, transfer);
@@ -522,11 +543,17 @@ void FluidRenderer::prepareSea(SDL_GPUCommandBuffer* cmd) {
         }
     if (bedCount) upload(m_seaBed, offset, static_cast<u32>(bed->width), static_cast<u32>(bed->height), 0, 0);
     SDL_EndGPUCopyPass(copy);
-    SDL_ReleaseGPUTransferBuffer(m_device, transfer);
 }
 
 void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
     if (!m_ok) return;
+    if (m_patterns && !empty()) {
+        m_detailJob.finish();
+        m_foamJob.finish();
+        m_detail = std::make_shared<Texture>(m_renderer.m_device, m_patterns->detail, false, true);
+        m_foam = std::make_shared<Texture>(m_renderer.m_device, m_patterns->foam, false, true);
+        m_patterns.reset();
+    }
     prepareSea(cmd);
     // Ripple textures that are out of date.
     struct Upload {
@@ -572,12 +599,9 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
     if (bytes == 0) return;
 
     if (particleBytes) m_renderer.ensureBuffer(m_particleBuffer, m_particleCapacity, particleBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    SDL_GPUTransferBufferCreateInfo tinfo{};
-    tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tinfo.size = bytes;
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &tinfo);
+    SDL_GPUTransferBuffer* transfer = room(m_staging, bytes);
     if (!transfer) return;
-    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, transfer, false));
+    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, transfer, true));
     if (particleBytes) std::memcpy(mapped, m_particles.data(), particleBytes);
     for (const Upload& u : uploads) {
         auto* out = reinterpret_cast<u16*>(mapped + u.offset);
@@ -604,7 +628,6 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
         SDL_UploadToGPUTexture(copy, &src, &dst, true);
     }
     SDL_EndGPUCopyPass(copy);
-    SDL_ReleaseGPUTransferBuffer(m_device, transfer);
 }
 
 // The liquids read the scene they are drawn onto: colour and depth as they are now.

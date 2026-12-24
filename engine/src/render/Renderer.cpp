@@ -1,4 +1,5 @@
 #include "render/Renderer.h"
+#include "render/CloudNoise.h"
 #include "assets/Assets.h"
 #include "assets/AsyncLoader.h"
 #include "core/Assert.h"
@@ -97,9 +98,11 @@ AABB transformBounds(const AABB& b, const mat4& m) {
 
 } // namespace
 
-Renderer::Renderer(GpuDevice& device)
+Renderer::Renderer(GpuDevice& device, JobSystem* jobs)
     : m_device(device), m_meshes([this](const MeshData& data) { return createMesh(data); }) {
-    m_async = std::make_unique<AsyncLoader>();
+    m_async = std::make_unique<AsyncLoader>(jobs);
+    m_cloudNoiseTexels = std::make_shared<std::vector<u8>>();
+    m_cloudNoiseJob.start(jobs, [out = m_cloudNoiseTexels] { *out = cloudNoise(kCloudNoiseSize); });
     SDL_GPUDevice* dev = device.handle();
     m_shaderGamma = !device.linearSwapchain();
     m_ldrFormat = device.linearSwapchain() ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -640,7 +643,9 @@ TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
 
 TextureRef Renderer::loadTextureAsync(const std::string& assetPath, bool srgb) {
     const std::string key = textureKey(assetPath, srgb);
-    return m_async->load<Texture, Image>(
+    if (const auto it = m_textureCache.find(key); it != m_textureCache.end())
+        if (TextureRef known = it->second.lock()) return known;
+    const TextureRef made = m_async->load<Texture, Image>(
         m_textureCache, "texture:" + key,
         [&]() -> TextureRef {
             TextureRef t = createTexture(srgb ? Image::solid(255, 255, 255) : Image::solid(128, 128, 255), srgb, false);
@@ -660,6 +665,8 @@ TextureRef Renderer::loadTextureAsync(const std::string& assetPath, bool srgb) {
                 }
         },
         [](const Image& image) { return static_cast<u64>(image.bytes()); });
+    if (made) m_textureCache[key] = made; // where loadTexture() looks for it
+    return made;
 }
 
 void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& model, bool async) {
@@ -758,7 +765,9 @@ Ref<Model> Renderer::loadModel(const std::string& assetPath, const ModelEdit& ed
 
 Ref<Model> Renderer::loadModelAsync(const std::string& assetPath, const ModelEdit& edit) {
     const std::string key = modelKey(assetPath, edit);
-    return m_async->load<Model, ModelData>(
+    if (const auto it = m_modelCache.find(key); it != m_modelCache.end())
+        if (Ref<Model> known = it->second.lock()) return known;
+    const Ref<Model> made = m_async->load<Model, ModelData>(
         m_modelCache, "model:" + key,
         [&] {
             auto m = std::make_shared<Model>();
@@ -783,6 +792,8 @@ Ref<Model> Renderer::loadModelAsync(const std::string& assetPath, const ModelEdi
             for (const Image& img : data.images) bytes += img.bytes();
             return bytes;
         });
+    if (made) m_modelCache[key] = made; // where loadModel() looks for it
+    return made;
 }
 
 Renderer::Target Renderer::makeTarget(u32 w, u32 h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage, u32 levels) {
@@ -1040,7 +1051,7 @@ void Renderer::ensureProbe() {
 
 void Renderer::ensureBuffer(SDL_GPUBuffer*& buffer, u32& capacity, u32 needed, SDL_GPUBufferUsageFlags usage) {
     if (needed <= capacity && buffer) return;
-    u32 cap = std::max<u32>(capacity, 4096);
+    u32 cap = std::max<u32>(capacity, 256 * 1024); // room enough that it seldom grows in the middle of a fight
     while (cap < needed) cap *= 2;
     if (buffer) releaseGpuBuffer(m_device.handle(), buffer);
     buffer = m_device.createBuffer(usage, cap);
@@ -1097,7 +1108,7 @@ const FluidRenderStats& Renderer::fluidStats() const {
 Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material& material) {
     InstanceData inst;
     inst.model = model;
-    inst.normalMatrix = glm::transpose(glm::inverse(model));
+    inst.normalMatrix = mat4(glm::transpose(glm::inverse(mat3(model)))); // the shaders read no more than these nine
     inst.color = color::toLinear(material.color);
     inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : material.glass ? 0.4f : 0.0f); // 0.4: KIND_GLASS in the shaders
     inst.surface = vec4(std::clamp(material.metallic, 0.0f, 1.0f), std::clamp(material.roughness, 0.02f, 1.0f),
@@ -1362,6 +1373,8 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
         glm::uvec4 batch; // first instance, first joint matrix
     };
     bool skinnedBound = false; // the caller bound pipelines.base
+    const Mesh* mesh = nullptr; // what is bound already isn't bound again: each time costs the driver a table
+    const TextureSet* textures = nullptr;
     for (const Batch& b : batches) {
         if (b.mesh->indexCount() == 0) continue;
         const bool skinned = b.firstJoint != kNotSkinned && m_jointBuffer && b.mesh->skinned();
@@ -1370,14 +1383,21 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
             SDL_BindGPUGraphicsPipeline(pass, skinned ? pipelines.skinned : pipelines.base);
             bindMeshBuffers(pass, skinned, pipelines.motion);
             skinnedBound = skinned;
+            mesh = nullptr;
         }
         FrameVS frame{viewProj, glm::uvec4(b.firstInstance, skinned ? b.firstJoint : 0, 0, 0)};
         SDL_PushGPUVertexUniformData(cmd, 0, &frame, sizeof(frame));
-        if (bindMaterials) bindMaterialTextures(pass, b.textures, materialSlot);
-        SDL_GPUBufferBinding vb[2] = {{b.mesh->vertexBuffer(), 0}, {b.mesh->skinBuffer(), 0}};
-        SDL_BindGPUVertexBuffers(pass, 0, vb, skinned ? 2 : 1);
-        SDL_GPUBufferBinding ib{b.mesh->indexBuffer(), 0};
-        SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        if (bindMaterials && !(textures && *textures == b.textures)) {
+            bindMaterialTextures(pass, b.textures, materialSlot);
+            textures = &b.textures;
+        }
+        if (mesh != b.mesh) {
+            SDL_GPUBufferBinding vb[2] = {{b.mesh->vertexBuffer(), 0}, {b.mesh->skinBuffer(), 0}};
+            SDL_BindGPUVertexBuffers(pass, 0, vb, skinned ? 2 : 1);
+            SDL_GPUBufferBinding ib{b.mesh->indexBuffer(), 0};
+            SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            mesh = b.mesh;
+        }
         SDL_DrawGPUIndexedPrimitives(pass, b.mesh->indexCount(), b.count, 0, 0, 0);
         m_stats.drawCalls++;
         m_stats.triangles += b.mesh->indexCount() / 3 * b.count;
@@ -1575,7 +1595,8 @@ void Renderer::renderFrame() {
     if (m_rtOn) gatherRtInstances();
 
     // --- Gather instance data into draw order ---
-    std::vector<InstanceData> ordered;
+    std::vector<InstanceData>& ordered = m_ordered; // kept: half a megabyte asked of the system every frame is a frame's work
+    ordered.clear();
     ordered.reserve(m_instances.size());
     std::vector<Batch> opaqueBatches, transparentBatches, casters;
     buildBatches(m_opaque, false, ordered, opaqueBatches);
@@ -1618,7 +1639,7 @@ void Renderer::renderFrame() {
         const u32 uiOffset = instanceBytes + overlayBytes + jointBytes + particleBytes;
         if (total > m_uploadCapacity || !m_uploadBuffer) {
             if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
-            u32 cap = std::max<u32>(m_uploadCapacity, 64 * 1024);
+            u32 cap = std::max<u32>(m_uploadCapacity, 2 * 1024 * 1024);
             while (cap < total) cap *= 2;
             SDL_GPUTransferBufferCreateInfo t{};
             t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;

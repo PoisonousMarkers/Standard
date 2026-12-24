@@ -21,6 +21,7 @@ namespace wl {
 namespace {
 constexpr Uint16 kOurs = 0xBE7C;   // the keys this presses itself
 constexpr float kHitch = 2.0f;      // times the usual frame: you see it,
+constexpr float kFightFrom = 16.0f; // m from the Locker
 constexpr float kHitchLeast = 4.0f; // and at least so many ms more
 
 double msNow() { return static_cast<double>(SDL_GetTicksNS()) * 1e-6; } // since the program started
@@ -46,6 +47,8 @@ struct Stop {
     std::string name;
     vec3 at{0.0f};
     float yaw = 0.0f;
+    int frames = 0;
+    bool fight = false;
     std::vector<float> ms, work;
     std::map<std::string, std::pair<double, float>> scopes; // sum, worst
     double draws = 0, shadows = 0, probes = 0, triangles = 0, instances = 0;
@@ -99,7 +102,7 @@ public:
         drive(*scene);
         Stop& s = m_stops[m_at];
         const int at = m_frame++;
-        const int plain = m_options.settle + m_options.frames;
+        const int plain = m_options.settle + s.frames;
         Renderer& r = m_app->renderer();
         if (at > m_options.settle && at <= plain) take(s, ms, at - m_options.settle);
         if (at == plain && m_options.passes) r.setGpuTiming(true);
@@ -138,6 +141,23 @@ private:
         }
         const float x = 40.0f, z = 60.0f;
         m_stops.push_back({.name = "Open land", .at = {x, g.ground().height(x, z) + 0.05f, z}, .yaw = 0.0f});
+        // The Locker with the most company: rockets, blasts, smoke and pieces are what a frame has to be able to take.
+        const auto& robots = scene.game().sim().robots();
+        const Robot* foe = nullptr;
+        size_t most = 0;
+        for (const auto& a : robots) {
+            if (a->kind() != RobotKind::Locker || a->dead()) continue;
+            const size_t near = static_cast<size_t>(std::count_if(robots.begin(), robots.end(), [&](const auto& b) { return glm::distance(a->position(), b->position()) < 60.0f; }));
+            if (near > most) foe = a.get(), most = near;
+        }
+        if (foe) {
+            const vec3 to = foe->position() + glm::angleAxis(foe->yaw(), math::kUp) * math::kForward * kFightFrom;
+            const vec3 at{to.x, g.ground().height(to.x, to.z) + 0.05f, to.z};
+            m_stops.push_back({.name = "Fight", .at = at, .yaw = foe->yaw() + math::kPi, .frames = m_options.frames * 5, .fight = true});
+        }
+        if (!m_options.only.empty()) std::erase_if(m_stops, [&](const Stop& s) { return s.name.find(m_options.only) == std::string::npos; });
+        for (Stop& s : m_stops)
+            if (!s.frames) s.frames = m_options.frames;
         if (m_options.stops > 0 && m_stops.size() > static_cast<size_t>(m_options.stops)) m_stops.resize(static_cast<size_t>(m_options.stops));
     }
 
@@ -147,6 +167,14 @@ private:
         e.key.scancode = static_cast<SDL_Scancode>(key);
         e.key.down = down;
         e.key.raw = kOurs;
+        SDL_PushEvent(&e);
+    }
+
+    void trigger(bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.down = down;
         SDL_PushEvent(&e);
     }
 
@@ -164,10 +192,27 @@ private:
         Sim& sim = scene.game().sim();
         sim.setHealth(100.0f);
         const Stop& s = m_stops[m_at];
-        const float round = std::max(0.0f, static_cast<float>(m_frame - m_options.settle)) / static_cast<float>(m_options.frames);
+        if (s.fight) return fight(sim, s);
+        const float round = std::max(0.0f, static_cast<float>(m_frame - m_options.settle)) / static_cast<float>(s.frames);
         sim.setLook(s.yaw + round * math::kTau, -0.05f);
         if (m_frame == m_options.settle) press(SDL_SCANCODE_W, true);
-        if (m_frame == m_options.settle + m_options.frames) press(SDL_SCANCODE_W, false);
+        if (m_frame == m_options.settle + s.frames) press(SDL_SCANCODE_W, false);
+    }
+
+    // Stands and shoots at the nearest machine, always with rounds in the gun. The shots bring the others.
+    void fight(Sim& sim, const Stop& s) {
+        const vec3 eye = s.at + vec3(0, 1.6f, 0);
+        const Robot* foe = nullptr;
+        for (const auto& r : sim.robots())
+            if (!r->dead() && (!foe || glm::distance(r->position(), eye) < glm::distance(foe->position(), eye))) foe = r.get();
+        if (foe) {
+            const vec3 to = foe->position() + vec3(0, 1.2f, 0) - eye;
+            sim.setLook(std::atan2(-to.x, -to.z), std::atan2(to.y, glm::length(vec2(to.x, to.z))));
+        }
+        const int at = m_frame - m_options.settle;
+        if (at % 180 == 0) sim.takeGun(sim.guns().current());
+        if (at >= 0 && at % 12 == 0) trigger(at < s.frames);
+        if (at % 12 == 9 || at == s.frames) trigger(false);
     }
 
     // `ms` is the frame before this one, and so are the scopes that ended with it.

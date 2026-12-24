@@ -86,6 +86,7 @@ void YardScene::onEnter() {
     loadTuning(m_tuning);
     if (!m_options.selftest) loadSettings(app(), m_tuning);
     loadGraphics();
+    m_sounds.build(&app().jobs()); // meanwhile
     yardArt(r, m_art, m_options.pass02);
 
     m_sim = &makeSim(m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
@@ -108,9 +109,9 @@ void YardScene::onEnter() {
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
     m_signs.build(r);
-    m_sounds.build();
-    if (std::string error; m_soundscape.load(assets::path("audio"), &error)) m_sounds.use(m_soundscape.bank());
+    if (std::string error; m_soundscape.load(assets::path("audio"), &error, &app().jobs())) m_sounds.use(m_soundscape.bank());
     else SD_WARN("no recorded sounds: {}", error);
+    m_sounds.finish();
     m_sounds.setVolume(m_tuning.controls.volume);
     useArt(*this);
     m_soundscape.setVolume(m_tuning.controls.volume);

@@ -532,7 +532,12 @@ void drawParticles(World& world, Renderer& renderer, float alpha) {
     const vec3 forward = cam.forward();
     std::vector<ParticleInstance> instances;
     for (auto [e, emitter] : view.each()) {
-        if (emitter.particleCount() == 0 || world.pendingDestroy(e) || !world.has<Transform>(e)) continue;
+        if (world.pendingDestroy(e) || !world.has<Transform>(e)) continue;
+        if (emitter.texture != emitter.askedTexturePath) { // before there is anything to see: the first blast is no time to read files
+            emitter.askedTexturePath = emitter.texture;
+            emitter.loadedTexture = emitter.texture.empty() ? nullptr : renderer.loadTextureAsync(emitter.texture, !emitter.gas);
+        }
+        if (emitter.particleCount() == 0) continue;
         const mat4 m = world.interpolatedWorldMatrix(e, alpha);
         AABB bounds = emitter.bounds();
         if (emitter.space == ParticleSpace::Local) {

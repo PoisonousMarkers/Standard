@@ -126,11 +126,10 @@ Application::Application(AppConfig config, int argc, char** argv)
     m_jobs = std::make_unique<JobSystem>(m_config.jobWorkers);
     m_window = std::make_unique<Window>(m_config.window);
     m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug, m_config.srgbSwapchain);
-    m_renderer = std::make_unique<Renderer>(*m_gpu);
+    m_renderer = std::make_unique<Renderer>(*m_gpu, m_jobs.get());
     if (render.any()) m_renderer->setSettingsOverride([render](RenderSettings& s) { render.apply(s); });
     if (gpuTiming) m_renderer->setGpuTiming(true);
     m_renderer->setAssetWatcher(&m_assetWatcher);
-    m_renderer->asyncLoader().setJobSystem(m_jobs.get());
     m_assetWatcher.setEnabled(m_config.hotReload);
     m_audio = std::make_unique<Audio>();
     m_saves = std::make_unique<SaveSystem>(m_config.orgName,

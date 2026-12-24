@@ -121,4 +121,21 @@ private:
     std::deque<std::function<void()>> m_mainQueue;
 };
 
+// One piece of work that will be needed soon: a worker does it ahead, or whoever needs it before one got to it.
+// Unlike JobSystem::wait(), finish() never takes up other work, such as a picture that takes 50 ms to read.
+class AheadJob {
+public:
+    void start(JobSystem* jobs, std::function<void()> fn); // without a JobSystem finish() does it
+    void finish();                                          // it is done when this returns; nothing without start()
+    bool started() const { return m_state != nullptr; }
+
+private:
+    struct State {
+        std::function<void()> fn;
+        std::atomic<int> stage{0}; // asked, running, done
+        void work();
+    };
+    std::shared_ptr<State> m_state; // the worker's too
+};
+
 } // namespace sd

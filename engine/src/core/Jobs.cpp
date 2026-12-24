@@ -169,4 +169,25 @@ void JobSystem::waitIdle() {
     }
 }
 
+void AheadJob::State::work() {
+    int asked = 0;
+    if (!stage.compare_exchange_strong(asked, 1)) return;
+    fn();
+    fn = nullptr;
+    stage.store(2);
+    stage.notify_all();
+}
+
+void AheadJob::start(JobSystem* jobs, std::function<void()> fn) {
+    m_state = std::make_shared<State>();
+    m_state->fn = std::move(fn);
+    if (jobs) jobs->submit([state = m_state] { state->work(); });
+}
+
+void AheadJob::finish() {
+    if (!m_state) return;
+    m_state->work();
+    m_state->stage.wait(1);
+}
+
 } // namespace sd
