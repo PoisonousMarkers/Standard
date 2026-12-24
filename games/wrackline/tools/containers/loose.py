@@ -1,9 +1,11 @@
 """Crate and drum: what stands about in every yard."""
 import marks
 from box import *
+from tech import *
 
 PINE = wood("pine", "#5A4731", grey=.9, dirt=.8)
 PINE2 = wood("pine2", "#4B3A27", grey=.75, dirt=.8)                                # inside and battens
+SAND = armour("sand", "#6A6250")
 DRUM = paint("drum_blue", "#1E3E46", rust=.9, wear=.8, rough=.5, fade=.5, dirt=.7)
 DRUM_IN = paint("drum_in", "#4A3C30", rust=.7, wear=.4, dirt=.8)
 
@@ -39,80 +41,65 @@ def wool(lo, hi, z, seed=5, curls=170, material="straw"):
 
 
 def wood_crate():
-    """1.10 x 0.72 x 0.72. Planks on battens, two skids, rope handles, strap hinges at the back."""
-    r = S.rng
-    X, Y, foot, top, t = .53, .335, .085, .655, .018
+    """1.10 x 0.72 x 0.72. A freight crate: a dark tub, sand coloured plates bolted round it, a loose lid with two pulls."""
+    X, Y, top = .55, .36, .648                                           # half width and depth of it all; the rim
     part("body")
-    for y in (-.27, 0, .27):                                             # skids, along x so that a jack goes in from the ends
-        board((1.06, .085, .062), (0, y, .031), PINE2)
-    for i in range(5):                                                   # floor
-        board((.206, .64, .02), (-.42 + i * .21, 0, foot - .013), PINE2, along="y")
-    rows = [(.137, .0), (.142, .0), (.140, .0), (.139, .0)]
-    for s in (-1, 1):                                                    # the long sides
-        z = foot
-        for k, (h, _) in enumerate(rows):
-            board((2 * X + r.uniform(-.006, .004), t, h), (r.uniform(-.002, .002), s * Y, z + h / 2), PINE)
-            z += h + .004
-        for x in (-X + .035, X - .035) + ((0,) if s > 0 else ()):         # battens; none in the middle of the front, where the hasp is
-            board((.072, .022, top - foot + .003), (x, s * (Y + .0205), (top + foot) / 2), PINE2, along="z")
-            for z0 in (.12, .19, .26, .34, .41, .48, .55, .62):
-                nail((x + r.uniform(-.018, .018), s * (Y + .0315), z0 + r.uniform(-.01, .01)), (0, s, 0))
-    for s in (-1, 1):                                                    # the ends, framed, with a brace
-        z = foot
-        for h, _ in rows:
-            board((t, 2 * Y - t - .002, h), (s * (X - t / 2 - .001), 0, z + h / 2), PINE, along="y")
-            z += h + .004
-        x = s * (X + .0105)
-        for zz in (foot + .036, top - .036):
-            board((.021, 2 * Y - .002, .070), (x, 0, zz), PINE2, along="y")
-        L = math.hypot(.60, top - foot - .15)
-        board((.0205, L, .062), (x, 0, (top + foot) / 2), PINE2, along="y", turn=s * 0 + math.degrees(math.atan2(top - foot - .15, .60)))
-        for y in (-.27, .27):
-            for zz in (foot + .036, top - .036):
-                nail((x + s * .0105, y, zz + r.uniform(-.015, .015)), (s, 0, 0))
-        for y in (-.09, .09):                                            # the rope goes through two holes
-            rod((x + s * .004, y, .50), (x + s * .0125, y, .50), .013, "slot", seg=14)
-        cable([(x, -.09, .50), (x + s * .030, -.088, .495), (x + s * .036, -.05, .455), (x + s * .036, 0, .438), (x + s * .036, .05, .455), (x + s * .030, .088, .495), (x, .09, .50)], .009, "cord", res=5)
-    for sx in (-1, 1):                                                   # corner posts inside
+    hull([(1.00, .62, .055, .050), (1.03, .65, .060, .085), (1.03, .65, .060, top - .03), (1.05, .67, .062, top - .02), (1.05, .67, .062, top),
+          (.985, .605, .045, top), (.975, .595, .042, top - .03), (.955, .575, .040, .318), (.955, .575, .040, .310)], GRAPHITE)
+    hull([(.955, .575, .040, .300), (.955, .575, .040, .334), (.915, .535, .036, .340)], "foam", bevel=.003)
+    for s in (-1, 1):                                                    # runners with room for a fork between them
+        for x in (-.36, .36):
+            hull([(.25, .085, .02, 0), (.27, .105, .02, .014), (.27, .105, .02, .052)], "rubber", at=(x, s * .245, 0), bevel=.003)
+    long = .150
+    for n, y in (("-y", -.325), ("+y", .325)):                           # each long side: two plates and a bare field between
+        out = -1 if n == "-y" else 1
+        for s in (-1, 1):
+            w, h, mid = .405, .455, .345
+            big, small = .085, .022
+            o = outline(w, h, *((small, big, small, .05) if s < 0 else (big, small, .05, small)))
+            vent = [slot(s * (-.02) + i * .034, -.150, .012, .062, .018) for i in range(-2, 3)] if s > 0 else []
+            panel(o, .020, (s * .262 * -out, y + out * .010, mid), SAND, n, bevel=.0045, holes=vent)
+            if vent:
+                box((.20, .004, .09), (s * .262 * -out - .02 * -out, y + out * .0025, mid - .150), "slot", bevel=0)
+            bolts([(s * .175, .195 if s * 1 > 0 else .195), (-s * .165, -.200), (s * .175, -.165)], (s * .262 * -out, y + out * .020, mid), n)
+        for z in (.18, .25, .32, .39):                                   # ribs in the bare field
+            hull([(.095, .022, .006, 0), (.080, .010, .003, .012)], GRAPHITE, at=(0, y - (.0 if out < 0 else 0), z), bevel=.0015, face="-y") if out < 0 else None
+    for n, x in (("+x", .515), ("-x", -.515)):                           # the ends: one plate with a pull in it
+        s = 1 if n == "+x" else -1
+        hole = slot(0, .085, .190, .092)
+        panel(outline(.475, .455, .07, .07, .03, .03), .020, (x + s * .010, 0, .345), SAND, n, bevel=.0045, holes=[hole])
+        pull((x + s * .012, 0, .430), .165, .066, .030, normal=n)
+        bolts([(-.205, .13), (.205, .13), (-.205, -.195), (.205, -.195)], (x + s * .020, 0, .345), n)
+    for sx in (-1, 1):                                                   # corner posts in metal, the chamfer goes on in them
         for sy in (-1, 1):
-            board((.045, .045, top - foot - .02), (sx * (X - .044), sy * (Y - .033), (top + foot) / 2 - .01), PINE2, along="z")
-    wool((-X + .02, -Y + .01), (X - .02, Y - .01), .335)
-    # Hasp: the eye is on the box, the strap on the lid.
-    box((.05, .003, .05), (0, -Y - .0105, .585), "zinc", bevel=.0008)
-    for x in (-.017, .017):
-        rivet((x, -Y - .012, .57), (0, -1, 0), .004)
-    torus((0, -Y - .020, .592), (1, 0, 0), .012, .003, "zinc", seg=20, rseg=8)
-    decal(PINE, marks.arrows(), (-.30, -Y - .01, .40), (0, -1, 0), (0, 0, 1), (.15, .15), "#231F1C", .55)
-    decal(PINE, marks.glass(), (.31, -Y - .01, .40), (0, -1, 0), (0, 0, 1), (.15, .15), "#231F1C", .6)
-    decal(PINE, marks.bars(8), (.0, Y + .01, .26), (0, 1, 0), (0, 0, 1), (.30, .06), "#231F1C", .7)
-    decal(PINE, marks.band(), (X, .17, .27), (1, 0, 0), (0, 0, 1), (.10, .10), "#7C3A2C", .8)
+            o = [(0, 0), (.075, 0), (.075, .012), (.012, .075), (0, .075)]
+            p = kit.prism([(-.047, -.010), (.047, -.010), (.036, .006), (-.036, .006)], .545, FRAME, axis="z", bevel=0)
+            p.data.transform(Matrix.Translation((sx * .4925, sy * .3025, .3425)) @ Matrix.Rotation(math.radians({(1, -1): 45, (1, 1): 135, (-1, 1): 225, (-1, -1): 315}[sx, sy]), 4, "Z"))
+            finish(p, .002)
+            nx = V(sx, sy, 0).normalized()
+            for z in (.115, .575):
+                bolt(V(sx * .4925, sy * .3025, z) + nx * .0105, nx, .007)
+    # Catch: an eye on the rim, the lid's tongue goes over it.
+    hull([(.110, .075, .014, 0), (.100, .062, .012, .014)], FRAME, at=(0, -.334, .565), bevel=.002, face="-y")
+    torus((0, -.355, .572), (1, 0, 0), .012, .0035, "steel", seg=20, rseg=8)
+    decal(SAND, register(4), (-.300, -.345, .270), (0, -1, 0), (0, 0, 1), (.16, .05), "#17191A", .5)
+    decal(SAND, marks.arrows(), (.355, -.345, .455), (0, -1, 0), (0, 0, 1), (.085, .085), "#17191A", .5)
+    decal(SAND, chevrons(3), (.535, .0, .215), (1, 0, 0), (0, 0, 1), (.17, .055), "#17191A", .6)
+    decal(SAND, marks.band(), (-.262, -.345, .555), (0, -1, 0), (0, 0, 1), (.42, .030), "#54301F", .6)
 
     part("lid", g(*KINDS["wood_crate"]["opening"]["parts"][0]["hinge"]))
-    z = .668
-    for i in range(5):
-        board((1.095 + r.uniform(-.008, .004), .136, .019), (r.uniform(-.003, .003), -.282 + i * .1405, z), PINE)
-    for x in (-.40, .40):
-        board((.075, .655, .021), (x, 0, z + .0205), PINE2, along="y")
-        for i in range(5):
-            for k in (-.018, .018):
-                nail((x + k + r.uniform(-.006, .006), -.282 + i * .1405 + r.uniform(-.02, .02), z + .031), (0, 0, 1))
-    for x in (-.40, .40):                                                # cleats below, they hold it in place
-        board((.06, .56, .02), (x * .93, 0, z - .0205), PINE2, along="y")
-    box((.044, .10, .003), (0, -.305, z + .0112), "zinc", bevel=.0008)
-    box((.044, .003, .085), (0, -.3565, z - .031), "zinc", bevel=.0008)
-    for y in (-.275, -.32):
-        bolt((0, y, z + .0125), (0, 0, 1), .0055)
-    for x in (-.30, .30):                                                # strap hinges
-        box((.036, .25, .003), (x, .235, z + .0112), "iron", bevel=.0008)
-        rod((x - .024, .354, z - .001), (x + .024, .354, z - .001), .0065, "iron", seg=12)
-        for y in (.14, .20, .27):
-            bolt((x, y, z + .0125), (0, 0, 1), .005, "iron")
-        part("body")
-        box((.036, .003, .11), (x, .3465, z - .062), "iron", bevel=.0008)
-        for zz in (.585, .625):
-            bolt((x, .3478, zz), (0, 1, 0), .005, "iron")
-        part("lid")
-    seal((0, -.3585, .592), "lid")
+    z = top + .002
+    hull([(.965, .585, .040, z - .030), (.970, .590, .042, z), (1.075, .695, .068, z), (1.080, .700, .070, z + .020), (1.030, .650, .066, z + .046), (1.015, .635, .064, z + .046)], GRAPHITE)
+    for s in (-1, 1):
+        panel(outline(.455, .52, *((.03, .10, .03, .06) if s > 0 else (.10, .03, .06, .03))), .016, (s * .252, .0, z + .052), SAND, "+z", bevel=.0045)
+        bolts([(-.19, .20 if s > 0 else .13), (.19, .13 if s > 0 else .20), (.19, -.20), (-.19, -.15)], (s * .252, 0, z + .060), "+z")
+        hull([(.150, .032, .009, 0), (.140, .024, .007, .016)], FRAME, at=(s * .30, -.348, z + .012), bevel=.002, face="-y")   # what the hands take
+        box((.115, .010, .006), (s * .30, -.358, z - .002), "slot", bevel=0)
+    for y in (-.17, 0, .17):                                             # the middle of the lid: a ribbed spine
+        box((.034, .10, .010), (0, y, z + .050), GRAPHITE, bevel=.003)
+    hull([(.050, .115, .010, 0), (.044, .108, .008, .006)], FRAME, at=(0, -.3565, z - .030), bevel=.0015, face="-y")
+    bolts([(-.012, .036), (.012, .036)], (0, -.3625, z - .030), r=.005)
+    seal((0, -.3660, .574), "lid", turn=6)
 
 
 def steel_drum():
