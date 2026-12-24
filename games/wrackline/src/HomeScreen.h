@@ -47,6 +47,7 @@ public:
     float free() const;    // the share of the picture, from the left, that the pages don't cover; 1 when they are shut
     // What the page is about: the trader whose goods it shows, or the workshop, by its id; "": nothing in particular.
     std::string about() const;
+    const TradePage& trade() const;
     void turnTo(const std::string& id); // on the page that is open: this trader, or this workshop
 
     void update(Input& input, float dt); // each frame, after the UI had its turn

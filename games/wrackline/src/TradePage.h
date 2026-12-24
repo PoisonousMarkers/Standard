@@ -40,6 +40,7 @@ public:
     std::string trader() const;                         // by id
     void turnTo(const std::string& trader);
     const Counter& counter() const;                     // what lies on the table
+    std::string ours() const;                           // the thing of yours that the card shows; "" when it is none of yours
 
 private:
     struct Impl;

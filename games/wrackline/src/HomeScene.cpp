@@ -990,8 +990,8 @@ void HomeScene::selftestStep() {
     tap(30, SDL_SCANCODE_W);
     if (t == 38) check(page("Trade") && !m_storage.visible(), "W turns the page, and the storage is shut");
     tap(41, SDL_SCANCODE_RETURN);
-    tap(50, SDL_SCANCODE_RETURN);
-    if (t == 60) check(m_town->money() < m_market->rules.startMoney && saved(), "Enter twice buys one, and it is saved");
+    tap(50, SDL_SCANCODE_E);
+    if (t == 60) check(m_town->money() < m_market->rules.startMoney && saved(), "Enter lays one on the table, E buys it, and it is saved");
     if (t == 60) m_town->earn(100);
 
     tap(62, SDL_SCANCODE_W);

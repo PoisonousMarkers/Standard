@@ -1407,6 +1407,7 @@ bool HomeScreen::goingOut() const { return visible() && m->ui->focused() == m->o
 
 float HomeScreen::free() const { return visible() ? m->beside() / std::max(m->ui->size().x, 1.0f) : 1.0f; }
 
+const TradePage& HomeScreen::trade() const { return m->trade; }
 std::string HomeScreen::about() const {
     if (!visible() || !m->tab()) return {};
     const std::string& name = m->tab()->page.name;

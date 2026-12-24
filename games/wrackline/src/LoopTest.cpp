@@ -259,9 +259,13 @@ void LoopTest::script() {
 
     // Sell something, and pack the gun
     then("W turns to the traders", key(SDL_SCANCODE_W), [this] { return page("Trade"); }, [this] { m_money = home()->campaign()->town.money(); });
-    then("Right goes to what they buy", key(SDL_SCANCODE_RIGHT), [] { return true; });
-    then("Enter asks how many", key(SDL_SCANCODE_RETURN), [] { return true; });
-    then("Enter sells one", key(SDL_SCANCODE_RETURN), [this] { return home()->campaign()->town.money() > m_money; },
+    then("Right leads to your copper cable", [this] { m_presses = 0; }, [this] {
+        if (home()->screen().trade().ours() == "copper_cable") return true;
+        if (m_frame % 8 == 0) tap(++m_presses % 6 == 0 ? SDL_SCANCODE_DOWN : SDL_SCANCODE_RIGHT);
+        return false;
+    });
+    then("Enter lays one on the table", key(SDL_SCANCODE_RETURN), [this] { return home()->screen().trade().counter().give.contains("copper_cable"); });
+    then("E sells it", key(SDL_SCANCODE_E), [this] { return home()->campaign()->town.money() > m_money; },
          [this] { check(disk()->town.money() == home()->campaign()->town.money() && disk()->home.count("copper_cable") == 2, "which is saved: a copper cable less, some chits more"); });
     then("Q turns back to the storage", key(SDL_SCANCODE_Q), storage);
     then("2 shows the guns", key(SDL_SCANCODE_2), [] { return true; });

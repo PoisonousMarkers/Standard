@@ -731,6 +731,7 @@ void TradePage::refresh() { m->refresh(); }
 UiNode* TradePage::start() { return m->start(); }
 std::string TradePage::trader() const { return m && m->trader() ? m->trader()->id : std::string(); }
 const Counter& TradePage::counter() const { return m->on; }
+std::string TradePage::ours() const { return m && m->side == Side::Ours ? m->item : std::string(); }
 void TradePage::turnTo(const std::string& trader) {
     const auto& all = m->town->data().traders;
     for (size_t i = 0; i < all.size(); ++i)

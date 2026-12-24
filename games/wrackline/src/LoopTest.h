@@ -41,7 +41,7 @@ private:
     Application* m_app = nullptr;
     std::deque<Step> m_steps;
     std::vector<std::pair<int, int>> m_releases; // key, frame it is let go on
-    int m_frame = 0, m_next = 0, m_failures = 0;
+    int m_frame = 0, m_next = 0, m_failures = 0, m_presses = 0;
     bool m_acted = false, m_through = false;
     double m_since = 0.0, m_seconds = 0.0;
     i64 m_money = 0;
