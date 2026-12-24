@@ -62,7 +62,7 @@
     ],
     "flats": [
       {"id": "flats drover 1", "kind": "Drover", "route": [[-62, 0, -140], [-34, 0, -112], [-56, 0, -88]]},
-      {"id": "flats drover 2", "kind": "Drover", "route": [[20, 0, 60], [48, 0, 88], [12, 0, 100]]},
+      {"id": "flats drover 2", "kind": "Drover", "route": [[42, 0, 64], [48, 0, 88], [12, 0, 100]]},
       {"id": "flats picker 6", "kind": "Picker", "route": [[-168, 0, 176], [-190, 0, 196], [-160, 0, 214]]},
       {"id": "flats picker 7", "kind": "Picker", "route": [[184, 0, -60], [208, 0, -34], [172, 0, -22]]},
       {"id": "flats picker 8", "kind": "Picker", "route": [[-24, 0, -196], [6, 0, -204], [-6, 0, -170]]},

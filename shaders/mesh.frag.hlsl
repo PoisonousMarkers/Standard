@@ -155,7 +155,7 @@ void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
     float texel = StandGrid.z;
     float2 uv = t * (1.0 - texel) + 0.5 * texel;
     float up = P.y - (StandOrigin.y + StandHeight.SampleLevel(StandHeightSampler, uv, 0).r * StandOrigin.w);
-    if (up > reach * 2.4 || up < -1.0) return;
+    if (up > 4.0 || up < -1.0) return;
     float wide = valueNoise(float3(P.xz * 0.9, 2.3)), fine = valueNoise(P * float3(7.0, 5.0, 7.0)), grain = valueNoise(P * 41.0);
     float upward = saturate(geomN.y);
     float top = reach * (0.12 + 1.05 * wide * wide + 0.22 * fine) * lerp(0.75, 1.5, upward);
@@ -165,6 +165,18 @@ void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
     s.roughness = lerp(s.roughness, min(s.roughness, 0.45), band * (1.0 - sand) * 0.7);
     float3 ground = lerp(StandLow.rgb, StandHigh.rgb, saturate(wide * 1.3 - 0.1)) * (0.72 + 0.42 * fine + 0.16 * grain);
     float foot = sand * (1.0 - smoothstep(0.0, 0.10, up));      // at the very bottom it lies nearly level
+    // What stood in the sea is still green and brown low down: weed film in runs that thin out upward, and barnacles in close patches at the foot.
+    float run = valueNoise(float3(P.x * 5.0, P.y * 0.7, P.z * 5.0)), thin = valueNoise(float3(P.x * 23.0, P.y * 2.2, P.z * 23.0));
+    float high = reach * (0.7 + 2.4 * wide + 1.3 * run);
+    float grown = (1.0 - smoothstep(high * 0.25, high, up)) * (1.0 - smoothstep(0.0, 3.0, P.y)) * (1.0 - 0.8 * upward);
+    grown = smoothstep(0.18, 0.62, grown * (0.55 + 0.75 * thin));
+    float crust = smoothstep(0.60, 0.72, valueNoise(P * 68.0)) * smoothstep(0.50, 0.68, valueNoise(P * float3(4.3, 6.0, 4.3) + 11.0)) * smoothstep(0.3, 0.8, grown);
+    float3 weed = lerp(float3(0.034, 0.040, 0.013), float3(0.018, 0.015, 0.008), saturate(run * 1.5 - 0.3)) * (0.45 + 0.6 * thin + 0.5 * grain);
+    s.albedo = lerp(s.albedo, s.albedo * float3(0.30, 0.33, 0.22) + weed * 0.75, grown);
+    s.albedo = lerp(s.albedo, float3(0.15, 0.14, 0.12) * (0.7 + 0.6 * grain), crust * 0.75);
+    s.metallic *= 1.0 - max(grown, crust);
+    s.roughness = lerp(s.roughness, lerp(0.55, 0.92, crust), grown * 0.8);
+    s.normal = normalize(s.normal + (float3(valueNoise(P * 31.0), valueNoise(P * 31.0 + 5.3), valueNoise(P * 31.0 + 8.8)) - 0.5) * 0.7 * grown);
     s.albedo = lerp(s.albedo, ground, sand);
     s.metallic *= 1.0 - sand;
     s.roughness = lerp(s.roughness, 0.82, sand);
