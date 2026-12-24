@@ -746,23 +746,36 @@ struct Effects::Impl {
 
     // A case onto wet sand: what lay under it goes out on all sides and up, and it is seen past the case.
     void loadFell(const vec3& at) {
-        constexpr float kRound = 1.05f; // m from its middle to just outside it
+        constexpr float kRound = 1.15f; // m from its middle to just outside it
         const float turn = random() * math::kTau;
-        const int ways = std::max(static_cast<int>(std::lround(12.0f * detail)), 6);
-        for (int i = 0; i < ways; ++i) {
-            const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.3f, 0.3f)) / static_cast<float>(ways);
-            const vec3 out(std::sin(w), 0.0f, std::cos(w)), on = at + out * kRound;
-            const vec3 up = glm::normalize(out * 0.55f + math::kUp);
-            emit(kCrown, from(on, math::kUp, kFoam, random(1.2f, 1.9f)));
-            ParticleSpray d = from(on + vec3(0, 0.05f, 0), up, kFoam, random(0.9f, 1.4f));
-            d.speed = random(1.1f, 1.7f);
-            spray(kDrops, 4, d);
-            ParticleSpray clods = from(on + vec3(0, 0.05f, 0), up, kMud, random(0.9f, 1.6f));
-            clods.speed = random(0.6f, 1.1f);
+        const auto ring = [&](int most, auto&& each) {
+            const int ways = std::max(static_cast<int>(std::lround(static_cast<float>(most) * detail)), 4);
+            for (int i = 0; i < ways; ++i) {
+                const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.3f, 0.3f)) / static_cast<float>(ways);
+                each(at + vec3(std::sin(w), 0.0f, std::cos(w)) * kRound, vec3(std::sin(w), 0.0f, std::cos(w)));
+            }
+        };
+        ring(6, [&](const vec3& on, const vec3& out) { // sheets of wet sand, as high as the case
+            ParticleSpray mud = from(on, glm::normalize(0.35f * out + math::kUp), vec4(0.9f * vec3(kMud), 1.0f), random(3.2f, 5.0f));
+            mud.life = random(0.65f, 0.85f);
+            emit(kThrow, mud);
+        });
+        ring(7, [&](const vec3& on, const vec3&) { emit(kCrown, from(on, math::kUp, kFoam, random(2.8f, 4.4f))); });
+        ring(9, [&](const vec3& on, const vec3& out) {
+            const vec3 up = glm::normalize(0.8f * out + math::kUp);
+            ParticleSpray d = from(on + vec3(0, 0.1f, 0), up, kFoam, random(1.6f, 2.4f));
+            d.speed = random(1.5f, 2.2f);
+            spray(kDrops, 5, d);
+            ParticleSpray clods = from(on + vec3(0, 0.1f, 0), up, kMud, random(1.4f, 2.2f));
+            clods.speed = random(0.9f, 1.4f);
             clods.ground = at.y;
-            spray(kChips, 3, clods);
-        }
-        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.8f), 3.2f));
+            spray(kChips, 4, clods);
+            ParticleSpray low = from(on + vec3(0, 0.2f, 0), math::kUp, vec4(vec3(kFoam), 0.30f), random(1.2f, 1.7f)); // fine spray along the ground
+            low.velocity = out * random(2.5f, 4.5f);
+            low.life = 0.9f;
+            emit(kDust, low);
+        });
+        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.8f), 4.0f));
     }
 
     // --- Going on ---
