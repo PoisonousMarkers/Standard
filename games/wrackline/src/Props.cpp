@@ -74,6 +74,17 @@ void Props::load(Renderer& r) {
             include(prop.bounds, p.mesh.bounds(), p.transform, prop.parts.empty());
             prop.parts.push_back({p.name, r.createMesh(p.mesh), m, p.transform});
         }
+        if (file.stem() == "gear_holster") { // the one on the left hip: its outer side is the other one
+            Prop left = prop;
+            for (size_t i = 0, n = 0; i < data->parts.size(); ++i) {
+                if (solidOnly(data->parts[i].name)) continue;
+                MeshData mesh = data->parts[i].mesh;
+                for (Vertex& v : mesh.vertices) v.position.x = -v.position.x, v.normal.x = -v.normal.x;
+                for (size_t k = 0; k + 2 < mesh.indices.size(); k += 3) std::swap(mesh.indices[k + 1], mesh.indices[k + 2]);
+                left.parts[n++].mesh = r.createMesh(mesh);
+            }
+            m_props["gear_holster_left"] = std::move(left);
+        }
         m_props[file.stem().string()] = std::move(prop);
     }
     if (m_props.empty()) SD_WARN("no models in {}: boxes stand in for them", kFolder);
