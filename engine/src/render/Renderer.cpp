@@ -1329,7 +1329,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
         std::stable_sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) {
             if (a.castShadows != b.castShadows) return a.castShadows > b.castShadows;
             if (a.shadowMaps != b.shadowMaps) return a.shadowMaps < b.shadowMaps;
-            return a.mesh != b.mesh ? a.mesh < b.mesh : a.textures < b.textures;
+            return a.textures != b.textures ? a.textures < b.textures : a.mesh < b.mesh; // changing pictures costs more than changing the mesh
         });
         groupByPlace(items);
     }
