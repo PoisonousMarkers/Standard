@@ -1,0 +1,67 @@
+"""Moves faces apart that lie in one another, before a mesh is written: `settle(mesh)`, called by kit.Mesh.write.
+
+Two pieces drawn with a face in the same plane flicker. Of the two the smaller face comes forward, by a few millimetres, and the corners
+that it shares with the rest of its piece go with it, so that nothing opens. One that was well behind goes back instead. What is round, or
+runs out thin like a drift, is left alone: `Mesh.heap` sees to that itself. What is left is for layers_check.py to tell.  (NumPy, SciPy)
+"""
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+import layers_check as L
+
+SURE = 1.25                                                 # times the limit of layers_check.py
+
+
+def together(n, keys):
+    """Numbers of the groups of n things that share a key; keys: [(thing, key)] as two arrays."""
+    who, k = keys; k = np.unique(k, return_inverse=True)[1].ravel(); m = n + k.max() + 1
+    return connected_components(coo_matrix((np.ones(len(k)), (who, n + k)), shape=(m, m)), directed=False)[1][:n]
+
+
+def number(a): v = np.ascontiguousarray(a).view(np.dtype((np.void, a.dtype.itemsize * a.shape[1]))).ravel(); return np.unique(v, return_inverse=True)[1].ravel()
+
+
+def settle(mesh, rounds=3):
+    keys = list(mesh.parts); s = L.Scene(); s.owner.append("site"); parts = []
+    for i, k in enumerate(keys):
+        P, N, U, I = mesh.parts[k]; p, u, t = np.vstack(P), np.vstack(U), np.concatenate(I).reshape(-1, 3); mesh.parts[k] = [p], [np.vstack(N)], [u], [t.reshape(-1)]; parts.append((p, t))
+        if k[2] not in s.names: s.names.append(k[2])
+        s.P.append(p[t]); s.U.append(u[t]); s.mat.append(np.full(len(t), s.names.index(k[2]))); s.near.append(np.full(len(t), k[3])); s.who.append(np.zeros(len(t), int))
+    if not keys: return 0
+    s.P = np.concatenate(s.P); k = L.FARTHER if np.abs(s.P).max() > 500 else 1.0; s.P = s.P / k; most = L.FAR if k == 1 else L.AWAY / k      # a horizon: coarser, as layers_check.py has it
+    s.done(); n = len(s.P); moved = 0; whole = k
+    place = number(np.round(s.P.reshape(-1, 3) * 5000).astype(np.int64)).reshape(-1, 3); way = number(np.round(s.n * 60).astype(np.int64))
+    patch = together(n, (np.repeat(np.arange(n), 3), (place * (way.max() + 1) + way[:, None]).ravel() * len(s.names) + np.repeat(s.mat, 3))); size = np.bincount(patch, s.area)
+    # round things: a neighbour at the same corner that looks a little another way
+    o = np.argsort(place.ravel(), kind="stable"); tri, at = o // 3, place.ravel()[o]; bent = np.zeros(patch.max() + 1, bool)
+    for step in (1, 2, 3, 4, 5):
+        a, b = tri[:-step], tri[step:]; k = at[:-step] == at[step:]; a, b = a[k], b[k]; c = (s.n[a] * s.n[b]).sum(1); k = (c < np.cos(np.radians(.6))) & (c > np.cos(np.radians(12))) & (s.mat[a] == s.mat[b]) & s.use[a] & s.use[b]; bent[patch[a[k]]] = bent[patch[b[k]]] = True
+    pr = []
+    for q, tile in L.in_tiles(s, 160000): q.number = np.flatnonzero(q.kept) if tile is not None else np.arange(n); found = L.pairs(q, most * SURE); pr.append(q.number[found])
+    pr = np.unique(np.concatenate(pr), axis=0); pr = pr[(patch[pr[:, 0]] != patch[pr[:, 1]])]
+    small = np.minimum(s.size[pr[:, 0]], s.size[pr[:, 1]]); limit = np.clip(L.NEAR + .0025 * small, L.NEAR, most); limit = np.where(s.near[pr].any(1), L.NEAR, limit); limit = np.where(s.n[pr[:, 0], 1] > .9, L.NEAR / 2, limit)
+    for _ in range(rounds):
+        if not len(pr): break
+        s.d = (s.n * s.P[:, 0]).sum(1); A, B, area, gap, mid = L.covered(s, pr, limit * 1.02); k = area > 2e-4
+        if not k.any(): break
+        A, B, mid, lim = A[k], B[k], mid[k], limit[k]; area = area[k]
+        a, b = patch[A], patch[B]; first = (size[a] < size[b]) | ((size[a] == size[b]) & (a < b)); out, base, t, u = np.where(first, a, b), np.where(first, b, a), np.where(first, A, B), np.where(first, B, A)
+        # places of one pair of patches: only those that add up to something
+        pair = out.astype(np.int64) * (patch.max() + 1) + base; _, g = np.unique(pair, return_inverse=True); ok = (np.bincount(g, area)[g] > .004) & ~bent[out]
+        if not ok.any(): break
+        out, base, t, u, mid, lim, area = (v[ok] for v in (out, base, t, u, mid, lim, area)); high = np.where(first[ok], ((mid - s.P[u, 0]) * s.n[u]).sum(1), -((mid - s.P[t, 0]) * s.n[t]).sum(1))
+        want = lim * SURE; front = np.zeros(patch.max() + 1); back = front.copy(); fore = high > -.0008; np.maximum.at(front, out[fore], (want - high)[fore]); np.maximum.at(back, out[~fore], (want + high)[~fore]); go = np.where(front > 0, front, -back)
+        go = np.clip(go, -most * 1.5, most * 1.5); who = np.flatnonzero(np.abs(go) > 1e-5); mine = np.isin(patch, who); shift = np.zeros((place.max() + 1, 3)); held = np.zeros(place.max() + 1, bool)
+        shift_n = s.n * go[patch][:, None]
+        for c in range(3): shift[place[mine, c]] = shift_n[mine]
+        # what it lies on keeps its corners; the sides of the moved piece go with it
+        stay = np.isin(patch, base) & ~mine
+        rest = ~stay & ~mine; d = shift[place]; dot = np.abs((s.n[:, None] * d).sum(-1)); flat = (dot > .95 * np.linalg.norm(d, axis=-1)) & rest[:, None]; d[stay] = 0; d[flat] = 0; d[mine] = shift_n[mine][:, None]; s.P = s.P + d; moved += len(who)
+    # back into the parts: corners that now go two ways become two
+    i = 0; s.P = s.P * whole
+    for k, (p, t) in zip(keys, parts):
+        q = s.P[i:i + len(t)]; i += len(t); d = np.abs(q - p[t]).max(-1) > 1e-7
+        if not d.any(): continue
+        P, N, U, I = mesh.parts[k]; N, U = N[0], U[0]; c = t[d]; flat = np.c_[c, np.round((q - p[t])[d] * 1e6).astype(np.int64)]; u, first, inv = np.unique(flat, axis=0, return_index=True, return_inverse=True); t = t.copy(); t[d] = len(p) + inv.ravel()
+        mesh.parts[k] = [np.vstack([p, q[d][first]])], [np.vstack([N, N[u[:, 0]]])], [np.vstack([U, U[u[:, 0]]])], [t.reshape(-1)]; mesh.counts[k] = len(mesh.parts[k][0][0])
+    return moved

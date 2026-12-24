@@ -613,7 +613,7 @@ class Mesh:
         if pool: sides, rings, q = max(sides, 44), 3, g.uniform(0, 6.28, 4)
         shape = lambda a, f: 1 + .16 * math.sin(2 * a + ph[0]) + .11 * math.sin(3 * a + ph[1]) + .09 * f * math.sin(5 * a + ph[2])
         put = lambda a, f: (lambda px, pz: (x + px * ca - pz * sa, z + px * sa + pz * ca))(rx * f * math.cos(a), rz * f * math.sin(a))
-        thin = min(.010, h * .25)
+        thin = min(.016, h * .3)                                 # above, and 12 mm below at its rim: steep enough that the two grounds do not lie in one another
         for i in range(rings + 1):
             f = (0, .5, .8, 1)[i] if pool else i / rings
             for j in range(sides):
@@ -623,7 +623,7 @@ class Mesh:
         if hem:                                                  # tongues of it, down to nothing
             M = int(np.clip(math.tau * (rx + rz) / 2 / .19, 12, 30)); q = g.uniform(0, 6.28, 5); amp = min(1.0, .5 / big) ** .5; lobes = [(k, q[i], h_) for i, (k, h_) in enumerate(((5, .075), (8, .055), (13, .040), (21, .025)))]
             for j in range(M):
-                a = (j + g.uniform(-.25, .25)) * math.tau / M; f = shape(a, 1) * (1 + amp * (.13 + sum(h_ * math.sin(k * a + p_) for k, p_, h_ in lobes) + .10 * g.random() ** 4)); X, Z = put(a, max(f, shape(a, 1) * .97)); pos.append((X, y - .003, Z)); uv.append((X / w, -Z / k0))
+                a = (j + g.uniform(-.25, .25)) * math.tau / M; f = shape(a, 1) * (1 + amp * (.13 + sum(h_ * math.sin(k * a + p_) for k, p_, h_ in lobes) + .10 * g.random() ** 4)); X, Z = put(a, max(f, shape(a, 1) * .97)); pos.append((X, y - .012, Z)); uv.append((X / w, -Z / k0))
         P = np.array(pos); N = np.zeros_like(P)
         T = [q for i in range(n - 1) for j in range(sides) for a, b in ((i * sides + j, i * sides + (j + 1) % sides),) for q in ((a, b, b + sides), (a, b + sides, a + sides))]
         if hem:                                                  # the last ring to the rim, as the angles run
@@ -717,6 +717,8 @@ class Mesh:
 
     def write(s, path):
         s.grow()
+        from settle import settle
+        settle(s)                                            # no two faces in one plane
         used = sorted({k[2] for k in s.parts}); bin_, views, acc, meshes, nodes, mats, images, textures = bytearray(), [], [], [], [], [], [], []
         def view(a, target):
             while len(bin_) % 4: bin_.append(0)
