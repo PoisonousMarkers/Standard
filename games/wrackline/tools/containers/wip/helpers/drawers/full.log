@@ -1,0 +1,10 @@
+[chart_drawers] 29088 triangles
+  chart_drawers: x -0.550..0.550 (+-0.55), depth -0.406..0.375 (+-0.375), z 0.000..0.956 (0..0.95)
+  grip 0 on drawer: 2.4 cm from it
+  grip 1 on drawer: 2.4 cm from it
+  fits
+  29088 triangles drawn, 19170 of them can be seen
+  64 % of the picture is used
+  4.6 points to a centimetre
+  /tmp/cont/b/chart_drawers.glb: 19170 triangles, 3.0 MB
+  330 s

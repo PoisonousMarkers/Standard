@@ -1,0 +1,23 @@
+Thu Dec 24 14:32:41 UTC 2026
+[wall_box] 17438 triangles
+  wall_box: x -0.303..0.300 (+-0.3), depth -0.178..0.130 (+-0.13), z 0.943..1.770 (0.95..1.75)
+  grip 0 on lever: 0.1 cm from it
+  fits
+  17438 triangles drawn, 14235 of them can be seen
+  44 % of the picture is used
+  3.5 points to a centimetre
+  /tmp/h/cabinets/b/wall_box.glb: 14235 triangles, 1.4 MB
+  163 s
+Thu Dec 24 14:42:24 UTC 2026
+Thu Dec 24 14:42:24 UTC 2026
+[medicine_box] 10144 triangles
+  medicine_box: x -0.273..0.273 (+-0.275), depth -0.145..0.108 (+-0.11), z 1.102..1.748 (1.1..1.75)
+  grip 0 on door: 0.3 cm from it
+  fits
+  10144 triangles drawn, 8298 of them can be seen
+  66 % of the picture is used
+  4.8 points to a centimetre
+  /tmp/h/cabinets/b/medicine_box.glb: 8298 triangles, 0.9 MB
+  270 s
+Thu Dec 24 14:56:07 UTC 2026
+Thu Dec 24 14:56:07 UTC 2026

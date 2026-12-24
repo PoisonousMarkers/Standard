@@ -1,48 +1,76 @@
-"""Stores box and cargo box: welded sheet steel, the small one with a lid and the big one with a door."""
+"""Stores box and cargo box: a chest and a freight pod, dark frames with thick painted plates bolted on, one with a lid and one with a door."""
 import marks
 from box import *
+from tech import *
 from PIL import Image, ImageDraw, ImageFilter
 
-STORE = paint("stores_green", "#34372A", rust=.62, wear=.22, rough=.58, fade=.42, dirt=.42, patches=.05)
-STORE_FIT = paint("stores_fit", "#2B2F24", rust=.80, wear=.30, rough=.5, fade=.3, dirt=.42, patches=.05)      # frame, latches, handles
-STORE_IN = paint("stores_in", "#40443A", rust=.15, wear=.15, rough=.62, fade=.1, dirt=.5, patches=0)
-SLAT = wood("slat", "#55442F", grey=.75, dirt=.7, wear=.6)
-OXIDE = paint("oxide", "#3B2A20", rust=.60, wear=.20, rough=.66, fade=.42, dirt=.26, primer="#2A1B12", patches=.04)
-OXIDE_FIT = paint("oxide_fit", "#34251D", rust=.75, wear=.28, rough=.6, fade=.32, dirt=.26, primer="#2A1B12", patches=.04)
-OXIDE_IN = paint("oxide_in", "#372B23", rust=.12, wear=.1, rough=.72, fade=.05, dirt=.6, primer="#2A1B12", patches=0)
-FLOOR = wood("box_floor", "#40352A", grey=.45, dirt=1.0, wear=.7)
-PACK = wood("packing", "#5A4932", grey=.7, dirt=.7)
-LIB["bar"] = dict(kind="bare", col="#565957", rough=.72, rust=.50, dirt=.6)       # dull zinc: the locking bar and its handle
+OLIVE = armour("olive", "#292B23", rust=.12, wear=.48, dirt=.60, fade=.35, patches=.05)   # the chest's plates
+OLIVE2 = armour("olive2", "#2E2F2B", rust=.12, wear=.48, dirt=.60, fade=.35, patches=.05) # one that has been replaced
+KHAKI = "#66644F"                                                        # marks on the olive
+BRICK = armour("brick", "#2E231D", rust=.12, dirt=.60, fade=.35, patches=.05)         # the freight pod's plates
+PATCH = armour("brick_patch", "#2C2825", rust=.12, dirt=.60, fade=.35, patches=.05)   # those that have been replaced
+INK = "#6A6354"                                                          # marks on the brown
+LINING = plastic("lining", "#2C2D2B", rough=.8, wear=.25, dirt=.5, fade=0)            # inside: LINER without its blue
+LIB["bar"] = dict(kind="bare", col="#5C5F5E", rough=.66, rust=.12, dirt=.6)       # dull zinc: locking bar, handle, latches
 LIB["worn"] = dict(kind="bare", col="#74766F", rough=.5, rust=.18, dirt=.45)       # iron that slides on iron
+LIB["latch"] = dict(kind="bare", col="#444746", rough=.62, rust=.12, dirt=.6)      # the levers of the chest
+LIB["cast"] = dict(kind="bare", col="#3A3D3E", rough=.62, rust=.14, dirt=.6)       # hinges, guides, keepers
 LIB["grip"] = dict(kind="soft", col="#121211", rough=.7, grain=.003, bump=.35, dirt=.12)
-LIB["pocket"] = dict(kind="bare", col="#2E2927", rough=.8, rust=.75, dirt=.8)
+LIB["mat"] = dict(kind="soft", col="#1D1F20", rough=.85, grain=.003, bump=.4, dirt=.35)
+LIB["webbing"] = dict(kind="soft", col="#3E4136", rough=.95, grain=.002, bump=.6, dirt=.5)
+LIB["pocket"] = dict(kind="bare", col="#2A2928", rough=.8, rust=.35, dirt=.8)
+SIDES = {**TURN, "-z": Matrix.Rotation(math.pi / 2, 4, "X")}
 
 
-# ------------------------------------------------------------------------------------------------ pressed sheet
-def sheet(o, U, W, n, us, vs, f, material, back=None, t=.003, few=None, strips=None):
-    """Sheet steel that stands f(u, v) out from the plane at o along n. back: the material of its other side, t behind, far
-    enough for the dents. few: the lines of that side if it can do with less. strips: its own f without dents; then every
-    fold is one long face, for bake.py looks for faces nobody sees and misses narrow ones deep in a box."""
-    o, U, W, n = Vector(o), Vector(U), Vector(W), Vector(n)
-    out = []
-    for m, away, d, (across, lines), g in ((material, n, 0.0, (us, vs), f),) + (((back, -n, t, few or (us, vs), strips or f),) if back else ()):
-        bm = bmesh.new()
-        rows = [[bm.verts.new(o + U * u + W * v + n * (g(u, v) - d)) for u in across] for v in lines]
-        if strips and away != n:
-            for i in range(len(across) - 1):
-                bm.faces.new([a[i] for a in rows] + [a[i + 1] for a in rows[::-1]])
-        else:
-            for a, b in zip(rows, rows[1:]):
-                for i in range(len(across) - 1):
-                    bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
-        ob = kit._finish(bm, m, angle=38)
-        if sum((p.normal.dot(away) * p.area for p in ob.data.polygons)) < 0:
-            ob.data.flip_normals()
-        w = ob.modifiers.new("w", "WEIGHTED_NORMAL")                      # flats stay flat, only the bends are round
-        w.keep_sharp = True
-        R._apply(ob)
-        out.append(ob)
-    return out
+# ------------------------------------------------------------------------------------------------ plates and small parts
+def on(at, normal, *obs):
+    """Puts what was made lying on the plane y = 0, u to the right and v up, on a face."""
+    m = Matrix.Translation(at) @ SIDES[normal]
+    for o in obs:
+        o.data.transform(m)
+    return obs[0]
+
+
+def slab(o, t, at, material, normal="-y", bevel=.0045, holes=()):
+    """A thick plate of any outline with its back on `at`, chamfered all round. holes: outlines cut through it."""
+    ob = kit.prism(o, t, material, axis="y", bevel=0)
+    cuts = [kit.prism(q, t * 4, material, axis="y", bevel=0) for q in holes]
+    if cuts:
+        cut(ob, *cuts, bevel=0)
+    ob.data.transform(Matrix.Translation((0, -t / 2, 0)))
+    return finish(on(at, normal, ob), bevel, seg=1)
+
+
+def stud(at, normal, r=.0085, material="zinc", stains="paint"):
+    """A hexagon bolt on its washer with few triangles, for there are a hundred of them."""
+    at, n = Vector(at), Vector(normal).normalized()
+    drip(at, n, r * .7, stains)
+    disc(at + n * .0008, n, r * 1.55, .0016, material, seg=10, bevel=0)
+    kit.rod(at + n * .0016, at + n * r * .72, r, material, r2=r * .93, seg=6)
+
+
+def studs(places, at, normal="-y", r=.0085, material="zinc", stains="paint"):
+    m = Matrix.Translation(at) @ SIDES[normal]
+    for u, v in places:
+        stud(m @ V(u, 0, v), SIDES[normal].to_3x3() @ V(0, -1, 0), r, material, stains)
+
+
+def step(u, v, w, h, out, at, material, normal="-y", c=.018, ramp=.011, bevel=.0025):
+    """A raised field with slanting sides, as pressed or milled out of the plate below it."""
+    return on(at, normal, hull([(w, h, c, -.002), (w, h, c, 0), (w - 2 * ramp, h - 2 * ramp, max(.002, c - ramp * .5), out)], material, at=(u, 0, v), bevel=bevel, seg=1, face="-y"))
+
+
+def vent(u, v, w, h, n, at, normal="-y", lean=.022, frame_=None):
+    """A dark frame let into a plate, with slanting slots in it."""
+    pitch = (w - .036) / n
+    ob = kit.prism(outline(w, h, .022, .008, .022, .008), .012, frame_ or FRAME, axis="y", bevel=0)
+    cut(ob, *(kit.prism(slot((i - (n - 1) / 2) * pitch, 0, pitch * .46, h - .044, lean), .05, "slot", axis="y", bevel=0) for i in range(n)), bevel=0)
+    finish(ob, .0016, seg=1)
+    back = kit.box((w - .02, .002, h - .02), (0, .003, 0), "slot", bevel=0)
+    for o in (ob, back):
+        o.data.transform(Matrix.Translation((u, -.002, v)))
+    on(at, normal, ob, back)
+    studs([(u + s * (w / 2 - .010), v + q * (h / 2 - .011)) for s, q in ((1, 1), (-1, -1))], Vector(at) + SIDES[normal].to_3x3() @ V(0, -.008, 0), normal, r=.0042)
 
 
 def bar(profile, width, material, axis="x", at=0.0, bevel=.0015):
@@ -55,97 +83,7 @@ def block(size, at, material, bevel=.0015):
     return finish(kit.box(size, at, material, bevel=0), bevel, seg=1)
 
 
-def steps(lo, hi, marks_at, most):
-    """Places for the lines of a sheet: those it must have, and more where two are further apart than `most`."""
-    q = [lo]
-    for v in sorted(marks_at):
-        if q[-1] + .0025 < v < hi - .0025:                                # two lines closer than this would only spoil the shading
-            q.append(v)
-    q.append(hi)
-    out = [lo]
-    for a, b in zip(q, q[1:]):
-        k = max(1, math.ceil((b - a) / most))
-        out += [a + (b - a) * i / k for i in range(1, k + 1)]
-    return out
-
-
-def folds(lo, hi, count, depth, flat=.30, r=.0045):
-    """Trapezoid corrugation: the lines it needs and how far out it is at u."""
-    pitch = (hi - lo) / count
-    knots = [(lo, 0.0)]
-    a, s = pitch * flat, pitch * (1 - 2 * flat) / 2
-    for i in range(count):
-        q = lo + i * pitch
-        knots += [(q + a / 2, 0.0), (q + a / 2 + s, 1.0), (q + a / 2 + s + a, 1.0), (q + a / 2 + s + a + s, 0.0)]
-    knots.append((hi, 0.0))
-
-    def raw(u, _=0):
-        for (x0, y0), (x1, y1) in zip(knots, knots[1:]):
-            if u <= x1:
-                return (y0 + (y1 - y0) * (u - x0) / max(1e-9, x1 - x0)) * depth
-        return 0.0
-    return [x + d for x, _ in knots[1:-1] for d in (-r, r)], [x for x, _ in knots], raw
-
-
-def bead(u, v, u0, u1, v0, r, high):
-    """A pressed rib with round ends along u."""
-    d = math.hypot(u - min(max(u, u0), u1), v - v0) / r
-    return high * smooth(1.18 - d) if d < 1.18 else 0.0
-
-
-BEAD = (-1.18, -.82, -.45, 0, .45, .82, 1.18)
-
-
-def pan(W, D, r, top, foot, lines, f, material, inward=False):
-    """A shallow pan upside down, all of one piece: its top stands f(u, v) out, its edge is round, its walls go down to foot."""
-    a, b, bend = W / 2 - r, D / 2 - r, r * math.pi / 2
-    more = [bend * k for k in (.25, .5, .75, 1)] + [bend + top - r - foot]
-    us, vs = ([-c - k for k in more[::-1]] + steps(-c, c, q, .11) + [c + k for k in more] for c, q in ((a, lines[0]), (b, lines[1])))
-
-    def at(u, v):
-        x, y = min(max(u, -a), a), min(max(v, -b), b)
-        p, q = abs(u - x), abs(v - y)
-        far = max(p, q)
-        if far == 0:
-            return V(x, y, top + f(x, y))
-        way = math.radians(45 * q / p if p >= q else 90 - 45 * p / q)
-        out, down = (r * math.sin(far / r), r * (1 - math.cos(far / r))) if far < bend else (r, r + far - bend)
-        return V(x + math.copysign(out * math.cos(way), u), y + math.copysign(out * math.sin(way), v), top - down)
-    bm = bmesh.new()
-    rows = [[bm.verts.new(at(u, v)) for u in us] for v in vs]
-    for p, q in zip(rows, rows[1:]):
-        for i in range(len(us) - 1):
-            bm.faces.new((p[i], p[i + 1], q[i + 1], q[i]))
-    ob = kit._finish(bm, material, angle=38)
-    if (sum(p.normal.z * p.area for p in ob.data.polygons) < 0) != inward:
-        ob.data.flip_normals()
-    ob.modifiers.new("w", "WEIGHTED_NORMAL").keep_sharp = True
-    return R._apply(ob)
-
-
-def plank(size, at, material, along="x", turn=0.0, bevel=.0025):
-    """A plank for places nobody looks at closely: board() without the bend in it, a tenth of its triangles."""
-    r, i = S.rng, "xyz".index(along)
-    thin = min(range(3), key=lambda k: size[k])
-    rot = [0, 0, 0]
-    rot[thin] = turn + r.uniform(-.25, .25)
-    ob = kit.box(size, at, material, rot=rot, bevel=0)
-    ob["grain"], ob["axis"] = [0, 0, 0], i
-    ob["own"] = (len(S.parts[S.current]["objs"]) * .618 + S.seed * .37) % 1
-    ob["shift"] = [r.uniform(0, 9) for _ in range(3)]
-    return finish(ob, bevel, seg=1)
-
-
-def weld(p, q, material, r=.004):
-    """A run of weld: a rough bead from p to q."""
-    p, q = Vector(p), Vector(q)
-    k = max(2, int((q - p).length / .09))
-    a = S.rng.uniform(0, 9)
-    side = V(.31, .47, .83)
-    kit.loft([(p.lerp(q, i / k) + side * r * .15 * math.sin(i * 2.1 + a), r * (1 + .22 * math.sin(i * 1.7 + a)), r * (1 + .22 * math.cos(i * 2.3 + a))) for i in range(k + 1)], material, seg=5)
-
-
-# ------------------------------------------------------------------------------------------------ rust that has a cause
+# ------------------------------------------------------------------------------------------------ wear that has a cause
 class Rust:
     """One side of a box, drawn flat and laid on as marks: where water stands or something has struck, the paint has let go
     along a crisp ragged edge, and what comes out has run down from there. at: the middle, u to the right and v up from it."""
@@ -243,491 +181,378 @@ def sling():
 
 
 # ------------------------------------------------------------------------------------------------ stores box
+COL = .36                                                                # the two dark columns the latches sit in run up the front and over the lid
+
+
 def stores_box():
-    """1.30 x 0.66 x 0.74. A frame of angle iron with pressed sheets in it, a folded lid, two toggle latches, a slatted floor inside."""
-    X, Y, low, rim = .612, .298, .088, .612
+    """1.30 x 0.66 x 0.74. An army's equipment chest: a dark tub, olive plates on it, two toggle latches, a lid held up by two bars."""
     hy, hz = .32, .62
     part("body")
-    # Two folded skids for the fork, open at the front.
-    for x in (-.40, .40):
-        prism([(x - .085, low), (x - .085, low - .005), (x - .055, low - .005), (x - .048, 0), (x + .048, 0), (x + .055, low - .005), (x + .085, low - .005), (x + .085, low),
-               (x + .051, low), (x + .044, .005), (x - .044, .005), (x - .051, low)], .60, STORE_FIT, axis="y", bevel=.0015)
-    box((2 * X - .02, 2 * Y - .02, .004), (0, 0, low + .002), STORE_IN, bevel=0)
-    # Sides: three pressed ribs along the front and the back, two at the ends with the handle between them.
-    front = (.190, .300, .410)
-    ends = (.180, .480)
-
-    def wall(ribs, half, r, high, knocks, edge):
-        def f(u, v):
-            q = max(bead(u, v, -half, half, z, r, high) for z in ribs)
-            for ku, kv, kr, kd in knocks:
-                k = math.hypot(u - ku, v - kv) / kr
-                q -= kd * (1 - k * k) ** 2 if k < 1 else 0
-            return q + .0016 * mnoise.noise(V(u * 4, v * 4, half * 9 + S.seed)) * smooth((edge - abs(u)) / .06) + .0012 * smooth((abs(u) - edge + .03) / .02)
-        return f, [s * (half + r * k) for s in (-1, 1) for k in (0, .4, .75, 1.0, 1.18)] + [s * (edge - k) for s in (-1, 1) for k in (.030, .010)], [z + r * k for z in ribs for k in BEAD]
+    hull([(1.17, .53, .050, .052), (1.21, .57, .055, .088), (1.21, .57, .055, .572), (1.245, .605, .060, .586), (1.245, .605, .060, .612),
+          (1.155, .535, .045, .612), (1.145, .526, .040, .590), (1.140, .525, .040, .346), (1.140, .525, .040, .340)], GRAPHITE, seg=1)
+    for s in (-1, 1):                                                    # the seal on the rim
+        block((1.10, .010, .008), (0, s * .280, .6145), "rubber", bevel=.002)
+        block((.010, .47, .008), (s * .593, 0, .6145), "rubber", bevel=.002)
+    for s in (-1, 1):                                                    # two runners across, room for a fork or a hand between them
+        hull([(.125, .54, .016, 0), (.145, .57, .020, .014), (.145, .57, .020, .060)], "rubber", at=(s * COL, 0, 0), bevel=.003, seg=1)
+    _bed()
+    y = -.285
+    face = (0, y - .018, .325)
+    # In front: one long plate between the latches and a short one at each side.
+    slab([(u, v) for u, v in ((-.290, -.215), (.200, -.215), (.250, -.165), (.290, -.165), (.290, .170), (.235, .225), (-.262, .225), (-.290, .197))], .018, (0, y, .325), OLIVE,
+         holes=[slot(.075 + i * .032, -.150, .012, .062, .018) for i in range(4)])
+    box((.17, .003, .09), (.123, y - .001, .175), "slot", bevel=0)
+    for v in (-.030, .100):
+        step(.0 if v > 0 else -.020, v, .470 if v > 0 else .430, .090, .009, face, OLIVE, c=.024, ramp=.010)
+    studs([(-.265, .150), (.262, .140), (-.265, -.190), (.180, -.192), (.264, -.140)], face, r=.0075)
     for s in (-1, 1):
-        f, us, vs = wall(front, .49, .030, .014, [(.30, .33, .17, .012), (-.42, .20, .12, .008)] if s < 0 else [(-.2, .35, .2, .010)], X - .046)
-        sheet((0, s * Y, 0), (-s, 0, 0), (0, 0, 1), (0, s, 0), steps(-X + .02, X - .02, us, .14), steps(low, rim - .004, vs, .09), f, STORE, STORE_IN, t=.012, few=(steps(-X + .02, X - .02, us, .3), steps(.325, rim - .004, vs, .3)))
-        f, us, vs = wall(ends, .155, .030, .010, [(.12, .30, .13, .010)] if s > 0 else [(-.1, .24, .14, .008)], Y - .046)
-        sheet((s * X, 0, 0), (0, s, 0), (0, 0, 1), (s, 0, 0), steps(-Y + .02, Y - .02, us, .14), steps(low, rim - .004, vs, .09), f, STORE, STORE_IN, t=.012, few=(steps(-Y + .02, Y - .02, us, .3), steps(.325, rim - .004, vs, .3)))
-    # Angle iron: four corners, a rail round the foot, a folded rim round the mouth.
-    t, w = .004, .046
+        o = [(-.062, -.225), (.030, -.225), (.062, -.193), (.062, .170), (.007, .225), (-.062, .225)]
+        slab(o if s > 0 else [(-u, v) for u, v in o][::-1], .018, (s * .487, y, .325), OLIVE)
+        studs([(s * .040, .150), (-s * .040, .200), (-s * .040, -.200), (s * .040, -.150)], (s * .487, y - .018, .325), r=.0075)
+        slab(outline(.104, .330, .020, .020, .020, .020), .008, (s * COL, y, .275), FRAME, bevel=.0025)      # the column below the latch, ribbed
+        for i in range(5):
+            step(0, -.085 + i * .044, .070, .020, .007, (s * COL, y - .008, .250), FRAME, c=.005, ramp=.004, bevel=0)
+        _keep(s * COL, y)
+    # The back is plain: it stands against walls.
+    slab(outline(1.08, .43, .05, .05, .03, .03), .016, (0, .285, .325), OLIVE, "+y")
+    for s, n in ((1, "+x"), (-1, "-x")):                                 # the ends: a plate with a recessed pull in it
+        at = (s * .605, 0, .325)
+        slab(outline(.430, .450, *((.085, .030, .030, .055) if s > 0 else (.030, .085, .055, .030))), .018, at, OLIVE if s > 0 else OLIVE2, n, holes=[slot(0, .085, .182, .090)])
+        pull((s * .625, 0, .410), .158, .066, .032, normal=n)
+        out = (s * .623, 0, .325)
+        step(0, -.095, .300, .110, .009, out, OLIVE if s > 0 else OLIVE2, n, c=.024, ramp=.010)
+        studs([(s * .185, .100), (-s * .185, .170), (s * .185, -.170), (-s * .185, -.190)], out, n, r=.0075)
+    # Shoes of cast metal on the four lower corners, and the pillars above them.
     for sx in (-1, 1):
         for sy in (-1, 1):
-            x, y = sx * (X + .0018), sy * (Y + .0018)                    # hardly proud of the sheet: a step there is a black line in low sun
-            pts = [(x - sx * .006, y), (x - sx * w, y), (x - sx * w, y - sy * t), (x - sx * t, y - sy * t), (x - sx * t, y - sy * w), (x, y - sy * w), (x, y - sy * .006), (x - sx * .0018, y - sy * .0018)]
-            prism(pts, rim - low, STORE_FIT, axis="z", at=(rim + low) / 2, bevel=.0012)
-            weld((x - sx * (w + .0005), y - sy * .0016, low + .04), (x - sx * (w + .0005), y - sy * .0016, rim - .01), STORE_FIT, .0034)
-    for s in (-1, 1):
-        box((2 * X + .008, t, .040), (0, s * (Y + t / 2 + .0008), low + .020), STORE_FIT, bevel=.0014)
-        box((t, 2 * Y + .006, .040), (s * (X + t / 2 + .0008), 0, low + .020), STORE_FIT, bevel=.0014)
-        box((2 * X + .004, .030, .004), (0, s * (Y - .013), rim - .001), STORE_FIT, bevel=.0012)
-        box((.030, 2 * Y - .05, .004), (s * (X - .013), 0, rim - .001), STORE_FIT, bevel=.0012)
-        block((2 * X - .05, .004, .022), (0, s * (Y - .026), rim - .012), STORE_IN, bevel=.0012)
-        block((.004, 2 * Y - .06, .022), (s * (X - .026), 0, rim - .012), STORE_IN, bevel=.0012)
-        block((2 * X - .03, .010, .007), (0, s * (Y - .012), rim + .004), "rubber", bevel=.002)
-        block((.010, 2 * Y - .03, .007), (s * (X - .012), 0, rim + .004), "rubber", bevel=.002)
-    _slats(X, Y, .36)
-    for s in (-1, 1):
-        _drop_handle(s, X + .001, .335)
-    # Behind: the leaf of the long hinge, and the knuckles that are the body's.
-    box((1.20, .004, .050), (0, Y + .0075, .585), STORE_FIT, bevel=.001)
-    box((1.20, .034, .004), (0, Y + .013, .6085), STORE_FIT, bevel=.001)    # no light comes through below the knuckles
-    k = 16
-    for i in range(k):
-        part("lid" if i % 2 else "body", (0, hy, hz))
-        a = -.60 + 1.20 * i / k
-        rod((a + .0012, hy - .001, hz), (a + 1.20 / k - .0012, hy - .001, hz), .0085, "iron", seg=10)
-        if i % 2 == 0:
-            box((1.20 / k - .003, .010, .012), (a + .60 / k, Y + .0145, hz - .006), "iron", bevel=0)
+            turn = Matrix.Rotation(math.radians({(1, -1): 45, (1, 1): 135, (-1, 1): 225, (-1, -1): 315}[sx, sy]), 4, "Z")
+            shoe = kit.prism([(-.062, .030), (-.062, .012), (-.040, -.010), (.040, -.010), (.062, .012), (.062, .030)], .110, FRAME, axis="z", bevel=0)
+            post = kit.prism([(-.036, .010), (-.036, -.004), (-.028, -.010), (.028, -.010), (.036, -.004), (.036, .010)], .395, FRAME, axis="z", at=.055 + .200, bevel=0)
+            for ob in (shoe, post):
+                ob.data.transform(Matrix.Translation((sx * .5775, sy * .2575, .118)) @ turn)
+                finish(ob, .0030, seg=1)
+            n = V(sx, sy, 0).normalized()
+            for z in (.118, .540):
+                stud(V(sx * .5775, sy * .2575, z) + n * .0100, n, .0075)
+    # Three short hinges behind, their pin where the game turns the lid.
+    for x in (-.42, 0, .42):
+        for i in range(5):
+            part("lid" if i % 2 else "body", (0, hy, hz))
+            a = x - .080 + i * .032
+            rod((a + .0008, hy, hz), (a + .0312, hy, hz), .0095, "cast", seg=10)
+            if i % 2:
+                block((.030, .012, .034), (a + .016, hy - .004, hz + .018), "cast", bevel=0)
+            else:
+                block((.030, .014, .040), (a + .016, hy - .010, hz - .022), "cast", bevel=0)
     part("body")
-    for i in range(7):
-        rivet((-.54 + i * .18, Y + .0095, .578), (0, 1, 0), .005, STORE_FIT)
-    # The staples the latches pull on.
-    for x in (-.36, .36):
-        box((.056, .004, .075), (x, -Y - .007, .520), STORE_FIT, bevel=.0012)
-        bar([(-Y - .008, .505), (-Y - .036, .513), (-Y - .036, .530), (-Y - .031, .530), (-Y - .031, .522), (-Y - .008, .522)], .030, "zinc", axis="x", at=x, bevel=.001)
-        for dx in (-.020, .020):
-            for z in (.492, .546):
-                rivet((x + dx, -Y - .009, z), (0, -1, 0), .0045)
-    decal(STORE, spanner(), (-.40, -Y - .01, .30), (0, -1, 0), (0, 0, 1), (.23, .23), "#7C7967", .6)
-    decal(STORE, marks.band(), (.555, -Y, .30), (0, -1, 0), (0, 0, 1), (.026, .36), "#7C7967", .7)
-    decal(STORE, marks.band(), (.512, -Y, .30), (0, -1, 0), (0, 0, 1), (.026, .36), "#7C7967", .7)
-
+    decal(OLIVE, spanner(), (-.205, y - .018, .180), (0, -1, 0), (0, 0, 1), (.085, .085), KHAKI, .35)
+    decal(OLIVE, marks.arrows(), (.493, y - .018, .180), (0, -1, 0), (0, 0, 1), (.062, .062), KHAKI, .55)
+    decal(OLIVE, marks.band(), (-.487, y - .018, .390), (0, -1, 0), (0, 0, 1), (.13, .022), KHAKI, .6)
+    decal(OLIVE, marks.band(), (-.487, y - .018, .350), (0, -1, 0), (0, 0, 1), (.13, .022), KHAKI, .6)
     _stores_lid(hy, hz)
-    for q in (-1, 1):
-        _stay(q, hy, hz)
-    _stores_rust()
+    for s in (-1, 1):
+        _stay(s, hy, hz)
+    _stores_wear()
+
+
+def _bed():
+    """The floor found things lie on: three ribbed mats in the tub, and stiffening fields in its walls."""
+    for x in (-.372, 0, .372):
+        slab(outline(.360, .500, .03, .03, .03, .03), .016, (x, 0, .3405), "mat", "+z", bevel=.004)
+        for i in range(8):
+            block((.310, .022, .0035), (x, -.205 + i * .0586, .3575), "mat", bevel=.0012)
+    for x in (-.372, 0, .372):
+        for n, s in (("+y", -1), ("-y", 1)):
+            step(0, 0, .300, .150, .008, (x, s * .2625, .475), GRAPHITE, n, c=.024, ramp=.008)
+    for n, s in (("+x", -1), ("-x", 1)):
+        step(-.02 * s, 0, .260, .150, .008, (s * .570, -.04, .455), GRAPHITE, n, c=.024, ramp=.008)
+
+
+def _keep(x, y):
+    """What a latch holds on to: a block with an undercut, on the body."""
+    bar([(y + .002, .478), (y - .014, .478), (y - .020, .486), (y - .020, .497), (y - .034, .502), (y - .034, .520), (y - .026, .528), (y + .002, .528)], .064, "cast", axis="x", at=x, bevel=.0018)
+    for s in (-1, 1):
+        stud((x + s * .043, y - .0002, .503), (0, -1, 0), .0058)
 
 
 def _stay(s, hy, hz):
-    """A quadrant stay. The bent bar hangs on the lid and is a piece of a circle round the hinge, so it slides through its clamp
-    on the box however far the lid is up; the pin at its end stops it, and the thumbscrew holds it. The lid leans forward
-    even when it is open, so nothing behind it could keep it up."""
-    R0, x, half = .250, s * .572, .0105
+    """A quadrant stay at each end. The flat bar is a piece of a circle round the hinge and hangs on the lid, so it slides through its
+    clamp on the rim however far the lid is up; the pin at its end stops it and the thumbscrew holds it."""
+    R0, x, half = .250, s * .549, .0110
     at = lambda up, r=R0: (hy - r * math.cos(math.radians(up)), hz + r * math.sin(math.radians(up)))  # noqa: E731
-    first, final = 21.5, -81.0
-    ways = [first + (final - first) * i / 15 for i in range(16)]
+    first, final = 17.0, -76.6
+    ways = [first + (final - first) * i / 14 for i in range(15)]
     part("lid")
-    prism([at(a, R0 + half) for a in ways] + [at(a, R0 - half) for a in ways[::-1]], .0050, "worn", axis="x", at=x, bevel=0)
-    y, z = at(first - 1.5)
-    bar([(y - .030, .7195), (y + .034, .7195), (y + .034, .7155), (y + .011, .7145), (y + .009, .698), (y - .009, .698), (y - .011, .7145), (y - .030, .7155)], .018, STORE_FIT, axis="x", at=x + s * .0112, bevel=.001)
-    for q in (-.021, .025):
-        rivet((x + s * .0112, y + q, .7155), (0, 0, -1), .0042, STORE_FIT, stains=None)
-    y, z = at(-79.4)
-    rod((x - s * .010, y, z), (x + s * .006, y, z), .0045, "worn", seg=10)
+    prism([at(a, R0 + half) for a in ways] + [at(a, R0 - half) for a in ways[::-1]], .0070, "cast", axis="x", at=x, bevel=0)
+    y, z = at(first)
+    bar([(y - .034, .707), (y + .036, .707), (y + .036, .700), (y + .016, .698), (y + .013, z - .016), (y - .010, z - .016), (y - .016, .698), (y - .034, .700)], .012, "cast", axis="x", at=x - s * .0085, bevel=.0012)
+    y, z = at(-75.4)
+    rod((x - s * .0115, y, z), (x + s * .0045, y, z), .0048, "worn", seg=10)
     part("body")
-    y, z = at(2.0)
-    # The clamp: a cheek on either side of the bar, riveted to the rim, and the thumbscrew that draws them together.
-    for q, thick, low in ((s * .0098, .004, .574), (-s * .0053, .0035, z - .0105)):
-        prism([(y - .021, low), (y + .021, low), (y + .021, z + .010), (y + .013, z + .018), (y - .013, z + .018), (y - .021, z + .010)], thick, STORE_FIT, axis="x", at=x + q, bevel=.0008)
+    y, z = at(6.0)
+    # The clamp: a cheek on either side of the bar on a foot from the rim, and the thumbscrew that draws them together.
+    for q, thick, low in ((s * .0072, .004, .575), (-s * .0060, .004, z - .0115)):
+        prism([(y - .024, low), (y + .024, low), (y + .024, z + .010), (y + .015, z + .019), (y - .015, z + .019), (y - .024, z + .010)], thick, "cast", axis="x", at=x + q, bevel=.0010)
+    block((.016, .048, .030), (x + s * .0165, y, .595), "cast", bevel=.002)
     for q in (-1, 1):
-        rod((x - s * .006, y + q * .0158, z), (x + s * .010, y + q * .0158, z), .0032, "iron", seg=8)
-    for q in (-.009, .009):
-        rivet((x + s * .0078, y + q, .588), (-s, 0, 0), .0042, STORE_FIT, stains=None)
-    lathe([(.0085, 0), (.0085, .004), (.006, .006), (.006, .012), (0, .012)], (x - s * .0072, y, z), (-s, 0, 0), "worn", seg=14)
-    for q in (-1, 1):
-        finish(kit.box((.004, .013, .008), (x - s * .0165, y + q * .0105, z + q * .0045), "worn", rot=(24, 0, 0), bevel=0), .0015, seg=1)
-
-
-def _stores_rust():
-    """Where this box has suffered: the foot, the corners it is set down on, the lip that drips, round what is riveted on."""
-    r = Rust((0, -.310, .36), (0, -1, 0), 1.32, .74, 11, px=1300)
-    z = -.36
-    r.line((-.61, z + .088), (.61, z + .088), .034, 1.1)
-    r.line((-.61, z + .130), (.61, z + .130), .012, .95, even=.1)
-    for s in (-1, 1):
-        r.spot(s * .605, z + .10, .075, 1.05)
-        r.line((s * .612, z + .10), (s * .612, z + .56), .014, .95, even=.1)
-        r.line((s * .64, z + .575), (s * .64, z + .70), .020, .9, even=.2)
-        r.spot(s * .36, z + .520, .046, .84)                              # the staples: iron on paint
-        r.spot(s * .36, z + .628, .040, .72)
-        r.spot(s * .085, z + .605, .034, .74)
-    r.line((-.63, z + .572), (.63, z + .572), .013, 1.0, even=.0)
-    r.line((-.08, z + .583), (.07, z + .580), .022, .8, even=.4)          # knuckles and gloves have rubbed the paint off under the handle
-    r.scrape((-.18, z + .215), (.27, z + .262), .0035, .74)
-    r.scrape((.06, z + .455), (.33, z + .432), .0025, .55, 2)
-    r.scrape((-.60, z + .108), (-.25, z + .112), .004, .7)
-    r.scrape((.15, z + .690), (.44, z + .682), .0025, .6, 2)
-    r.lay((STORE, STORE_FIT))
-    for s in (-1, 1):
-        r = Rust((s * .628, 0, .36), (s, 0, 0), .70, .74, 14 + s, px=1300)
-        r.line((-.31, z + .088), (.31, z + .088), .034, 1.1)
-        r.line((-.33, z + .572), (.33, z + .572), .013, .95, even=.0)
-        for q in (-1, 1):
-            r.spot(q * .30, z + .10, .07, 1.0)
-            r.line((q * .302, z + .10), (q * .302, z + .56), .013, .9, even=.1)
-        r.line((-.10, z + .388), (.10, z + .388), .016, .8, even=.2)       # water stands on the upper edge of the plate
-        r.line((-.10, z + .281), (.10, z + .281), .018, .95, even=.3)
-        r.spot(0, z + .275, .045, .75)                                    # where the grip knocks
-        r.scrape((-.24, z + .45), (.05, z + .47), .003, .6, 2)
-        r.lay((STORE, STORE_FIT))
-    r = Rust((0, 0, .724), (0, 0, 1), 1.30, .68, 19, px=1300, up=(0, 1, 0))
-    for x in (-.1975, .1975):                                            # rain stands in the valleys
-        r.line((x, -.13), (x, .23), .020, 1.0, even=.1)
-    r.line((-.60, .272), (.60, .272), .018, .9, even=.0)
-    r.line((-.63, -.318), (.63, -.318), .012, 1.0, even=.0)
-    for s in (-1, 1):
-        r.line((s * .637, -.31), (s * .637, .31), .012, 1.0, even=.0)
-        r.spot(s * .632, -.312, .035, 1.0)
-    r.spot(-.33, -.09, .045, .78)                                        # the floor of the deepest dent
-    r.scrape((-.52, -.28), (-.36, .12), .004, .66)                       # what stood on it was dragged off
-    r.scrape((-.47, -.29), (-.33, .05), .003, .5, 2)
-    r.scrape((.28, -.27), (.47, -.02), .003, .62)
-    r.lay((STORE, STORE_FIT), run=.012, stain=.5)
-
-
-def _slats(X, Y, z):
-    """A false floor of slats on two ledges, so that what is in the box needn't be fished from the bottom."""
-    for s in (-1, 1):
-        block((2 * X - .03, .030, .004), (0, s * (Y - .018), z - .040), STORE_IN, bevel=.001)
-        block((2 * X - .03, .004, .030), (0, s * (Y - .006), z - .054), STORE_IN, bevel=.001)
-    for x in (-.40, 0, .40):
-        plank((.050, 2 * Y - .03, .018), (x, 0, z - .029), SLAT, along="y")
-    n = 6
-    w = (2 * Y - .03) / n
-    for i in range(n):
-        y = -Y + .015 + w * (i + .5)
-        plank((2 * X - .035, w - .014, .020), (S.rng.uniform(-.003, .003), y, z - .010), SLAT)
-        for x in (-.40, 0, .40):
-            nail((x + S.rng.uniform(-.016, .016), y + S.rng.uniform(-.02, .02), z - .0005), (0, 0, 1), .0045)
-    for x in (-.53, .53):                                                # loops of cord to lift it by
-        cable([(x, -.055, z - .01), (x + .004, -.050, z + .010), (x + .010, -.02, z + .016), (x + .010, .02, z + .015), (x + .003, .050, z + .010), (x, .055, z - .01)], .005, "cord", res=4)
-
-
-def _drop_handle(s, x, z):
-    """A bail that hangs in its plate, on the end at s."""
-    plate(.215, .110, .004, (s * (x + .004), 0, z), STORE_FIT, normal="+x" if s > 0 else "-x", bevel=.0012, corner=.014)
-    for y in (-.092, .092):
-        for zz in (z - .040, z + .040):
-            rivet((s * (x + .006), y, zz), (s, 0, 0), .0055)
-    for y in (-.068, .068):
-        bar([(s * (x + .004), z + .010), (s * (x + .020), z + .014), (s * (x + .024), z + .024), (s * (x + .020), z + .034), (s * (x + .004), z + .038)], .022, STORE_FIT, axis="y", at=y, bevel=.0015)
-    q, top = s * (x + .015), z + .024
-    cable([(q, -.086, top), (q, -.052, top), (q, -.050, top - .004), (q + s * .004, -.050, top - .045), (q + s * .006, -.040, top - .058), (q + s * .006, 0, top - .060),
-           (q + s * .006, .040, top - .058), (q + s * .004, .050, top - .045), (q, .050, top - .004), (q, .052, top), (q, .086, top)], .0062, "steel", res=2)
-    rod((q + s * .006, -.036, top - .060), (q + s * .006, .036, top - .060), .0105, "grip", seg=12)
+        rod((x - s * .007, y + q * .0170, z), (x + s * .008, y + q * .0170, z), .0032, "worn", seg=8)
+    lathe([(.0085, 0), (.0085, .004), (.006, .006), (.006, .013), (0, .013)], (x - s * .0080, y, z), (-s, 0, 0), "worn", seg=10)
+    finish(kit.box((.006, .034, .012), (x - s * .0220, y, z), "worn", rot=(24, 0, 0), bevel=0), .003, seg=1)
 
 
 def _stores_lid(hy, hz):
     part("lid", (0, hy, hz))
-    W, D, top, t = 1.276, .636, .722, .003
-    # Three fields pressed up out of the top, with valleys between them where the rain stands.
-    fields = [(-.395, .180), (0, .180), (.395, .180)]
-    deep, hold = .240, .020
-
-    def f(u, v):
-        q = 0.0
-        for c, h in fields:
-            dx, dy = abs(u - c) - h + .03, abs(v) - deep + .03
-            d = math.hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - .03
-            q = max(q, .0105 * smooth(-d / hold))
-        for ku, kv, kr, kd in ((-.30, -.10, .19, .010), (.42, .09, .17, .009), (.10, .14, .14, .004)):
-            k = math.hypot(u - ku, v - kv) / kr
-            q -= kd * (1 - k * k) ** 2 if k < 1 else 0
-        edge = min(1, (W / 2 - .014 - abs(u)) / .04, (D / 2 - .014 - abs(v)) / .04)
-        return q + .0022 * max(0, edge) * mnoise.noise(V(u * 5, v * 5, 4))
-    lines, plain = (([c + s * (h - hold * k) for c, h in fields for s in (-1, 1) for k in away], [s * (deep - hold * k) for s in (-1, 1) for k in away]) for away in ((0, .35, .65, 1.0, 1.5), (0, .5, 1.0)))
-    cy = -.001
-    pan(W, D, .012, top, .626, lines, f, STORE).data.transform(Matrix.Translation((0, cy, 0)))
-    pan(W - 2 * t, D - 2 * t, .009, top - t, .626, plain, f, STORE_IN, inward=True).data.transform(Matrix.Translation((0, cy, 0)))
+    hull([(1.115, .495, .038, .707), (1.150, .528, .044, .628), (1.160, .536, .046, .6200), (1.262, .622, .064, .6200), (1.276, .636, .068, .631), (1.276, .636, .068, .664),
+          (1.200, .560, .055, .714), (1.190, .550, .054, .714)], GRAPHITE, seg=1)
+    for x, w, cuts in ((-.487, .124, (.045, .016, .016, .045)), (0, .580, (.020, .055, .020, .055)), (.487, .124, (.016, .045, .045, .016))):
+        slab(outline(w, .500, *cuts), .015, (x, 0, .7135), OLIVE2 if x < 0 else OLIVE, "+z")
+        q = w / 2 - .024
+        studs([(-q if x >= 0 else q, .225 if x else -.205), (q if x >= 0 else -q, -.225 if x else .205), (0 if x else -q, -.226 if x else .226), (0 if x else q, .226 if x else -.226)], (x, 0, .7285), "+z", r=.0070)
+    for v in (-.095, .095):
+        step(0, v, .470, .120, .0085, (0, 0, .7285), OLIVE, "+z", c=.028, ramp=.010)
+    for s in (-1, 1):                                                    # the columns go on over the lid as ribbed treads
+        for i in range(7):
+            block((.076, .034, .010), (s * COL, -.216 + i * .072, .717), GRAPHITE, bevel=.003)
+    # Inside: soft fields that press on what is in the box.
+    for x in (-.340, .0, .340):
+        step(x, 0, .300, .400, .007, (0, 0, .707), "foam", "-z", c=.035, ramp=.006)
     for s in (-1, 1):
-        box((W - .02, .0036, .004), (0, cy + s * (D / 2 - t / 2), .626), STORE_FIT, bevel=0)
-        box((.0036, D - .02, .004), (s * (W / 2 - t / 2), cy, .626), STORE_FIT, bevel=0)
-    # The folded lip goes down over the body in front and at the ends, its edge rolled.
-    lo, hi, q = .572, .664, .0045
-    x, y = W / 2, -D / 2 + cy
+        _toggle(s * COL, -.318)
+    # The grip the lid is lifted by: two chamfered arms and a flat bar with a sleeve.
+    f = -.318
     for s in (-1, 1):
-        box((q, .312 - (y + .014), hi - lo), (s * (x + q / 2), (.312 + y + .014) / 2 - .006, (lo + hi) / 2), STORE_FIT, bevel=.0012)
-    prism([(-x, y + .014), (-x - q, y + .014), (-x - q, y + .012), (-x - q + .005, y + .005 - q), (-x + .012, y - q), (x - .012, y - q), (x + q - .005, y + .005 - q), (x + q, y + .012), (x + q, y + .014),
-           (x, y + .014), (x - .004, y + .004), (x - .014, y), (-x + .014, y), (-x + .004, y + .004)], hi - lo, STORE_FIT, axis="z", at=(lo + hi) / 2, bevel=.0012)
-    kit.loft([(V(px, py, lo), .0062, .0062) for px, py in [(x + .001, .299), (x + .001, .02), (x + .001, y + .014), (x - .003, y + .003), (x - .014, y - .001), (0, y - .001), (-x + .014, y - .001), (-x + .003, y + .003), (-x - .001, y + .014), (-x - .001, .02), (-x - .001, .299)]],
-             STORE_FIT, seg=8, axis_up=(0, 0, 1))
-    for s in (-1, 1):                                                    # stiffeners under the top
-        prism([(s * .198 - .030, top - .001), (s * .198 - .018, top - .020), (s * .198 + .018, top - .020), (s * .198 + .030, top - .001)], D - .05, STORE_IN, axis="y", at=cy, bevel=.0015)
-    box((1.20, .004, .040), (0, D / 2 + cy + .001, .648), STORE_FIT, bevel=.001)
-    for i in range(8):
-        a0 = -.60 + 1.20 * (2 * i + 1) / 16
-        box((1.20 / 16 - .003, .008, .012), (a0 + .60 / 16, .3165, .628), "iron", bevel=0)
+        slab(outline(.044, .032, .007, .007, .007, .007), .005, (s * .104, f, .6475), FRAME, bevel=.0015)
+        bar([(f, .660), (f - .010, .660), (f - .050, .622), (f - .050, .596), (f - .036, .596), (f - .036, .616), (f - .004, .640), (f, .640)], .020, FRAME, axis="x", at=s * .104, bevel=.0025)
+    ob = kit.box((.196, .018, .030), (0, f - .043, .609), "grip", bevel=0)
+    finish(finish(ob, .0055, seg=1), .0012, seg=1)
     for i in range(7):
-        rivet((-.54 + i * .18, D / 2 + cy + .003, .654), (0, 1, 0), .005, STORE_FIT)
-    face = y - q
-    for lx in (-.36, .36):
-        _toggle(lx, face)
-    # The handle to lift it by, worn by hands.
-    for hx in (-.085, .085):
-        plate(.036, .056, .004, (hx, face - .002, .622), STORE_FIT, bevel=.001, corner=.007)
-        for z in (.606, .638):
-            rivet((hx, face - .004, z), (0, -1, 0), .0048)
-    cable([(-.085, face - .002, .622), (-.084, face - .022, .620), (-.074, face - .042, .612), (-.055, face - .048, .608), (0, face - .049, .607), (.055, face - .048, .608), (.074, face - .042, .612), (.084, face - .022, .620), (.085, face - .002, .622)],
-          .0072, "worn", res=4)
-    seal((.36, face - .047, .500), "lid", turn=7)
+        block((.010, .0205, .020), (-.069 + i * .023, f - .043, .609), "grip", bevel=.0012)
+    seal((COL, f - .034, .488), "lid", turn=7)
 
 
-def _toggle(x, face):
-    """An over-centre latch: a plate on the lip, a wire bail, and the lever that pulls the bail down over the staple."""
-    plate(.058, .054, .004, (x, face - .002, .628), STORE_FIT, bevel=.001, corner=.006)
-    for dx in (-.019, .019):
-        rivet((x + dx, face - .004, .644), (0, -1, 0), .0045)
-    rod((x - .025, face - .009, .616), (x + .025, face - .009, .616), .0075, STORE_FIT, seg=12)
-    cable([(x - .021, face - .009, .616), (x - .021, face - .015, .590), (x - .021, face - .018, .556), (x - .018, face - .018, .549), (x + .018, face - .018, .549), (x + .021, face - .018, .556), (x + .021, face - .015, .590), (x + .021, face - .009, .616)],
-          .0030, "zinc", res=2)
-    y = face - .021
-    prism([(y - .000, .574), (y - .006, .574), (y - .0085, .540), (y - .008, .505), (y - .012, .490), (y - .020, .480), (y - .0225, .482), (y - .016, .494), (y - .0125, .506), (y - .013, .541), (y - .010, .580), (y - .001, .581)],
-          .034, STORE_FIT, axis="x", at=x, bevel=.001)
-    rod((x - .021, y - .003, .553), (x + .021, y - .003, .553), .0052, STORE_FIT, seg=10)
-    torus((x, face - .036, .503), (1, 0, 0), .0115, .0024, "zinc", seg=14, rseg=6)
+def _toggle(x, f):
+    """A compact over-centre latch: its foot on the lid, a flat lever with a lip for the fingers, side arms that go to the keeper."""
+    slab(outline(.084, .040, .008, .008, .008, .008), .006, (x, f, .6475), FRAME, bevel=.0015)
+    rod((x - .038, f - .012, .652), (x + .038, f - .012, .652), .0075, "cast", seg=10)
+    for s in (-1, 1):
+        bar([(f - .004, .660), (f - .018, .660), (f - .020, .640), (f - .016, .545), (f - .008, .545), (f - .010, .632), (f - .004, .640)], .006, "cast", axis="x", at=x + s * .0385, bevel=.001)
+    y = f - .012
+    bar([(y, .640), (y - .010, .640), (y - .013, .630), (y - .013, .532), (y - .026, .512), (y - .024, .506), (y - .014, .506), (y - .003, .526), (y, .532)], .060, "latch", axis="x", at=x, bevel=.0020)
+    slab(outline(.034, .060, .007, .007, .007, .007), .003, (x, y - .0125, .588), "grip", bevel=.0010)
+    eye = kit.prism([(x - .012, .512), (x - .012, .496), (x - .006, .488), (x + .006, .488), (x + .012, .496), (x + .012, .512)], .005, "latch", axis="y", at=y - .019, bevel=0)
+    cut(eye, kit.rod((x, y - .05, .4975), (x, y + .02, .4975), .0045, "steel", seg=10), bevel=0)
+
+
+def _stores_wear():
+    """Set down hard, dragged and stood on: scraped feet and corners, dirty runs below bolts, slots and the lip."""
+    z = -.36
+    r = Rust((0, -.300, .36), (0, -1, 0), 1.32, .74, 11, px=1300)
+    r.line((-.55, z + .108), (.55, z + .108), .016, 1.0, even=.0)
+    r.line((-.60, z + .070), (.60, z + .070), .020, .9, even=.1)
+    for s in (-1, 1):
+        r.spot(s * .585, z + .09, .060, 1.0)
+        r.line((s * .425, z + .545), (s * .55, z + .545), .012, .9, even=.0)
+        r.spot(s * COL, z + .455, .030, .8)
+    r.line((.055, z + .142), (.190, z + .142), .012, .9, even=.3)
+    r.line((-.28, z + .547), (.22, z + .547), .010, .85, even=.0)
+    r.scrape((-.26, z + .345), (.06, z + .385), .0035, .70)
+    r.scrape((.03, z + .485), (.26, z + .455), .0025, .55, 2)
+    r.scrape((.44, z + .235), (.54, z + .265), .0035, .75)
+    r.lay((OLIVE, FRAME), ran="#14130F", fresh="#4A4C4B", run=.16, stain=.60)
+    r = Rust((.620, 0, .36), (1, 0, 0), .70, .74, 15, px=1300)
+    r.line((-.18, z + .108), (.18, z + .108), .016, 1.0, even=.0)
+    r.line((-.08, z + .366), (.08, z + .366), .012, .9, even=.4)         # below the pull
+    r.scrape((-.17, z + .470), (.06, z + .500), .003, .6, 2)
+    r.scrape((-.02, z + .215), (.19, z + .250), .0035, .7)
+    r.lay((OLIVE, FRAME), ran="#14130F", fresh="#4A4C4B", run=.16, stain=.60)
+    r = Rust((0, 0, .732), (0, 0, 1), 1.30, .68, 19, px=1300, up=(0, 1, 0))
+    r.line((-.26, -.246), (.24, -.246), .012, 1.0, even=.0)
+    r.line((-.55, -.244), (-.43, -.244), .012, .9, even=.0)
+    r.line((.55, -.20), (.55, .20), .010, .9, even=.0)
+    r.scrape((-.22, -.16), (-.02, .16), .004, .7)
+    r.scrape((.05, -.19), (.23, -.05), .003, .62)
+    r.lay((OLIVE, OLIVE2), ran="#14130F", fresh="#4A4C4B", run=.012, stain=.5)
 
 
 # ------------------------------------------------------------------------------------------------ cargo box
 def cargo_box():
-    """2.00 x 1.20 x 1.20. A small offshore container: corner castings, corrugated walls, one door with a bar and a lever."""
-    X, Y = 1.0, .60
+    """2.00 x 1.20 x 1.20. A freight pod: a dark space frame with corner castings, stepped plates bolted into it, one door with a locking bar."""
     part("body")
-    _frame(X, Y)
-    _walls(X, Y)
+    _frame()
+    _walls()
     _roof()
     _hold()
     _door()
-    _cargo_rust()
+    _cargo_wear()
 
 
-def _casting(x, y, z, sx, sy, up):
-    """A corner casting: a block with an oval hole in each face that looks out."""
-    w, d, h = .105, .095, .090
-    ob = box((w, d, h), (x - sx * w / 2, y - sy * d / 2, z), OXIDE_FIT, bevel=0)
-    c = V(x - sx * w / 2, y - sy * d / 2, z)
-
-    def oval(axis, at, a, b, deep):
-        pts = [(a * math.copysign(abs(math.cos(q)) ** .6, math.cos(q)), b * math.copysign(abs(math.sin(q)) ** .6, math.sin(q))) for q in (math.tau * i / 14 for i in range(12))]
-        o = kit.prism(pts, deep, "slot", axis=axis, at=0, bevel=0)
-        o.data.transform(Matrix.Translation(at))
-        return o
-    cut(ob, box((w - .030, d - .030, h - .030), c, "slot", bevel=0), oval("y", V(c.x, y, z), .030, .022, .05), oval("x", V(x, c.y, z), .026, .022, .05), oval("z", V(c.x, c.y, z + up * h / 2), .032, .022, .05), bevel=0)
-    if up > 0:
-        finish(ob, .003, seg=1)
+FX, FY = .985, .585                                                     # the frame's faces; the castings stand 15 mm further out
+SX, SY = .945, .545                                                     # the dark skin the plates are bolted on
 
 
-def _frame(X, Y):
-    lo, hi = .045, 1.100
+def _casting(sx, sy, up):
+    """A corner casting: a chamfered block with a slot in each face that looks out."""
+    w, d, h = .150, .140, .140
+    c = V(sx * (1 - w / 2), sy * (.60 - d / 2), 1.170 - h / 2 if up else h / 2)
+    ob = finish(kit.box((w, d, h), c, FRAME, bevel=0), .026, seg=1)
+    hole = lambda a, b: slot(0, 0, a, b)  # noqa: E731
+    cuts = [kit.prism(hole(.070, .036), .06, "slot", axis="y", bevel=0), kit.prism(hole(.062, .036), .06, "slot", axis="x", bevel=0)]
+    cuts[0].data.transform(Matrix.Translation((c.x, sy * .60, c.z)))
+    cuts[1].data.transform(Matrix.Translation((sx * 1.0, c.y, c.z)))
+    if up:
+        cuts.append(kit.prism(hole(.070, .040), .06, "slot", axis="z", bevel=0))
+        cuts[2].data.transform(Matrix.Translation((c.x, c.y, 1.170)))
+    finish(cut(ob, *cuts, bevel=0), .0030, seg=1)
+
+
+def _frame():
     for sx in (-1, 1):
         for sy in (-1, 1):
-            _casting(sx * X, sy * Y, lo, sx, sy, -1)
-            _casting(sx * X, sy * Y, hi, sx, sy, 1)
-            box((.070, .062, hi - lo - .08), (sx * (X - .042), sy * (Y - .037), (hi + lo) / 2), OXIDE_FIT, bevel=.005)
-            for z in (lo + .047, hi - .047):
-                weld((sx * (X - .078), sy * (Y - .005), z), (sx * (X - .008), sy * (Y - .005), z), OXIDE_FIT, .0045)
-    long = 2 * X - .20
+            _casting(sx, sy, 0)
+            _casting(sx, sy, 1)
+            o = [(.044, 0), (.112, 0), (.112, .055), (.055, .112), (0, .112), (0, .044)]
+            prism([(sx * (FX - a), sy * (FY - b)) for a, b in o], .91, FRAME, axis="z", at=.585, bevel=.0035)
+            m = Matrix.Rotation(math.radians({(1, -1): 45, (1, 1): 135, (-1, 1): 225, (-1, -1): 315}[sx, sy]), 4, "Z")
+            for z, h in ((.275, .15), (.895, .15)):                       # a splice plate on the slanted face, bolted
+                p = kit.prism(outline(.046, h, .010, .010, .010, .010), .007, FRAME, axis="y", bevel=0)
+                p.data.transform(Matrix.Translation((sx * (FX - .022), sy * (FY - .022), z)) @ m @ Matrix.Translation((0, -.0035, 0)))
+                finish(p, .0015, seg=1)
+                nx = V(sx, sy, 0).normalized()
+                for q in (-.050, .050):
+                    stud(V(sx * (FX - .022), sy * (FY - .022), z + q) + nx * .0072, nx, .0075)
+    long = 2 * FX - .24
     for s in (-1, 1):
-        # The rail at the foot has the two pockets for the fork in it, from front to back.
-        rail = box((long, .060, .118), (0, s * (Y - .036), .077), OXIDE_FIT, bevel=0)
-        cut(rail, *(box((.215, .2, .066), (px, s * (Y - .036), .072), "pocket", bevel=0) for px in (-.50, .50)), bevel=.0035)
-        for px in (-.50, .50) if s < 0 else ():
-            for q, size in ((V(0, 0, .038), (.243, .007, .010)), (V(0, 0, -.038), (.243, .007, .010)), (V(.1165, 0, 0), (.010, .007, .086)), (V(-.1165, 0, 0), (.010, .007, .086))):
-                block(size, V(px, s * (Y - .003), .072) + q, OXIDE_FIT, bevel=.002)
-        box((long, .060, .070), (0, s * (Y - .036), hi + .006), OXIDE_FIT, bevel=.005)
-        block((.058, 2 * Y - .18, .080), (s * (X - .036), 0, .058), OXIDE_FIT, bevel=.005)
-        block((.058, 2 * Y - .18, .070), (s * (X - .036), 0, hi + .006), OXIDE_FIT, bevel=.005)
-    for px in (-.50, .50):                                               # the tunnels between them
-        ob = box((.223, 2 * Y - .10, .074), (px, 0, .072), "pocket", bevel=0)
-        cut(ob, box((.215, 2 * Y, .066), (px, 0, .072), "pocket", bevel=0), bevel=0)
-    # Lifting eyes on the end rails, each with a foot on both sides.
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            x, y, z = sx * (X - .036), sy * (Y - .165), 1.139
-            pts = [(y - .046, z), (y - .040, z + .018)] + [(y - .031 * math.cos(q), z + .030 + .031 * math.sin(q)) for q in (math.pi * i / 7 for i in range(8))] + [(y + .040, z + .018), (y + .046, z)]
-            eye = prism(pts, .016, "iron", axis="x", at=x, bevel=0)
-            cut(eye, kit.rod((x - .05, y, z + .031), (x + .05, y, z + .031), .0150, "steel", seg=12), bevel=0)
-            finish(eye, .002, seg=1)
-            weld((x + .010, y - .045, z + .002), (x + .010, y + .045, z + .002), OXIDE_FIT, .004)
-            weld((x - .010, y - .045, z + .002), (x - .010, y + .045, z + .002), OXIDE_FIT, .004)
-    for x in (-.70, .70):
-        decal(OXIDE_FIT, marks.hazard(512, 96, 64), (x, -Y + .006, hi + .006), (0, -1, 0), (0, 0, 1), (.36, .068), "#8A8674", .45)
+        y = lambda a: s * (FY - a)  # noqa: E731
+        # The foot rail with two pockets for a fork, running through from front to back.
+        rail = kit.prism([(y(.012), .024), (y(0), .036), (y(0), .124), (y(.012), .136), (y(.075), .136), (y(.075), .024)], long, FRAME, axis="x", bevel=0)
+        cut(rail, *(kit.prism([(px + a, b) for a, b in slot(0, .078, .230, .066)], .4, "pocket", axis="y", at=s * FY, bevel=0) for px in (-.52, .52)), bevel=0)
+        finish(rail, .0035, seg=1)
+        if s < 0:
+            for px in (-.52, .52):                                       # a thick lip round each
+                on((px, s * FY, .078), "-y", finish(cut(kit.prism(outline(.268, .100, .026, .026, .026, .026), .010, FRAME, axis="y", bevel=0), kit.prism(slot(0, 0, .230, .066), .05, FRAME, axis="y", bevel=0), bevel=0), .003, seg=1))
+        prism([(y(0), 1.071), (y(0), 1.114), (y(.042), 1.156), (y(.095), 1.156), (y(.095), 1.071)], long, FRAME, axis="x", bevel=.0035)
+        x = lambda a: s * (FX - a)  # noqa: E731
+        prism([(x(.012), .024), (x(0), .036), (x(0), .124), (x(.012), .136), (x(.075), .136), (x(.075), .024)], 2 * FY - .22, FRAME, axis="y", bevel=.0035)
+        prism([(x(0), 1.071), (x(0), 1.114), (x(.042), 1.156), (x(.095), 1.156), (x(.095), 1.071)], 2 * FY - .22, FRAME, axis="y", bevel=.0035)
+        tie((s * FX, -.34, .082), "+x" if s > 0 else "-x")
+        tie((s * FX, .34, .082), "+x" if s > 0 else "-x")
+    for px in (-.52, .52):
+        ob = box((.238, 2 * FY - .10, .074), (px, 0, .078), "pocket", bevel=0)
+        cut(ob, box((.230, 2, .066), (px, 0, .078), "pocket", bevel=0), bevel=0)
 
 
-def _dents(places):
-    def f(u, v):
-        q = 0.0
-        for a, b, r, d in places:
-            k = math.hypot(u - a, v - b) / r
-            q -= d * (1 - k * k) ** 2 if k < 1 else 0
-        return q
-    return f
-
-
-def _walls(X, Y):
-    z0, z1 = .095, 1.075
-    deep = .027
-    for s in (-1, 1):                                                    # the ends
-        us, plain, f = folds(-.530, .530, 7, deep)
-        d = _dents([(.20, .45, .26, .022), (-.28, .78, .2, .014)] if s > 0 else [(-.12, .40, .28, .020), (.33, .25, .16, .012)])
-        sheet((s * (X - .042), 0, 0), (0, s, 0), (0, 0, 1), (s, 0, 0), steps(-.530, .530, us, .2), steps(z0, z1, [], .25), lambda u, v: f(u, v) + d(u, v), OXIDE, OXIDE_IN, t=.026, few=(plain, steps(z0, z1, [], .2)), strips=f)
-        plate(.150, .105, .010, (s * (X - .013), -.300 * s, .955), "zinc", normal="+x" if s > 0 else "-x", bevel=.002, corner=0)
-        for i in range(4):
-            louvre((s * (X - .008), -.300 * s, .922 + i * .022), .120, "zinc", normal="+x" if s > 0 else "-x", h=.020, out=.008)
-        for y in (-.066, .066):
-            for z in (.912, .998):
-                rivet((s * (X - .008), -.300 * s + y, z), (s, 0, 0), .004)
-    us, plain, f = folds(-.930, .930, 13, deep)                                 # the back
-    d = _dents([(.3, .5, .3, .022)])
-    sheet((0, Y - .042, 0), (-1, 0, 0), (0, 0, 1), (0, 1, 0), steps(-.930, .930, us, .2), steps(z0, z1, [], .5), lambda u, v: f(u, v) + d(u, v), OXIDE, OXIDE_IN, t=.026, few=(plain, steps(z0, z1, [], .2)), strips=f)
-    for s in (-1, 1):                                                    # left and right of the door
-        us, plain, f = folds(.500, .930, 3, deep)
-        d = _dents([(.70, .36, .20, .018)] if s > 0 else [(.78, .62, .22, .014)])
-        sheet((0, -Y + .042, 0), (s, 0, 0), (0, 0, 1), (0, -1, 0), steps(.500, .930, us, .2), steps(z0, z1, [], .25), lambda u, v: f(u, v) + d(u, v), OXIDE, OXIDE_IN, t=.026, few=(plain, steps(z0, z1, [], .2)), strips=f)
-        box((.054, .070, z1 - .10), (s * .4825 - (.002 if s < 0 else 0), -Y + .042, (z1 + .13) / 2 - .015), OXIDE_FIT, bevel=.004)       # posts of the door
-        block((.052, .012, 1.071 - .136), (s * .440, -Y + .082, (1.071 + .136) / 2), OXIDE_FIT, bevel=.002)       # what its rubber shuts against
-    block((.827, .012, .042), (0, -Y + .082, 1.052), OXIDE_FIT, bevel=.002)
-    block((.827, .012, .036), (0, -Y + .082, .152), OXIDE_FIT, bevel=.002)
+def _walls():
+    lo, hi = .130, 1.075
+    mid, tall = (lo + hi) / 2, hi - lo
+    for s in (-1, 1):                                                    # the skin, and the lining behind it
+        box((.022, 2 * SY, tall), (s * (SX - .011), 0, mid), GRAPHITE, bevel=0)
+        box((.008, 2 * SY - .04, tall), (s * (SX - .026), 0, mid), LINING, bevel=0)
+        for y in (-.30, 0, .30):
+            step(y, mid, .09, tall - .10, .022, (s * (SX - .030), 0, 0), LINING, "-x" if s > 0 else "+x", ramp=.016, bevel=0)
+        w = SX - .500
+        box((w, .022, tall), (s * (.500 + w / 2), -SY + .011, mid), GRAPHITE, bevel=0)
+        box((w, .008, tall), (s * (.500 + w / 2), -SY + .026, mid), LINING, bevel=0)
+    box((2 * SX, .022, tall), (0, SY - .011, mid), GRAPHITE, bevel=0)
+    box((2 * SX - .04, .008, tall), (0, SY - .026, mid), LINING, bevel=0)
+    for x in (-.75, -.25, .25, .75):
+        step(x, mid, .12, tall - .10, .022, (0, SY - .030, 0), LINING, "-y", ramp=.016, bevel=0)
+    # The ends: one large plate with upright steps in it, as a freight box has, and a vent let into its corner.
+    for s, n in ((1, "+x"), (-1, "-x")):
+        at = (s * SX, 0, .605)
+        slab(outline(.900, .890, *((.050, .170, .050, .110) if s > 0 else (.170, .050, .110, .050))), .018, at, BRICK, n)
+        out = (s * (SX + .018), 0, .605)
+        for i in range(6):
+            u = (-.340 + i * .136)
+            top = .355 if (i < 4 if s > 0 else i > 1) else .155            # they stop short below the vent
+            step(u, (top - .235) / 2, .096, top + .235, .012, out, BRICK, n, c=.016, ramp=.012)
+        vent(s * .255, .285, .250, .120, 7, out, n)
+        studs([(-s * .425, .350), (-s * .425, -.350), (s * .425, .22), (s * .33, -.415), (0, -.415), (-s * .20, .418)], out, n, r=.0085)
+    # Left and right of the door: a tall stepped plate and a smaller one below it, along a slanting gap.
+    for s in (-1, 1):
+        at = (s * .6975, -SY, .605)
+        o = lambda p: [(u * s, v) for u, v in p] if s > 0 else [(u * s, v) for u, v in p][::-1]  # noqa: E731
+        slab(o([(-.1675, -.130), (-.075, -.130), (.045, -.215), (.1675, -.215), (.1675, .375), (.095, .445), (-.130, .445), (-.1675, .408)]), .018, at, BRICK)
+        slab(o([(-.1675, -.445), (.110, -.445), (.1675, -.388), (.1675, -.230), (.040, -.230), (-.080, -.145), (-.1675, -.145)]), .018, at, PATCH if s > 0 else BRICK)
+        out = (s * .6975, -SY - .018, .605)
+        for i in range(2):
+            step(s * (-.090 + i * .118), .215, .088, .330, .012, out, BRICK, c=.016, ramp=.012)
+        studs([(-s * .148, .425), (s * .148, .355), (s * .148, -.190), (-s * .148, -.110), (-s * .148, -.165), (s * .148, -.255), (s * .100, -.425), (-s * .148, -.425)], out, r=.0085)
+        # The posts of the door and what its rubber shuts against.
+        x = s * .4885 - (.001 if s < 0 else 0)
+        box((.066, .068, .951), (x, -FY + .034, .6035), FRAME, bevel=.0035)
+        block((.052, .012, 1.071 - .136), (s * .440, -.518, (1.071 + .136) / 2), FRAME, bevel=.002)
+    block((.827, .012, .042), (0, -.518, 1.052), FRAME, bevel=.002)
+    block((.827, .012, .036), (0, -.518, .152), FRAME, bevel=.002)
     for z, up in ((.112, -1), (1.095, 1)):
         _keeper(z, up)
-    decal(OXIDE, sling(), (.715, -Y + .025, .66), (0, -1, 0), (0, 0, 1), (.25, .25), "#8A8674", .55)
-    decal(OXIDE, marks.arrows(), (-.715, -Y + .025, .66), (0, -1, 0), (0, 0, 1), (.20, .20), "#8A8674", .7)
-    decal(OXIDE, marks.band(), (X - .03, .16, .60), (1, 0, 0), (0, 0, 1), (.46, .10), "#8A8674", .75)
+    for x in (-.62, 0, .62):                                             # the back
+        slab(outline(.590, .890, .05, .14, .05, .05), .018, (x, SY, .605), BRICK, "+y")
+        for u in (-.16, 0, .16):
+            step(u, .02, .10, .62, .012, (x, SY + .018, .605), BRICK, "+y", c=.016, ramp=.012)
+    decal(BRICK, sling(), (.755, -SY - .018, .475), (0, -1, 0), (0, 0, 1), (.105, .105), INK, .55)
+    decal(BRICK, register(8), (-.700, -SY - .018, .285), (0, -1, 0), (0, 0, 1), (.21, .066), INK, .6)
+    for s in (-1, 1):
+        decal(BRICK, chevrons(3), (s * (SX + .018), s * -.27, .272), (s, 0, 0), (0, 0, 1), (.21, .062), INK, .65)
+    decal(FRAME, marks.hazard(512, 96, 64), (0, -FY, 1.092), (0, -1, 0), (0, 0, 1), (.40, .038), "#4E4A3E", .6)
 
 
 def _keeper(z, up):
     """Holds a cam of the bar. The hook on the right stands before the cam's lobe when it is shut; turned, the cam has left it
     and comes out between the two horns."""
     x, y = .300, -.594
-    bar([(x + .0265, y), (x + .0265, y - .0265), (x + .0145, y - .0265), (x + .0145, y - .045), (x + .021, y - .054), (x + .040, y - .054), (x + .046, y - .046), (x + .046, y)], .036, "iron", axis="z", at=z, bevel=.002)
-    bar([(x - .046, y), (x - .046, y - .040), (x - .041, y - .050), (x - .035, y - .050), (x - .030, y - .042), (x - .030, y)], .036, "iron", axis="z", at=z, bevel=.002)
-    box((.104, .007, .014), (x, y - .0035, z + up * .029), "iron", bevel=.0015)
+    finish(kit.box((.128, .028, .060), (x, y + .014, z + up * .008), FRAME, bevel=0), .006, seg=1)
+    bar([(x + .0265, y), (x + .0265, y - .0265), (x + .0145, y - .0265), (x + .0145, y - .045), (x + .021, y - .054), (x + .040, y - .054), (x + .046, y - .046), (x + .046, y)], .036, "cast", axis="z", at=z, bevel=.002)
+    bar([(x - .046, y), (x - .046, y - .040), (x - .041, y - .050), (x - .035, y - .050), (x - .030, y - .042), (x - .030, y)], .036, "cast", axis="z", at=z, bevel=.002)
     for s in (-1, 1):
-        weld((x + s * .049, y - .001, z - .016), (x + s * .049, y - .001, z + .016), OXIDE_FIT, .0035)
-        drip((x + s * .038, y, z - .022), (0, -1, 0), .012, "paint")
-
-
-def _cargo_rust():
-    """Water stands on the rails and in the seams, forks and other boxes strike the foot and the corners. The sheets are whole."""
-    z = -.60
-    r = Rust((0, -.576, .60), (0, -1, 0), 2.0, 1.20, 31)
-    for s in (-1, 1):
-        r.line((s * .50, z + .137), (s * .93, z + .137), .085, 1.1)       # the sheet's foot stands on the rail
-        r.line((s * .50, z + 1.070), (s * .93, z + 1.070), .016, .9, even=.0)
-        r.line((s * .925, z + .10), (s * .925, z + 1.06), .012, .9, even=.0)
-        r.line((s * .512, z + .15), (s * .512, z + 1.06), .012, .9, even=.0)
-        r.line((s * .99, z + .10), (s * .99, z + 1.05), .012, 1.0, even=.0)
-        r.line((s * .925, z + .095), (s * .995, z + .095), .030, 1.0)
-        r.line((s * .925, z + 1.053), (s * .995, z + 1.053), .018, .9)
-        r.spot(s * .985, z + .02, .075, 1.05)
-        r.spot(s * .985, z + 1.13, .042, .9)
-        for q, w in ((-1, .105), (1, .105)):                             # the pockets: iron forks go in and out here
-            r.line((s * .50 + q * .1165, z + .03), (s * .50 + q * .1165, z + .11), .026, 1.0)
-        r.line((s * .50 - .11, z + .110), (s * .50 + .11, z + .110), .022, 1.0)
-        r.scrape((s * .50 - .17, z + .122), (s * .50 + .16, z + .124), .0040, .8)
-    r.line((-.90, z + .016), (.90, z + .016), .034, 1.05)
-    r.line((-.90, z + 1.139), (.90, z + 1.139), .020, .95, even=.0)
-    r.line((-.90, z + 1.072), (.90, z + 1.072), .012, .85, even=.0)
-    # The door: the foot of its frame, the seam under the sheet, the hinges.
-    r.line((-.445, z + .146), (.445, z + .146), .050, 1.1)
-    r.line((-.39, z + .206), (.39, z + .206), .036, 1.0, even=.2)
-    r.line((-.39, z + 1.004), (.39, z + 1.004), .010, .8, even=.0)
-    for zz in (.26, .60, .94):
-        r.line((-.43, z + zz - .036), (-.30, z + zz - .018), .030, .95, even=.7)
-    for zz in (.235, .44, .80, .975):
-        r.spot(.300, z + zz - .026, .056, .95)
-    r.spot(.03, z + .562, .044, .95)
-    # What has struck it.
-    r.scrape((.955, z + .47), (.975, z + .70), .0045, .9)
-    r.scrape((-.93, z + .285), (-.62, z + .335), .0035, .85)
-    r.scrape((.62, z + .44), (.88, z + .405), .0035, .80, 2)
-    r.scrape((-.26, z + .315), (.10, z + .345), .0035, .80, 2)
-    r.scrape((-.35, z + 1.112), (.22, z + 1.106), .0030, .7)
-    r.lay((OXIDE, OXIDE_FIT), ran="#1C100A", fresh="#532D11", run=.24, stain=.8)
-    for s in (-1, 1):
-        r = Rust((s * .980, 0, .60), (s, 0, 0), 1.20, 1.20, 40 + s)
-        r.line((-.52, z + .100), (.52, z + .100), .090, 1.1)
-        r.line((-.52, z + 1.070), (.52, z + 1.070), .016, .9, even=.0)
-        r.line((-.52, z + .020), (.52, z + .020), .030, 1.0)
-        for q in (-1, 1):
-            r.line((q * .535, z + .10), (q * .535, z + 1.06), .012, .9, even=.0)
-            r.line((q * .592, z + .10), (q * .592, z + 1.05), .012, 1.0, even=.0)
-            r.line((q * .53, z + .095), (q * .595, z + .095), .028, 1.0)
-            r.spot(q * .585, z + .02, .07, 1.05)
-        r.line((-.37, z + .905), (-.23, z + .905), .020, .95, even=.6)     # below the vent, galvanised iron on paint
-        r.scrape((-.10, z + .38), (.36, z + .33), .0040, .72)
-        r.scrape((.05, z + .69), (.30, z + .72), .0030, .6, 2)
-        r.lay((OXIDE, OXIDE_FIT), ran="#1C100A", fresh="#532D11", run=.24, stain=.8)
-    r = Rust((0, 0, 1.128), (0, 0, 1), 2.0, 1.20, 47, px=800, up=(0, 1, 0))
-    for s in (-1, 1):                                                    # the roof holds water along its rails
-        r.line((-.94, s * .535), (.94, s * .535), .045, 1.0, even=.1)
-        r.line((s * .945, -.53), (s * .945, .53), .030, .95, even=.1)
-        r.line((-.93, s * .594), (.93, s * .594), .010, 1.0, even=.0)
-    r.spot(-.35, -.15, .085, .74)
-    r.spot(.52, .10, .060, .72)
-    r.scrape((-.62, -.40), (-.20, .22), .004, .62)
-    r.scrape((.10, -.35), (.40, -.02), .004, .62)
-    r.lay((OXIDE, OXIDE_FIT), run=.01, stain=.5)
+        stud((x + s * .0555, y - .0002, z + up * .008), (0, -1, 0), .0052)
 
 
 def _roof():
-    """Pressed across, the ribs running out before the rails."""
-    us, plain, f = folds(-.925, .925, 9, .016, flat=.32)
-    dents = _dents([(-.35, -.15, .30, .016), (.50, .1, .25, .012)])
-
-    def g2(u, v):
-        return f(u, v) * smooth((.505 - abs(v)) / .055) + dents(u, v) + .003 * mnoise.noise(V(u * 3, v * 3, 2))
-    vs = [s * q for s in (-1, 1) for q in (.505, .480, .450)]
-    sheet((0, 0, 1.112), (1, 0, 0), (0, 1, 0), (0, 0, 1), steps(-.950, .950, us, .2), steps(-.545, .545, vs, .24), g2, OXIDE, OXIDE_IN, t=.022, few=(plain, [-.545, .545]))
+    """Three stepped plates let in between the rails."""
+    box((2 * SX, 2 * SY, .020), (0, 0, 1.108), GRAPHITE, bevel=0)
+    box((2 * SX - .05, 2 * SY - .05, .006), (0, 0, 1.095), LINING, bevel=0)
+    for i, x in enumerate((-.588, 0, .588)):
+        cuts = ((.12, .03, .03, .03), (.03, .03, .03, .03), (.03, .12, .03, .03))[i]
+        slab(outline(.570, .960, *cuts), .016, (x, 0, 1.118), PATCH if i == 0 else BRICK, "+z")
+        for u in (-.165, 0, .165):
+            step(u, -.02 if i != 1 else 0, .115, .74, .010, (x, 0, 1.134), PATCH if i == 0 else BRICK, "+z", c=.020, ramp=.012)
+        studs([(-.255, -.445), (.255, -.445), (-.255, .34), (.255, .34), (0, -.448), (0, .448)], (x, 0, 1.134), "+z", r=.0085)
 
 
 def _hold():
-    """What is seen past the open door: planks, lashing rings, packing to lay things on, dunnage."""
-    n, w = 8, 1.044 / 8
-    for i in range(n):
-        plank((1.90, w - .003, .024), (0, -.509 + w * (i + .5), .133), FLOOR)
-    r = S.rng
-    top = .42
-    # A low stillage. Its top is where found things lie.
-    for x in (-.36, 0, .36):
-        plank((.075, .74, .070), (x, -.075, .180), PACK, along="y")
-    for y in (-.435, .285):
-        for k in range(2):
-            plank((.82, .018, .088), (0, y, .262 + k * .093), PACK)
-        for x in (-.37, .37):
-            plank((.060, .016, .19), (x, y + math.copysign(.017, y), .307), PACK, along="z")
-            for z in (.262, .355):
-                nail((x + r.uniform(-.014, .014), y + math.copysign(.0255, y), z), (0, math.copysign(1, y), 0), .0045)
-    for x in (-.401, .401):
-        for k in range(2):
-            plank((.018, .70, .088), (x, -.075, .262 + k * .093), PACK, along="y")
-    for i in range(6):
-        y = -.440 + .1235 * (i + .5)
-        plank((.84, .118, .018), (r.uniform(-.004, .004), y, top - .009), PACK)
-        for x in (-.38, .38):
-            for d in (-.028, .028) if abs(y) < .3 else (.0,):
-                nail((x + r.uniform(-.005, .005), y + d, top + .0005), (0, 0, 1), .0045)
-    # Lashing rings on the back wall and dunnage left leaning there.
-    for x in (-.55, 0, .55):
-        for z in (.90,):
-            block((.070, .006, .070), (x, .528, z), "iron", bevel=.0015)
-            torus((x, .513, z - .030), (.15, 1, .25), .030, .0055, "iron", seg=12, rseg=4)
-            rod((x - .018, .520, z), (x + .018, .520, z), .009, "iron", seg=10)
-    for i, (x, lean) in enumerate(((.60, 4), (.70, -3), (.80, 6))):
-        ob = plank((.085, .024, .80 - i * .07), (x, .48 - i * .026, .55 - i * .03), PACK, along="z", turn=lean)
-    for k in range(5):                                                   # a coil of rope in the left corner
-        torus((-.68 + .006 * math.sin(k * 2.2), .20 + .006 * math.cos(k * 1.7), .160 + k * .021), (.03 * math.sin(k), .03 * math.cos(k), 1), .150 - .006 * (k % 2), .0125, "cord", seg=14, rseg=4)
+    """What is seen past the open door: a ribbed floor, a freight cradle with a mat to lay things on, lashing rails."""
+    box((2 * SX - .03, 2 * SY - .03, .012), (0, 0, .138), LINING, bevel=0)
+    for i in range(9):
+        y = -.44 + i * .11
+        block((1.80, .034, .005), (0, y, .1465), LINING, bevel=.002)
+    top, cy = .42, -.075
+    # The cradle: two runners, a dark tub, a rim round the mat. The mat is where found things lie.
+    for x in (-.30, .30):
+        hull([(.16, .70, .012, .144), (.18, .72, .014, .156), (.18, .72, .014, .215)], "rubber", at=(x, cy, 0), bevel=0)
+    hull([(.800, .700, .050, .205), (.850, .750, .060, .240), (.850, .750, .060, .385), (.870, .770, .064, .400), (.870, .770, .064, .432), (.840, .740, .056, .432), (.832, .732, .055, .412), (.60, .50, .05, .412)], GRAPHITE, at=(0, cy, 0), seg=1)
+    hull([(.822, .722, .052, .409), (.822, .722, .052, .4165), (.814, .714, .050, .4185)], "mat", at=(0, cy, 0), bevel=0)
+    for i in range(11):                                                  # its ribs
+        block((.68, .020, .0030), (0, cy - .30 + i * .06, .4187), "mat", bevel=.0012)
+    for s in (-1, 1):
+        slab(outline(.300, .120, *((.03, .012, .012, .012) if s < 0 else (.012, .03, .012, .012))), .012, (s * .225, cy - .375, .315), PATCH, bevel=.003)
+        studs([(-s * .125, .035), (s * .125, -.035)], (s * .225, cy - .387, .315), r=.0065)
+    pull((0, cy - .377, .320), .105, .060, .024)
+    # Lashing rails: along the back wall and the ends, with slots for the hooks.
+    for z in (.62, .92):
+        rail = kit.prism(outline(1.74, .070, .012, .012, .012, .012), .014, "cast", axis="y", bevel=0)
+        cut(rail, *(kit.prism(slot(-.80 + i * .16, 0, .060, .024), .05, "slot", axis="y", bevel=0) for i in range(11)), bevel=0)
+        on((0, SY - .057, z), "-y", rail)
+    for i, x in enumerate((-.16, .32)):                                  # a strap left hanging from the upper one
+        if i:
+            continue
+        box((.036, .005, .30), (x, SY - .071, .770), "webbing", bevel=.0015)
+        finish(kit.box((.056, .022, .070), (x, SY - .078, .700), "cast", bevel=0), .005, seg=1)
+    # Left by the last who loaded it: a coil of black cable in the left corner, two spare plates against the back wall on the right.
+    for k in range(6):
+        torus((-.68 + .007 * math.sin(k * 2.2), .20 + .007 * math.cos(k * 1.7), .162 + k * .021), (.03 * math.sin(k), .03 * math.cos(k), 1), .150 - .008 * (k % 2), .0125, "rubber", seg=18, rseg=5)
+    for i, (x, h, turn) in enumerate(((.62, .62, 3), (.70, .50, -4))):
+        ob = panel(outline(.26, h, .05, .02, .02, .02), .018, (0, 0, 0), (BRICK, PATCH)[i], bevel=.003, holes=[slot(0, h / 2 - .09, .09, .030)])
+        ob.data.transform(Matrix.Translation((x, .455 - i * .035, .152 + h / 2)) @ Matrix.Rotation(math.radians(-5), 4, "X") @ Matrix.Rotation(math.radians(turn * .4), 4, "Y"))
 
 
 def _door():
@@ -735,99 +560,129 @@ def _door():
     hx, hy, hz = g(*k[0]["hinge"])
     lx, ly, lz = g(*k[1]["hinge"])
     part("door", (hx, hy, hz))
-    # A frame of square tube, 8 mm from the posts all round, and in it a sheet whose ribs run out before they reach it.
+    # A dark leaf 8 mm from its frame all round, the brown plates on it, a strip left free for the bar.
     x0, x1, z0, z1 = -.4495, .4475, .144, 1.063
-    face, back, tube = -.5655, -.534, .058
+    face, back = -.5655, -.534
     cx, cz, w, h = (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0
-    for x in (x0 + tube / 2, x1 - tube / 2):
-        box((tube, back - face, h), (x, (face + back) / 2, cz), OXIDE_FIT, bevel=.0035)
-    for z in (z0 + tube / 2, z1 - tube / 2):
-        box((w - 2 * tube + .004, back - face - .0004, tube), (cx, (face + back) / 2, z), OXIDE_FIT, bevel=.0035)
-    a0, a1, b0, b1, flat = x0 + tube, x1 - tube, z0 + tube, z1 - tube, -.547
-    us, _, f = folds(b0 + .030, b1 - .030, 5, .0150, flat=.34)              # pressed across, unlike the walls
-    lo, hi, run = a0 + .018, .232, .050                                         # the ribs end before the bar: its guides sit on flat steel
-    d = _dents([(-.14, .37, .15, .008)])
-    ends = [q for u, s in ((lo, 1), (hi, -1)) for q in (u, u + s * run * .33, u + s * run * .67, u + s * run)]
-
-    def g2(u, v):
-        return f(v) * smooth((u - lo) / run) * smooth((hi - u) / run) + d(u, v)
-    sheet((0, flat, 0), (1, 0, 0), (0, 0, 1), (0, -1, 0), steps(a0 - .002, a1 + .002, ends, .11), steps(b0 - .002, b1 + .002, us, .2), g2, OXIDE)
-    sheet((0, back - .004, 0), (-1, 0, 0), (0, 0, 1), (0, 1, 0), steps(-a1, -a0, [], .14), steps(b0, b1, [], .14), lambda u, v: .003 * mnoise.noise(V(u * 5, v * 5, 7)), OXIDE_IN)       # its lining is plain
-    for p, q in (((a0, b0), (a1, b0)), ((a0, b1), (a1, b1)), ((a0, b0), (a0, b1)), ((a1, b0), (a1, b1))):
-        weld((p[0], flat - .001, p[1]), (q[0], flat - .001, q[1]), OXIDE_FIT, .0032)
-    # The rubber: flat on the frame's back, with a lip that comes round its edge into the gap.
-    out, lip, seam = .0045, -.557, -.5258
+    ob = kit.box((w, back - face, h), (cx, (face + back) / 2, cz), FRAME, bevel=0)
+    cup = (.092, lz, .236, .150)                                          # a hollow behind the handle, so that a glove finds room
+    cut(ob, kit.prism([(x + cup[0], z + cup[1]) for x, z in slot(0, 0, cup[2] - .012, cup[3] - .012)], .036, "slot", axis="y", at=face, bevel=0), bevel=.0035)
+    a0, a1, b0, b1 = -.402, .240, .172, 1.036
+    u0, v0 = (a0 + a1) / 2, (b0 + b1) / 2
+    W, H = a1 - a0, b1 - b0
+    split = .385                                                         # the seam between the lower and the large upper plate
+    up = [(a0, split + .008), (.02, split + .008), (.075, split + .063), (a1, split + .063), (a1, b1 - .030), (a1 - .030, b1), (a0 + .105, b1), (a0, b1 - .105)]
+    dn = [(a0, b0 + .025), (a0 + .025, b0), (a1 - .075, b0), (a1, b0 + .075), (a1, split + .048), (.081, split + .048), (.026, split - .007), (a0, split - .007)]
+    flat = lambda p: [(x - u0, z - v0) for x, z in p]  # noqa: E731
+    slab(flat(up), .018, (u0, face, v0), BRICK, holes=[[(x + cup[0] - u0, z + cup[1] - v0) for x, z in slot(0, 0, cup[2], cup[3])]])
+    slab(flat(dn), .018, (u0, face, v0), BRICK, holes=[slot(-.225 + i * .036 - u0, .268 - v0, .014, .075, .024) for i in range(6)])
+    box((.24, .003, .10), (-.135, face - .001, .268), "slot", bevel=0)
+    out = (0, face - .018, 0)
+    step(-.080, .905, .500, .170, .012, out, BRICK, c=.030, ramp=.012)
+    step(-.235, .590, .190, .330, .012, out, BRICK, c=.030, ramp=.012)
+    studs([(a0 + .030, .450), (a0 + .030, .885), (a1 - .030, b1 - .055), (-.265, b1 - .020), (a1 - .028, .490), (a0 + .030, .350), (a0 + .055, b0 + .024), (a1 - .085, b0 + .024), (a1 - .028, .405)], out, r=.0085)
+    decal(BRICK, register(5), (.085, face - .018, .235), (0, -1, 0), (0, 0, 1), (.155, .048), INK, .55)
+    for z in (.20, .53, .70, .90, 1.02):                                   # the free strip right of the bar
+        stud((.412, face - .0002, z), (0, -1, 0), .0060)
+    # The inside of the leaf: a lining with one raised field.
+    slab(outline(.780, .800, .03, .03, .03, .03), .010, (cx, back, cz), LINING, "+y", bevel=.002)
+    for q in (-.255, 0, .255):
+        step(0, q, .70, .200, .012, (cx, back + .010, cz), LINING, "+y", c=.030, ramp=.014)
+    # The rubber: flat on the leaf's back, with a lip that comes round its edge into the gap.
+    rim, lip, seam = .0045, -.557, -.5258
     for s, x in ((-1, x0), (1, x1)):
-        prism([(x - s * .030, back), (x - s * .026, seam), (x + s * (out - .001), seam), (x + s * out, seam - .002), (x + s * out, lip + .003), (x + s * .002, lip), (x, lip), (x, back)], h + 2 * out, "rubber", axis="z", at=cz, bevel=0)
+        prism([(x - s * .030, back), (x - s * .026, seam), (x + s * (rim - .001), seam), (x + s * rim, seam - .002), (x + s * rim, lip + .003), (x + s * .002, lip), (x, lip), (x, back)], h + 2 * rim, "rubber", axis="z", at=cz, bevel=0)
     for s, z in ((-1, z0), (1, z1)):
-        prism([(back, z - s * .030), (seam, z - s * .026), (seam, z + s * (out - .001)), (seam - .002, z + s * out), (lip + .003, z + s * out), (lip, z + s * .002), (lip, z), (back, z)], w - .056, "rubber", axis="x", at=cx, bevel=0)
-    # Three hinges, pins where the game turns the door.
-    for z in (.26, .60, .94):
-        bar([(hx + .004, z - .0235), (hx + .0155, z - .0235), (hx + .022, z - .037), (hx + .085, z - .032), (hx + .150, z - .016), (hx + .156, z), (hx + .150, z + .016), (hx + .085, z + .032), (hx + .022, z + .037), (hx + .0155, z + .0235), (hx + .004, z + .0235)], .010, "iron", axis="y", at=face - .005, bevel=.002)
-        rod((hx, hy, z - .024), (hx, hy, z + .024), .0128, "iron", seg=12)
-        for x in (hx + .025, hx + .047):
-            bolt((x, face - .010, z), (0, -1, 0), .0070, "iron")
-        rivet((hx + .125, face - .010, z), (0, -1, 0), .0070, "iron")
-        box((.046, .021, .026), (hx + .121, face + .0105, z), OXIDE_FIT, bevel=.002)       # packing: the sheet lies deeper than the frame
+        prism([(back, z - s * .030), (seam, z - s * .026), (seam, z + s * (rim - .001)), (seam - .002, z + s * rim), (lip + .003, z + s * rim), (lip, z + s * .002), (lip, z), (back, z)], w - .056, "rubber", axis="x", at=cx, bevel=0)
+    # Three hinges: chamfered blocks on the leaf and on the post, the pin where the game turns the door.
+    for z in (.26, .605, .95):
+        bar([(hx + .006, face), (hx + .034, face), (hx + .034, face - .012), (hx + .018, face - .030), (hx - .008, face - .030), (hx - .0135, face - .022), (hx - .0135, face - .010), (hx - .004, face - .001)], .052, "cast", axis="z", at=z, bevel=.002)
         part("body")
         for s in (-1, 1):
-            rod((hx, hy, z + s * .026), (hx, hy, z + s * .052), .0128, "iron", seg=12)
-            block((.034, .012, .024), (hx - .020, -.5965, z + s * .039), "iron", bevel=.002)
-            drip((hx - .024, -.593, z + s * .039 - .014), (0, -1, 0), .008, "paint")
-        lathe([(.0095, 0), (.0095, .004), (.006, .007), (0, .0075)], (hx, hy, z + .052), (0, 0, 1), "iron", seg=12)
+            bar([(-.520, -FY + .002), (-.520, -FY - .008), (-.510, -FY - .014), (hx + .006, -FY - .0135), (hx + .0135, -FY - .006), (hx + .0135, hy + .008), (hx - .0175, hy + .008), (hx - .0175, -FY + .002)], .034, "cast", axis="z", at=z + s * .0445, bevel=.002)
+            stud((-.496, -FY - .0140, z + s * .0445), (0, -1, 0), .0070)
+        rod((hx, hy, z - .066), (hx, hy, z + .066), .0060, "worn", seg=10)
         part("door")
-    # The guides of the bar: a foot bolted to the flat of the sheet, and a collar that goes round.
-    ring = [(lx + .0215 * math.cos(q), ly + .0215 * math.sin(q)) for q in (math.pi + math.pi * i / 8 for i in range(9))]
+    # The guides of the bar: a foot bolted to the leaf and a cap that goes round.
     for z in (.235, .44, .80, .975):
-        box((.104, .006, .050), (lx, flat - .003, z), "iron", bevel=.0015)
-        bar([(lx - .034, flat - .005), (lx - .0215, flat - .016), *ring, (lx + .0215, flat - .016), (lx + .034, flat - .005)], .030, "iron", axis="z", at=z, bevel=.002)
-        for x in (-.042, .042):
-            bolt((lx + x, flat - .006, z), (0, -1, 0), .0062, "iron")
-        drip((lx, flat, z - .026), (0, -1, 0), .012, "paint")
+        finish(kit.box((.108, .014, .052), (lx, face - .007, z), "cast", bevel=0), .004, seg=1)
+        a, b = .0275, .0125
+        bar([(lx - .034, face - .010), (lx - .034, ly + .004), (lx - .034 + .016, ly - a), (lx + .034 - .016, ly - a), (lx + .034, ly + .004), (lx + .034, face - .010), (lx + .0200, face - .010), (lx + .0200, ly + .002), (lx + b, ly - .0190), (lx - b, ly - .0190), (lx - .0200, ly + .002), (lx - .0200, face - .010)], .030, "cast", axis="z", at=z, bevel=.002)
+        for x in (-.044, .044):
+            stud((lx + x, face - .014, z), (0, -1, 0), .0058)
     # The catch: a spring clip on a stem. The handle is pressed in between its jaws and pulled out of them.
-    kx, ky = .030, -.640
-    plate(.064, .096, .010, (kx, -.566, lz - .008), "iron", bevel=.0015, corner=.008)
-    for z in (-.044, .030):
-        bolt((kx, -.571, lz - .008 + z + .007), (0, -1, 0), .0062, "iron")
-    bar([(-.570, lz - .024), (-.590, lz - .013), (ky + .019, lz - .013), (ky + .019, lz + .013), (-.590, lz + .013), (-.570, lz + .024)], .022, "iron", axis="x", at=kx, bevel=.0015)
+    kx, ky = -.046, -.640
+    f2 = face - .018
+    finish(kit.box((.052, .010, .100), (kx, f2 - .003, lz), "cast", bevel=0), .004, seg=1)
+    for z in (-.040, .040):
+        stud((kx, f2 - .008, lz + z), (0, -1, 0), .0058)
+    bar([(f2, lz - .022), (f2 - .012, lz - .013), (ky + .019, lz - .013), (ky + .019, lz + .013), (f2 - .012, lz + .013), (f2, lz + .022)], .024, "cast", axis="x", at=kx, bevel=.0015)
     q = [(ky + .020, 0), (ky + .020, .0275), (ky - .004, .0275), (ky - .0095, .0240), (ky - .0150, .0300), (ky - .0185, .0285), (ky - .0105, .0193), (ky - .0015, .0232), (ky + .0140, .0232), (ky + .0140, 0)]
     for s in (-1, 1):
-        bar([(y, lz + s * v) for y, v in q], .032, "iron", axis="x", at=kx, bevel=.0008)
+        bar([(y, lz + s * v) for y, v in q], .034, "cast", axis="x", at=kx, bevel=.0008)
 
     # All of this turns with the bar: the bar, a cam at each end, what runs in the guides, the clamp and the handle.
     part("lever", (lx, ly, lz))
     r = .0125
-    rod((lx, ly, .088), (lx, ly, 1.119), r, "bar", seg=16)
+    rod((lx, ly, .088), (lx, ly, 1.119), r, "bar", seg=20)
     turn = lambda a, q: (lx + q * math.cos(math.radians(a)), ly + q * math.sin(math.radians(a)))  # noqa: E731
     for z in (.112, 1.095):
-        bar([turn(3 + 107 * i / 8, .0243) for i in range(9)] + [turn(110 + 253 * i / 12, .0138) for i in range(13)], .030, "iron", axis="z", at=z, bevel=.0012)
+        bar([turn(3 + 107 * i / 8, .0243) for i in range(9)] + [turn(110 + 253 * i / 12, .0138) for i in range(13)], .030, "worn", axis="z", at=z, bevel=.0012)
         s = 1 if z < .5 else -1
-        rod((lx, ly, z + s * .022), (lx, ly, z + s * .031), .0185, "iron", seg=16)
-        drip((lx, ly - r, z - .018), (0, -1, 0), .009, "paint")
+        rod((lx, ly, z + s * .022), (lx, ly, z + s * .031), .0185, "bar", seg=16)
     for z in (.235, .44, .80, .975):
-        rod((lx, ly, z - .0195), (lx, ly, z + .0195), .0168, "worn", seg=16)
-        for q in (-.006, .006):
-            drip((lx + q, ly - r, z - .022), (0, -1, 0), .012, "paint")
-        drip((lx, ly - r, z + .026), (0, -1, 0), .011, "paint")
-    # The clamp round the bar with the fork the handle is hinged in.
-    lathe([(.0205, -.029), (.0215, -.027), (.0215, .027), (.0205, .029)], (lx, ly, lz), (0, 0, 1), "iron", seg=18)
-    for y in (-.0100, .0100):
-        pts = [(lx - .010, lz - .024), (lx - .010, lz + .024)] + [(lx - .055 - .021 * math.sin(q), lz + .021 * math.cos(q)) for q in (math.pi * i / 8 for i in range(9))]
-        prism(pts, .0055, "iron", axis="y", at=ly + y, bevel=.0012)
-    px = lx - .055
-    bolt((px, ly - .0128, lz), (0, -1, 0), .0078, "iron", stains=None)
-    rod((px, ly + .012, lz), (px, ly + .019, lz), .0085, "iron", seg=6)
-    # The handle: flat bar, bent out a little so that a glove goes behind it.
-    y1 = ky
-    way = [(lx - .036, ly, .0055, .0120), (lx - .040, ly, .0055, .0145), (lx - .095, ly, .0055, .0145), (lx - .108, ly - .002, .0055, .0145), (lx - .138, y1 + .002, .0055, .0155), (lx - .152, y1, .0055, .0165),
-           (lx - .175, y1, .0060, .0180), (lx - .310, y1, .0060, .0180), (lx - .328, y1, .0060, .0168), (lx - .336, y1, .0056, .0140), (lx - .340, y1, .0045, .0095)]
-    kit.loft([((x, y, lz), a, b) for x, y, a, b in way], "bar", seg=20, axis_up=(0, 0, 1), power=7)
-    for x, z in ((lx - .082, lz + .010), (lx - .080, lz - .008), (kx - .018, lz + .016), (kx + .018, lz + .016), (lx - .330, lz)):
-        drip((x, (ly if x > .2 else y1) - .006, z), (0, -1, 0), .0065, "paint")       # at the hinge, where the clip holds it, at its end
-    ex = lx - .318
-    eye = kit.prism([(ex - .010, lz - .012), (ex - .010, lz - .024), (ex - .006, lz - .030), (ex + .006, lz - .030), (ex + .010, lz - .024), (ex + .010, lz - .012)], .004, "bar", axis="y", at=y1, bevel=0)
-    cut(eye, kit.rod((ex, y1 - .02, lz - .0225), (ex, y1 + .02, lz - .0225), .0042, "steel", seg=12), bevel=.0006)
-    seal((ex, y1 - .0045, lz - .026), "lever", turn=-6)
+        rod((lx, ly, z - .0205), (lx, ly, z + .0205), .0165, "worn", seg=18)
+    # The clamp: an eight-sided block round the bar, drawn together by two bolts, its arm goes into the flat handle.
+    o = [(lx - x, ly + y) for x, y in octagon(.050, .046, .013)]
+    prism(o, .070, "bar", axis="z", at=lz, bevel=.002)
+    for z in (-.021, .021):
+        stud((lx, ly - .0232, lz + z), (0, -1, 0), .0062, stains=None)
+    y1, t = ky, .0055
+    way = [(lx - .020, ly - .004), (lx - .055, ly - .004), (lx - .085, y1), (lx - .345, y1), (lx - .358, y1 + .010)]
+    prism([(x, y - t) for x, y in way] + [(x + (0 if i else 0), y + t) for i, (x, y) in reversed(list(enumerate(way)))], .036, "bar", axis="z", at=lz, bevel=.0025)
+    box((.030, .013, .050), (lx - .037, ly - .004, lz), "bar", bevel=.0025)
+    grip = [(lx - .105, -.0185, .0085), (lx - .265, -.0185, .0085)]
+    ob = kit.box((grip[0][0] - grip[1][0], .022, .046), ((grip[0][0] + grip[1][0]) / 2, y1, lz), "grip", bevel=0)
+    finish(finish(ob, .006, seg=1), .0012, seg=1)
+    for i in range(6):                                                   # what the glove holds on to
+        block((.010, .0245, .036), (grip[1][0] + .030 + i * .020, y1, lz), "grip", bevel=.0015)
+    ex = lx - .314
+    eye = kit.prism([(ex - .011, lz - .014), (ex - .011, lz - .026), (ex - .006, lz - .032), (ex + .006, lz - .032), (ex + .011, lz - .026), (ex + .011, lz - .014)], .005, "bar", axis="y", at=y1, bevel=0)
+    cut(eye, kit.rod((ex, y1 - .02, lz - .0245), (ex, y1 + .02, lz - .0245), .0042, "steel", seg=12), bevel=.0006)
+    seal((ex, y1 - .0045, lz - .028), "lever", turn=-6)
+
+
+def _cargo_wear():
+    """Years on quays: the foot and the corners are knocked down to grey metal, dirty water has run from slots, seams and bolts."""
+    z = -.60
+    r = Rust((0, -.577, .60), (0, -1, 0), 2.0, 1.20, 31)
+    r.line((-.86, z + .130), (.86, z + .130), .020, .9, even=.0)
+    r.line((-.86, z + .030), (.86, z + .030), .030, 1.0, even=.1)
+    for s in (-1, 1):
+        r.spot(s * .955, z + .030, .080, 1.0)
+        r.spot(s * .975, z + 1.13, .050, .85)
+        for q in (-1, 1):                                                # forks go in and out here
+            r.line((s * .52 + q * .128, z + .045), (s * .52 + q * .128, z + .115), .020, .95)
+        r.line((s * .52 - .11, z + .122), (s * .52 + .11, z + .122), .018, 1.0)
+        r.line((s * .54, z + .165), (s * .86, z + .165), .016, .85, even=.0)
+    r.line((-.235, z + .230), (-.035, z + .230), .014, .85, even=.3)      # below the slots
+    r.line((-.38, z + .176), (.16, z + .176), .012, .9, even=.0)
+    r.scrape((-.38, z + .505), (-.17, z + .560), .0040, .75)
+    r.scrape((.56, z + .345), (.84, z + .300), .0045, .85)
+    r.scrape((-.85, z + .52), (-.66, z + .47), .0040, .7, 2)
+    r.scrape((-.30, z + .860), (.12, z + .905), .0030, .55, 2)
+    r.scrape((.62, z + .74), (.80, z + .80), .0030, .55, 2)
+    r.lay((BRICK, FRAME), ran="#16130F", fresh="#4A4C4B", run=.20, stain=.62)
+    for s in (-1, 1):
+        r = Rust((s * .968, 0, .60), (s, 0, 0), 1.20, 1.20, 40 + s)
+        r.line((-.44, z + .165), (.44, z + .165), .018, .95, even=.0)
+        r.line((-.45, z + .030), (.45, z + .030), .028, 1.0, even=.1)
+        for q in (-1, 1):
+            r.spot(q * .55, z + .03, .075, 1.0)
+        r.line((s * .255 - .11, z + .838), (s * .255 + .11, z + .838), .016, .95, even=.5)     # what drips from the vent
+        r.scrape((-.38, z + .42), (.20, z + .36), .0045, .75)
+        r.scrape((.05, z + .69), (.34, z + .73), .0030, .55, 2)
+        r.lay((BRICK, FRAME), ran="#16130F", fresh="#4A4C4B", run=.22, stain=.62)
 
 
 SHOTS = {}

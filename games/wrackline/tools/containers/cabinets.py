@@ -1,222 +1,155 @@
-"""Things of folded sheet with a door: the crew's locker, the switch cabinet, the small box on a wall and the first aid cabinet."""
+"""Things with a door that stand or hang at a wall: the crew's suit locker, the switch cabinet, the breaker box and the first aid station."""
 import marks
 from box import *
-from PIL import Image, ImageDraw, ImageFilter
+from tech import *
+from PIL import ImageFilter
 
-LOCKER = paint("locker", "#363D42", rust=.66, wear=.70, dirt=.7, fade=.3, rough=.55, patches=.10)
-LOCKER_IN = paint("locker_in", "#393F43", rust=.35, wear=.1, dirt=.75, fade=0, patches=.10)
-CAB = paint("cab", "#5C5D58", rust=.42, wear=.6, dirt=.95, fade=.3, rough=.5)
-CAB_IN = paint("cab_in", "#62625B", rust=.2, wear=-.25, dirt=.6, fade=0)
-GEAR = paint("gear_plate", "#7E7D74", rust=.12, wear=.05, dirt=.55, fade=0)
-PLINTH = paint("plinth", "#262827", rust=.7, wear=.8, dirt=.8)
-WALL = paint("wall_paint", "#3E4840", rust=.6, wear=.75, dirt=.75, fade=.45, rough=.48, patches=.12)
-WALL_IN = paint("wall_in", "#4B524B", patches=.2, rust=.35, wear=.1, dirt=.7, fade=0)
-ENAMEL = paint("enamel", "#878069", rust=.5, wear=.62, dirt=.55, fade=.1, rough=.32, primer="#14110E", patches=.12)
-ENAMEL_IN = paint("enamel_in", "#8A8574", rust=.25, wear=.1, dirt=.6, fade=0, rough=.35, primer="#14110E", patches=.15)
-SIGN = paint("sign", "#7C7663", rust=.5, wear=.7, dirt=.6, fade=0)
-INK = paint("sign_black", "#090909", rust=.45, wear=.9, dirt=.35, fade=0, rough=.85, primer="#6B6553")
-BLACK = plastic("black_plastic", "#161717", rough=.5, under="#4A4A48")
-PALE = plastic("pale_plastic", "#6E6C62", rough=.5, wear=.2)
-DUCT = plastic("duct", "#4C4F4E", rough=.55, wear=.2)
-LIB["card"] = dict(kind="soft", col="#4B4331", rough=.95, dirt=.6)
-LIB["drawing"] = dict(kind="soft", col="#7D7762", rough=.95, dirt=.5)
+SUIT = armour("suit", "#343A3D", dirt=.75, fade=.25)
+OTHER = armour("other_plate", "#45433C", rust=.4, dirt=.9, fade=.2)         # a plate that came from something else
+BONE = armour("bone", "#646157", dirt=.95, fade=.1, rust=.3)
+BONE_IN = paint("bone_in", "#66645A", rust=.1, wear=.15, dirt=.7, fade=0, primer="#3B3A36", patches=.1)
+GREEN = armour("green", "#20332A", dirt=.6, fade=.2)
+LIB["bottle"] = dict(kind="soft", col="#2A170B", rough=.13, dirt=.3)
+LIB["label"] = dict(kind="soft", col="#665C45", rough=.95, dirt=.7)
 LIB["gauze"] = dict(kind="soft", col="#8E8775", rough=.97, grain=.002, bump=.6, dirt=.4)
+LIB["carton"] = dict(kind="soft", col="#6F6858", rough=.95, dirt=.55)
+TEAL = armour("teal", "#343D3B", dirt=.75, fade=.25)
+TEAL_IN = paint("teal_in", "#39403F", rust=.1, wear=.15, dirt=.65, fade=0, primer="#2A2C2C", patches=.1)
+FIN = paint("fin", "#1E2021", rough=.6, wear=.15, rust=.15, dirt=.55, fade=.1, primer="#3A3C3C", patches=0)          # cooling fins
+UNIT = plastic("unit", "#4E5150", rough=.55, wear=.2, dirt=.55)            # the housings of switchgear
+CONCRETE = armour("concrete", "#484943", dirt=.9, fade=.25)
+CAB_IN = paint("cab_in", "#4C4D49", rust=.1, wear=.1, dirt=.65, fade=0, primer="#333432", patches=.1)
+GEAR = paint("gear_plate", "#66675F", rust=.12, wear=.05, dirt=.6, fade=0)
+SIGN = paint("sign", "#5C5949", rust=.3, wear=.6, dirt=.7, fade=0, primer="#2A2B2A", patches=.15)
+INK = paint("sign_black", "#090909", rust=.2, wear=.8, dirt=.35, fade=0, rough=.85, primer="#5B5747")
+PALE = plastic("pale_plastic", "#5E5E57", rough=.5, wear=.2, dirt=.55)
+DUCT = plastic("duct", "#3A3D3D", rough=.55, wear=.2)
+LIB["drawing"] = dict(kind="soft", col="#6B6655", rough=.95, dirt=.5)
+BLACK = plastic("black_plastic", "#161717", rough=.5, under="#4A4A48")
 LIB["cloth"] = dict(kind="soft", col="#3C4144", rough=.97, grain=.0022, bump=.6, dirt=.5)
 LIB["glassy"] = dict(kind="soft", col="#1C201F", rough=.16, dirt=.35)
-LIB["bottle"] = dict(kind="soft", col="#3B1F0D", rough=.13, dirt=.3)
-LIB["label"] = dict(kind="soft", col="#665C45", rough=.95, dirt=.7)
-LIB["carton"] = dict(kind="soft", col="#827A66", rough=.95, dirt=.45)
-LIB["mirror"] = dict(kind="soft", col="#565D5E", rough=.18, dirt=.7)   # blind with age
-LIB["copper"] = dict(kind="bare", col="#7A4B2E", rough=.4, rust=0, dirt=.4)
+LIB["mirror"] = dict(kind="soft", col="#565D5E", rough=.18, dirt=.7)        # blind with age
+LIB["copper"] = dict(kind="bare", col="#553623", rough=.45, rust=0, dirt=.7)
 for name, col in dict(w_black="#121212", w_grey="#5A5C5B", w_brown="#3A2418", w_blue="#2E3B46", w_earth="#4A5433").items():
     LIB[name] = dict(kind="soft", col=col, rough=.5, dirt=.35)
+GRIME = "#14130F"
+N = (0, -1, 0)
+UP = (0, 0, 1)
 
 
-# ------------------------------------------------------------------------------------------------ folded sheet
-def wrap(rect, loops, material, k=0, to=None, inner=None, turns=99):
-    """Sheet folded round a rectangle (x0, x1, z0, z1): one loop after the other as (how far in, y, corner radius). From loop `turns` on it is `inner`."""
+# ------------------------------------------------------------------------------------------------ chamfered bodies
+def cropped(rect, cuts=(0, 0, 0, 0), d=0.0):
+    """Corners of (x0, x1, z0, z1), all of it moved in by d, with its corners cut: top left, top right, bottom right, bottom left."""
     x0, x1, z0, z1 = rect
+    x0, x1, z0, z1 = x0 + d, x1 - d, z0 + d, z1 - d
+    tl, tr, br, bl = (max(c - .586 * d, .0004) if c else 0 for c in cuts)
+    p = [(x0 + bl, z0), (x1 - br, z0), (x1, z0 + br), (x1, z1 - tr), (x1 - tr, z1), (x0 + tl, z1), (x0, z1 - tl), (x0, z0 + bl)]
+    return [q for i, q in enumerate(p) if (Vector(q) - Vector(p[i - 1])).length > 1e-6]
+
+
+def skin(rings, material, bevel=.003, inner=None, turns=99, seg=2):
+    """A closed skin through rings of as many points each. From ring `turns` on it is `inner`."""
     bm = bmesh.new()
-    rows = []
-    for d, y, r in loops:
-        r, row = max(r, .0003) if k else 0, []
-        for cx, cz, sx, sz, a0 in ((x1, z1, 1, 1, 0), (x0, z1, -1, 1, 90), (x0, z0, -1, -1, 180), (x1, z0, 1, -1, 270)):
-            for i in range(k + 1):
-                a = math.radians(a0 + (90 * i / k if k else 45))
-                row.append(bm.verts.new((cx - sx * (d + r) + (r * math.cos(a) if k else 0), y, cz - sz * (d + r) + (r * math.sin(a) if k else 0))))
-        rows.append(row)
-    for n, (p, q) in enumerate(zip(rows, rows[1:])):
-        for i in range(len(p)):
-            j = (i + 1) % len(p)
-            bm.faces.new((p[i], p[j], q[j], q[i])).material_index = int(n >= turns)
+    rows = [[bm.verts.new(p) for p in ring] for ring in rings]
+    for k, (a, b) in enumerate(zip(rows, rows[1:])):
+        for i in range(len(a)):
+            j = (i + 1) % len(a)
+            bm.faces.new((a[i], a[j], b[j], b[i])).material_index = int(k >= turns)
     bm.faces.new(rows[0])
     bm.faces.new(rows[-1]).material_index = int(len(rows) > turns)
-    if to is not None:
-        bm.transform(to)
-    return kit._finish(bm, material, mats=[material, inner] if inner else None)
+    ob = kit._finish(bm, material, mats=[material, inner] if inner else None)
+    return finish(ob, bevel, seg=seg) if bevel else ob
 
 
-def settle(ob, angle=50):
-    """Flat sheet is shaded flat and its folds round. Call it last."""
-    ob.data.set_sharp_from_angle(angle=math.radians(angle))
-    m = ob.modifiers.new("n", "WEIGHTED_NORMAL")
-    m.keep_sharp, m.weight = True, 50
-    return R._apply(ob)
+def tub(rect, cuts, loops, material, **kw):
+    """A body that is open to the front: rings of (how far in, y) round a rectangle with cut corners."""
+    return skin([[(x, y, z) for x, z in cropped(rect, cuts, d)] for d, y in loops], material, **kw)
 
 
-def fine(ob, size):
-    """Points for the dents. Both skins of the sheet are cut the same way, or one would come through the other."""
-    grid(ob, size)
+def leaf(rect, cuts, front, depth, material=FRAME, inner=LINER, rim=.020, hollow=.011, holes=(), bevel=.0025):
+    """The frame of a door: a thick sheet whose back is hollow behind a rim. holes: (x, z, w, h, how deep) from the front."""
+    ob = tub(rect, cuts, [(0, front), (0, front + depth), (rim, front + depth), (rim + .006, front + depth - hollow)], material, bevel=0, inner=inner, turns=3)
+    if holes:
+        cut(ob, *[kit.box((w, deep * 2, h), (x, front, z), material, bevel=0) for x, z, w, h, deep in holes], bevel=0)
+    return finish(ob, bevel, seg=2)
+
+
+def mirrored(pts): return [(-u, v) for u, v in pts][::-1]
+
+
+def moved(n, m):
+    """Everything drawn on this part since it had n solids goes through m."""
+    for o in S.parts[S.current]["objs"][n:]:
+        o.data.transform(m)
+
+
+def drawn(): return len(S.parts[S.current]["objs"])
+
+
+def bashed(pts, t, at, material, dents, normal="-y", bevel=.004, fine=.04):
+    """A plate that something ran into: dents (u, v, radius, depth)."""
+    ob = kit.prism(pts, t, material, axis="y", bevel=0)
+    grid(ob, fine)
+    for u, v, r, depth in dents:
+        dent(ob, (u, -t / 2, v), r, depth, (0, -1, 0))
+    ob.data.transform(Matrix.Translation(at) @ TURN[normal])
+    return finish(ob, bevel, seg=2)
+
+
+def vents(u, v, n, w=.013, h=.066, lean=.020, step=.032):
+    """The outlines of a group of slanted slots round (u, v)."""
+    return [[(x + lean * (y / h), v + y) for x, y in ((q - w / 2, -h / 2), (q + w / 2, -h / 2), (q + w / 2, h / 2), (q - w / 2, h / 2))] for q in (u + (i - (n - 1) / 2) * step for i in range(n))]
+
+
+def stud(at, normal, r=.0062, material="zinc", stains="paint"):
+    """A hexagon bolt on a washer, with no more faces than it needs: there are many of them."""
+    n = Vector(normal).normalized()
+    drip(at, n, r * .7, stains)
+    for q, a, b, seg, what in ((1.45, 0, .0012, 12, "slot"), (1.25, .0008, .0020, 12, material), (.98, .0018, .0018 + r * .62, 6, material)):
+        ob = kit.lathe([(q * r, a), (q * r, b), (0, b)], Vector(at), n, what, seg=seg, angle=30)
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if len(f.verts) == seg], context="FACES")      # its back
+        bm.to_mesh(ob.data)
+        bm.free()
+
+
+def studs(places, at, normal="-y", r=.0062, material="zinc", stains="paint"):
+    m = Matrix.Translation(at) @ TURN[normal]
+    for i, (u, v) in enumerate(places):                                  # one in three has rusted
+        stud(m @ V(u, 0, v), TURN[normal].to_3x3() @ V(0, -1, 0), r, material, stains if (i + len(DRIPS)) % 3 == 0 else None)
+
+
+def cup(rings, material, at, bevel=.0018):
+    """A recess in a front: hull() without its back, which would stand before the floor of the cup and hide it from the baker."""
+    ob = hull(rings, material, at=at, bevel=bevel, face="-y")
     bm = bmesh.new()
     bm.from_mesh(ob.data)
-    for f in [f for f in bm.faces if len(f.verts) == 4]:
-        by = sorted(f.verts, key=lambda v: v.co.x + 1.13 * v.co.y + 1.31 * v.co.z)
-        a, b = by[0], by[-1]
-        if not any(e.other_vert(a) is b for e in a.link_edges):
-            bmesh.utils.face_split(f, a, b)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.y > .99 and abs(f.calc_center_median().y - at[1] + rings[0][3]) < 1e-4], context="FACES")
     bm.to_mesh(ob.data)
     bm.free()
     return ob
 
 
-def split(ob, across=(), up=(), planes=()):
-    """Cuts a front at these heights and these x: a face that is nearly all behind a louvre or a plate would be taken for one that nobody sees."""
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    for at, no in [((0, 0, z), (0, 0, 1)) for z in across] + [((x, 0, 0), (1, 0, 0)) for x in up] + list(planes):
-        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=at, plane_no=no)
-    bm.to_mesh(ob.data)
-    bm.free()
+def dark(size, at, normal="-y"):
+    """What is seen through slots: nothing. size (w, h)."""
+    ob = kit.box((size[0], .003, size[1]), (0, 0, 0), "slot", bevel=0)
+    ob.data.transform(Matrix.Translation(at) @ TURN[normal])
 
 
-def knock(ob, at, size, depth, turn=0.0):
-    """A dent in a front with a point to it, as a boot or the corner of a trolley makes: size (along, across), turn: degrees."""
-    at, c, s = Vector(at), math.cos(math.radians(turn)), math.sin(math.radians(turn))
-    for v in ob.data.vertices:
-        x, z = v.co.x - at.x, v.co.z - at.z
-        d = math.hypot((x * c + z * s) / size[0], (z * c - x * s) / size[1])
-        if d < 1:
-            v.co.y += depth * (1 - d) ** 1.6
-        elif d < 1.5:                                                    # the sheet round it comes forward a little
-            v.co.y -= depth * .10 * math.sin((d - 1) * 2 * math.pi) ** 2
-    ob.data.update()
-
-
-def warp(ob, amount=.001, size=.28):
-    """Sheet that is no longer quite flat."""
-    for v in ob.data.vertices:
-        v.co.y += mnoise.noise(v.co * V(1, 0, 1) / size + V(S.seed * 3.3, 0, 0)) * amount * 2
-    ob.data.update()
-
-
-def pan(rect, front, depth, material, r=0.0, k=0, edge=.004, lip=.016, t=.0015, slots=(), inner=None, bead=()):
-    """A door or lid: a sheet with its edges folded back and in again. slots: (x, z, w, h) cut through it."""
-    c = lambda d: max(r - d, 0)  # noqa: E731
-    loops = [(edge, front, c(edge)), (edge * .3, front + edge * .3, c(edge * .3)), (0, front + edge, r), (0, front + depth - .0015, r), (.0015, front + depth, c(.0015)), (lip, front + depth, c(lip)),
-             (lip, front + depth - t, c(lip)), (t, front + depth - t, c(t)), (t, front + edge, c(t)), (edge, front + t, c(edge))]
-    loops = [(d, front + y, q) for d, y, q in bead] + loops                  # what is pressed into its face, from the middle out
-    ob = wrap(rect, loops, material, k, inner=inner, turns=5 + len(bead))
-    if slots:
-        cut(ob, *[kit.box((w, .02, h), (x, front, z), material, bevel=0) for x, z, w, h in slots], bevel=0)
-    return ob
-
-
-def carcass(rect, front, back, material, flange=.03, r=0.0, k=0, edge=.004, t=.0015, into=.014, slots=(), inner=None):
-    """The box behind the door: open at the front, where its sheet turns in as a frame."""
-    c = lambda d: max(r - d, 0)  # noqa: E731
-    loops = [(0, back, r), (0, front + edge, r), (edge * .3, front + edge * .3, c(edge * .3)), (edge, front, c(edge)), (flange, front, c(flange)), (flange, front + into, c(flange)), (t, front + into, c(t)), (t, back - t, c(t))]
-    ob = wrap(rect, loops, material, k, inner=inner, turns=5)
-    if slots:
-        cut(ob, *[kit.box((.02, w, h), (x, y, z), material, bevel=0) for x, y, z, w, h in slots], bevel=0)
-    return ob
-
-
-def hood(at, w, material, normal="-y", h=.020, out=.0085):
-    """One louvre pressed out of the sheet: closed at its ends, open below. The slot behind it is cut by pan()."""
-    t = .0011
-    us = [(-1, 0), (-.955, .62), (-.90, .93), (-.82, 1), (.82, 1), (.90, .93), (.955, .62), (1, 0)]
-    vs = [(0, .5), (.55, .28), (.95, -.12), (1, -.5)]
-    bm = bmesh.new()
-    a = [[bm.verts.new((u * w / 2, -out * e * o - .0002, z * h)) for o, z in vs] for u, e in us]
-    b = [[bm.verts.new((u * (w / 2 - t), min(t, -out * e * o + t), z * h - (t if i == 0 else 0))) for i, (o, z) in enumerate(vs)] for u, e in us]
-    for rows in (a, b):
-        for p, q in zip(rows, rows[1:]):
-            for i in range(len(vs) - 1):
-                bm.faces.new((p[i], p[i + 1], q[i + 1], q[i]))
-    for i in range(len(us) - 1):
-        for j in (0, len(vs) - 1):
-            bm.faces.new((a[i][j], a[i + 1][j], b[i + 1][j], b[i][j]))
-    for i in (0, len(us) - 1):
-        for j in range(len(vs) - 1):
-            bm.faces.new((a[i][j], a[i][j + 1], b[i][j + 1], b[i][j]))
-    ob = kit._finish(bm, material, angle=70)
-    turn = {"-y": 0, "+x": math.pi / 2, "-x": -math.pi / 2}[normal]
-    ob.data.transform(Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z"))
-
-
-def slot_of(x, z, w, h=.020): return x, z - h * .28, w * .9, h * .40
-
-
-def hinge(at, moves, leaf=.024, h=.075, r=.0055, side=1, material="iron", y_body=0.0):
-    """A knuckle hinge round the axis at `at`: the middle knuckle and one leaf go with the door. side: 1 if the door lies to the right of it."""
+def block_hinge(at, moves, side=1, w=.026, h=.030, material=FRAME, reach=.02):
+    """A hinge of blocks round a pin at `at`: two of them on the body, the one between them on the door. side: 1 if the door lies to the right."""
     here = S.current
     x, y, z = at
     part("body")
     for s in (-1, 1):
-        rod((x, y, z + s * h * .18), (x, y, z + s * h * .5), r, material, seg=10)
-    kit.box((leaf, .002, h), (x - side * (leaf / 2 + r * .3), y_body, z), material, bevel=0)
-    kit.box((.002, abs(y_body - y), h * .30), (x - side * r * .4, (y_body + y) / 2, z + h * .34), material, bevel=0)
-    for s in (-1, 1):
-        rivet((x - side * leaf * .68, y_body - .001, z + s * h * .27), (0, -1, 0), .0034, material)
+        hull([(w * .62, w * .62, .003, 0), (w * .62, w * .62, .003, h)], material, at=(x, y, z + s * h * 1.02 - h / 2), bevel=.0015, seg=1)
+        kit.box((w * .45, .040, h * .8), (x - side * w * .06, y + .020, z + s * h * 1.02), material, bevel=0)
+        disc((x, y, z + s * h * 1.56), (0, 0, 1), w * .22, .004, "steel", seg=12, bevel=0)
     part(moves)
-    rod((x, y, z - h * .165), (x, y, z + h * .165), r, material, seg=10)
-    kit.box((r * 2, .002, h * .30), (x + side * r, y + .001, z), material, bevel=0)
+    hull([(w * .56, w * .62, .003, 0), (w * .56, w * .62, .003, h * .94)], material, at=(x, y, z - h * .47), bevel=.0015, seg=1)
+    kit.box((reach, .007, h * .90), (x + side * (reach / 2 + .003), y + .004, z), material, bevel=0)
     part(here)
-
-
-def wire(pts, r, material, res=3, seg=4):
-    """A thin cable through the points."""
-    P = [Vector(p) for p in pts]
-    P = [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]
-    out = []
-    for a, b, c, d in zip(P, P[1:], P[2:], P[3:]):
-        out += [.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for t in (k / res for k in range(res))]
-    out.append(P[-2])
-    runs = [(b - a).normalized() for a, b in zip(out, out[1:])]
-    up = min((V(1, .13, .21), V(.13, 1, .21), V(.13, .21, 1)), key=lambda u: max(abs(u.normalized().dot(d)) for d in runs))   # or it would twist
-    ob = kit.loft([(p, r, r) for p in out], material, seg=seg, axis_up=up)
-    ob.data.set_sharp_from_angle(angle=math.pi)
-    return ob
-
-
-def _bar(a, b, z, y, far, r, material, bend=.009):
-    """A round bar from x = a to b, its ends bent back to the sheet at y."""
-    turn = [(bend * (1 - math.sin(t)), bend * (1 - math.cos(t))) for t in (math.pi / 8 * i for i in range(5))]
-    wire([(a, y, z), *((a + u, far - v, z) for v, u in turn), *((b - u, far - v, z) for v, u in turn[::-1]), (b, y, z)], r, material, res=1, seg=8)
-
-
-def bow(pts, w, d, material, seg=10, power=3.0, level=False):
-    """A flat handle through the points: w across, d thick. level: it may turn right back into the sheet, but not sideways."""
-    ob = kit.loft([(p, *((d / 2 * f, w / 2 * f) if level else (w / 2 * f, d / 2 * f))) for p, f in pts], material, seg=seg, axis_up=(1, 0, 0) if level else (0, -1, 0), power=power)
-    ob.data.set_sharp_from_angle(angle=math.radians(60))
-    return ob
-
-
-def lead(a, b, out, into, r, material, n=8, seg=5):
-    """A wire in one smooth curve: it leaves `a` along `out` and comes to `b` along `into`. How long those are is how far it holds its way."""
-    a, b, c, d = Vector(a), Vector(b), Vector(a) + Vector(out), Vector(b) - Vector(into)
-    pts = [a * (1 - t) ** 3 + c * 3 * t * (1 - t) ** 2 + d * 3 * t * t * (1 - t) + b * t ** 3 for t in (i / n for i in range(n + 1))]
-    ob = kit.loft([(p, r, r) for p in pts], material, seg=seg, axis_up=(.13, 1, .06))
-    ob.data.set_sharp_from_angle(angle=math.pi)
-    return ob
-
-
-def tray(rect, front, back, top, material, t=.002, lip=.022):
-    """A shelf with its front edge folded down."""
-    x0, x1 = rect
-    box((x1 - x0, back - front, t), ((x0 + x1) / 2, (front + back) / 2, top - t / 2), material, bevel=.0006)
-    box((x1 - x0, t, lip), ((x0 + x1) / 2, front + t / 2, top - lip / 2), material, bevel=.0006)
-    box((x1 - x0, .012, t), ((x0 + x1) / 2, front + .006, top - lip + t / 2), material, bevel=0)
 
 
 # ------------------------------------------------------------------------------------------------ what hands and boots have left
@@ -243,20 +176,6 @@ def scuffs(seed=1, n=26, lean=0.0):
     return im.filter(ImageFilter.GaussianBlur(.8))
 
 
-def tide(seed=1):
-    """Rust that climbs from the foot of a sheet, higher here and lower there."""
-    r = random.Random(seed)
-    top = [0] * 512
-    for size, high in ((90, 70), (34, 45), (11, 30)):
-        k = [r.random() for _ in range(512 // size + 3)]
-        for x in range(512):
-            i, f = divmod(x / size, 1)
-            top[x] += high * (k[int(i)] * (1 - f) + k[int(i) + 1] * f)
-    y = np.arange(256)[:, None]
-    a = np.clip((y - 256 + np.array(top) * 1.5) / 60, 0, 1) ** .8 * 235
-    return Image.fromarray(a.astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5))
-
-
 def streaks(seed=1, n=60):
     """What years of rain have washed down from an edge above."""
     r = random.Random(seed)
@@ -270,325 +189,33 @@ def streaks(seed=1, n=60):
     return im.filter(ImageFilter.GaussianBlur(2))
 
 
-def gouge(seed=1, lean=.12, long=.9):
-    """A long scratch down to the steel, in two pictures: the rust that came out of it and ran, and what is still bright."""
-    r = random.Random(seed)
-    rust, bare = Image.new("L", (512, 512), 0), Image.new("L", (512, 512), 0)
-    a, b = ImageDraw.Draw(rust), ImageDraw.Draw(bare)
-    x, y, pts = 256 - 230 * long, 170 - 230 * long * lean, []
-    while x < 256 + 230 * long:
-        pts.append((x, y))
-        x += 9
-        y += 9 * lean + r.gauss(0, .9)
-    for i, (p, q) in enumerate(zip(pts, pts[1:])):
-        deep = math.sin(math.pi * i / len(pts)) ** .6
-        if r.random() < .86:
-            a.line([p, q], fill=int(210 * deep), width=r.choice((5, 8, 11)))
-        if r.random() < .6:
-            b.line([p, q], fill=int(245 * deep), width=3)
-        if r.random() < .30 * deep:                                      # the water took some of it along
-            L, f, w = 300 * r.random() ** 2 + 12, r.randrange(60, 170), r.choice((2, 3, 3, 5))
-            for k in range(12):
-                a.line([(p[0] + r.uniform(-1, 1), p[1] + L * k / 12), (p[0] + r.uniform(-1, 1), p[1] + L * (k + 1) / 12)], fill=int(f * (1 - k / 12)), width=w)
-    return rust.filter(ImageFilter.GaussianBlur(1.6)), bare.filter(ImageFilter.GaussianBlur(.5))
+def wire(pts, r, material, res=3, seg=4):
+    """A thin cable through the points."""
+    P = [Vector(p) for p in pts]
+    P = [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]
+    out = []
+    for a, b, c, d in zip(P, P[1:], P[2:], P[3:]):
+        out += [.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for t in (k / res for k in range(res))]
+    out.append(P[-2])
+    runs = [(b - a).normalized() for a, b in zip(out, out[1:])]
+    up = min((V(1, .13, .21), V(.13, 1, .21), V(.13, .21, 1)), key=lambda u: max(abs(u.normalized().dot(d)) for d in runs))   # or it would twist
+    ob = kit.loft([(p, r, r) for p in out], material, seg=seg, axis_up=up)
+    ob.data.set_sharp_from_angle(angle=math.pi)
+    return ob
 
 
-def scratched(material, at, normal, size, seed, lean=.12, long=.9):
-    rust, bare = gouge(seed, lean, long)
-    decal(material, rust, at, normal, (0, 0, 1), size, "#45210D", .1)
-    decal(material, bare, at, normal, (0, 0, 1), size, "#66655F", .05)
+def lead(a, b, out, into, r, material, n=8, seg=5):
+    """A wire in one smooth curve: it leaves `a` along `out` and comes to `b` along `into`. How long those are is how far it holds its way."""
+    a, b, c, d = Vector(a), Vector(b), Vector(a) + Vector(out), Vector(b) - Vector(into)
+    pts = [a * (1 - t) ** 3 + c * 3 * t * (1 - t) ** 2 + d * 3 * t * t * (1 - t) + b * t ** 3 for t in (i / n for i in range(n + 1))]
+    ob = kit.loft([(p, r, r) for p in pts], material, seg=seg, axis_up=(.13, 1, .06))
+    ob.data.set_sharp_from_angle(angle=math.pi)
+    return ob
 
 
-def runs(seed=1, n=40, thick=1.0):
-    """Rust that comes out from under an edge above and runs down in lines, close together in some places. thick: 1 for a picture half a metre wide."""
-    r = random.Random(seed)
-    im = Image.new("L", (512, 512), 0)
-    d = ImageDraw.Draw(im)
-    knots = [r.uniform(30, 482) for _ in range(5)]
-    for _ in range(n):
-        x, w = r.gauss(r.choice(knots), 26), max(2, round(thick * r.choice((2, 3, 4, 6, 10))))
-        L, f, way = 480 * r.random() ** 1.9 + 14, r.randrange(110, 255), r.uniform(-.012, .012)
-        for i in range(18):
-            d.line([(x + way * L * i / 18, L * i / 18), (x + way * L * (i + 1) / 18, L * (i + 1) / 18)], fill=int(f * (1 - i / 18) ** 1.3), width=w)
-    d.rectangle([0, 0, 512, 5 * thick], fill=150)
-    return im.filter(ImageFilter.GaussianBlur(1.3))
-
-
-def weep(at, normal, w, low=.004, high=.008, n=3):
-    """Rust that comes out of a seam or a slot of width w at a few places, most of it at its ends."""
-    r = S.rng
-    way = V(0, 0, 1).cross(Vector(normal))
-    for u in [-.47, .47] + [r.uniform(-.4, .4) for _ in range(n)]:
-        drip(Vector(at) + way * u * w, normal, r.uniform(low, high), "paint")
-
-
-def swept(seed=1):
-    """What the end of a lever has scratched in the paint, round the top right of the picture: two faint lines with gaps."""
-    r = random.Random(seed)
-    im = Image.new("L", (512, 512), 0)
-    d = ImageDraw.Draw(im)
-    for q, a, end, f, w in ((452, 100, 158, 150, 3), (431, 118, 141, 95, 2)):
-        while a < end:
-            step = r.uniform(1.5, 7)
-            d.arc([492 - q, 20 - q, 492 + q, 20 + q], a, a + step, fill=int(f * r.uniform(.45, 1)), width=w)
-            a += step + r.choice((0, .8, 2.5, 6))
-    return im.filter(ImageFilter.GaussianBlur(.9))
-
-
-def glue(seed=1):
-    """Where a notice was torn off: its glue has kept the dirt, and a rag of paper is still in one corner."""
-    r = random.Random(seed)
-    im = Image.new("L", (300, 400), 0)
-    d = ImageDraw.Draw(im)
-    d.rectangle([12, 12, 288, 388], fill=70)
-    for _ in range(60):
-        x, y, L = r.uniform(0, 300), r.uniform(0, 400), r.uniform(20, 120)
-        d.line([(x, y), (x + L, y + r.uniform(-14, 14))], fill=r.choice((0, 0, 120, 160)), width=r.choice((3, 6, 10, 16)))
-    frame = Image.new("L", im.size, 0)
-    ImageDraw.Draw(frame).rectangle([12, 12, 288, 388], fill=255)
-    im = Image.composite(im, Image.new("L", im.size, 0), frame)
-    ImageDraw.Draw(im).rectangle([12, 12, 288, 388], outline=150, width=5)
-    return im.filter(ImageFilter.GaussianBlur(1.5))
-
-
-def dial():
-    """The face of a meter: a scale without figures."""
-    im = Image.new("L", (256, 256), 0)
-    d = ImageDraw.Draw(im)
-    d.arc([28, 44, 228, 244], 215, 325, fill=255, width=4)
-    for i in range(11):
-        a = math.radians(215 + 11 * i)
-        q = 78 if i % 5 == 0 else 88
-        d.line([(128 + 100 * math.cos(a), 144 + 100 * math.sin(a)), (128 + q * math.cos(a), 144 + q * math.sin(a))], fill=255, width=6 if i % 5 == 0 else 3)
-    d.ellipse([112, 174, 144, 206], fill=255)
-    return im
-
-
-def lines():
-    """A circuit diagram, much folded."""
-    r = random.Random(4)
-    im = Image.new("L", (256, 360), 0)
-    d = ImageDraw.Draw(im)
-    for x in range(30, 240, 26):
-        d.line([(x, 24), (x, 330)], fill=200, width=2)
-        for _ in range(4):
-            y = r.randrange(40, 300)
-            d.rectangle([x - 7, y, x + 7, y + 18], fill=0, outline=230, width=2)
-    for y in (24, 120, 330):
-        d.line([(20, y), (240, y)], fill=200, width=3)
-    d.line([(0, 180), (256, 180)], fill=120, width=2)
-    return im
-
-
-# ------------------------------------------------------------------------------------------------ the crew's locker
-CUP = (.036, -.112, .098)                                               # half its width, its foot and its top, from the middle of the grip
-
-
-RUN = "#54270E"                                                         # rust that water has taken along, on paint
-
-
-def _latch(x, z, front, moves):
-    """A cup let into the door and in it a cast pull that is lifted. Below, an ear of the pull lies beside an eye of the cup: what goes through both holds it down."""
-    here = S.current
-    half, lo, hi = CUP
-    wrap((x - half, x + half, z + lo, z + hi), [(.0135, front + .0275, .010), (.0115, front + .0255, .012), (.0105, front + .0012, .012), (0, front + .0012, .014), (0, front - .0016, .014), (.0014, front - .0030, .0126),
-                                               (.0085, front - .0030, .0115), (.0105, front - .0012, .0105), (.0130, front + .0235, .009), (.0155, front + .0255, .007)], "zinc", k=4)
-    for s in (-1, 1):
-        for q in (lo + .0065, hi - .0065):
-            rivet((x + s * (half - .0065), front - .0030, z + q), (0, -1, 0), .0030)
-    y, eye = front - .0185, z + lo + .020                                # the hole that the lock goes through
-    _ring((x + .0040, y, eye), .0030)
-    box((.0030, .0075, .016), (x + .0040, front - .0060, z + lo + .0085), "zinc", bevel=.0004)      # its foot on the rim
-    part(moves)
-    _ring((x - .0005, y, eye), .0044)
-    bow([((x - .0005, y, eye + .008), .34), ((x - .0002, y - .001, eye + .017), .62), ((x, y - .0045, z - .062), 1.0), ((x, y - .0105, z - .036), 1.06), ((x, y - .0120, z), 1.06), ((x, y - .0105, z + .030), 1.06), ((x, y - .0065, z + .046), 1.03),
-         ((x, y + .001, z + .0575), 1.0), ((x, y + .012, z + .0625), 1.0), ((x, front + .010, z + .0625), 1.0), ((x, front + .0245, z + .0610), 1.0)], .0215, .0105, "zinc", seg=12, power=3.2, level=True)
-    box((.040, .0030, .086), (x, front + .0238, z + .022), "zinc", bevel=.0008)     # the slide that it sits on
-    for q in (-.010, .040):
-        rivet((x, front + .0223, z + q), (0, -1, 0), .0040, stains=None)
-    part(here)
-    return Vector((x, y, eye))
-
-
-def _ring(at, t, r=.0062, out=.0120, material="zinc"):
+def _ring(at, t, r=.0062, out=.0120, material="steel"):
     """An eye of flat steel, its hole along x."""
-    lathe([(r, -t / 2), (out - .0006, -t / 2), (out, -t / 2 + .0006), (out, t / 2 - .0006), (out - .0006, t / 2), (r, t / 2), (r, -t / 2)], at, (1, 0, 0), material, seg=22, angle=40)
-
-
-def crew_locker():
-    """0.80 x 1.80 x 0.50. Two tall doors, a sloping top so that nothing is left on it, a stand of angle iron."""
-    S.seed += 31                                                         # with its own number a broad pale smear lies across the left door
-    k = KINDS["crew_locker"]["opening"]["parts"][0]
-    hx, hy, _ = g(*k["hinge"])
-    front, back, W, foot, low, slope = -.231, .247, .397, .105, 1.662, .285
-    door = -.2500
-    z0, z1 = .122, 1.642
-    grip = 1.050
-    window = (.070, grip + (CUP[1] + CUP[2]) / 2, 2 * CUP[0] - .0200, CUP[2] - CUP[1] - .0200)
-
-    part("body")
-    ob = carcass((-W, W, foot, low), front, back, LOCKER, flange=.031, edge=.003, inner=LOCKER_IN)
-    fine(ob, .085)
-    for v in ob.data.vertices:                                           # the top climbs to the back
-        if v.co.z > low - .04:
-            v.co.z += (v.co.y - front) * slope
-    dent(ob, (W, -.06, .52), .19, .018, (1, 0, 0))
-    dent(ob, (W, .10, 1.25), .14, .009, (1, 0, 0))
-    dent(ob, (-W, -.05, .95), .20, .010, (-1, 0, 0))
-    dent(ob, (.18, -.06, low + .05), .20, .015, (0, 0, 1))               # under the dent in the roof
-    warp(ob, .0010, .30)
-    for v in ob.data.vertices:                                           # a wall is behind it
-        v.co.y = min(v.co.y, .2495)
-    settle(ob)
-    tilt = Matrix.Translation((0, front, low)) @ Matrix.Rotation(math.atan(slope), 4, "X")     # the roof: a lid of sheet over it
-    L = (back - front - .004) / math.cos(math.atan(slope))
-    ob = wrap((-W - .003, W + .003, -.006, L), [(.004, .0035, 0), (.001, .0025, 0), (0, 0, 0), (0, -.020, 0), (.0012, -.020, 0), (.0012, .0015, 0)], LOCKER, to=tilt @ Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1))))
-    fine(ob, .085)
-    dent(ob, (.18, -.06, low + .05), .16, .010, (0, 0, 1))
-    settle(ob)
-    # The stand: four legs of angle iron and rails between them.
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            x, y = sx * (W - .004), sy * .236 + .004
-            prism([(x, y), (x - sx * .034, y), (x - sx * .034, y - sy * .004), (x - sx * .004, y - sy * .004), (x - sx * .004, y - sy * .034), (x, y - sy * .034)], foot, LOCKER, axis="z", at=foot / 2, bevel=.0008)
-            box((.040, .040, .004), (x - sx * .019, y - sy * .019, .002), "iron", bevel=.0008)
-        box((.004, .42, .026), (sx * (W - .006), .004, foot - .014), LOCKER, bevel=.0008)
-    for sy in (-1, 1):
-        box((.74, .004, .026), (0, sy * .234 + .004, foot - .014), LOCKER, bevel=.0008)
-    box((.030, .015, z1 - z0), (0, front + .0075, (z0 + z1) / 2), LOCKER, bevel=.0012)          # the post between the doors
-    a, b = front + .012, back - .001
-    prism([(a, foot + .001), (b, foot + .001), (b, low + (b - front) * slope - .001), (a, low + (a - front) * slope - .001)], .0022, LOCKER_IN, axis="x", bevel=0)
-    # Inside the left half: shelf, hat shelf, rail.
-    tray((-W + .002, -.002), front + .022, back - .002, .750, LOCKER_IN)
-    tray((-W + .002, -.002), front + .040, back - .002, 1.500, LOCKER_IN)
-    rod((-W, .0, 1.468), (0, .0, 1.468), .008, "zinc", seg=12)
-    for x in (-W + .002, -.004):
-        rod((x, 0, 1.468), (x + .003, 0, 1.468), .017, "zinc", seg=14)
-    for y in (-.13, .13):                                                # what the shelf rests on
-        box((.012, .05, .016), (-.0085, y, .739), LOCKER_IN, bevel=.001)
-    # A wire hanger somebody left, against the side.
-    x = -.379
-    wire([(x, -.006, 1.470), (x, -.001, 1.4785), (x, .007, 1.476), (x, .010, 1.466), (x, .004, 1.455), (x, .002, 1.445), (x, .001, 1.432), (x + .001, -.05, 1.412), (x + .003, -.165, 1.366), (x + .003, -.178, 1.352),
-          (x + .003, -.160, 1.345), (x + .002, 0, 1.343), (x + .003, .165, 1.349), (x + .003, .180, 1.357), (x + .002, .165, 1.370), (x + .001, .05, 1.414), (x, .004, 1.434)], .0016, "zinc", res=2)
-    _rag((-.235, -.075, 1.5005), .11, .10, .042, 3)                       # on the hat shelf, where nobody looks
-    box((W - .030, back - front - .022, .003), (-W / 2 + .002, (front + back) / 2 + .009, .1085), LOCKER_IN, bevel=0)     # its floor
-
-    for i in range(5):                                                   # the right half is never seen but through the bent corner
-        for j in range(6 if i < 4 else 5):
-            box((.0705, .001, .24), (.0485 + .0705 * i, front + .017, foot + .125 + .24 * j), "slot", bevel=0)
-
-    # The right door does not open: it is locked, and somebody has tried its corner.
-    vent = [1.440 + .029 * i for i in range(5)] + [.215 + .029 * i for i in range(5)]
-    mid, w = .187, .185
-    ob = pan((.004, -hx - .007, z0, z1), door, .0185, LOCKER, r=.003, k=2, slots=[window], inner=LOCKER_IN)
-    split(ob, [z + s * .0098 for z in vent for s in (-1, 1)], (.0475, .0925))
-    fine(ob, .053)
-    knock(ob, (.215, door, .62), (.21, .13), .030, 24)
-    knock(ob, (.10, door, .43), (.12, .08), .014, -30)
-    knock(ob, (.27, door, 1.20), (.10, .13), .009, 10)
-    warp(ob, .0012, .28)
-    for v in ob.data.vertices:
-        q = math.hypot(v.co.x - .004, (v.co.z - z0) * .75) / .27
-        if q < 1:
-            v.co.y -= .026 * (1 - q) ** 2
-    settle(ob)
-    for z in vent:
-        hood((mid, door - (.0 if z > 1 else .0015), z), w, LOCKER)
-        kit.box((w * .9, .001, .008), (mid, door - .0012 - (.0 if z > 1 else .0015), z - .0056), "slot", bevel=0)
-    _card(mid + .004, 1.365, door)
-    _padlock(_latch(.070, grip, door, "body"))
-    for z in (.30, .95, 1.52):
-        hinge((-hx, hy, z), "body", side=-1, h=.07, leaf=.013, y_body=front - .0012)
-
-    part("door", g(*k["hinge"]))
-    ob = pan((hx + .007, -.004, z0, z1), door, .0185, LOCKER, r=.003, k=2, slots=[slot_of(-mid, z, w) for z in vent] + [(-window[0], *window[1:])], inner=LOCKER_IN)
-    split(ob, (), (-.0925, -.0475))
-    fine(ob, .053)
-    knocks = (((-.265, door, .52), (.10, .18), .020, -14), ((-.13, door, .84), (.11, .07), .010, 20), ((-.075, door, .33), (.09, .07), .010, 0), ((-.30, door, .97), (.07, .10), .006, 0))
-    for q in knocks:
-        knock(ob, *q)
-    warp(ob, .0010, .28)
-    settle(ob)
-    for z in vent:
-        hood((-mid, door, z), w, LOCKER)
-    _card(-mid, 1.365, door)
-    eye = _latch(-.070, grip, door, "lever")
-    for z in (.30, .95, 1.52):
-        hinge((hx, hy, z), "door", h=.07, leaf=.013, y_body=front - .0012)
-    # Its inside: the bar of the latch, a mirror, a rail for a towel, and the place where a picture was stuck for years.
-    part("lever")                                                        # behind the door: the bar that the pull lifts, and its three catches
-    x, y = -.034, door + .0245
-    box((.013, .0040, 1.22), (x, y, .92), "zinc", bevel=.0006)
-    box((.050, .0030, .030), (-.052, door + .0290, grip + .030), "zinc", bevel=.0006)
-    for z in (.42, .92, 1.42):
-        box((.012, .0040, .030), (x + .010, y, z), "zinc", bevel=.0006)
-        rivet((x, y + .002, z - .030), (0, 1, 0), .0035, stains=None)
-    part("door")
-    for z in (.36, .74, 1.24, 1.50):                                     # what guides the bar
-        box((.024, .0100, .012), (x, door + .0195, z), "zinc", bevel=.0008)
-    y = door + .0015
-    wrap((-.262, -.112, 1.205, 1.395), [(.006, y + .013, .002), (.004, y + .015, .003), (0, y + .015, .006), (0, y + .010, .006)], "zinc", k=2)
-    box((.137, .001, .177), (-mid, y + .0136, 1.300), "mirror", bevel=0)
-    _bar(-.290, -.084, 1.157, y, y + .017, .0025, "zinc", bend=.007)
-    decal(LOCKER_IN, marks.band(), (-.205, door, .640), (0, 1, 0), (.03, 0, 1), (.21, .29), "#555B5D", .12)
-    for u, v, a in ((-.098, .138, .7), (.098, .140, -.7), (-.100, -.139, -.6)):
-        decal(LOCKER_IN, marks.band(), (-.205 - u, door, .640 + v), (0, 1, 0), (a, 0, 1), (.014, .040), "#4A4030", .1)
-    # What years have done to it. All rust has a cause: a seam, a slot, a hinge, a scratch, wet feet, and it runs down from there.
-    n = (0, -1, 0)
-    for x, seed in ((-.080, 3), (.075, 8)):
-        decal(LOCKER, smudge(seed), (x, door, grip - .02), n, (0, 0, 1), (.22, .34), "#17150F", .4)
-    for x, seed in ((-mid, 2), (mid, 7)):
-        decal(LOCKER, tide(seed), (x, door, z0 + .105), n, (0, 0, 1), (.372, .21), "#3A1D0C", .5)
-        decal(LOCKER, runs(seed + 20, 26, 2.6), (x, door, 1.440 - .008 - .15), n, (0, 0, 1), (w * 1.02, .30), RUN, .15)
-        decal(LOCKER, runs(seed + 40, 14, 2.6), (x, door, .215 - .008 - .045), n, (0, 0, 1), (w * 1.02, .09), RUN, .15)
-        for z in vent:
-            weep((x, door, z - .010), n, w, n=1 if z > 1 else 2)
-    for sx in (-1, 1):                                                   # out of the seam where the hinges are
-        for z in (.30, .95, 1.52):
-            drip((sx * .366, door, z - .030), n, .0085, "paint")
-            drip((sx * .371, door, z + .025), n, .0050, "paint")
-        for z in (.965, 1.130):
-            drip((sx * .070 + .030, door, z - .025), n, .0050, "paint")
-        weep((sx * mid, door, z1 - .004), n, .34, .003, .008, n=4)
-    scratched(LOCKER, (-.215, door, .800), n, (.30, .30), 5, .16)
-    scratched(LOCKER, (.225, door, .905), n, (.26, .30), 12, -.34, .8)
-    scratched(LOCKER, (.130, door, .520), n, (.20, .24), 14, .05, .7)
-    for x in (-W, W):
-        decal(LOCKER, tide(9 + int(x > 0)), (x, .008, foot + .13), (x, 0, 0), (0, 0, 1), (.48, .26), "#3A1D0C", .5)
-        decal(LOCKER, runs(30 + int(x > 0), 36, 1.2), (x, .008, low - .13), (x, 0, 0), (0, 0, 1), (.47, .38), RUN, .3)
-        scratched(LOCKER, (x, .02, .78 if x > 0 else 1.10), (x, 0, 0), (.36, .36), 17 + int(x > 0), .22 if x > 0 else -.1)
-    slant = (0, -slope, 1)                                               # the roof: water lay in its dent and stood along its edges
-    decal(LOCKER, smudge(23), (.18, -.06, low + .05), slant, (0, 1, slope), (.40, .34), RUN, .45)
-    decal(LOCKER, smudge(27), (-.24, .13, low + .10), slant, (0, 1, slope), (.34, .24), RUN, .5)
-    decal(LOCKER, runs(35, 44, .8), (0, .0, low + .068), slant, (0, 1, slope), (.78, .46), "#41230F", .25)
-    decal(LOCKER, scuffs(5), (.02, door, .22), n, (0, 0, 1), (.62, .24), "#12110F", .25)
-    decal(LOCKER, streaks(8, 50), (0, door, 1.40), n, (0, 0, 1), (.74, .48), "#1B1A16", .1)
-    seal(eye + V(-.002, -.002, .001), "lever", turn=7)
-
-
-def _card(x, z, front):
-    """A frame for a name, the card in it faded blank."""
-    y = front
-    for sx in (-1, 1):
-        box((.006, .003, .046), (x + sx * .038, y - .0015, z), "zinc", bevel=.0006)
-    box((.082, .003, .006), (x, y - .0015, z - .021), "zinc", bevel=.0006)
-    box((.082, .003, .004), (x, y - .0015, z + .021), "zinc", bevel=.0006)
-    box((.071, .0008, .037), (x + .001, y - .0012, z - .001), "card", rot=(0, 1.2, 0), bevel=0)
-    for sx in (-1, 1):
-        rivet((x + sx * .046, y, z), (0, -1, 0), .0028)
-        box((.012, .0012, .010), (x + sx * .045, y - .0004, z), "zinc", bevel=0)
-
-
-def _padlock(at):
-    """Hangs through the eyes at `at`, rusted shut."""
-    x, y, z = at + V(.0017, 0, -.0028)
-    wire([(x - .0125, y, z - .044), (x - .0125, y, z - .014), (x - .0100, y, z - .0045), (x, y, z), (x + .0100, y, z - .0045), (x + .0125, y, z - .014), (x + .0125, y, z - .044)], .0031, "steel", res=3, seg=8)
-    z -= .0520
-    prism([(x - .021, z - .019), (x - .017, z - .023), (x + .017, z - .023), (x + .021, z - .019), (x + .021, z + .014), (x + .015, z + .019), (x - .015, z + .019), (x - .021, z + .014)], .0170, "iron", axis="y", at=y, bevel=.0022)
-    for q in (-.0135, .0095):
-        box((.0428, .0178, .0014), (x, y, z + q), "iron", bevel=0)
-    disc((x, y - .0088, z - .002), (0, -1, 0), .0072, .0020, "brass", seg=16, bevel=.0004)
-    box((.0018, .0010, .0070), (x, y - .0101, z - .002), "slot", bevel=0)
+    lathe([(r, -t / 2), (out - .0006, -t / 2), (out, -t / 2 + .0006), (out, t / 2 - .0006), (out - .0006, t / 2), (r, t / 2), (r, -t / 2)], at, (1, 0, 0), material, seg=14, angle=40)
 
 
 def _rag(at, rx, ry, h, seed):
@@ -609,45 +236,6 @@ def _rag(at, rx, ry, h, seed):
             q = (j + 1) % m
             bm.faces.new([a[0], b[j], b[q]] if len(a) == 1 else [a[j], b[j], b[q], a[q]])
     kit._finish(bm, "cloth", angle=70)
-
-
-# ------------------------------------------------------------------------------------------------ the switch cabinet
-def _gland(at, axis, r, cable_to=None, material="w_black"):
-    """A nut that holds a cable where it goes through the sheet."""
-    a, at = Vector(axis).normalized(), Vector(at)
-    rod(at, at + a * r * .55, r * 1.25, "zinc", seg=6)
-    lathe([(r * 1.02, r * .5), (r * 1.02, r * 1.3), (r * .85, r * 1.75), (r * .62, r * 1.85), (0, r * 1.85)], at, a, BLACK, seg=12)
-    if cable_to:
-        wire([at + a * r * 1.4, *cable_to], r * .58, material, res=2, seg=8)
-
-
-def _breaker(x, y, z, on=True):
-    """One pole, on its rail."""
-    prism([(y, z - .040), (y - .030, z - .040), (y - .030, z - .024), (y - .043, z - .022), (y - .043, z + .022), (y - .030, z + .024), (y - .030, z + .040), (y, z + .040)], .0168, PALE, axis="x", at=x, bevel=0)
-    box((.0085, .010, .012), (x, y - .046, z + (.004 if on else -.006)), BLACK, rot=(-22 if on else 22, 0, 0), bevel=0)
-    for s in (-1, 1):
-        _screw(x, y - .0306, z + s * .032, .0040)
-
-
-def _contactor(x, y, z):
-    box((.046, .034, .078), (x, y - .017, z), BLACK, bevel=0)
-    box((.044, .012, .044), (x, y - .040, z), DUCT, bevel=0)
-    box((.016, .004, .012), (x, y - .047, z + .004), BLACK, bevel=0)
-    for q in (-.015, 0, .015):
-        for s in (-1, 1):
-            _screw(x + q, y - .0347, z + s * .031, .0046)
-
-
-def _leaf(at, size, normal, material):
-    """One face: a slit, or a mark on something small."""
-    n = Vector(normal)
-    a, b = (V(0, 0, 1) if abs(n.x) > .5 else V(1, 0, 0)) * size[0] / 2, V(0, 1, 0) * size[1] / 2
-    bm = bmesh.new()
-    f = bm.faces.new([bm.verts.new(Vector(at) + q) for q in (-a - b, a - b, a + b, b - a)])
-    f.normal_update()
-    if f.normal.dot(n) < 0:
-        f.normal_flip()
-    _loose_face(bm, material)
 
 
 def _loose_face(bm, material):
@@ -676,458 +264,226 @@ def _nut(at, r, material="zinc"):
     rod(at, Vector(at) + V(0, -r * .8, 0), r, material, seg=6)
 
 
-def _duct(p, q, y, w=.034, d=.045, pitch=.0165):
-    """A channel for wires with slits in its sides, from p to q (x, z)."""
-    (x0, z0), (x1, z1) = p, q
-    level = abs(x1 - x0) > abs(z1 - z0)
-    c = ((x0 + x1) / 2, y - d / 2, (z0 + z1) / 2)
-    L = abs(x1 - x0) if level else abs(z1 - z0)
-    box((L, d - .004, w) if level else (w, d - .004, L), (c[0], c[1] + .002, c[2]), DUCT, bevel=0)
-    box((L, .005, w + .003) if level else (w + .003, .005, L), (c[0], y - d + .0025, c[2]), DUCT, bevel=.0012)
-    n = int(L / pitch)
-    for i in range(n):
-        t = (i + .5) / n - .5
-        for s in (-1, 1):
-            if level:
-                _leaf((c[0] + t * L, y - d * .46, c[2] + s * (w / 2 + .0004)), (.0045, d * .66), (0, 0, s), "slot")
-            else:
-                _leaf((c[0] + s * (w / 2 + .0004), y - d * .46, c[2] + t * L), (.0045, d * .66), (s, 0, 0), "slot")
-
-
-def _rail(x0, x1, y, z):
-    """A hat rail with its holes."""
-    box((x1 - x0, .0012, .027), ((x0 + x1) / 2, y - .006, z), "zinc", bevel=0)
-    for s in (-1, 1):
-        box((x1 - x0, .0055, .0012), ((x0 + x1) / 2, y - .0088, z + s * .0135), "zinc", bevel=0)
-        box((x1 - x0, .0012, .005), ((x0 + x1) / 2, y - .0112, z + s * .0155), "zinc", bevel=0)
-
-
-def _swing_lever(x, z, front, reach, handle, plate, material="zinc"):
-    """The long plate on the door and the lever that turns over it. z: the pivot; reach: how far down the lever goes."""
-    part("door")
-    wrap((x - plate / 2, x + plate / 2, z - reach - .045, z + .048), [(.003, front - .010, plate / 2 - .004), (0, front - .007, plate / 2 - .001), (0, front + .001, plate / 2 - .001)], BLACK, k=6)
-    for q in (z + .034, z - reach - .034):
-        rivet((x, front - .010, q), (0, -1, 0), .0042)
-    b = z - reach - .010                                                 # the staple the lever is sealed to
-    wire([(x - .009, front - .004, b), (x - .009, front - .030, b), (x - .006, front - .035, b), (x + .006, front - .035, b), (x + .009, front - .030, b), (x + .009, front - .004, b)], .0024, "steel", res=2, seg=7)
-    part("lever")
-    y = front - .0105
-    lathe([(.0235, 0), (.0235, .012), (.021, .017), (.012, .0195), (0, .0195)], (x, y, z), (0, -1, 0), material, seg=26, angle=40)
-    bow([((x, y - .008, z + .010), .95), ((x, y - .011, z - .015), 1), ((x, y - .017, z - .040), .92), ((x, y - .024, z - .065), .90), ((x, y - .026, z - reach * .62), .95), ((x, y - .024, z - reach * .85), 1.0), ((x, y - .021, z - reach + .003), .85), ((x, y - .020, z - reach), .55)],
-        handle, .013, material, seg=12, power=2.8)
-    disc((x, y - .0195, z), (0, -1, 0), .0085, .003, "steel", seg=18, bevel=.0008)
-    box((.0014, .0014, .012), (x, y - .0211, z), "slot", bevel=0)
-    return Vector((x, front - .035, b))
-
-
-def switch_cabinet():
-    """0.80 x 1.80 x 0.50. One wide door with a lever, a plinth, a roof that sheds the rain; behind it plates full of switchgear."""
-    S.seed += 2                                                          # another number, for the reason given at the locker
-    k = KINDS["switch_cabinet"]["opening"]["parts"]
-    hx, hy, _ = g(*k[0]["hinge"])
-    lx, ly, lz = g(*k[1]["hinge"])
-    front, back, W, foot, top, door = -.2265, .247, .388, .10, 1.768, -.250
-    z0, z1 = .128, 1.742
-    r = S.rng
-
-    part("body")
-    side = [(W, .02, 1.50 + .032 * i, .20, .009) for i in range(5)]
-    ob = carcass((-W, W, foot, top), front, back, CAB, flange=.036, edge=.005, r=.004, k=2, slots=side, inner=CAB_IN)
-    fine(ob, .16)
-    dent(ob, (W, .05, 1.02), .22, .008, (1, 0, 0))
-    settle(ob)
-    for _, y, z, _, _ in side:
-        hood((W, y, z + .0065), .215, CAB, normal="+x", h=.023, out=.010)
-    # The roof: a shallow tray upside down with its front drawn out over the door.
-    lay = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
-    ob = wrap((-.400, .400, -.272, .248), [(.030, 1.800, 0), (.006, 1.7955, 0), (.0015, 1.794, 0), (0, 1.790, 0), (0, 1.758, 0), (.0015, 1.758, 0), (.0015, 1.785, 0)], CAB, to=lay)
-    fine(ob, .10)
-    dent(ob, (-.15, -.05, 1.80), .20, .006, (0, 0, 1))
-    settle(ob)
-    for x in (-.36, .36):                                                # where the lifting eyes were: two plugs
-        bolt((x, .20, 1.7965), (0, 0, 1), .011)
-    # The plinth, set back, with holes for the fork of a truck.
-    ob = box((.756, .44, foot + .0008), (0, .018, foot / 2 + .0004), PLINTH, bevel=0)
-    cut(ob, *[kit.box((.15, .60, .046), (x, 0, .050), PLINTH, bevel=0) for x in (-.19, .19)], bevel=.002)
-    for x in (-.33, 0, .33):
-        bolt((x, -.202, .055), (0, -1, 0), .008)
-    for y in (-.15, .19):
-        bolt((.378, y, .055), (1, 0, 0), .008)
-    # Cables leave at the side: three glands, one of them blind, one with a cable that was cut.
-    _gland((W, .03, .205), (1, 0, 0), .013)
-    _gland((W, .09, .205), (1, 0, 0), .016, [(W + .040, .092, .196), (W + .036, .096, .165), (W + .030, .10, .128)])
-    _gland((W, .155, .205), (1, 0, 0), .016)
-    _cabinet_inside(W, back, r)
-    for z in (.32, .95, 1.56):
-        hinge((hx, hy, z), "door", h=.085, r=.0068, leaf=.022, y_body=front - .0012)
-
-    part("door", g(*k[0]["hinge"]))
-    vent = [.235 + .030 * i for i in range(7)]
-    ob = pan((hx + .009, .364, z0, z1), door, .021, CAB, r=.005, k=2, edge=.005, lip=.024, t=.002, slots=[slot_of(0, z, .34, .022) for z in vent], inner=CAB_IN)
-    c, h, lean = V(-.020, door - .0012, 1.315), .215, Matrix.Rotation(math.radians(1.6), 4, "Y")      # where the warning goes
-    pts = [c + lean @ V(x, 0, z) for x, z in _triangle(h, .026, .0004)]
-    split(ob, planes=[(a, (b - a).cross(V(0, 1, 0))) for a, b in zip(pts[2::3], pts[3::3] + pts[:1])])      # its sides and its corners
-    fine(ob, .068)
-    knock(ob, (-.10, door, .72), (.21, .11), .013, -18)
-    knock(ob, (.24, door, .60), (.08, .12), .009, 25)
-    knock(ob, (-.27, door, 1.10), (.07, .10), .006, 0)
-    warp(ob, .0006, .35)
-    settle(ob)
-    for z in vent:
-        hood((0, door, z), .34, CAB, h=.022, out=.010)
-    x0, x1 = hx + .009, .364                                             # the rubber that the frame bites into
-    for x in (x0 + .013, x1 - .013):
-        kit.box((.010, .0058, z1 - z0 - .016), (x, door + .0235, (z0 + z1) / 2), "rubber", bevel=0)
-    for z in (z0 + .013, z1 - .013):
-        kit.box((x1 - x0 - .036, .0058, .010), ((x0 + x1) / 2, door + .0235, z), "rubber", bevel=0)
-    # In its face: a meter, two dead lamps, a button and a switch.
-    x, z, y = -.155, 1.585, door
-    box((.096, .012, .096), (x, y - .006, z), BLACK, bevel=.003)
-    box((.085, .002, .085), (x, y - .0125, z), "drawing", bevel=0)
-    decal("drawing", dial(), (x, y - .0135, z + .002), (0, -1, 0), (0, 0, 1), (.074, .074), "#0E0E0D", .1)
-    _flat([(-.0008, -.006), (.0008, -.006), (.0005, .036), (-.0005, .036)], Matrix.Translation((x, y - .0137, z - .016)) @ Matrix.Rotation(math.radians(-40), 4, "Y"), "slot")
-    for q in (-1, 1):
-        box((.006, .004, .096), (x + q * .045, y - .0135, z), BLACK, bevel=.0008)
-        box((.086, .004, .006), (x, y - .0135, z + q * .045), BLACK, bevel=.0008)
-    for i, x in enumerate((-.035, .035, .105, .175)):
-        lathe([(.0185, 0), (.0185, .004), (.0165, .007), (.0125, .0075)] + ([(.0125, .011), (.010, .015), (0, .0165)] if i < 2 else [(.0125, .0045), (0, .0045)] if i == 2 else [(.0125, .012), (0, .012)]), (x, y, z), (0, -1, 0), "zinc" if i != 1 else BLACK, seg=22, angle=40)
-        if i < 2:
-            lathe([(.0122, .0076), (.0122, .0125), (.0095, .0162), (0, .0178)], (x, y, z), (0, -1, 0), "glassy", seg=18, angle=60)
-        elif i == 2:
-            lathe([(.0115, .004), (.0115, .0090), (.010, .0100), (0, .0100)], (x, y, z), (0, -1, 0), BLACK, seg=18, angle=40)
-        else:
-            box((.0065, .014, .034), (x, y - .017, z), BLACK, rot=(0, 38, 0), bevel=.0015)
-        box((.034, .0012, .012), (x, y - .0004, z - .034), "slot", bevel=0)
-    # The warning: an enamel plate, pale with a black flash.
-    pts = _triangle(h, .026)
-    ob = kit.prism(pts, .0018, SIGN, axis="y", bevel=.0004)
-    ob.data.transform(Matrix.Translation(c) @ lean)
-    m = Matrix.Translation(c + V(0, -.0011, 0)) @ lean
-    _flat(_triangle(h, .026, .009), m, INK, hole=_triangle(h, .026, .0245))      # raised a hair, as enamel is, so that its edges stay sharp
-    _flat([(x * .00072, z * .00072 - .021) for x, z in ((9, 62), (-31, -10), (-5, -10), (-17, -66), (31, 13), (4, 13), (24, 62))], m, INK)
-    for x, z in ((0, .0620), (-.0790, -.0810), (.0790, -.0810)):
-        rivet(c + V(x + z * .028, -.0010, z - x * .028), (0, -1, 0), .0032)
-    decal(CAB, swept(2), (lx - .062, door, lz - .088), (0, -1, 0), (0, 0, 1), (.21, .21), "#85857F", .12)
-    decal(CAB, smudge(4), (lx - .01, door, lz - .08), (0, -1, 0), (0, 0, 1), (.26, .40), "#1B1813", .35)
-    decal(CAB, streaks(3), (0, door, z1 - .36), (0, -1, 0), (0, 0, 1), (.70, .72), "#211E17", .05)
-    decal(CAB, streaks(6, 26), (0, door, .215), (0, -1, 0), (0, 0, 1), (.36, .17), "#2A1A0E", .15)
-    decal(CAB, tide(4), (0, door, z0 + .075), (0, -1, 0), (0, 0, 1), (.71, .15), "#3A1F0F", .6)
-    for x in (-W, W):
-        decal(CAB, streaks(12 + int(x > 0), 44), (x, .01, 1.41), (x, 0, 0), (0, 0, 1), (.46, .70), "#211E17", .05)
-        decal(CAB, tide(14 + int(x > 0)), (x, .01, foot + .09), (x, 0, 0), (0, 0, 1), (.46, .18), "#3A1F0F", .6)
-    n = (0, -1, 0)                                                       # it has been out here a long time
-    decal(CAB, runs(61, 26, 1.0), (0, door, z1 - .11), n, (0, 0, 1), (.70, .22), RUN, .32)               # out of the seam under the roof
-    decal(CAB, runs(64, 18, 1.6), (0, door, vent[-1] - .010 - .045), n, (0, 0, 1), (.345, .09), RUN, .25)
-    decal(CAB, glue(3), (.115, door, 1.055), n, (.02, 0, 1), (.150, .200), "#3B3529", .12)
-    scratched(CAB, (.060, door, .885), n, (.34, .34), 71, -.12, .9)
-    scratched(CAB, (-.215, door, .640), n, (.20, .22), 74, .4, .8)
-    for z in vent[::2]:
-        weep((0, door, z - .011), n, .34, n=1)
-    for z in (.32, .95, 1.56):
-        drip((hx + .014, door, z - .034), n, .0085, "paint")
-        drip((hx + .011, door, z + .030), n, .0050, "paint")
-    for x in (-.155, .105, .175):                                        # from under what is screwed into its face
-        drip((x + .02, door, 1.585 - (.050 if x < 0 else .020)), n, .0050, "paint")
-    drip((lx, door, lz - .165 - .046), n, .0070, "paint")
-    decal(CAB, scuffs(9, 22), (.05, door, .175), (0, -1, 0), (0, 0, 1), (.60, .22), "#141311", .3)
-    # Its inside: bars that lock above and below, stiffeners, a pocket with the plans.
-    y = door + .002
-    for z in (.47, 1.44):
-        _hat(z, y)
-    x = .322
-    for a, b in ((lz + .035, 1.722), (.150, lz - .035)):
-        box((.016, .005, b - a), (x, door + .030, (a + b) / 2), "zinc", bevel=.0008)
-    box((.052, .020, .096), (x - .014, door + .020, lz), "zinc", bevel=.002)
-    for z in (.42, .78, 1.38, 1.66):
-        box((.030, .019, .018), (x, door + .0215, z), BLACK, bevel=0)
-    wrap((-.215, .165, .640, .900), [(.002, y + .040, .004), (0, y + .038, .005), (0, y + .014, .005)], CAB_IN, k=2)
-    box((.374, .0006, .036), (-.025, y + .0405, .882), "slot", bevel=0)
-    box((.21, .004, .30), (-.045, y + .022, .840), "drawing", rot=(0, 2.5, 0), bevel=0)
-    decal("drawing", lines(), (-.045, y + .024, .850), (0, 1, 0), (0, 0, 1), (.18, .25), "#2A2824", .1)
-    at = _swing_lever(lx, lz, door, .165, .034, .056)
-    seal(at + V(0, .001, .001), "lever", turn=5)
-
-
-def _flat(pts, m, material, hole=None):
-    """An outline laid on something, with a hole of as many corners or none."""
+def _leaf(at, size, normal, material):
+    """One face: a slit, or a mark on something small."""
+    n = Vector(normal)
+    a, b = (V(0, 0, 1) if abs(n.x) > .5 else V(1, 0, 0)) * size[0] / 2, V(0, 1, 0) * size[1] / 2
     bm = bmesh.new()
-    a = [bm.verts.new(m @ V(x, 0, z)) for x, z in pts]
-    if hole:
-        b = [bm.verts.new(m @ V(x, 0, z)) for x, z in hole]
-        fs = [bm.faces.new((a[i], a[(i + 1) % len(a)], b[(i + 1) % len(a)], b[i])) for i in range(len(a))]
-    else:
-        fs = [bm.faces.new(a)]
-    for f in fs:
-        f.normal_update()
-        if f.normal.y > 0:
-            f.normal_flip()
+    f = bm.faces.new([bm.verts.new(Vector(at) + q) for q in (-a - b, a - b, a + b, b - a)])
+    f.normal_update()
+    if f.normal.dot(n) < 0:
+        f.normal_flip()
     _loose_face(bm, material)
 
 
-def _hat(z, y):
-    """A stiffener across the inside of the door."""
-    y += .0100
-    pts = [(y, z - .026), (y + .008, z - .020), (y + .008, z + .020), (y, z + .026)]
-    prism(pts, .632, CAB_IN, axis="x", at=.004, bevel=.001)
+# ------------------------------------------------------------------------------------------------ the crew's suit locker
+def helmet():
+    """Whose locker this is: a helmet with its visor, seen from the front."""
+    im = Image.new("L", (256, 256), 0)
+    d = ImageDraw.Draw(im)
+    d.polygon([(84, 22), (172, 22), (216, 62), (226, 140), (204, 190), (170, 232), (86, 232), (52, 190), (30, 140), (40, 62)], fill=255)
+    d.polygon([(62, 94), (194, 94), (206, 116), (188, 156), (148, 164), (128, 152), (108, 164), (68, 156), (50, 116)], fill=0)
+    d.rectangle([112, 186, 144, 212], fill=0)
+    return im
 
 
-def _triangle(h, r, d=0.0):
-    """An upright triangle with round corners, its middle at half its height. d: how far in from its edge."""
-    w = h * 1.12
-    pts = []
-    for (cx, cz), a0 in (((0, h / 2 - r * 1.95), 30), ((-w / 2 + r * 1.65, -h / 2 + r), 150), ((w / 2 - r * 1.65, -h / 2 + r), 270)):
-        for i in range(6):
-            a = math.radians(a0 + 120 * i / 5)
-            pts.append((cx + (r - d) * math.cos(a), cz + (r - d) * math.sin(a)))
-    return pts
+def scratches(seed=1, n=16, lean=-.5):
+    """Thin bright lines, most of them the same way."""
+    r = random.Random(seed)
+    im = Image.new("L", (512, 512), 0)
+    d = ImageDraw.Draw(im)
+    for _ in range(n):
+        x, y, L, a = r.gauss(256, 90), r.gauss(256, 90), 200 * r.random() ** 2 + 20, r.gauss(lean, .22)
+        k = 14
+        q = [(x + math.cos(a) * L * i / k, y + math.sin(a) * L * i / k + 4 * math.sin(i * .2 + x)) for i in range(k + 1)]
+        for i, (p, e) in enumerate(zip(q, q[1:])):
+            d.line([p, e], fill=int(r.randrange(110, 255) * math.sin(math.pi * (i + .5) / k) ** .5), width=r.choice((1, 2, 2, 3)))
+    return im
 
 
-def _cabinet_inside(W, back, r):
-    """A plate full of switchgear behind a shelf. Nothing between the shelf and 0.80 m above it comes further out than y = .16."""
-    y = .222
-    box((.768, .003, 1.655), (0, y + .0015, .934), GEAR, bevel=0)
-    for x in (-.335, .335):
-        for z in (.19, .95, 1.70):
-            _nut((x, y, z), .006)
-            rod((x, y + .003, z), (x, back, z), .006, "zinc", seg=6)
-    tray((-.350, .350), -.182, .150, .650, "zinc", lip=.026)
+def _lift(x, z, back, moves):
+    """A cup let into the door and in it an upright bar that is lifted. An ear at its foot lies beside an eye of the cup: what goes through both holds it down."""
+    here = S.current
+    cup([(.106, .222, .020, 0), (.106, .222, .020, .010), (.080, .196, .013, .012), (.072, .186, .011, -.0105)], GRAPHITE, at=(x, back, z))
     for s in (-1, 1):
-        box((.036, .40, .003), (s * .366, .0, .6455), "zinc", bevel=.0006)
-        box((.003, .40, .030), (s * .3835, .0, .632), "zinc", bevel=.0006)
-        for q in (-.13, .10):
-            bolt((s * .345, q, .650), (0, 0, 1), .005)
-    for x in (-.305, .305):
-        _duct((x, .70), (x, 1.70), y, w=.036)
-    for z in (1.485, 1.225, .965, .720):
-        _duct((-.285, z), (.285, z), y)
-    # Three rows of gear between the ducts.
-    _rail(-.285, .285, y, 1.355)
-    for i in range(20):
-        if i not in (5, 12, 13):
-            _breaker(-.215 + i * .0176 + (.03 if i > 5 else 0) + (.02 if i > 12 else 0), y - .012, 1.355, on=i not in (2, 9, 16))
-    _rail(-.285, .285, y, 1.095)
-    for i, x in enumerate((-.235, -.180, -.125, -.040, .015)):
-        _contactor(x, y - .012, 1.095)
-    box((.120, .040, .090), (.150, y - .032, 1.095), PALE, bevel=.002)       # a relay with a grey window
-    box((.070, .002, .030), (.150, y - .053, 1.110), "glassy", bevel=0)
-    for q in (-.040, -.020, 0, .020, .040):
-        for s in (-1, 1):
-            _screw(.150 + q, y - .0527, 1.095 + s * .037, .0044)
-    _rail(-.285, .285, y, .842)
-    for i in range(36):
-        x = -.262 + i * .0148
-        if i in (11, 24):
-            continue
-        box((.0125, .036, .052), (x, y - .030, .842), PALE if i % 12 < 9 else DUCT, bevel=0)
-        _screw(x, y - .0486, .852, .0042)
-    # Above: the main switch, fuses, and a transformer below on the floor.
-    box((.125, .075, .130), (-.205, y - .040, 1.600), BLACK, bevel=.003)
-    box((.090, .010, .060), (-.205, y - .082, 1.600), DUCT, bevel=.002)
-    box((.020, .040, .055), (-.205, y - .105, 1.608), BLACK, rot=(14, 0, 0), bevel=.004)
-    for x in (-.075, .000, .075):
-        box((.058, .034, .130), (x, y - .017, 1.600), PALE, bevel=.002)
-        rod((x, y - .052, 1.572), (x, y - .052, 1.628), .019, "gauze", seg=14, bevel=.002)
-        for s in (-1, 1):
-            box((.030, .034, .012), (x, y - .046, 1.600 + s * .036), "copper", bevel=.001)
-            _nut((x, y - .034, 1.600 + s * .054), .006)
-    box((.115, .055, .115), (.205, y - .028, 1.600), CAB_IN, bevel=.002)
-    for i in range(6):
-        box((.095, .001, .005), (.205, y - .0560, 1.565 + i * .014), "slot", bevel=0)
-    floor = .1015
-    box((.66, .385, .003), (0, -.004, floor + .006), "zinc", bevel=.0008)
-    for x in (-.24, -.16, -.08):
-        _gland((x, .13, floor + .007), (0, 0, 1), .021, [(x, .13, .24), (x - .004, .155, .40), (x - .020, .190, .55), (x - .03, .196, .66), (x - .03, .196, .70)], "w_black" if x != -.16 else "w_grey")
-    for i in range(9):                                                   # the core of the transformer, then its coils
-        box((.150, .0085, .150), (.17, .055 + i * .0105, floor + .083), "iron", bevel=0)
-    for x in (.120, .220):
-        rod((x, .098, floor + .030), (x, .098, floor + .136), .042, "copper", seg=20, bevel=.004)
-    for sx in (-1, 1):
-        box((.020, .16, .004), (.17 + sx * .060, .098, floor + .010), "zinc", bevel=.0008)
-    # Wires: short ones from each terminal into its duct, and a few that hang loose.
-    cols = ("w_black", "w_grey", "w_black", "w_brown", "w_blue")
-    for i in range(20):
-        if i in (5, 12, 13):
-            continue
-        x = -.215 + i * .0176 + (.03 if i > 5 else 0) + (.02 if i > 12 else 0)
-        for s, d in ((-1, 1.244), (1, 1.466)):
-            if s < 0 or i % 2:
-                wire([(x, y - .040, 1.355 + s * .034), (x + r.uniform(-.003, .003), y - .047, 1.355 + s * .046), (x + r.uniform(-.004, .004), y - .038, (1.355 + s * .046 + d) / 2), (x + r.uniform(-.006, .006), y - .024, d)], .0019, r.choice(cols), res=2)
-    for x in (-.235, -.180, -.125, -.040, .015):
-        for q in (-.015, 0, .015):
-            for s, d in ((-1, .984), (1, 1.206)) if q else ((1, 1.206),):
-                wire([(x + q, y - .046, 1.095 + s * .032), (x + q, y - .053, 1.095 + s * .046), (x + q + r.uniform(-.004, .004), y - .034, (1.095 + s * .05 + d) / 2), (x + q, y - .024, d)], .0021, r.choice(cols), res=1)
-    for i in range(36):
-        if i % 5 in (0, 1, 3) and i not in (11, 24):
-            x = -.262 + i * .0148
-            wire([(x, y - .046, .866), (x + r.uniform(-.003, .003), y - .046, .885), (x + r.uniform(-.006, .006), y - .036, .915), (x, y - .022, .948)], .0018, r.choice(cols), res=1)
-    for pts, q, m in (([(.245, y - .030, 1.225), (.268, .176, 1.215), (.282, .168, 1.13), (.290, .166, 1.02), (.300, .150, .93), (.316, .120, .88)], .0024, "w_grey"),
-                      ([(.252, y - .030, 1.225), (.290, .172, 1.235), (.318, .150, 1.17), (.326, .130, 1.06), (.322, .118, .985)], .0024, "w_brown"),
-                      ([(-.250, y - .030, 1.485), (-.290, .165, 1.50), (-.330, .120, 1.40), (-.338, .090, 1.20), (-.334, .075, 1.03), (-.326, .060, .92)], .0032, "w_black"),
-                      ([(-.262, y - .030, 1.485), (-.300, .160, 1.47), (-.322, .140, 1.36), (-.318, .125, 1.25)], .0022, "w_blue"),
-                      ([(.10, .10, 1.752), (.08, .09, 1.66), (.12, .06, 1.58), (.17, .05, 1.565), (.21, .07, 1.60), (.24, .09, 1.70)], .0036, "w_black"),
-                      ([(.120, .098, floor + .135), (.118, .11, .32), (.16, .15, .45), (.22, .185, .58), (.25, .195, .70)], .0032, "w_brown"),
-                      ([(.220, .098, floor + .135), (.225, .11, .33), (.24, .15, .46), (.27, .185, .58), (.29, .195, .70)], .0032, "w_earth")):
-        wire(pts, q, m, res=3, seg=5)
-        a, b = Vector(pts[-1]), Vector(pts[-2])
-        if a.y < .13:                                                    # a bare end
-            rod(a, a + (a - b).normalized() * .012, q * .45, "copper", seg=5)
-
-
-# ------------------------------------------------------------------------------------------------ the small box on the wall
-def wall_box():
-    """0.60 x 0.80 x 0.26 at 0.95. Thick old paint, two heavy hinges outside, pipes that turn into the wall below."""
-    S.seed += 2                                                          # another number, for the reason given at the locker
-    k = KINDS["wall_box"]["opening"]["parts"]
-    hx, hy, _ = g(*k[0]["hinge"])
-    lx, ly, lz = g(*k[1]["hinge"])
-    front, back, W, foot, top, door = -.104, .118, .292, 1.034, 1.714, -.130
-    part("body")
-    ob = carcass((-W, W, foot, top), front, back, WALL, flange=.030, edge=.007, r=.012, k=3, t=.002, inner=WALL_IN)
-    fine(ob, .09)
-    dent(ob, (W, 0, 1.25), .13, .008, (1, 0, 0))
-    settle(ob)
-    ob = wrap((-.300, .300, -.142, .126), [(.020, top + .012, .012), (.004, top + .008, .012), (0, top + .003, .012), (0, top - .014, .012), (.002, top - .014, .012), (.002, top + .003, .012)], WALL, k=3, to=Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1))))
-    settle(ob)
-    for x in (-.20, .20):                                                # lugs above and below
-        for z, s in ((top + .012, 1), (foot, -1)):
-            wrap((x - .024, x + .024, min(z, z + s * .044) - .02, max(z, z + s * .044)) if s > 0 else (x - .024, x + .024, z - .044, z + .02), [(.001, .1195, .016), (0, .1205, .017), (0, .1295, .017)], "iron", k=4)
-            bolt((x, .1195, z + s * .022), (0, -1, 0), .009, "iron")
-    # Pipes: down out of the floor of the box, round and back into the wall.
-    for i, (x, q) in enumerate(((-.115, .0165), (-.035, .0165), (.045, .0125), (.112, .0125))):
-        rod((x, -.068, foot + .001), (x, -.068, foot - .010), q * 1.55, "zinc", seg=6)
-        lathe([(q * 1.3, 0), (q * 1.3, .016), (q * 1.1, .020)], (x, -.068, foot - .009), (0, 0, -1), "zinc", seg=16, angle=40)
-        if i == 2:
-            continue
-        ob = wire([(x, -.068, foot - .012), (x, -.067, foot - .030), (x, -.052, foot - .051), (x, -.022, foot - .0605), (x, .050, foot - .060), (x, .1295, foot - .060)], q, "zinc" if q > .015 else "w_black", res=2, seg=12)
-        lathe([(q * 1.9, 0), (q * 1.9, .002), (q * 1.1, .004)], (x, .1295, foot - .060), (0, -1, 0), "zinc", seg=16, angle=40)
-    _wall_inside(foot, back)
-    for z in (1.19, 1.555):                                              # strap hinges with a thick pin
-        hinge((hx, hy, z), "door", h=.080, r=.0085, leaf=.020, y_body=front - .001, material="iron")
-        part("door")
-        box((.115, .004, .034), (hx + .069, door - .002, z), "iron", bevel=.0012)
-        box((.014, .006, .022), (hx + .009, door + .003, z), "iron", bevel=.001)
-        for q in (.040, .075, .108):
-            bolt((hx + q, door - .004, z), (0, -1, 0), .0058, "iron")
-
-    part("door", g(*k[0]["hinge"]))
-    x0, x1, z0, z1 = hx + .012, .272, 1.054, 1.694
-    ob = pan((x0, x1, z0, z1), door + .005, .0175, WALL, r=.020, k=4, edge=.008, lip=.020, t=.0022, inner=WALL_IN)
-    fine(ob, .055)
-    for v in ob.data.vertices:                                           # its middle is pressed out a little, for stiffness
-        d = min(v.co.x - x0, x1 - v.co.x, v.co.z - z0, z1 - v.co.z)
-        if v.co.y < door + .0095 and d > .02:
-            v.co.y -= .005 * smooth((d - .022) / .03)
-    dent(ob, (-.07, door, 1.165), .10, .008, (0, -1, 0))
-    dent(ob, (.14, door, 1.12), .08, .005, (0, -1, 0))
-    settle(ob, 60)
-    decal(WALL, marks.bolt(), (-.005, door, 1.455), (0, -1, 0), (0, 0, 1), (.15, .15), "#0F0F0E", .42)
-    n = (0, -1, 0)
-    decal(WALL, streaks(5, 40), (0, door, 1.52), n, (0, 0, 1), (.52, .34), "#1D1B16", .1)
-    decal(WALL, tide(6), (0, door, z0 + .050), n, (0, 0, 1), (.54, .11), "#3A1D0C", .5)
-    decal(WALL, marks.band(), (0, door + .002, z0 + .003), (0, -.65, -.76), (0, -.76, .65), (.52, .03), "#2E180C", .75)      # and round its lower edge
-    decal(WALL, runs(3, 30, 1.0), (0, door, z1 - .085), n, (0, 0, 1), (.52, .17), RUN, .25)             # out of the seam under the roof
-    for z, seed in ((1.19, 21), (1.555, 25)):                                                            # and from under the straps
-        decal(WALL, runs(seed, 16, 2.6), (hx + .070, door, z - .017 - .055), n, (0, 0, 1), (.125, .11), RUN, .15)
-    decal(WALL, runs(28, 9, 5), (lx, door, lz - .030 - .06), n, (0, 0, 1), (.055, .12), RUN, .15)
-    scratched(WALL, (.060, door, 1.245), n, (.22, .24), 41, .22, .85)
-    scratched(WALL, (-.150, door, 1.340), n, (.13, .20), 44, -.5, .8)
-    for sx in (-1, 1):
-        decal(WALL, runs(50 + sx, 30, 1.6), (sx * W, .006, top - .11), (sx, 0, 0), (0, 0, 1), (.21, .20), RUN, .3)
-        decal(WALL, tide(52 + sx), (sx * W, .006, foot + .055), (sx, 0, 0), (0, 0, 1), (.21, .11), "#3A1D0C", .5)
-    decal(WALL, smudge(6), (lx - .01, door, lz), n, (0, 0, 1), (.21, .24), "#1B1813", .3)
-    y = door + .0022
-    for x in (x0 + .012, x1 - .012):
-        kit.box((.009, .0052, z1 - z0 - .050), (x, door + .0250, (z0 + z1) / 2), "rubber", bevel=0)
-    for z in (z0 + .012, z1 - .012):
-        kit.box((x1 - x0 - .050, .0052, .009), ((x0 + x1) / 2, door + .0250, z), "rubber", bevel=0)
-    up = (.026, 0, 1)                                                    # a plan glued to its inside
-    decal(WALL_IN, marks.band(), (-.02, y, 1.42), (0, 1, 0), up, (.21, .29), "#7D7762", .12)
-    decal(WALL_IN, lines(), (-.02, y, 1.42), (0, 1, 0), up, (.19, .26), "#2A2824", .3)
-    seal(_tee(lx, lz, door) + V(-.002, -.001, .001), "lever", turn=6)
-
-
-def _tee(x, z, front):
-    """A cast T on a round rose. It is upright when shut; an ear at its foot lies beside an eye of the door, and the seal goes through both."""
-    part("door")
-    lathe([(.0310, -.001), (.0310, .0030), (.0290, .0050), (.0200, .0060), (.0185, .0120), (.0165, .0135), (0, .0135)], (x, front, z), (0, -1, 0), "cast", seg=28, angle=40)
-    for a in (45, 135, 225, 315):
-        q = V(.0245 * math.cos(math.radians(a)), 0, .0245 * math.sin(math.radians(a)))
-        disc(V(x, front - .0058, z) + q, (0, -1, 0), .0031, .0016, "steel", seg=10, bevel=0)
-        box((.0045, .0008, .0009), V(x, front - .0068, z) + q, "slot", rot=(0, a * 1.7, 0), bevel=0)
-    y, eye = front - .0350, z - .0745
-    _ring((x + .0036, y, eye), .0028, r=.0045, out=.0090, material="iron")
-    rod((x + .0036, front + .001, eye), (x + .0036, y + .0075, eye), .0036, "iron", seg=8)
-    lathe([(.0085, 0), (.0085, .0016), (.0045, .0030)], (x + .0036, front, eye), (0, -1, 0), "iron", seg=14, angle=40)
-    part("lever")
-    lathe([(.0125, .0130), (.0125, .0170), (.0098, .0200), (.0098, .0300), (.0112, .0370)], (x, front, z), (0, -1, 0), "cast", seg=18, angle=50)
-    rows = [(-.0625, .0045), (-.0615, .0078), (-.0580, .0098), (-.0500, .0102), (-.0380, .0092), (-.0220, .0090), (-.0100, .0112), (0, .0125), (.0100, .0112), (.0220, .0090), (.0380, .0092), (.0500, .0102), (.0580, .0098), (.0615, .0078), (.0625, .0045)]
-    ob = kit.loft([((x, y, z + u), q, q * .86) for u, q in rows], "cast", seg=16, axis_up=(0, -1, 0), power=2.3)
-    ob.data.set_sharp_from_angle(angle=math.radians(70))
-    _ring((x - .0004, y, eye), .0040, r=.0045, out=.0090, material="cast")
-    box((.0040, .0075, .0090), (x - .0004, y, z - .0640), "cast", bevel=.0006)
+        for q in (-.100, .100):
+            stud((x + s * .036, back - .0115, z + q), N, .0038, stains=None)
+    y, eye = back - .0215, z - .077
+    _ring((x + .0040, y, eye), .0030)
+    box((.0030, .012, .013), (x + .0040, back - .0160, z - .0935), "steel", bevel=.0006)
+    part(moves)
+    _ring((x - .0004, y, eye), .0042)
+    box((.0042, .010, .013), (x - .0004, y - .002, eye + .0145), "steel", bevel=.0006)
+    box((.044, .003, .146), (x, back + .0085, z), "zinc", bevel=.0008)       # the slide that it sits on
+    for q in (-.050, .050):
+        box((.017, .040, .017), (x, back - .0115, z + q), FRAME, bevel=.002)
+    ob = kit.prism([(-.012, -.006), (-.007, -.010), (.007, -.010), (.012, -.006), (.012, .004), (.007, .008), (-.007, .008), (-.012, .004)], .122, "steel", axis="z", bevel=0)
+    ob.data.transform(Matrix.Translation((x, back - .0280, z)))
+    finish(ob, .0015)
+    for q in (-.024, -.012, 0, .012, .024):                              # notches for wet gloves
+        box((.0245, .002, .0032), (x, back - .0378, z + q), "slot", bevel=0)
+    part(here)
     return Vector((x, y, eye))
 
 
-def _wall_inside(foot, back):
-    """What it was for. All of it stays behind y = .080: what is found lies in front of that."""
-    y = back - .008
-    W = .290
-    box((2 * W - .02, back + .070, .012), (0, .018, 1.044), WALL_IN, bevel=.001)       # its floor, level with what lies in it
-    box((.500, .0025, .600), (0, y + .001, 1.375), "zinc", bevel=0)
-    for x in (-.235, .235):
-        for z in (1.095, 1.655):
-            _nut((x, y, z), .006)
-    box((.330, .018, .008), (0, y - .010, 1.0535), "rubber", bevel=.002)               # where the wires go down
-    _rail(-.22, .22, y, 1.235)
-    r = random.Random(8)
-    cols = ("w_black", "w_black", "w_grey", "w_brown", "w_blue")
-    for i in range(22):
-        x = -.190 + i * .0165
-        box((.0140, .0160, .050), (x, y - .0195, 1.235), "bakelite" if i % 11 < 8 else PALE, bevel=0)
-        for s in (-1, 1):
-            _screw(x, y - .0280, 1.235 + s * .013, .0044, "brass")
-        if i % 4 != 3:                                                   # up into the loom, all bending the same way
-            far = -.045 - .0008 * i + r.uniform(-.004, .004)
-            lead((x, y - .021, 1.258), (x + far, y - .012, 1.398), (0, -.004, .075), (-.050, 0, .030), .0020, r.choice(cols), n=8)
-        if i % 3 != 1:                                                   # down and out through the floor
-            to = -.120 + .080 * (i // 6) + (i % 6) * .0062
-            lead((x, y - .021, 1.212), (to, y - .013, 1.054), (0, -.003, -.070), (0, 0, -.070), .0021, r.choice(cols), n=8)
-    for x in (-.130, -.030, .070):                                       # porcelain fuses
-        box((.056, .010, .120), (x, y - .005, 1.505), "gauze", bevel=.002)
-        rod((x, y - .010, 1.505), (x, y - .0235, 1.505), .021, "gauze", seg=20)
-        rod((x, y - .0235, 1.505), (x, y - .0290, 1.505), .015, "gauze", seg=20, bevel=.0018)
-        for s in (-1, 1):
-            _nut((x, y - .010, 1.505 + s * .045), .006, "brass")
-            lead((x, y - .013, 1.505 + s * .050), (x + s * .030, y - .012, 1.505 + s * .106), (0, -.004, s * .034), (s * .026, .002, s * .010), .0028, "w_black", n=7, seg=6)
-    for q in ([(-.236, .092, 1.056), (-.238, y - .011, 1.12), (-.239, y - .011, 1.22), (-.239, y - .011, 1.40), (-.239, y - .011, 1.555), (-.2365, y - .011, 1.585), (-.226, y - .011, 1.606), (-.206, y - .011, 1.613), (-.10, y - .011, 1.614), (.105, y - .011, 1.614)],
-              [(-.239, y - .011, 1.310), (-.236, y - .011, 1.352), (-.226, y - .011, 1.383), (-.204, y - .011, 1.397), (-.10, y - .011, 1.400), (.135, y - .011, 1.400), (.158, y - .011, 1.405), (.171, y - .011, 1.420), (.175, y - .011, 1.465)]):    # the looms they all run into
-        wire(q, .0085, "w_black", res=3, seg=8)
-    for x, z in ((-.17, 1.400), (-.05, 1.400), (.08, 1.400), (-.14, 1.614), (.02, 1.614)):              # what ties them
-        box((.0050, .0190, .0190), (x, y - .0110, z), "w_grey", bevel=.0020)
-    for z in (1.17, 1.28, 1.48):
-        box((.0190, .0190, .0050), (-.239, y - .0110, z), "w_grey", bevel=.0020)
-    box((.075, .020, .100), (.175, y - .010, 1.510), "bakelite", bevel=.003)
-    box((.012, .010, .030), (.175, y - .0225, 1.520), BLACK, rot=(16, 0, 0), bevel=.002)
-    wire([(.200, y - .012, 1.400), (.222, y - .014, 1.398), (.240, y - .020, 1.380), (.250, y - .032, 1.340), (.253, .064, 1.285), (.249, .056, 1.235), (.240, .058, 1.200)], .0026, "w_grey", res=4, seg=6)
-    rod((.240, .058, 1.200), (.2365, .0592, 1.189), .0012, "copper", seg=5)      # its bare end
+def _block_lock(at):
+    """A squat lock through the eyes at `at`."""
+    x, y, z = at + V(.0017, 0, -.0028)
+    wire([(x - .0135, y, z - .044), (x - .0135, y, z - .014), (x - .0105, y, z - .0045), (x, y, z), (x + .0105, y, z - .0045), (x + .0135, y, z - .014), (x + .0135, y, z - .044)], .0036, "steel", res=3, seg=8)
+    c = V(x, y - .004, z - .052)
+    hull([(.052, .050, .010, 0), (.056, .054, .011, .004), (.056, .054, .011, .016), (.044, .042, .008, .022)], GRAPHITE, at=c + V(0, .009, 0), bevel=.0015, face="-y")
+    hull([(.030, .028, .006, 0), (.028, .026, .005, .003)], "steel", at=c + V(0, -.0125, 0), bevel=.0008, face="-y")
+    box((.003, .001, .012), c + V(0, -.0160, 0), "slot", bevel=0)
 
 
-LIB["cast"] = dict(kind="bare", col="#4C4E4E", rough=.45, rust=.34, dirt=.5)
-LIB["bakelite"] = dict(kind="plastic", col="#2A1B13", rough=.4, wear=.2, dirt=.5, fade=0)
+def crew_locker():
+    """0.80 x 1.80 x 0.50. A graphite tub under a slanted brow, two tall doors in plates; the left one opens, the right one is barred."""
+    S.seed += 7                                                          # with its own number a broad pale smear lies across the left door
+    k = KINDS["crew_locker"]["opening"]["parts"][0]
+    hx, hy, _ = g(*k["hinge"])
+    face, t, back, frame = -.250, .016, .247, -.204                      # front of the plates, their thickness, the wall, the tub's rim
+    fr = face + t                                                        # front of the doors' frames
+    z0, z1, grip = .118, 1.632, 1.052
+
+    part("body")
+    tub((-.385, .385, .055, 1.655), (0, 0, .025, .025), [(.006, back), (0, back - .006), (0, frame + .010), (.006, frame), (.0125, frame), (.0130, back - .012)], GRAPHITE, inner=LINER, turns=4, bevel=.002)
+    for s in (-1, 1):                                                    # runners, and the sill between them
+        hull([(.190, .420, .022, 0), (.205, .440, .024, .014), (.205, .440, .024, .058)], "rubber", at=(s * .262, .012, 0), bevel=.003)
+    hull([(.760, .052, .018, 0), (.770, .056, .018, .006), (.770, .056, .018, .030)], FRAME, at=(0, frame - .016, .084), bevel=.002, face="-y")
+    # The brow: it slants back to the roof.
+    ring = lambda w, y, c, z: [(-w, back, z), (w, back, z), (w, y + c, z), (w - c, y, z), (-w + c, y, z), (-w, y + c, z)]  # noqa: E731
+    skin([ring(.392, -.238, .020, 1.642), ring(.399, -.245, .022, 1.650), ring(.399, -.245, .022, 1.668), ring(.345, -.128, .050, 1.785), ring(.335, -.118, .046, 1.788)], GRAPHITE, bevel=.004)
+    n = drawn()
+    panel(outline(.300, .118, .030, .014, .050, .014), .012, (-.172, -.006, 0), SUIT, bevel=.0035)
+    panel(outline(.228, .118, .014, .060, .014, .014), .012, (.208, -.006, 0), SUIT, bevel=.0035, holes=vents(-.01, 0, 5, .012, .052, .016, .028))
+    dark((.165, .064), (.198, -.0008, 0))
+    hull([(.062, .100, .012, 0), (.056, .094, .010, .008)], FRAME, at=(.035, 0, 0), bevel=.0015, face="-y")
+    for q in (-.022, .022):                                              # two lamps, long dead
+        hull([(.030, .020, .005, 0), (.026, .016, .004, .004)], "glassy", at=(.035, -.0075, q), bevel=.001, face="-y")
+    for u, v in ((-.295, .036), (-.295, -.040), (-.050, .036), (.110, .042), (.300, -.042)):
+        stud((u, -.012, v), N, .0060, stains=None)
+    moved(n, Matrix.Translation((0, -.1865, 1.7265)) @ Matrix.Rotation(math.radians(-45), 4, "X"))
+    panel(outline(.62, .270, .03, .05, .02, .02), .008, (0, .092, 1.792), SUIT, "+z", bevel=.003)
+    # The sides: two thick plates each, one with slots.
+    for s, nn in ((1, "+x"), (-1, "-x")):
+        x = s * .385
+        big = outline(.405, .800, .030, .075, .020, .020) if s > 0 else outline(.405, .800, .075, .030, .020, .020)
+        panel(big, .013, (x + s * .0065, .022, 1.205), SUIT, nn, bevel=.0035, holes=vents(s * .02, .285, 6, step=.036))
+        dark((.225, .080), (x + s * .0008, .022 + .02, 1.490), nn)
+        small = outline(.405, .620, .020, .020, .060, .020) if s > 0 else outline(.405, .620, .020, .020, .020, .060)
+        bashed(small, .013, (x + s * .0065, .022, .478), SUIT, ((-s * .10, .03, .16, .007), (s * .12, -.16, .10, .005)), nn, fine=.12)
+        studs([(-.180, .36), (.180, .36 - .05 * (s > 0)), (-.180, -.375), (.180, -.375)], (x + s * .013, .022, 1.205), nn)
+        studs([(-.180, .285), (.180, .285), (-.180 * s, -.285), (.140 * s, -.285)], (x + s * .013, .022, .478), nn)
+    # Post and wall between the halves, rubber on the rim.
+    box((.034, .012, z1 - z0 - .004), (.002, frame - .002, (z0 + z1) / 2), FRAME, bevel=.002)
+    box((.014, back - frame - .018, 1.56), (.004, .022, .866), LINER, bevel=0)
+    for x in (-.3775, .3775):
+        kit.box((.009, .006, z1 - z0 - .02), (x, frame - .003, (z0 + z1) / 2), "rubber", bevel=0)
+    # Inside the left half: a floor and shelf of ribbed plate, a top shelf, hooks for the armour.
+    c, w = -.1885, .366
+    for z, y0 in ((.110, frame + .004), (.750, frame + .016), (1.500, frame + .045)):
+        box((w, back - .013 - y0, .012), (c, (back - .013 + y0) / 2, z - .006), LINER, bevel=.0015)
+        hull([(w, .030, .005, 0), (w, .026, .005, .007)], FRAME, at=(c, y0, z - .014), bevel=.0015, face="-y")
+        if z < 1.4:
+            for i in range(7):
+                kit.box((w - .06, .010, .0008), (c, y0 + .055 + i * .055, z + .0002), "rubber", bevel=0)
+    y = back - .012
+    for q, h in ((1.13, .66), (.42, .54)):                               # the back wall: a raised field with two grooves
+        panel(outline(.30, h, .03, .03, .03, .03), .006, (c, y - .003, q), LINER, bevel=.002)
+        for u in (-.09, .09):
+            kit.box((.010, .0012, h - .10), (c + u, y - .0062, q), "slot", bevel=0)
+    hull([(.110, .080, .014, 0), (.104, .074, .012, .022), (.080, .050, .009, .026)], GRAPHITE, at=(c, y - .005, 1.392), bevel=.002, face="-y")      # where a suit was plugged in
+    for u in (-.022, .022):
+        lathe([(.013, 0), (.013, .006), (.009, .006), (.008, -.004), (0, -.004)], (c + u, y - .031, 1.392), N, "steel", seg=16, angle=40)
+    for s in (-1, 1):                                                    # hooks under the top shelf
+        x = c + s * .095
+        box((.022, .10, .006), (x, .02, 1.485), FRAME, bevel=.001)
+        beam((x, -.02, 1.484), (x, -.02, 1.462), (.012, .006), (.012, .006), "steel", up=(0, 1, 0), bevel=.001)
+        beam((x, -.018, 1.463), (x, -.055, 1.463), (.012, .006), (.012, .006), "steel", bevel=.001)
+        beam((x, -.054, 1.461), (x, -.054, 1.478), (.012, .006), (.012, .006), "steel", up=(0, 1, 0), bevel=.001)
+    _rag((-.255, -.030, 1.5005), .085, .10, .045, 3)
+
+    # The plates of a door, in (u, v) round their middle: seen from the front the left door's; the right one's are the mirror of them.
+    w, m0, m1, t0, t1, k0, k1 = .175, .338, 1.330, 1.338, 1.624, .126, .330
+    mid, hh = (m0 + m1) / 2, (m1 - m0) / 2
+    a, b = grip - .140 - mid, grip + .140 - mid
+    main = [(-w + .02, -hh), (w - .05, -hh), (w, -hh + .05), (w, a - .050), (w - .050, a), (.068, a), (.050, a + .018), (.050, b - .018), (.068, b), (w - .050, b), (w, b + .050), (w, hh - .02), (w - .02, hh), (-w + .02, hh), (-w, hh - .02), (-w, -hh + .02)]
+    main = [q for i, q in enumerate(main) if (Vector(q) - Vector(main[i - 1])).length > 1e-4]
+    high = outline(2 * w, t1 - t0, .055, .020, .020, .020)
+    kick = outline(2 * w, k1 - k0, .020, .050, .020, .020)
+
+    def door(s, lever):
+        """s: -1 the left one, 1 the right one."""
+        x, turn = s * .1865, (lambda p: p) if s < 0 else mirrored
+        rect = (-.3705, -.0050, z0, z1) if s < 0 else (.0050, .3705, z0, z1)
+        cup = s * .072
+        leaf(rect, (.012, .012, .012, .012), fr, .0235, holes=[(cup, grip, .080, .196, .0118)])
+        panel(turn(high), t, (x, face + t / 2, (t0 + t1) / 2), SUIT, holes=vents(s * .02, .045, 6, step=.034, lean=.020))
+        dark((.215, .080), (x + s * .02, fr - .0008, (t0 + t1) / 2 + .045))
+        panel(turn(main), t, (x, face + t / 2, mid), SUIT, holes=[slot(s * .065, -hh + .055, .012, .034, .010), slot(s * .091, -hh + .055, .012, .034, .010)])
+        dark((.05, .045), (x + s * .078, fr - .0008, m0 + .055))
+        bashed(turn(kick), t, (x, face + t / 2, (k0 + k1) / 2), SUIT if s < 0 else OTHER, ((.05 * s, -.02, .13, .008), (-.10, .03, .08, .005)), fine=.05)
+        flip = lambda *p: [(-s * u, v) for u, v in p]  # noqa: E731
+        studs(flip((-.150, .070), (.150, .118), (-.150, -.118), (.150, -.118)), (x, face, (t0 + t1) / 2))
+        studs(flip((-.150, .470), (.150, .470), (-.150, 0), (-.150, -.470), (.150, -.36)), (x, face, mid))
+        studs(flip((-.150, .075), (.120, .075), (-.150, -.075), (.150, -.075)), (x, face, (k0 + k1) / 2))
+        return _lift(cup, grip, fr, lever)
+
+    eye = door(1, "body")
+    _block_lock(eye)
+    x = .072                                                             # a bar over the pull, bolted on both sides of it
+    panel(outline(.142, .036, .010, .010, .010, .010), .007, (x, fr - .0445, grip + .012), "zinc", bevel=.0015)
+    for u in (-.060, .060):
+        box((.018, .042, .030), (x + u, fr - .020, grip + .012), FRAME, bevel=.002)
+        stud((x + u, fr - .048, grip + .012), N, .0080, "steel")
+    for z in (.300, .900, 1.500):
+        block_hinge((-hx, hy, z), "body", side=-1)
+
+    part("door", g(*k["hinge"]))
+    eye = door(-1, "lever")
+    for z in (.300, .900, 1.500):
+        block_hinge((hx, hy, z), "door")
+    # Its inside: the bar that the pull lifts with three catches, a blind mirror, stiffeners.
+    y = fr + .0125
+    part("lever")
+    box((.014, .005, 1.24), (-.036, y + .0095, .900), "zinc", bevel=.0008)
+    box((.050, .004, .030), (-.056, y + .0090, grip + .030), "zinc", bevel=.0008)
+    for z in (.40, .90, 1.40):
+        box((.016, .006, .034), (-.028, y + .0098, z), "steel", bevel=.001)
+    part("door")
+    for z in (.33, .72, 1.24, 1.49):
+        box((.030, .015, .016), (-.036, y + .0068, z), GRAPHITE, bevel=.0015)
+    for z in (.225, .640, 1.150):
+        hull([(.240, .040, .010, 0), (.226, .026, .007, .008)], LINER, at=(-.205, y, z), bevel=.0015, face="-y")
+        moved(drawn() - 1, Matrix.Translation((0, 2 * y, 0)) @ Matrix.Scale(-1, 4, (0, 1, 0)))
+        S.parts["door"]["objs"][-1].data.flip_normals()
+    panel(outline(.170, .230, .030, .012, .030, .012), .005, (-.205, y + .0025, 1.335), FRAME, "+y", bevel=.0012)
+    panel(outline(.154, .214, .026, .010, .026, .010), .0015, (-.205, y + .0056, 1.335), "mirror", "+y", bevel=0)
+
+    # What the years and the port have done to it.
+    c = .1865
+    decal(SUIT, helmet(), (-.285, face, 1.235), N, UP, (.080, .080), "#6A6D69", .35)
+    decal(SUIT, register(11), (-.262, face, .468), N, UP, (.150, .047), "#6A6D69", .55)
+    decal(SUIT, chevrons(3), (-.168, face, 1.052), N, (-1, 0, 0), (.110, .034), "#6A6D69", .45)       # up with it
+    decal(SUIT, marks.ring(), (.166, face, 1.052), N, UP, (.045, .045), "#6A6D69", .5)
+    for x, seed in ((-c, 2), (c, 7)):
+        decal(SUIT, streaks(seed, 30), (x + math.copysign(.02, x), face, 1.390), N, UP, (.21, .16), GRIME, .1)
+        decal(SUIT, streaks(seed + 9, 40), (x, face, 1.06), N, UP, (.34, .54), GRIME, .1)
+    decal(SUIT, smudge(3), (-.165, face, 1.00), N, UP, (.20, .34), GRIME, .3)
+    decal(SUIT, scratches(5), (-.170, face, .760), N, UP, (.30, .30), "#77797A", .1)
+    decal(SUIT, scratches(8, 12, .7), (.215, face, .930), N, UP, (.26, .30), "#77797A", .1)
+    decal(SUIT, scratches(12, 9, -.1), (.215, face, .480), N, UP, (.28, .20), "#77797A", .15)
+    decal(SUIT, scuffs(5), (-c, face, .225), N, UP, (.34, .20), GRIME, .2)
+    decal(OTHER, scuffs(6), (c, face, .225), N, UP, (.34, .20), GRIME, .2)
+    for s in (-1, 1):
+        decal(SUIT, streaks(20 + s, 44), (s * .398, .022, 1.26), (s, 0, 0), UP, (.38, .40), GRIME, .1)
+        decal(SUIT, scratches(30 + s, 14, .2), (s * .398, .02, .74 if s > 0 else 1.0), (s, 0, 0), UP, (.34, .34), "#77797A", .1)
+        decal(SUIT, scuffs(40 + s), (s * .398, .02, .23), (s, 0, 0), UP, (.40, .18), GRIME, .2)
+    decal(SUIT, chevrons(3), (.398, .150, .900), (1, 0, 0), UP, (.120, .040), "#6A6D69", .6)
+    seal(eye + V(-.002, -.002, .001), "lever", turn=7)
 
 
 # ------------------------------------------------------------------------------------------------ first aid
-def chips(seed=1, n=7, spread=60):
-    """Where enamel was struck it jumps off in shells: black flakes with a few small ones round them."""
-    r = random.Random(seed)
-    im = Image.new("L", (256, 256), 0)
-    d = ImageDraw.Draw(im)
-    for i in range(n):
-        x, y, q = r.gauss(128, spread), r.gauss(128, spread), r.uniform(4, 9) if i else 24
-        d.polygon([(x + q * r.uniform(.6, 1.25) * math.cos(a), y + q * r.uniform(.6, 1.25) * math.sin(a)) for a in (2 * math.pi * k / 11 for k in range(11))], fill=255)
-    return im.filter(ImageFilter.GaussianBlur(1))
-
-
 def first_help():
     """A card with six small pictures that show what to do. No words on it."""
     im = Image.new("L", (400, 520), 0)
@@ -1215,66 +571,622 @@ def _carton(at, w, d, h, turn):
     decal("carton", marks.cross(), m @ V(-w * .20, -d / 2, h * .48), m.to_3x3() @ V(0, -1, 0), (0, 0, 1), (h * .52, h * .52), "#26382E", .35)
 
 
+def _pull_bar(x, z, back, h=.150, w=.052, deep=.0105):
+    """A cup let into a door with an upright bar that stands out of it. Returns the eye below the bar."""
+    cup([(w + .028, h + .028, .018, 0), (w + .028, h + .028, .018, .008), (w + .004, h + .004, .011, .010), (w - .004, h - .006, .009, -deep)], GRAPHITE, at=(x, back, z))
+    for q in (-1, 1):
+        box((.016, .034, .015), (x, back - .012, z + q * (h / 2 - .030)), FRAME, bevel=.002)
+    ob = kit.prism([(-.011, -.006), (-.006, -.010), (.006, -.010), (.011, -.006), (.011, .004), (.006, .008), (-.006, .008), (-.011, .004)], h - .036, "steel", axis="z", bevel=0)
+    ob.data.transform(Matrix.Translation((x, back - .0280, z)))
+    finish(ob, .0015)
+    eye = V(x, back - .0265, z - h / 2 + .0095)
+    _ring(eye, .0040, r=.0045, out=.0090)
+    return eye
+
+
 def medicine_box():
-    """0.55 x 0.65 x 0.22 at 1.10. Enamelled sheet with round corners, a green cross, a knob."""
+    """0.55 x 0.65 x 0.22 at 1.10. A graphite shell on the wall, a thick door in worn bone plates with a green cross; below the shelf a low room that others have emptied."""
+    S.seed += 3
     k = KINDS["medicine_box"]["opening"]["parts"][0]
     hx, hy, _ = g(*k["hinge"])
-    front, back, W, foot, top, door = -.0905, .1085, .273, 1.102, 1.748, -.110
-    shelf = 1.225
+    face, t, back, frame = -.110, .014, .1085, -.0765
+    fr = face + t
+    z0, z1, shelf = 1.112, 1.738, 1.240
     part("body")
-    ob = carcass((-W, W, foot, top), front, back, ENAMEL, flange=.018, edge=.006, r=.034, k=6, t=.0016, inner=ENAMEL_IN)
-    settle(ob, 60)
-    for z, y0 in ((shelf, front + .020), (1.672, front + .030)):
-        tray((-W + .003, W - .003), y0, back - .002, z, ENAMEL_IN, lip=.012)
-    for x in (-.17, .17):                                                # screwed to the wall through its back
-        bolt((x, back - .0016, 1.640), (0, -1, 0), .007, "zinc")
-    f = foot + .0018                                                     # below the shelf: what nobody wanted
-    _bottle(-.196, -.022, f, .0240, .082, turn=20)
-    _bottle(-.136, .012, f, .0205, .070, cap=False, turn=-30)
-    _bandage(-.040, -.016, f, .0270, .050)
-    _carton((.146, .016, f), .112, .070, .060, -11)
-    for z in (1.235, 1.610):
-        hinge((hx, hy, z), "door", h=.056, r=.0050, leaf=.010, y_body=front - .001, material="zinc")
+    tub((-.264, .264, 1.104, 1.746), (.050, .090, .050, .050), [(.030, back), (0, back - .030), (0, frame + .008), (.006, frame), (.0125, frame), (.0130, back - .014)], GRAPHITE, inner=BONE_IN, turns=4, bevel=.0025)
+    for s, nn in ((1, "+x"), (-1, "-x")):                                # the sides: a plate each, with slots low down
+        o = outline(.118, .420, .020, .012, .030, .012) if s > 0 else outline(.118, .420, .012, .020, .012, .030)
+        panel(o, .008, (s * .268, .004, 1.420), BONE, nn, bevel=.0025, holes=vents(0, -.135, 3, .010, .048, .012, .026))
+        dark((.080, .056), (s * .2648, .004, 1.285), nn)
+        studs([(-.042, .185), (.042, .185), (-.042, -.185), (.042, -.185)], (s * .272, .004, 1.420), nn, r=.0050)
+    for x in (-.150, .150):                                              # rails above that it hangs by
+        hull([(.070, .034, .008, 0), (.064, .028, .007, .006)], FRAME, at=(x, .050, 1.7445), bevel=.0015)
+    for x in (-.2565, .2565):
+        kit.box((.007, .005, .47), (x, frame - .0015, 1.400), "rubber", bevel=0)
+    # Inside: the shelf, a narrow one above, a back with grooves.
+    y = back - .014
+    for z, y0, h in ((shelf, frame + .014, .009), (1.674, frame + .030, .007)):
+        w = .500 if z < 1.5 else .420
+        box((w, y - y0, h), (0, (y + y0) / 2, z - h / 2), BONE_IN, bevel=.0012)
+        box((w, .006, h + .010), (0, y0, z - h / 2 + .002), GRAPHITE, bevel=.0015)
+    for i in range(5):
+        kit.box((.44, .008, .0008), (0, -.040 + i * .027, shelf + .0002), "rubber", bevel=0)
+    panel(outline(.42, .38, .04, .06, .03, .03), .004, (0, y - .002, 1.452), BONE_IN, bevel=.0015)
+    for x in (-.150, 0, .150):
+        kit.box((.009, .001, .30), (x, y - .0043, 1.452), "slot", bevel=0)
+    f = 1.1172                                                           # below the shelf: what nobody wanted
+    _bottle(-.178, -.012, f, .0260, .090, turn=20)
+    _bottle(-.112, .020, f, .0215, .074, cap=False, turn=-30)
+    _bandage(-.018, -.010, f, .0290, .052)
+    _carton((.146, .012, f), .118, .074, .066, -11)
+    for z in (1.215, 1.625):
+        block_hinge((hx, hy, z), "door", w=.022, h=.026, reach=.014)
 
     part("door", g(*k["hinge"]))
-    x0, x1, z0, z1 = hx + .006, .266, foot + .008, top - .008
-    ob = pan((x0, x1, z0, z1), door, .0185, ENAMEL, r=.028, k=6, edge=.007, lip=.014, t=.0016, inner=ENAMEL_IN, bead=[(.0770, 0, .012), (.0735, -.0014, .015), (.0690, -.0022, .019), (.0645, -.0014, .023), (.0610, 0, .026)])
-    fine(ob, .06)
-    dent(ob, (.13, door, 1.22), .08, .004, (0, -1, 0))
-    dent(ob, (-.16, door, 1.62), .07, .003, (0, -1, 0))
-    settle(ob, 60)
-    x, z, n = .222, 1.400, (0, -1, 0)                                    # the knob on its rose
-    lathe([(.021, 0), (.021, .002), (.017, .004), (.009, .0045), (.0075, .012), (.010, .017), (.0165, .021), (.0185, .026), (.0165, .031), (.010, .0335), (0, .034)], (x, door, z), n, "steel", seg=24, angle=45)
-    box((.0026, .0022, .020), (x, door - .0338, z), "slot", bevel=0)
-    decal(ENAMEL, marks.cross(), (-.003, door, 1.47), n, (0, 0, 1), (.27, .27), "#1F3529", .38)
-    decal(ENAMEL, smudge(5), (.215, door, 1.38), n, (0, 0, 1), (.16, .26), "#2A2115", .5)
-    for u, v, size, seed in ((.206, 1.352, .075, 3), (.238, 1.150, .070, 9), (.13, 1.212, .055, 4), (-.235, 1.135, .055, 6), (.246, 1.470, .040, 8), (-.150, 1.625, .045, 12)):
-        decal(ENAMEL, chips(seed), (u, door, v), n, (0, 0, 1), (size * 1.35, size * 1.35), RUN, .35)       # rust round the flake, then the flake
-        decal(ENAMEL, chips(seed), (u, door, v), n, (0, 0, 1), (size, size), "#15110E", .1)
-        drip((u, door, v), n, size * .055, "paint")
-    drip((x, door, z - .018), n, .0070, "paint")
-    for q in (1.235, 1.610):
-        drip((hx + .012, door, q - .022), n, .0060, "paint")
-    decal(ENAMEL, streaks(9, 34), (0, door, 1.60), n, (0, 0, 1), (.50, .27), "#4A3D28", .2)
-    decal(ENAMEL, runs(12, 16, 1.6), (0, door, z0 + .030), n, (0, 0, -1), (.46, .055), RUN, .3)
-    y = door + .0016
-    box((.045, .004, .014), (.246, door + .021, z), "steel", bevel=.001)
-    # Inside the door: a card that shows what to do, faded, and below it a rack of thick wire with a booklet in it.
-    # The card is only painted on: a sheet so close behind the enamel would show through it as a worn edge, see Nodes.edge().
-    c, up = V(-.004, y, 1.530), V(.023, 0, 1)
-    decal(ENAMEL_IN, marks.band(), c, (0, 1, 0), up, (.200, .260), "#6B6148", .06)
-    decal(ENAMEL_IN, first_help(), c, (0, 1, 0), up, (.184, .242), "#243129", .30)
-    for u, v, turn in ((-.097, .126, .8), (.097, .127, -.8), (-.098, -.127, -.7)):
-        decal(ENAMEL_IN, marks.band(), c + V(-u, 0, v), (0, 1, 0), (turn, 0, 1), (.016, .044), "#3F3727", .1)
-    a, b, far = -.180, .160, y + .0300
-    for q in (1.215, 1.262, 1.310):
-        _bar(a, b, q, y + .004, far, .0034, "iron")
+    x0, x1, px, pz = -.2535, .2585, .200, 1.400
+    leaf((x0, x1, z0, z1), (.046, .086, .046, .046), fr, .0170, inner=BONE_IN, hollow=.0055, holes=[(px, pz, .056, .152, .0110)])
+    # The big plate with its notch for the pull, and a low one with slots under it.
+    a, b, c, d = x0 + .006, x1 - .006, 1.208, z1 - .006
+    n0, n1, m = pz - .102, pz + .102, .146
+    big = [(a + .012, c), (b - .012, c), (b, c + .012), (b, n0 - .042), (b - .042, n0), (m + .016, n0), (m, n0 + .016), (m, n1 - .016), (m + .016, n1), (b - .042, n1), (b, n1 + .042), (b, d - .078), (b - .078, d), (a + .040, d), (a, d - .040), (a, c + .012)]
+    mx, mz = (a + b) / 2, (c + d) / 2
+    panel([(u - mx, v - mz) for u, v in big], t, (mx, face + t / 2, mz), BONE, bevel=.004)
+    low = outline(b - a, .084, .012, .012, .040, .040)
+    lz = z0 + .006 + .042
+    panel(low, t, (mx, face + t / 2, lz), BONE, bevel=.0035, holes=vents(.115, .002, 5, .012, .046, .014, .030))
+    dark((.170, .056), (mx + .115, fr - .0008, lz + .002))
+    studs([(a + .022, 1.232), (b - .022, 1.232), (a + .024, 1.500), (a + .042, d - .024), (b - .078, d - .024)], (0, face, 0), r=.0058)
+    studs([(-.200, .014), (.226, .014)], (mx, face, lz), r=.0052)
+    # The cross stands on a dark ground let into the plate.
+    cx, cz, q, e = -.060, 1.482, .100, .036
+    cross = [(e, -q), (e, -e), (q, -e), (q, e), (e, e), (e, q), (-e, q), (-e, e), (-q, e), (-q, -e), (-e, -e), (-e, -q)]
+    panel(cross, .006, (cx, face - .002, cz), GREEN, bevel=.0018)
+    hull([(.050, .022, .006, 0), (.044, .016, .005, .006)], FRAME, at=(.196, face, 1.650), bevel=.0012, face="-y")      # a lamp, long dead
+    kit.box((.030, .002, .007), (.196, face - .0062, 1.650), "glassy", bevel=0)
+    eye = _pull_bar(px, pz, fr)
+    # Its inside: what to do, in pictures, and a pocket with a booklet.
+    y = fr + .0115
+    c_, up = V(-.010, y, 1.555), V(.012, 0, 1)
+    decal(BONE_IN, marks.band(), c_, (0, 1, 0), up, (.210, .272), "#4C493F", .1)
+    decal(BONE_IN, first_help(), c_, (0, 1, 0), up, (.192, .250), "#A09A86", .25)
+    box((.110, .008, .125), (-.045, y + .0085, 1.330), "label", rot=(2, -4, 0), bevel=.001)
+    panel(outline(.250, .110, .030, .030, .012, .012), .004, (-.010, y + .0165, 1.285), GRAPHITE, "+y", bevel=.0015, holes=[slot(0, .004, .13, .022)])
+    for u, w, z, h in ((-.133, .006, 1.285, .100), (.113, .006, 1.285, .100), (-.010, .240, 1.232, .006)):
+        box((w, .018, h), (u, y + .008, z), GRAPHITE, bevel=.001)
+    # The years.
+    decal(BONE, smudge(5), (.150, face, 1.34), N, UP, (.20, .30), GRIME, .35)
+    decal(BONE, streaks(9, 40), (-.03, face, 1.60), N, UP, (.42, .26), GRIME, .1)
+    decal(BONE, streaks(4, 26), (cx, face, 1.330), N, UP, (.21, .19), GRIME, .1)
+    decal(BONE, scratches(6, 14, -.6), (.020, face, 1.330), N, UP, (.30, .24), "#4A4B49", .1)
+    decal(BONE, scuffs(9, 16), (0, face, 1.245), N, UP, (.44, .12), GRIME, .3)
+    decal(BONE, register(23), (-.165, face, 1.262), N, UP, (.105, .033), "#1C1D1C", .5)
+    decal(BONE, chevrons(3), (.105, face, 1.400), N, UP, (.060, .022), "#1F3A2C", .45)
+    for s in (-1, 1):
+        decal(BONE, streaks(30 + s, 30), (s * .272, .004, 1.52), (s, 0, 0), UP, (.11, .22), GRIME, .1)
+    seal(eye + V(0, -.002, .001), "door", turn=5)
+
+
+# ------------------------------------------------------------------------------------------------ the breaker box on the wall
+def _module(x, y, z, w, h, d, on=None, material=UNIT):
+    """One unit on a rail: a body with a stepped front, and a rocker if `on` says how it stands."""
+    kit.prism([(y, z - h / 2), (y - d * .72, z - h / 2), (y - d * .72, z - h * .27), (y - d, z - h * .22), (y - d, z + h * .22), (y - d * .72, z + h * .27), (y - d * .72, z + h / 2), (y, z + h / 2)], w - .0012, material, axis="x", at=x, bevel=0)
+    if on is not None:
+        kit.box((w * .42, .007, .013), (x, y - d - .001, z + (.004 if on else -.004)), BLACK, rot=(-24 if on else 24, 0, 0), bevel=0)
+    for s in (-1, 1):
+        _screw(x, y - d * .72 - .0004, z + s * h * .38, min(.0042, w * .22))
+
+
+def _tee(x, z, front):
+    """A short T on an eight-sided hub. An ear at its foot lies beside an eye of the door, and the seal goes through both."""
+    part("door")
+    hull([(.112, .176, .026, 0), (.112, .176, .026, .009), (.090, .154, .020, .0105), (.084, .148, .018, .003)], GRAPHITE, at=(x, front, z), bevel=.0018, face="-y")
+    turn8 = lambda prof, m, seg=8, angle=30: lathe(prof, (x, front, z), N, m, seg=seg, angle=angle)  # noqa: E731
+    turn8([(.036, .002), (.036, .013), (.031, .018), (0, .018)], FRAME)
+    for a in (0, 90):                                                    # where it stands shut and where open
+        q = V(math.sin(math.radians(-a)), 0, math.cos(math.radians(a)))
+        kit.box((.004, .001, .009), V(x, front - .0185, z) + q * .026, "steel", rot=(0, -a, 0), bevel=0)
+    y, eye = front - .0390, z - .0800
+    _ring((x + .0036, y, eye), .0028, r=.0045, out=.0090)
+    beam((x + .0036, front - .002, eye), (x + .0036, y + .0070, eye), (.008, .010), (.004, .008), FRAME, bevel=.001)
+    part("lever")
+    turn8([(.021, .0185), (.021, .026), (.015, .032), (.013, .044), (0, .044)], FRAME)
+    ob = kit.prism([(-.0125, -.0070), (-.0070, -.0125), (.0070, -.0125), (.0125, -.0070), (.0125, .0040), (.0070, .0095), (-.0070, .0095), (-.0125, .0040)], .132, "steel", axis="z", bevel=0)
+    ob.data.transform(Matrix.Translation((x, front - .0480, z)))
+    finish(ob, .0018)
+    for s in (-1, 1):                                                    # rubber where the fingers go
+        ob = kit.prism([(-.0138, -.0076), (-.0076, -.0138), (.0076, -.0138), (.0138, -.0076), (.0138, .0046), (.0076, .0108), (-.0076, .0108), (-.0138, .0046)], .040, GRAPHITE, axis="z", bevel=0)
+        ob.data.transform(Matrix.Translation((x, front - .0480, z + s * .040)))
+        finish(ob, .0012)
+    _ring((x - .0004, y, eye), .0040, r=.0045, out=.0090)
+    box((.0042, .010, .011), (x - .0004, y - .003, z - .0690), "steel", bevel=.0006)
+    return Vector((x, y, eye))
+
+
+def _conduit(x, q, foot, y=-.030, ribs=True):
+    """A ribbed hose: out of a gland in the floor of the box, round, and into the wall."""
+    lathe([(q * 1.55, 0), (q * 1.55, .010), (q * 1.30, .012), (q * 1.30, .022), (q * 1.05, .026), (q * .9, .026)], (x, y, foot + .001), (0, 0, -1), FRAME, seg=8, angle=30)
+    a, b, c, d = V(x, y, foot - .020), V(x, y, foot - .072), V(x, y + .045, foot - .066), V(x, .1285, foot - .054)
+    way = lambda t: a * (1 - t) ** 3 + b * 3 * t * (1 - t) ** 2 + c * 3 * t * t * (1 - t) + d * t ** 3  # noqa: E731
+    n = 26 if ribs else 12
+    ob = kit.loft([(way(i / n), *(2 * (q * (1 if not ribs or i % 2 else .86),))) for i in range(n + 1)], "rubber" if ribs else "zinc", seg=10, axis_up=(1, 0, 0))
+    ob.data.set_sharp_from_angle(angle=math.radians(80))
+    hull([(q * 3.6, q * 3.0, .008, 0), (q * 3.4, q * 2.8, .007, .006)], FRAME, at=(x, .1285, foot - .056), bevel=.001, face="-y")
+
+
+def wall_box():
+    """0.60 x 0.80 x 0.26 at 0.95. A graphite shell under a brow, teal plates, fins at one side, a T handle; hoses go from its floor into the wall."""
+    k = KINDS["wall_box"]["opening"]["parts"]
+    hx, hy, _ = g(*k[0]["hinge"])
+    lx, ly, lz = g(*k[1]["hinge"])
+    face, t, back, frame = -.126, .014, .1285, -.086
+    fr = face + t
+    foot, top, z0, z1 = 1.036, 1.712, 1.050, 1.700
+    part("body")
+    tub((-.283, .283, foot, top), (0, 0, .045, .045), [(.012, back), (0, back - .012), (0, frame + .008), (.006, frame), (.0125, frame), (.0130, back - .014)], GRAPHITE, inner=TEAL_IN, turns=4, bevel=.0025)
+    ring = lambda w, y, c, z: [(-w, back, z), (w, back, z), (w, y + c, z), (w - c, y, z), (-w + c, y, z), (-w, y + c, z)]  # noqa: E731
+    skin([ring(.292, -.124, .016, 1.703), ring(.297, -.129, .018, 1.708), ring(.297, -.129, .018, 1.722), ring(.268, -.092, .030, 1.747), ring(.260, -.084, .028, 1.749)], GRAPHITE, bevel=.003)
+    for x in (-.17, .02):
+        hull([(.120, .020, .006, 0), (.112, .014, .005, .004)], FRAME, at=(x, -.1115, 1.7352), bevel=.001)
+        moved(drawn() - 1, Matrix.Translation((x, -.1115, 1.7352)) @ Matrix.Rotation(math.radians(33), 4, "X") @ Matrix.Translation((-x, .1115, -1.7352)))
+    # One side has a plate, the other fins for the heat.
+    panel(outline(.160, .560, .012, .040, .012, .030), .010, (-.288, .022, 1.395), TEAL, "-x", bevel=.003, holes=vents(0, -.200, 4, .010, .050, .012, .026))
+    dark((.110, .056), (-.2836, .022, 1.195), "-x")
+    studs([(-.062, .245), (.045, .258), (-.062, -.262), (.062, -.250)], (-.293, .022, 1.395), "-x", r=.0052)
+    for i in range(7):
+        hull([(.560, .0075, .003, 0), (.530, .0045, .0015, .0130)], FIN, bevel=0)
+        moved(drawn() - 1, Matrix.Translation((.2830, -.052 + i * .0235, 1.395)) @ Matrix.Rotation(math.pi / 2, 4, "Y"))
+    # Floor: a block with the hoses.
+    hull([(.340, .120, .016, 0), (.360, .140, .020, .010), (.360, .140, .020, .024)], FRAME, at=(-.030, -.010, foot - .020), bevel=.002)
+    _conduit(-.140, .0190, foot - .020)
+    _conduit(-.062, .0190, foot - .020)
+    _conduit(.018, .0125, foot - .020, ribs=False)
+    lathe([(.022, 0), (.022, .010), (.015, .012), (.015, .018), (0, .018)], (.092, -.030, foot - .019), (0, 0, -1), FRAME, seg=8, angle=30)      # a blind one
+    for x in (-.2755, .2755):
+        kit.box((.008, .006, .560), (x, frame - .002, 1.390), "rubber", bevel=0)
+    _wall_inside(back - .014)
+    for z in (1.190, 1.560):
+        block_hinge((hx, hy, z), "door", w=.028, h=.034, reach=.018)
+
+    part("door", g(*k[0]["hinge"]))
+    x0, x1 = -.2705, .2730
+    leaf((x0, x1, z0, z1), (.012, .012, .046, .046), fr, .0215, inner=TEAL_IN, hollow=.009)
+    a, b, c, d, m = x0 + .006, x1 - .006, z0 + .006, z1 - .006, .150
+    # The big plate stands back for the handle; two small ones above and below that.
+    big = [(a + .040, c), (.098, c), (.120, c + .022), (.120, 1.216), (m - .008, 1.244), (m - .008, 1.456), (.092, 1.506), (.092, d - .012), (.080, d), (a + .012, d), (a, d - .012), (a, c + .040)]
+    mx, mz = (a + .142) / 2, (c + d) / 2
+    panel([(u - mx, v - mz) for u, v in big], t, (mx, face + t / 2, mz), TEAL, bevel=.004, holes=[[(p - mx, q - mz) for p, q in vents(-.150 + i * .032, 1.122, 1, .013, .060, .018)[0]] for i in range(5)])
+    dark((.18, .072), (-.085, fr - .0008, 1.122))
+    u0, u1, v0 = .100, b, 1.512
+    panel(outline(u1 - u0, d - v0, .012, .040, .012, .030), t, ((u0 + u1) / 2, face + t / 2, (v0 + d) / 2), TEAL, bevel=.0035)
+    u0, v1 = .128, 1.196
+    bashed(outline(u1 - u0, v1 - c, .026, .012, .040, .012), t, ((u0 + u1) / 2, face + t / 2, (c + v1) / 2), OTHER, ((.02, .03, .07, .005),), bevel=.0035)
+    studs([(a + .024, d - .026), (.070, d - .026), (a + .024, 1.375), (.098, 1.090), (a + .030, 1.106), (.120, d - .060), (b - .018, 1.540), (b - .018, 1.170), (.150, 1.082)], (0, face, 0), r=.0058)
+    hull([(.100, .050, .010, 0), (.092, .042, .008, .006), (.080, .030, .006, .0045)], FRAME, at=(.186, face, 1.612), bevel=.0012, face="-y")       # three lamps, long dead
+    for u in (-.024, 0, .024):
+        kit.box((.016, .003, .018), (.186 + u, face - .0050, 1.612), "glassy", bevel=0)
+    eye = _tee(lx, lz, fr)
+    part("door")
+    y = fr + .0125
+    for z in (1.18, 1.54):
+        hull([(.420, .036, .010, 0), (.408, .024, .007, .007)], TEAL_IN, bevel=.0012, face="-y")
+        moved(drawn() - 1, Matrix.Translation((0, y, z)) @ Matrix.Rotation(math.pi, 4, "Z"))
+    box((.040, .009, .050), (lx, y + .0060, lz), FRAME, bevel=.0015)      # the bolt that the handle turns
+    box((.030, .005, .020), (lx + .022, y + .0090, lz), "steel", bevel=.001)
+    up = (.020, 0, 1)
+    decal(TEAL_IN, marks.band(), (-.03, fr + .0125, 1.36), (0, 1, 0), up, (.23, .24), "#625D4C", .15)
+    decal(TEAL_IN, circuit(), (-.03, fr + .0125, 1.36), (0, 1, 0), up, (.205, .215), "#201F1B", .3)
+    # The years.
+    decal(TEAL, marks.bolt(), (-.085, face, 1.455), N, UP, (.150, .150), "#686A62", .42)
+    decal(OTHER, marks.hazard(256, 128, 40), (.198, face, 1.072), N, UP, (.150, .026), "#161616", .5)
+    decal(TEAL, register(31), (-.172, face, 1.628), N, UP, (.105, .033), "#5C5F59", .5)
+    decal(TEAL, streaks(5, 46), (-.09, face, 1.57), N, UP, (.36, .26), GRIME, .1)
+    decal(TEAL, streaks(11, 26), (-.085, face, 1.074), N, UP, (.18, .05), GRIME, .1)
+    decal(TEAL, smudge(6), (.120, face, 1.33), N, UP, (.16, .30), GRIME, .3)
+    decal(TEAL, scratches(9, 16, -.8), (-.02, face, 1.290), N, UP, (.26, .26), "#6E7070", .1)
+    decal(TEAL, streaks(14, 34), (-.293, .022, 1.56), (-1, 0, 0), UP, (.16, .24), GRIME, .1)
+    seal(eye + V(-.002, -.001, .001), "lever", turn=6)
+
+
+def circuit():
+    """A circuit diagram, faded."""
+    r = random.Random(4)
+    im = Image.new("L", (320, 336), 0)
+    d = ImageDraw.Draw(im)
+    for x in range(30, 306, 26):
+        d.line([(x, 24), (x, 310)], fill=200, width=2)
+        for _ in range(3):
+            y = r.randrange(40, 280)
+            d.rectangle([x - 7, y, x + 7, y + 18], fill=0, outline=230, width=2)
+    for y in (24, 120, 310):
+        d.line([(20, y), (300, y)], fill=200, width=3)
+    return im
+
+
+def _wall_inside(y):
+    """Breakers on two rails, contactors, terminals and the looms between them. All of it stays behind y = .080: what is found lies in front of that."""
+    r = random.Random(8)
+    cols = ("w_black", "w_black", "w_grey", "w_brown", "w_blue")
+    box((.474, y + .084, .010), (0, (y - .084) / 2, 1.0450), TEAL_IN, bevel=.001)    # its floor, level with what lies in it
     for i in range(6):
-        u = a + .030 + i * (b - a - .060) / 5
-        wire([(u, y + .006, 1.2135), (u, far - .009, 1.2115), (u, far - .0035, 1.2140), (u, far - .0035, 1.224), (u, far - .0035, 1.311)], .0025, "iron", res=2, seg=6)
-    box((.125, .008, .165), (-.055, y + .0145, 1.301), "label", rot=(3, -4, 0), bevel=.0012)
-    box((.122, .0070, .162), (-.0545, y + .0147, 1.3035), "gauze", rot=(3, -4, 0), bevel=0)
-    seal((x, door - .012, z - .006), "door", turn=5)
+        kit.box((.44, .009, .0008), (0, -.055 + i * .026, 1.0502), "rubber", bevel=0)
+    panel(outline(.500, .600, .03, .03, .03, .03), .003, (0, y - .0015, 1.372), "zinc", bevel=.001)
+    y -= .003
+    for z in (1.560, 1.370, 1.170):
+        box((.440, .0040, .024), (-.006, y - .002, z), "steel", bevel=0)
+    for i in range(13):                                                  # a row of breakers
+        if i != 9:
+            _module(-.174 + i * .0275, y - .003, 1.560, .0265, .082, .0255, on=i not in (3, 8))
+    for i, w in ((0, .060), (1, .060), (2, .060)):                       # contactors, a relay with a dead window
+        x = -.160 + i * .068
+        _module(x, y - .003, 1.370, w, .080, .0255, material=BLACK)
+        kit.box((w * .5, .002, .016), (x, y - .0290, 1.370), UNIT, bevel=0)
+    _module(.090, y - .003, 1.370, .092, .080, .0255)
+    kit.box((.060, .002, .022), (.090, y - .0290, 1.372), "glassy", bevel=0)
+    for i in range(22):                                                  # terminals
+        x = -.186 + i * .0170
+        kit.box((.0156, .0170, .046), (x, y - .0125, 1.170), UNIT if i % 7 else BLACK, bevel=0)
+        for s in (-1, 1):
+            _screw(x, y - .0214, 1.170 + s * .013, .0044)
+    # Every wire leaves its screw straight and bends the same way into the loom beside it.
+    deep = y - .010
+    for i in range(13):
+        if i == 9:
+            continue
+        x = -.174 + i * .0275
+        lead((x, y - .020, 1.522), (x - .052, deep + .001, 1.459 + r.uniform(-.003, .003)), (0, -.002, -.040), (-.040, 0, -.002), .0023, r.choice(cols), n=7, seg=5)
+        if i % 3 != 1:
+            lead((x, y - .020, 1.598), (x + .048, deep + .002, 1.650 + r.uniform(-.002, .002)), (0, -.002, .034), (.034, 0, .002), .0023, r.choice(cols), n=7, seg=5)
+    for x in (-.178, -.160, -.142, -.110, -.092, -.074, -.042, -.024, -.006, .062, .090, .118):
+        lead((x, y - .020, 1.408), (x - .046, deep + .001, 1.450), (0, -.002, .030), (-.034, 0, .003), .0023, r.choice(cols), n=7, seg=5)
+        if x < .1:
+            lead((x, y - .020, 1.332), (x - .050, deep + .002, 1.270), (0, -.002, -.040), (-.038, 0, -.003), .0021, r.choice(cols), n=7, seg=5)
+    for i in range(22):
+        x = -.186 + i * .0170
+        if i % 5 != 3:
+            lead((x, y - .018, 1.191), (x - .046, deep + .002, 1.262), (0, -.002, .040), (-.038, 0, .004), .0020, r.choice(cols), n=7, seg=5)
+        if i % 4 != 2:                                                   # down and out through the floor
+            to = -.140 + .078 * (i // 8) + (i % 8) * .0050
+            lead((x, y - .018, 1.149), (to, deep + .002, 1.054), (0, -.002, -.045), (0, 0, -.050), .0021, r.choice(cols), n=7, seg=5)
+    q, p = .0085, deep + .002                                            # the looms they all run into
+    for path in ([(-.233, p, 1.054), (-.233, p, 1.60), (-.229, p, 1.632), (-.214, p, 1.647), (-.190, p, 1.651), (.190, p, 1.651)],
+                 [(-.233, p, 1.395), (-.230, p, 1.428), (-.217, p, 1.446), (-.190, p, 1.453), (.150, p, 1.453)],
+                 [(-.233, p, 1.215), (-.230, p, 1.244), (-.217, p, 1.260), (-.190, p, 1.266), (.140, p, 1.266)]):
+        wire(path, q, "w_black", res=3, seg=8)
+    for x, z in ((-.16, 1.453), (-.05, 1.453), (.07, 1.453), (-.13, 1.651), (.05, 1.651), (-.10, 1.266), (.06, 1.266)):       # what ties them
+        kit.box((.0050, .0186, .0186), (x, p, z), "w_grey", bevel=0)
+    for z in (1.11, 1.33, 1.52):
+        kit.box((.0186, .0186, .0050), (-.233, p, z), "w_grey", bevel=0)
+    for i, x in enumerate((.212, .226, .240)):                           # bars of copper up the other side
+        kit.box((.0095, .004, .460), (x, y - .012 - i * .0035, 1.400), "copper", bevel=0)
+    for z in (1.19, 1.40, 1.61):
+        box((.052, .018, .018), (.226, y - .009, z), BLACK, bevel=.0015)
+
+
+# ------------------------------------------------------------------------------------------------ the switch cabinet
+def _gland(at, axis, r, cable_to=None, material="w_black"):
+    """A nut that holds a cable where it goes through the sheet."""
+    a, at = Vector(axis).normalized(), Vector(at)
+    rod(at, at + a * r * .55, r * 1.25, "zinc", seg=6)
+    lathe([(r * 1.02, r * .5), (r * 1.02, r * 1.3), (r * .85, r * 1.75), (r * .62, r * 1.85), (0, r * 1.85)], at, a, BLACK, seg=12)
+    if cable_to:
+        wire([at + a * r * 1.4, *cable_to], r * .58, material, res=2, seg=8)
+
+
+def _breaker(x, y, z, on=True):
+    """One pole, on its rail."""
+    prism([(y, z - .040), (y - .030, z - .040), (y - .030, z - .024), (y - .043, z - .022), (y - .043, z + .022), (y - .030, z + .024), (y - .030, z + .040), (y, z + .040)], .0168, PALE, axis="x", at=x, bevel=0)
+    box((.0085, .010, .012), (x, y - .046, z + (.004 if on else -.006)), BLACK, rot=(-22 if on else 22, 0, 0), bevel=0)
+    for s in (-1, 1):
+        _screw(x, y - .0306, z + s * .032, .0040)
+
+
+def _contactor(x, y, z):
+    box((.046, .034, .078), (x, y - .017, z), BLACK, bevel=0)
+    box((.044, .012, .044), (x, y - .040, z), DUCT, bevel=0)
+    box((.016, .004, .012), (x, y - .047, z + .004), BLACK, bevel=0)
+    for q in (-.015, 0, .015):
+        for s in (-1, 1):
+            _screw(x + q, y - .0347, z + s * .031, .0046)
+
+
+def _duct(p, q, y, w=.034, d=.045, pitch=.036):
+    """A channel for wires with slits in its sides, from p to q (x, z)."""
+    (x0, z0), (x1, z1) = p, q
+    level = abs(x1 - x0) > abs(z1 - z0)
+    c = ((x0 + x1) / 2, y - d / 2, (z0 + z1) / 2)
+    L = abs(x1 - x0) if level else abs(z1 - z0)
+    box((L, d - .004, w) if level else (w, d - .004, L), (c[0], c[1] + .002, c[2]), DUCT, bevel=0)
+    box((L, .005, w + .003) if level else (w + .003, .005, L), (c[0], y - d + .0025, c[2]), DUCT, bevel=.0012)
+    n = int(L / pitch)
+    for i in range(n):
+        t = (i + .5) / n - .5
+        for s in (-1, 1):
+            if level:
+                _leaf((c[0] + t * L, y - d * .46, c[2] + s * (w / 2 + .0004)), (.0090, d * .60), (0, 0, s), "slot")
+            else:
+                _leaf((c[0] + s * (w / 2 + .0004), y - d * .46, c[2] + t * L), (.0090, d * .60), (s, 0, 0), "slot")
+
+
+def _rail(x0, x1, y, z):
+    """A hat rail with its holes."""
+    box((x1 - x0, .0012, .027), ((x0 + x1) / 2, y - .006, z), "zinc", bevel=0)
+    for s in (-1, 1):
+        box((x1 - x0, .0055, .0012), ((x0 + x1) / 2, y - .0088, z + s * .0135), "zinc", bevel=0)
+        box((x1 - x0, .0012, .005), ((x0 + x1) / 2, y - .0112, z + s * .0155), "zinc", bevel=0)
+
+
+def _flat(pts, m, material, hole=None):
+    """An outline laid on something, with a hole of as many corners or none."""
+    bm = bmesh.new()
+    a = [bm.verts.new(m @ V(x, 0, z)) for x, z in pts]
+    if hole:
+        b = [bm.verts.new(m @ V(x, 0, z)) for x, z in hole]
+        fs = [bm.faces.new((a[i], a[(i + 1) % len(a)], b[(i + 1) % len(a)], b[i])) for i in range(len(a))]
+    else:
+        fs = [bm.faces.new(a)]
+    for f in fs:
+        f.normal_update()
+        if f.normal.y > 0:
+            f.normal_flip()
+    _loose_face(bm, material)
+
+
+def _corners(h, c, d=0.0):
+    """An upright triangle with its corners cut off by c, its middle at half its height. d: how far in from its edge."""
+    w = h * 1.13
+    p = [V(0, h / 2, 0), V(-w / 2, -h / 2, 0), V(w / 2, -h / 2, 0)]
+    m = V(0, -h / 6, 0)
+    p = [m + (q - m) * (1 - d / (h / 3)) for q in p]
+    out = []
+    for i, q in enumerate(p):
+        for e in (p[i - 1], p[(i + 1) % 3]):
+            v = q + (e - q).normalized() * c
+            out.append((v.x, v.y))
+    return out
+
+
+def _throw(x, z, front, reach):
+    """A deep tray in the door and over it a long lever on an eight-sided hub; it lies on a staple that the seal goes through. z: the pivot."""
+    part("door")
+    mid = z - .048
+    cup([(.104, .264, .024, 0), (.104, .264, .024, .013), (.082, .242, .018, .015), (.074, .230, .016, -.010)], GRAPHITE, at=(x, front, mid))
+    for s in (-1, 1):
+        for q in (-.121, .121):
+            stud((x + s * .037, front - .0146, mid + q), N, .0040, stains=None)
+    lathe([(.034, -.009), (.034, .022), (.029, .027), (0, .027)], (x, front, z), N, FRAME, seg=8, angle=30)
+    y, eye = front - .0400, z - reach - .0115
+    _ring((x + .0040, y, eye), .0030)
+    beam((x + .0040, front - .008, eye - .004), (x + .0040, y + .0085, eye - .002), (.008, .014), (.004, .012), FRAME, bevel=.001)
+    part("lever")
+    lathe([(.026, .0275), (.026, .042), (.021, .047), (0, .047)], (x, front, z), N, FRAME, seg=8, angle=30)
+    lathe([(.010, .047), (.010, .0495), (0, .0495)], (x, front, z), N, "steel", seg=6, angle=30)
+    beam((x, front - .035, z - .012), (x, front - .044, z - .046), (.034, .013), (.027, .015), "steel", up=N, bevel=.0025)
+    ob = kit.prism([(-.0135, -.0060), (-.0085, -.0110), (.0085, -.0110), (.0135, -.0060), (.0135, .0050), (.0085, .0100), (-.0085, .0100), (-.0135, .0050)], reach - .040, "steel", axis="z", bevel=0)
+    ob.data.transform(Matrix.Translation((x, front - .0450, z - .040 - (reach - .040) / 2)))
+    finish(ob, .0018)
+    ob = kit.prism([(-.0150, -.0068), (-.0092, -.0124), (.0092, -.0124), (.0150, -.0068), (.0150, .0058), (.0092, .0114), (-.0092, .0114), (-.0150, .0058)], .078, GRAPHITE, axis="z", bevel=0)
+    ob.data.transform(Matrix.Translation((x, front - .0450, z - reach + .055)))
+    finish(ob, .0012)
+    for q in range(4):
+        kit.box((.0186, .0012, .0035), (x, front - .0578, z - reach + .034 + q * .014), "slot", bevel=0)
+    _ring((x - .0002, y, eye), .0042)
+    box((.0044, .012, .012), (x - .0002, y - .003, z - reach + .0015), "steel", bevel=.0006)
+    return Vector((x, y, eye))
+
+
+def switch_cabinet():
+    """0.80 x 1.80 x 0.50. A heavy power cabinet: a plinth, one broad door in concrete grey plates, a bank of cooling fins at its side, a cooler on its roof."""
+    S.seed += 2                                                          # with its own number a broad pale smear lies across the door
+    k = KINDS["switch_cabinet"]["opening"]["parts"]
+    hx, hy, _ = g(*k[0]["hinge"])
+    lx, ly, lz = g(*k[1]["hinge"])
+    face, t, back, frame = -.248, .018, .247, -.202
+    fr = face + t
+    foot, top, z0, z1 = .100, 1.708, .122, 1.690
+
+    part("body")
+    tub((-.362, .362, foot, top), (.030, .110, 0, 0), [(.006, back), (0, back - .006), (0, frame + .010), (.007, frame), (.0125, frame), (.0130, back - .012)], GRAPHITE, inner=CAB_IN, turns=4, bevel=.0025)
+    ob = hull([(.760, .440, .040, 0), (.784, .464, .044, .016), (.784, .464, .044, .082), (.752, .432, .038, foot + .001)], FRAME, at=(0, .012, 0), bevel=0)
+    cut(ob, *[kit.box((.150, .60, .050), (x, 0, .046), FRAME, bevel=0) for x in (-.19, .19)], bevel=.003)      # for the fork of a truck
+    for x in (-.330, 0, .330):
+        stud((x, -.220, .050), N, .0085)
+    # On the roof a cooler, not in the middle.
+    ring = lambda x0, x1, y, c, z: [(x0, .236, z), (x1, .236, z), (x1, y + c, z), (x1 - c, y, z), (x0 + c, y, z), (x0, y + c, z)]  # noqa: E731
+    skin([ring(-.330, .215, -.168, .030, 1.704), ring(-.330, .215, -.168, .030, 1.742), ring(-.300, .185, -.116, .026, 1.792), ring(-.292, .177, -.106, .024, 1.796)], FRAME, bevel=.004)
+    n = drawn()
+    panel(outline(.440, .056, .010, .018, .010, .010), .008, (0, -.004, 0), CONCRETE, bevel=.0025, holes=vents(.075, 0, 8, .013, .034, .010, .028))
+    dark((.240, .040), (.078, -.0008, 0))
+    studs([(-.200, 0), (.205, -.012)], (0, -.008, 0), r=.0050, stains=None)
+    moved(n, Matrix.Translation((-.0575, -.1420, 1.7670)) @ Matrix.Rotation(math.radians(-46), 4, "X"))
+    # The right side: a bank of fins between two plates. The left side: plates.
+    for i in range(12):
+        hull([(.880, .0095, .004, 0), (.835, .0060, .002, .0300)], FIN, bevel=0)
+        moved(drawn() - 1, Matrix.Translation((.3625, -.158 + i * .0320, .960)) @ Matrix.Rotation(math.pi / 2, 4, "Y"))
+    dark((.375, .860), (.3622, .018, .960), "+x")
+    for q, h, o in ((1.500, .170, (.012, .012, .012, .040)), (.315, .370, (.040, .012, .012, .012))):
+        panel(outline(.400, h, *o), .014, (.369, .020, q), CONCRETE, "+x", bevel=.0035)
+        studs([(-.176, h / 2 - .028), (.176, h / 2 - .028), (-.140, -h / 2 + .028), (.176, -h / 2 + .028)], (.376, .020, q), "+x")
+    for q, h, o in ((1.260, .740, (.080, .012, .012, .012)), (.505, .740, (.012, .012, .060, .012))):
+        ob = panel(outline(.400, h, *o), .014, (-.369, .020, q), CONCRETE, "-x", bevel=.0035, holes=vents(0, .24 if q > 1 else -.22, 7, .014, .080, .022, .038))
+        dark((.300, .092), (-.3628, .020, q + (.24 if q > 1 else -.22)), "-x")
+        studs([(-.176, h / 2 - .100), (.176, h / 2 - .030), (-.176, -h / 2 + .030), (.130, -h / 2 + .030)], (-.376, .020, q), "-x")
+    # Cables leave low at the side: three glands, one blind, one with a cable that was cut.
+    for y_, q, way in ((-.080, .015, None), (.000, .021, [(.4000, .000, .272), (.4000, .001, .235), (.3950, .004, .200)]), (.085, .021, None)):
+        hull([(q * 3.2, q * 3.2, q * .8, 0), (q * 3.0, q * 3.0, q * .7, .005)], FRAME, bevel=.001)
+        moved(drawn() - 1, Matrix.Translation((.3755, y_, .285)) @ Matrix.Rotation(math.pi / 2, 4, "Y"))
+        lathe([(q * 1.1, 0), (q * 1.1, .008), (q * .85, .012), (q * .85, .016), (0, .016)], (.3800, y_, .285), (1, 0, 0), BLACK, seg=8, angle=30)
+        if way:
+            wire([(.3900, y_, .285), (.3975, y_, .283), *way], .0095, "w_black", res=2, seg=8)
+    for x in (-.3545, .3545):
+        kit.box((.009, .006, 1.420), (x, frame - .003, .850), "rubber", bevel=0)
+    _cabinet_inside(back, S.rng)
+    for z in (.300, .900, 1.500):
+        block_hinge((hx, hy, z), "door", w=.032, h=.042, reach=.018)
+
+    part("door", g(*k[0]["hinge"]))
+    x0, x1 = -.3490, .3520
+    a, b, mx = x0 + .006, x1 - .006, (x0 + x1) / 2
+    leaf((x0, x1, z0, z1), (.022, .102, .022, .022), fr, .0245, inner=CAB_IN, rim=.024, hollow=.011, holes=[(lx, lz - .048, .080, .238, .0125)])
+    P = lambda pts, cz, m=CONCRETE, **kw: panel([(u - mx, v - cz) for u, v in pts], t, (mx, face + t / 2, cz), m, **{**dict(bevel=.005), **kw})  # noqa: E731
+    # Low: a heavy plate with two groups of slots. Above it the big one with a bay for the lever. On top a plate and a dark field for the dials.
+    c0, c1, m0, m1, h0, h1 = z0 + .006, .420, .430, 1.292, 1.302, z1 - .006
+    P([(a + .018, c0), (b - .018, c0), (b, c0 + .018), (b, c1 - .070), (b - .070, c1), (a + .018, c1), (a, c1 - .018), (a, c0 + .018)], (c0 + c1) / 2,
+      holes=[[(u, v) for u, v in q] for w in (-.150, .130) for q in vents(w, -.010, 6, .017, .130, .036, .038)])
+    for w in (-.150, .130):
+        dark((.250, .142), (mx + w, fr - .0008, (c0 + c1) / 2 - .010))
+    q0, q1, m = lz - .048 - .150, lz - .048 + .150, .218
+    P([(a + .018, m0), (b - .082, m0), (b, m0 + .082), (b, q0 - .060), (b - .060, q0), (m + .022, q0), (m, q0 + .022), (m, q1 - .022), (m + .022, q1), (b - .060, q1), (b, q1 + .060), (b, m1 - .018), (b - .018, m1), (a + .018, m1), (a, m1 - .018), (a, m0 + .018)], (m0 + m1) / 2)
+    e = -.020
+    P([(a + .018, h0), (e - .018, h0), (e, h0 + .018), (e, h1 - .070), (e - .070, h1), (a + .018, h1), (a, h1 - .018), (a, h0 + .018)], (h0 + h1) / 2, OTHER)
+    r0 = e + .012
+    P([(r0 + .018, h0), (b - .018, h0), (b, h0 + .018), (b, 1.400), (b - .040, 1.440), (r0 + .018, 1.440), (r0, 1.422), (r0, h0 + .018)], (h0 + 1.440) / 2)
+    y = face
+    studs([(a + .028, c0 + .030), (b - .028, c0 + .034), (a + .028, c1 - .030), (b - .100, c1 - .026), (a + .028, m0 + .032), (a + .028, m1 - .032), (b - .028, m1 - .032), (.180, m0 + .032), (a + .028, .860), (b - .030, .760),
+           (a + .028, h1 - .030), (a + .028, h0 + .030), (e - .028, h0 + .030), (r0 + .028, h0 + .030), (b - .028, h0 + .030)], (0, face, 0), r=.0070)
+    # The dials: a meter gone blind, three dead lamps, a selector.
+    hull([(.310, .170, .020, 0), (.310, .170, .020, .009), (.296, .156, .016, .011), (.290, .150, .015, .006)], GRAPHITE, at=(.152, fr, 1.538), bevel=.0018, face="-y")
+    hull([(.116, .086, .010, 0), (.110, .080, .008, .010), (.098, .068, .006, .010), (.096, .066, .006, .007)], BLACK, at=(.076, fr - .005, 1.556), bevel=.0012, face="-y")
+    kit.box((.094, .002, .064), (.076, fr - .0125, 1.556), "glassy", bevel=0)
+    for i in range(3):
+        hull([(.030, .030, .008, 0), (.026, .026, .007, .006)], FRAME, at=(.170 + i * .040, fr - .005, 1.580), bevel=.001, face="-y")
+        hull([(.019, .019, .005, 0), (.015, .015, .004, .004)], "glassy", at=(.170 + i * .040, fr - .0108, 1.580), bevel=.0008, face="-y")
+    lathe([(.022, 0), (.022, .008), (.018, .012), (0, .012)], (.215, fr - .005, 1.512), N, FRAME, seg=8, angle=30)
+    box((.010, .016, .036), (.215, fr - .024, 1.512), "steel", rot=(0, 40, 0), bevel=.002)
+    for i in range(3):
+        kit.box((.082 - .022 * i, .0012, .005), (.066 - .011 * i, fr - .0065, 1.500 - i * .011), "slot", bevel=0)
+    # The warning: a plate of its own, dull, with a black flash.
+    s, h = V(-.110, face - .0010, 1.105), .205
+    ob = kit.prism(_corners(h, .020), .0030, SIGN, axis="y", bevel=0)
+    ob.data.transform(Matrix.Translation(s))
+    finish(ob, .0008, seg=1)
+    m4 = Matrix.Translation(s + V(0, -.0019, 0))
+    _flat(_corners(h, .018, .0060), m4, INK, hole=_corners(h, .013, .0200))
+    _flat([(x * .00068, z * .00068 - .022) for x, z in ((9, 62), (-31, -10), (-5, -10), (-17, -66), (31, 13), (4, 13), (24, 62))], m4, INK)
+    eye = _throw(lx, lz, fr, .150)
+    part("door")
+    # Its inside: two bars that lock above and below, stiffeners, a pocket with the plans.
+    y = fr + .0135
+    for z, w in ((.350, .60), (1.000, .52), (1.420, .60)):
+        hull([(w, .050, .013, 0), (w - .018, .032, .009, .010)], CAB_IN, bevel=.0015, face="-y")
+        moved(drawn() - 1, Matrix.Translation((-.030, y, z)) @ Matrix.Rotation(math.pi, 4, "Z"))
+    for p, q in ((lz + .045, 1.655), (.160, lz - .045)):
+        box((.018, .006, q - p), (.300, y + .0140, (p + q) / 2), "zinc", bevel=.0008)
+    hull([(.060, .120, .012, 0), (.052, .112, .010, .020)], FRAME, bevel=.0015, face="-y")
+    moved(drawn() - 1, Matrix.Translation((.292, y, lz)) @ Matrix.Rotation(math.pi, 4, "Z"))
+    for z in (.300, .700, 1.320, 1.600):
+        box((.034, .018, .020), (.300, y + .0085, z), BLACK, bevel=0)
+    box((.210, .004, .270), (-.080, y + .0100, .690), "drawing", rot=(0, 2.5, 0), bevel=0)
+    decal("drawing", circuit(), (-.080, y + .0120, .700), (0, 1, 0), UP, (.18, .22), "#24221C", .1)
+    panel(outline(.340, .200, .060, .020, .020, .020), .005, (-.060, y + .0265, .620), CAB_IN, "+y", bevel=.0015)
+    for u in (-.225, .105):
+        box((.008, .026, .180), (u, y + .0125, .610), CAB_IN, bevel=0)
+    box((.330, .026, .008), (-.060, y + .0125, .524), CAB_IN, bevel=0)
+    # The years.
+    decal(CONCRETE, register(17), (-.245, face, .480), N, UP, (.150, .047), "#1D1E1C", .5)
+    decal(CONCRETE, chevrons(3), (.060, face, .478), N, UP, (.150, .044), "#1D1E1C", .6)
+    decal(OTHER, marks.hazard(512, 64, 40), (-.182, face, 1.336), N, UP, (.240, .030), "#141413", .5)
+    decal(CONCRETE, streaks(3, 60), (-.060, face, 1.120), N, UP, (.54, .34), GRIME, .1)
+    decal(CONCRETE, streaks(13, 36), (-.110, face, .905), N, UP, (.24, .22), GRIME, .1)
+    decal(CONCRETE, streaks(15, 50), (0, face, .300), N, UP, (.64, .23), GRIME, .15)
+    decal(OTHER, streaks(6, 30), (-.182, face, 1.590), N, UP, (.30, .18), GRIME, .1)
+    decal(CONCRETE, smudge(4), (.200, face, .980), N, UP, (.16, .40), GRIME, .3)
+    decal(CONCRETE, scratches(21, 16, -.4), (.020, face, .800), N, UP, (.40, .34), "#33342F", .1)
+    decal(CONCRETE, scuffs(9, 22), (0, face, .175), N, UP, (.62, .11), GRIME, .2)
+    for sx in (-1, 1):
+        decal(CONCRETE, streaks(24 + sx, 50), (sx * .376, .020, 1.42), (sx, 0, 0), UP, (.38, .34), GRIME, .1)
+        decal(CONCRETE, streaks(34 + sx, 50), (sx * .376, .020, .400), (sx, 0, 0), UP, (.38, .20), GRIME, .1)
+    seal(eye + V(-.001, -.001, .001), "lever", turn=5)
+
+
+def _cabinet_inside(back, r):
+    """A plate full of switchgear behind a shelf. Nothing between the shelf and 0.80 m above it comes further out than y = .16."""
+    y = .222
+    panel(outline(.690, 1.565, .020, .100, .010, .010), .003, (0, y + .0015, .9035), GEAR, bevel=0)
+    for x in (-.335, .335):
+        for z in (.19, .95, 1.560):
+            _nut((x, y, z), .006)
+            rod((x, y + .003, z), (x, back, z), .006, "zinc", seg=6)
+    box((.686, .332, .012), (0, -.016, .644), "zinc", bevel=.0015)        # the shelf: ribbed plate on two rails
+    hull([(.686, .034, .006, 0), (.680, .028, .005, .008)], FRAME, at=(0, -.182, .636), bevel=.0015, face="-y")
+    for i in range(6):
+        kit.box((.60, .011, .0008), (0, -.140 + i * .052, .6502), "rubber", bevel=0)
+    for s in (-1, 1):
+        box((.012, .34, .034), (s * .342, -.010, .622), FRAME, bevel=.001)
+    for x in (-.305, .305):
+        _duct((x, .70), (x, 1.660 if x < 0 else 1.590), y, w=.036)
+    for z in (1.485, 1.225, .965, .720):
+        _duct((-.285, z), (.285, z), y)
+    # Three rows of gear between the ducts.
+    _rail(-.285, .285, y, 1.355)
+    for i in range(20):
+        if i not in (5, 12, 13):
+            _breaker(-.215 + i * .0176 + (.03 if i > 5 else 0) + (.02 if i > 12 else 0), y - .012, 1.355, on=i not in (2, 9, 16))
+    _rail(-.285, .285, y, 1.095)
+    for i, x in enumerate((-.235, -.180, -.125, -.040, .015)):
+        _contactor(x, y - .012, 1.095)
+    box((.120, .040, .090), (.150, y - .032, 1.095), PALE, bevel=.002)       # a relay with a grey window
+    box((.070, .002, .030), (.150, y - .053, 1.110), "glassy", bevel=0)
+    for q in (-.040, -.020, 0, .020, .040):
+        for s in (-1, 1):
+            _screw(.150 + q, y - .0527, 1.095 + s * .037, .0044)
+    _rail(-.285, .285, y, .842)
+    for i in range(36):
+        x = -.262 + i * .0148
+        if i in (11, 24):
+            continue
+        box((.0125, .036, .052), (x, y - .030, .842), PALE if i % 12 < 9 else DUCT, bevel=0)
+        _screw(x, y - .0486, .852, .0042)
+    # Above: the main switch, fuses, and a transformer below on the floor.
+    box((.125, .075, .130), (-.205, y - .040, 1.600), BLACK, bevel=.003)
+    box((.090, .010, .060), (-.205, y - .082, 1.600), DUCT, bevel=.002)
+    box((.020, .040, .055), (-.205, y - .105, 1.608), BLACK, rot=(14, 0, 0), bevel=.004)
+    for x in (-.075, .000, .075):
+        box((.058, .034, .130), (x, y - .017, 1.600), PALE, bevel=.002)
+        rod((x, y - .052, 1.572), (x, y - .052, 1.628), .019, DUCT, seg=14, bevel=.002)
+        for s in (-1, 1):
+            box((.030, .034, .012), (x, y - .046, 1.600 + s * .036), "copper", bevel=.001)
+            _nut((x, y - .034, 1.600 + s * .054), .006)
+    box((.115, .055, .115), (.205, y - .028, 1.600), DUCT, bevel=.002)
+    for i in range(6):
+        box((.095, .001, .005), (.205, y - .0560, 1.565 + i * .014), "slot", bevel=0)
+    floor = .1015
+    box((.66, .385, .003), (0, -.004, floor + .009), "zinc", bevel=.0008)
+    for x in (-.24, -.16, -.08):
+        _gland((x, .165, floor + .010), (0, 0, 1), .021, [(x, .165, .24), (x, .168, .40), (x - .010, .185, .55), (x - .02, .196, .66), (x - .02, .196, .70)], "w_black" if x != -.16 else "w_grey")
+    for i in range(9):                                                   # the core of the transformer, then its coils
+        box((.150, .0085, .150), (.250, .055 + i * .0105, floor + .087), "iron", bevel=0)
+    for x in (.200, .300):
+        rod((x, .098, floor + .034), (x, .098, floor + .140), .042, "copper", seg=20, bevel=.004)
+    for sx in (-1, 1):
+        box((.020, .16, .004), (.250 + sx * .060, .098, floor + .013), "zinc", bevel=.0008)
+    # Wires: short ones from each terminal into its duct, and a few that hang loose.
+    cols = ("w_black", "w_grey", "w_black", "w_brown", "w_blue")
+    for i in range(20):
+        if i in (5, 12, 13):
+            continue
+        x = -.215 + i * .0176 + (.03 if i > 5 else 0) + (.02 if i > 12 else 0)
+        for s, d in ((-1, 1.244), (1, 1.466)):
+            if s < 0 or i % 2:
+                wire([(x, y - .040, 1.355 + s * .034), (x + r.uniform(-.003, .003), y - .047, 1.355 + s * .046), (x + r.uniform(-.004, .004), y - .038, (1.355 + s * .046 + d) / 2), (x + r.uniform(-.006, .006), y - .024, d)], .0019, r.choice(cols), res=2)
+    for x in (-.235, -.180, -.125, -.040, .015):
+        for q in (-.015, 0, .015):
+            for s, d in ((-1, .984), (1, 1.206)) if q else ((1, 1.206),):
+                wire([(x + q, y - .046, 1.095 + s * .032), (x + q, y - .053, 1.095 + s * .046), (x + q + r.uniform(-.004, .004), y - .034, (1.095 + s * .05 + d) / 2), (x + q, y - .024, d)], .0021, r.choice(cols), res=1)
+    for i in range(36):
+        if i % 5 in (0, 3) and i not in (11, 24):
+            x = -.262 + i * .0148
+            wire([(x, y - .046, .866), (x + r.uniform(-.003, .003), y - .046, .885), (x + r.uniform(-.006, .006), y - .036, .915), (x, y - .022, .948)], .0018, r.choice(cols), res=1)
+    for pts, q, m in (([(.245, y - .030, 1.225), (.268, .176, 1.215), (.282, .168, 1.13), (.290, .166, 1.02), (.300, .150, .93), (.316, .120, .88)], .0024, "w_grey"),
+                      ([(.252, y - .030, 1.225), (.290, .172, 1.235), (.318, .150, 1.17), (.326, .130, 1.06), (.322, .118, .985)], .0024, "w_brown"),
+                      ([(-.250, y - .030, 1.485), (-.290, .165, 1.50), (-.330, .120, 1.40), (-.338, .090, 1.20), (-.334, .075, 1.03), (-.326, .060, .92)], .0032, "w_black"),
+                      ([(-.262, y - .030, 1.485), (-.300, .160, 1.47), (-.322, .140, 1.36), (-.318, .125, 1.25)], .0022, "w_blue"),
+                      ([(.090, .10, 1.692), (.085, .09, 1.64), (.12, .07, 1.575), (.17, .07, 1.560), (.205, .08, 1.60), (.215, .09, 1.692)], .0036, "w_black"),
+                      ([(.200, .098, floor + .135), (.200, .11, .32), (.215, .15, .45), (.24, .185, .58), (.25, .195, .70)], .0032, "w_brown"),
+                      ([(.300, .098, floor + .135), (.300, .11, .33), (.296, .15, .46), (.293, .185, .58), (.29, .195, .70)], .0032, "w_earth")):
+        wire(pts, q, m, res=3, seg=5)
+        a, b = Vector(pts[-1]), Vector(pts[-2])
+        if a.y < .13:                                                    # a bare end
+            rod(a, a + (a - b).normalized() * .012, q * .45, "copper", seg=5)
 
 
 SHOTS = {}

@@ -1,0 +1,10 @@
+[sealed_case] 27856 triangles
+  sealed_case: x -0.590..0.590 (+-0.6), depth -0.401..0.356 (+-0.36), z 0.000..0.620 (0..0.62)
+  grip 0 on lid: 0.2 cm from it
+  grip 1 on lid: 0.2 cm from it
+  fits
+  27856 triangles drawn, 20510 of them can be seen
+  64 % of the picture is used
+  4.9 points to a centimetre
+  /tmp/cont/b/sealed_case.glb: 20510 triangles, 3.3 MB
+  312 s

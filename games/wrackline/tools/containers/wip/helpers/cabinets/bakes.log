@@ -1,0 +1,22 @@
+Thu Dec 24 16:03:21 UTC 2026
+[wall_box] 21096 triangles
+  wall_box: x -0.298..0.297 (+-0.3), depth -0.174..0.130 (+-0.13), z 0.932..1.749 (0.95..1.75)
+  grip 0 on lever: 0.0 cm from it
+  fits
+  21096 triangles drawn, 17327 of them can be seen
+  42 % of the picture is used
+  3.1 points to a centimetre
+  /tmp/h/cabinets/b/wall_box.glb: 17327 triangles, 1.5 MB
+  106 s
+Thu Dec 24 16:12:23 UTC 2026
+Thu Dec 24 16:12:23 UTC 2026
+[switch_cabinet] 33945 triangles
+  switch_cabinet: x -0.392..0.410 (+-0.4), depth -0.288..0.247 (+-0.25), z 0.000..1.796 (0..1.80)
+  grip 0 on lever: 1.3 cm from it
+  fits
+  33945 triangles drawn, 26431 of them can be seen
+  32 % of the picture is used
+  1.4 points to a centimetre
+  /tmp/h/cabinets/b/switch_cabinet.glb: 26431 triangles, 2.1 MB
+  188 s
+Thu Dec 24 16:41:30 UTC 2026
