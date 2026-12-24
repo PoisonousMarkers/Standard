@@ -1,0 +1,2887 @@
+{
+ "space": "metres, +Y up, front -Z, +X is the right side",
+ "size": [
+  0.9895,
+  0.9857,
+  1.0034
+ ],
+ "box_min": [
+  -0.4947,
+  0.1921,
+  -0.5017
+ ],
+ "box_max": [
+  0.4947,
+  1.1779,
+  0.5017
+ ],
+ "triangles": 40481,
+ "joints": [
+  {
+   "name": "root",
+   "parent": null,
+   "at": [
+    -0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "body",
+   "parent": "root",
+   "at": [
+    -0.0,
+    0.685,
+    0.0
+   ]
+  },
+  {
+   "name": "deck",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.685,
+    0.0
+   ]
+  },
+  {
+   "name": "core",
+   "parent": "deck",
+   "at": [
+    -0.0,
+    0.735,
+    0.0
+   ]
+  },
+  {
+   "name": "turret",
+   "parent": "deck",
+   "at": [
+    -0.0,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    0.947,
+    0.0
+   ]
+  },
+  {
+   "name": "eye",
+   "parent": "head",
+   "at": [
+    -0.0,
+    0.9855,
+    -0.186
+   ]
+  },
+  {
+   "name": "lamp",
+   "parent": "head",
+   "at": [
+    -0.0,
+    0.9855,
+    -0.186
+   ]
+  },
+  {
+   "name": "smoke",
+   "parent": "deck",
+   "at": [
+    -0.0,
+    0.835,
+    0.0
+   ]
+  },
+  {
+   "name": "blade_0",
+   "parent": "deck",
+   "at": [
+    -0.0,
+    0.719,
+    -0.452
+   ]
+  },
+  {
+   "name": "torn_0",
+   "parent": "blade_0",
+   "at": [
+    -0.0761,
+    0.9153,
+    -0.4084
+   ]
+  },
+  {
+   "name": "ram_blade_0_a",
+   "parent": "deck",
+   "at": [
+    -0.0,
+    0.771,
+    -0.205
+   ]
+  },
+  {
+   "name": "ram_blade_0_b",
+   "parent": "blade_0",
+   "at": [
+    -0.0,
+    0.789,
+    -0.4172
+   ]
+  },
+  {
+   "name": "blade_1",
+   "parent": "deck",
+   "at": [
+    -0.3914,
+    0.719,
+    -0.226
+   ]
+  },
+  {
+   "name": "torn_1",
+   "parent": "blade_1",
+   "at": [
+    -0.3917,
+    0.9153,
+    -0.1383
+   ]
+  },
+  {
+   "name": "ram_blade_1_a",
+   "parent": "deck",
+   "at": [
+    -0.1775,
+    0.771,
+    -0.1025
+   ]
+  },
+  {
+   "name": "ram_blade_1_b",
+   "parent": "blade_1",
+   "at": [
+    -0.3613,
+    0.789,
+    -0.2086
+   ]
+  },
+  {
+   "name": "blade_2",
+   "parent": "deck",
+   "at": [
+    -0.3914,
+    0.719,
+    0.226
+   ]
+  },
+  {
+   "name": "torn_2",
+   "parent": "blade_2",
+   "at": [
+    -0.3157,
+    0.9153,
+    0.2701
+   ]
+  },
+  {
+   "name": "ram_blade_2_a",
+   "parent": "deck",
+   "at": [
+    -0.1775,
+    0.771,
+    0.1025
+   ]
+  },
+  {
+   "name": "ram_blade_2_b",
+   "parent": "blade_2",
+   "at": [
+    -0.3613,
+    0.789,
+    0.2086
+   ]
+  },
+  {
+   "name": "blade_3",
+   "parent": "deck",
+   "at": [
+    -0.0,
+    0.719,
+    0.452
+   ]
+  },
+  {
+   "name": "torn_3",
+   "parent": "blade_3",
+   "at": [
+    0.0761,
+    0.9153,
+    0.4084
+   ]
+  },
+  {
+   "name": "ram_blade_3_a",
+   "parent": "deck",
+   "at": [
+    -0.0,
+    0.771,
+    0.205
+   ]
+  },
+  {
+   "name": "ram_blade_3_b",
+   "parent": "blade_3",
+   "at": [
+    -0.0,
+    0.789,
+    0.4172
+   ]
+  },
+  {
+   "name": "blade_4",
+   "parent": "deck",
+   "at": [
+    0.3914,
+    0.719,
+    0.226
+   ]
+  },
+  {
+   "name": "torn_4",
+   "parent": "blade_4",
+   "at": [
+    0.3917,
+    0.9153,
+    0.1383
+   ]
+  },
+  {
+   "name": "ram_blade_4_a",
+   "parent": "deck",
+   "at": [
+    0.1775,
+    0.771,
+    0.1025
+   ]
+  },
+  {
+   "name": "ram_blade_4_b",
+   "parent": "blade_4",
+   "at": [
+    0.3613,
+    0.789,
+    0.2086
+   ]
+  },
+  {
+   "name": "blade_5",
+   "parent": "deck",
+   "at": [
+    0.3914,
+    0.719,
+    -0.226
+   ]
+  },
+  {
+   "name": "torn_5",
+   "parent": "blade_5",
+   "at": [
+    0.3157,
+    0.9153,
+    -0.2701
+   ]
+  },
+  {
+   "name": "ram_blade_5_a",
+   "parent": "deck",
+   "at": [
+    0.1775,
+    0.771,
+    -0.1025
+   ]
+  },
+  {
+   "name": "ram_blade_5_b",
+   "parent": "blade_5",
+   "at": [
+    0.3613,
+    0.789,
+    -0.2086
+   ]
+  },
+  {
+   "name": "leg_0",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.651,
+    -0.452
+   ]
+  },
+  {
+   "name": "claw_0",
+   "parent": "leg_0",
+   "at": [
+    -0.0,
+    0.685,
+    0.0
+   ]
+  },
+  {
+   "name": "foot_0",
+   "parent": "claw_0",
+   "at": [
+    0.0085,
+    0.2439,
+    -0.0173
+   ]
+  },
+  {
+   "name": "ram_leg_0_a",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.453,
+    -0.185
+   ]
+  },
+  {
+   "name": "ram_leg_0_b",
+   "parent": "leg_0",
+   "at": [
+    -0.0,
+    0.5665,
+    -0.4133
+   ]
+  },
+  {
+   "name": "leg_1",
+   "parent": "body",
+   "at": [
+    -0.3914,
+    0.651,
+    0.226
+   ]
+  },
+  {
+   "name": "claw_1",
+   "parent": "leg_1",
+   "at": [
+    -0.0,
+    0.685,
+    0.0
+   ]
+  },
+  {
+   "name": "foot_1",
+   "parent": "claw_1",
+   "at": [
+    -0.0193,
+    0.2439,
+    0.0013
+   ]
+  },
+  {
+   "name": "ram_leg_1_a",
+   "parent": "body",
+   "at": [
+    -0.1602,
+    0.453,
+    0.0925
+   ]
+  },
+  {
+   "name": "ram_leg_1_b",
+   "parent": "leg_1",
+   "at": [
+    -0.358,
+    0.5665,
+    0.2067
+   ]
+  },
+  {
+   "name": "leg_2",
+   "parent": "body",
+   "at": [
+    0.3914,
+    0.651,
+    0.226
+   ]
+  },
+  {
+   "name": "claw_2",
+   "parent": "leg_2",
+   "at": [
+    -0.0,
+    0.685,
+    0.0
+   ]
+  },
+  {
+   "name": "foot_2",
+   "parent": "claw_2",
+   "at": [
+    0.0108,
+    0.2439,
+    0.016
+   ]
+  },
+  {
+   "name": "ram_leg_2_a",
+   "parent": "body",
+   "at": [
+    0.1602,
+    0.453,
+    0.0925
+   ]
+  },
+  {
+   "name": "ram_leg_2_b",
+   "parent": "leg_2",
+   "at": [
+    0.358,
+    0.5665,
+    0.2067
+   ]
+  },
+  {
+   "name": "barrel_0",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "muzzle_0",
+   "parent": "barrel_0",
+   "at": [
+    -0.1725,
+    0.907,
+    -0.2988
+   ]
+  },
+  {
+   "name": "barrel_1",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "muzzle_1",
+   "parent": "barrel_1",
+   "at": [
+    -0.345,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "barrel_2",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "muzzle_2",
+   "parent": "barrel_2",
+   "at": [
+    -0.1725,
+    0.907,
+    0.2988
+   ]
+  },
+  {
+   "name": "barrel_3",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "muzzle_3",
+   "parent": "barrel_3",
+   "at": [
+    0.1725,
+    0.907,
+    0.2988
+   ]
+  },
+  {
+   "name": "barrel_4",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "muzzle_4",
+   "parent": "barrel_4",
+   "at": [
+    0.345,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "barrel_5",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    0.907,
+    0.0
+   ]
+  },
+  {
+   "name": "muzzle_5",
+   "parent": "barrel_5",
+   "at": [
+    0.1725,
+    0.907,
+    -0.2988
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "body_belly_0",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 1347,
+   "box_min": [
+    -0.4669,
+    0.1921,
+    -0.438
+   ],
+   "box_max": [
+    0.0096,
+    0.6415,
+    -0.0152
+   ]
+  },
+  {
+   "name": "body_belly_1",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 1347,
+   "box_min": [
+    -0.2828,
+    0.1921,
+    0.0087
+   ],
+   "box_max": [
+    0.2187,
+    0.6415,
+    0.5017
+   ]
+  },
+  {
+   "name": "body_belly_2",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 1347,
+   "box_min": [
+    0.0167,
+    0.1921,
+    -0.3941
+   ],
+   "box_max": [
+    0.49,
+    0.6415,
+    0.1145
+   ]
+  },
+  {
+   "name": "body_blade_0",
+   "joint": "blade_0",
+   "material": "Ceramic",
+   "triangles": 1514,
+   "box_min": [
+    -0.2835,
+    0.692,
+    -0.5013
+   ],
+   "box_max": [
+    0.2187,
+    0.9651,
+    -0.2973
+   ]
+  },
+  {
+   "name": "body_blade_1",
+   "joint": "blade_1",
+   "material": "Ceramic",
+   "triangles": 1172,
+   "box_min": [
+    -0.4947,
+    0.692,
+    -0.3941
+   ],
+   "box_max": [
+    -0.2442,
+    0.9651,
+    0.0785
+   ]
+  },
+  {
+   "name": "body_blade_2",
+   "joint": "blade_2",
+   "material": "Ceramic",
+   "triangles": 1176,
+   "box_min": [
+    -0.4947,
+    0.692,
+    0.0152
+   ],
+   "box_max": [
+    -0.1314,
+    0.9651,
+    0.4364
+   ]
+  },
+  {
+   "name": "body_blade_3",
+   "joint": "blade_3",
+   "material": "Ceramic",
+   "triangles": 1514,
+   "box_min": [
+    -0.2187,
+    0.692,
+    0.2973
+   ],
+   "box_max": [
+    0.2835,
+    0.9651,
+    0.5013
+   ]
+  },
+  {
+   "name": "body_blade_4",
+   "joint": "blade_4",
+   "material": "Ceramic",
+   "triangles": 1172,
+   "box_min": [
+    0.2442,
+    0.692,
+    -0.0785
+   ],
+   "box_max": [
+    0.4947,
+    0.9651,
+    0.3941
+   ]
+  },
+  {
+   "name": "body_blade_5",
+   "joint": "blade_5",
+   "material": "Ceramic",
+   "triangles": 1176,
+   "box_min": [
+    0.1314,
+    0.692,
+    -0.4364
+   ],
+   "box_max": [
+    0.4947,
+    0.9651,
+    -0.0152
+   ]
+  },
+  {
+   "name": "body_cage",
+   "joint": "core",
+   "material": "Ceramic",
+   "triangles": 648,
+   "box_min": [
+    -0.1597,
+    0.735,
+    -0.1597
+   ],
+   "box_max": [
+    0.1597,
+    0.881,
+    0.1597
+   ]
+  },
+  {
+   "name": "body_core",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 2661,
+   "box_min": [
+    -0.434,
+    0.355,
+    -0.4603
+   ],
+   "box_max": [
+    0.4336,
+    0.6861,
+    0.4252
+   ]
+  },
+  {
+   "name": "body_deck",
+   "joint": "deck",
+   "material": "Ceramic",
+   "triangles": 3138,
+   "box_min": [
+    -0.4336,
+    0.6,
+    -0.4603
+   ],
+   "box_max": [
+    0.434,
+    0.899,
+    0.4603
+   ]
+  },
+  {
+   "name": "body_ram_blade_0_a",
+   "joint": "ram_blade_0_a",
+   "material": "Ceramic",
+   "triangles": 262,
+   "box_min": [
+    -0.0198,
+    0.752,
+    -0.3892
+   ],
+   "box_max": [
+    0.0198,
+    0.8062,
+    -0.186
+   ]
+  },
+  {
+   "name": "body_ram_blade_0_b",
+   "joint": "ram_blade_0_b",
+   "material": "Ceramic",
+   "triangles": 187,
+   "box_min": [
+    -0.019,
+    0.7662,
+    -0.4362
+   ],
+   "box_max": [
+    0.019,
+    0.808,
+    -0.2382
+   ]
+  },
+  {
+   "name": "body_ram_blade_1_a",
+   "joint": "ram_blade_1_a",
+   "material": "Ceramic",
+   "triangles": 262,
+   "box_min": [
+    -0.3455,
+    0.752,
+    -0.2109
+   ],
+   "box_max": [
+    -0.1586,
+    0.8062,
+    -0.0835
+   ]
+  },
+  {
+   "name": "body_ram_blade_1_b",
+   "joint": "ram_blade_1_b",
+   "material": "Ceramic",
+   "triangles": 187,
+   "box_min": [
+    -0.3803,
+    0.7662,
+    -0.2276
+   ],
+   "box_max": [
+    -0.2029,
+    0.808,
+    -0.1123
+   ]
+  },
+  {
+   "name": "body_ram_blade_2_a",
+   "joint": "ram_blade_2_a",
+   "material": "Ceramic",
+   "triangles": 262,
+   "box_min": [
+    -0.3455,
+    0.752,
+    0.0835
+   ],
+   "box_max": [
+    -0.1586,
+    0.8062,
+    0.2109
+   ]
+  },
+  {
+   "name": "body_ram_blade_2_b",
+   "joint": "ram_blade_2_b",
+   "material": "Ceramic",
+   "triangles": 187,
+   "box_min": [
+    -0.3803,
+    0.7662,
+    0.1123
+   ],
+   "box_max": [
+    -0.2029,
+    0.808,
+    0.2276
+   ]
+  },
+  {
+   "name": "body_ram_blade_3_a",
+   "joint": "ram_blade_3_a",
+   "material": "Ceramic",
+   "triangles": 262,
+   "box_min": [
+    -0.0198,
+    0.752,
+    0.186
+   ],
+   "box_max": [
+    0.0198,
+    0.8062,
+    0.3892
+   ]
+  },
+  {
+   "name": "body_ram_blade_3_b",
+   "joint": "ram_blade_3_b",
+   "material": "Ceramic",
+   "triangles": 187,
+   "box_min": [
+    -0.019,
+    0.7662,
+    0.2382
+   ],
+   "box_max": [
+    0.019,
+    0.808,
+    0.4362
+   ]
+  },
+  {
+   "name": "body_ram_blade_4_a",
+   "joint": "ram_blade_4_a",
+   "material": "Ceramic",
+   "triangles": 262,
+   "box_min": [
+    0.1586,
+    0.752,
+    0.0835
+   ],
+   "box_max": [
+    0.3455,
+    0.8062,
+    0.2109
+   ]
+  },
+  {
+   "name": "body_ram_blade_4_b",
+   "joint": "ram_blade_4_b",
+   "material": "Ceramic",
+   "triangles": 187,
+   "box_min": [
+    0.2029,
+    0.7662,
+    0.1123
+   ],
+   "box_max": [
+    0.3803,
+    0.808,
+    0.2276
+   ]
+  },
+  {
+   "name": "body_ram_blade_5_a",
+   "joint": "ram_blade_5_a",
+   "material": "Ceramic",
+   "triangles": 262,
+   "box_min": [
+    0.1586,
+    0.752,
+    -0.2109
+   ],
+   "box_max": [
+    0.3455,
+    0.8062,
+    -0.0835
+   ]
+  },
+  {
+   "name": "body_ram_blade_5_b",
+   "joint": "ram_blade_5_b",
+   "material": "Ceramic",
+   "triangles": 187,
+   "box_min": [
+    0.2029,
+    0.7662,
+    -0.2276
+   ],
+   "box_max": [
+    0.3803,
+    0.808,
+    -0.1123
+   ]
+  },
+  {
+   "name": "body_ram_leg_0_a",
+   "joint": "ram_leg_0_a",
+   "material": "Ceramic",
+   "triangles": 258,
+   "box_min": [
+    -0.0252,
+    0.4288,
+    -0.3926
+   ],
+   "box_max": [
+    0.0252,
+    0.5732,
+    -0.1609
+   ]
+  },
+  {
+   "name": "body_ram_leg_1_a",
+   "joint": "ram_leg_1_a",
+   "material": "Ceramic",
+   "triangles": 258,
+   "box_min": [
+    -0.346,
+    0.4288,
+    0.0684
+   ],
+   "box_max": [
+    -0.1361,
+    0.5732,
+    0.2125
+   ]
+  },
+  {
+   "name": "body_ram_leg_2_a",
+   "joint": "ram_leg_2_a",
+   "material": "Ceramic",
+   "triangles": 258,
+   "box_min": [
+    0.1361,
+    0.4288,
+    0.0684
+   ],
+   "box_max": [
+    0.346,
+    0.5732,
+    0.2125
+   ]
+  },
+  {
+   "name": "eye_lamp",
+   "joint": "head",
+   "material": "Status",
+   "triangles": 6,
+   "box_min": [
+    -0.0107,
+    0.9731,
+    -0.1746
+   ],
+   "box_max": [
+    0.0107,
+    0.9942,
+    -0.1714
+   ]
+  },
+  {
+   "name": "part_barrel_0",
+   "joint": "barrel_0",
+   "material": "Ceramic",
+   "triangles": 138,
+   "box_min": [
+    -0.1916,
+    0.885,
+    -0.3098
+   ],
+   "box_max": [
+    -0.0544,
+    0.929,
+    -0.1122
+   ]
+  },
+  {
+   "name": "part_barrel_1",
+   "joint": "barrel_1",
+   "material": "Ceramic",
+   "triangles": 138,
+   "box_min": [
+    -0.345,
+    0.885,
+    -0.022
+   ],
+   "box_max": [
+    -0.14,
+    0.929,
+    0.022
+   ]
+  },
+  {
+   "name": "part_barrel_2",
+   "joint": "barrel_2",
+   "material": "Ceramic",
+   "triangles": 138,
+   "box_min": [
+    -0.1916,
+    0.885,
+    0.1122
+   ],
+   "box_max": [
+    -0.0544,
+    0.929,
+    0.3098
+   ]
+  },
+  {
+   "name": "part_barrel_3",
+   "joint": "barrel_3",
+   "material": "Ceramic",
+   "triangles": 138,
+   "box_min": [
+    0.0544,
+    0.885,
+    0.1122
+   ],
+   "box_max": [
+    0.1916,
+    0.929,
+    0.3098
+   ]
+  },
+  {
+   "name": "part_barrel_4",
+   "joint": "barrel_4",
+   "material": "Ceramic",
+   "triangles": 138,
+   "box_min": [
+    0.14,
+    0.885,
+    -0.022
+   ],
+   "box_max": [
+    0.345,
+    0.929,
+    0.022
+   ]
+  },
+  {
+   "name": "part_barrel_5",
+   "joint": "barrel_5",
+   "material": "Ceramic",
+   "triangles": 138,
+   "box_min": [
+    0.0544,
+    0.885,
+    -0.3098
+   ],
+   "box_max": [
+    0.1916,
+    0.929,
+    -0.1122
+   ]
+  },
+  {
+   "name": "part_blade_0",
+   "joint": "blade_0",
+   "material": "Ceramic",
+   "triangles": 1485,
+   "box_min": [
+    -0.2828,
+    0.8647,
+    -0.4503
+   ],
+   "box_max": [
+    0.1264,
+    1.1779,
+    -0.0087
+   ]
+  },
+  {
+   "name": "part_blade_1",
+   "joint": "blade_1",
+   "material": "Ceramic",
+   "triangles": 1441,
+   "box_min": [
+    -0.4511,
+    0.8639,
+    -0.3015
+   ],
+   "box_max": [
+    -0.0167,
+    1.1779,
+    0.1139
+   ]
+  },
+  {
+   "name": "part_blade_2",
+   "joint": "blade_2",
+   "material": "Ceramic",
+   "triangles": 1442,
+   "box_min": [
+    -0.4154,
+    0.8639,
+    0.0165
+   ],
+   "box_max": [
+    0.0096,
+    1.1779,
+    0.4099
+   ]
+  },
+  {
+   "name": "part_blade_3",
+   "joint": "blade_3",
+   "material": "Ceramic",
+   "triangles": 1485,
+   "box_min": [
+    -0.1264,
+    0.8647,
+    0.0087
+   ],
+   "box_max": [
+    0.2828,
+    1.1779,
+    0.4503
+   ]
+  },
+  {
+   "name": "part_blade_4",
+   "joint": "blade_4",
+   "material": "Ceramic",
+   "triangles": 1441,
+   "box_min": [
+    0.0167,
+    0.8639,
+    -0.1139
+   ],
+   "box_max": [
+    0.4511,
+    1.1779,
+    0.3015
+   ]
+  },
+  {
+   "name": "part_blade_5",
+   "joint": "blade_5",
+   "material": "Ceramic",
+   "triangles": 1442,
+   "box_min": [
+    -0.0096,
+    0.8639,
+    -0.4099
+   ],
+   "box_max": [
+    0.4154,
+    1.1779,
+    -0.0165
+   ]
+  },
+  {
+   "name": "part_claw_0",
+   "joint": "claw_0",
+   "material": "Ceramic",
+   "triangles": 140,
+   "box_min": [
+    0.0062,
+    0.2405,
+    -0.3193
+   ],
+   "box_max": [
+    0.1783,
+    0.4454,
+    -0.0166
+   ]
+  },
+  {
+   "name": "part_claw_1",
+   "joint": "claw_1",
+   "material": "Ceramic",
+   "triangles": 140,
+   "box_min": [
+    -0.3463,
+    0.2405,
+    -0.0274
+   ],
+   "box_max": [
+    -0.0191,
+    0.4454,
+    0.062
+   ]
+  },
+  {
+   "name": "part_claw_2",
+   "joint": "claw_2",
+   "material": "Ceramic",
+   "triangles": 140,
+   "box_min": [
+    0.0089,
+    0.2405,
+    0.015
+   ],
+   "box_max": [
+    0.2149,
+    0.4454,
+    0.2977
+   ]
+  },
+  {
+   "name": "part_guns",
+   "joint": "turret",
+   "material": "Ceramic",
+   "triangles": 2648,
+   "box_min": [
+    -0.316,
+    0.607,
+    -0.2887
+   ],
+   "box_max": [
+    0.316,
+    0.947,
+    0.2887
+   ]
+  },
+  {
+   "name": "part_head",
+   "joint": "head",
+   "material": "Ceramic",
+   "triangles": 708,
+   "box_min": [
+    -0.1964,
+    0.941,
+    -0.2044
+   ],
+   "box_max": [
+    0.1964,
+    1.079,
+    0.2044
+   ]
+  },
+  {
+   "name": "part_leg_0",
+   "joint": "leg_0",
+   "material": "Ceramic",
+   "triangles": 1577,
+   "box_min": [
+    -0.2187,
+    0.1921,
+    -0.5017
+   ],
+   "box_max": [
+    0.2814,
+    0.678,
+    -0.0087
+   ]
+  },
+  {
+   "name": "part_leg_1",
+   "joint": "leg_1",
+   "material": "Ceramic",
+   "triangles": 1577,
+   "box_min": [
+    -0.4947,
+    0.1921,
+    -0.1139
+   ],
+   "box_max": [
+    -0.0167,
+    0.678,
+    0.3941
+   ]
+  },
+  {
+   "name": "part_leg_2",
+   "joint": "leg_2",
+   "material": "Ceramic",
+   "triangles": 1577,
+   "box_min": [
+    -0.0096,
+    0.1921,
+    0.0132
+   ],
+   "box_max": [
+    0.4947,
+    0.678,
+    0.4364
+   ]
+  },
+  {
+   "name": "part_ram_leg_0_b",
+   "joint": "ram_leg_0_b",
+   "material": "Ceramic",
+   "triangles": 188,
+   "box_min": [
+    -0.0241,
+    0.4614,
+    -0.4375
+   ],
+   "box_max": [
+    0.0242,
+    0.5906,
+    -0.2166
+   ]
+  },
+  {
+   "name": "part_ram_leg_1_b",
+   "joint": "ram_leg_1_b",
+   "material": "Ceramic",
+   "triangles": 188,
+   "box_min": [
+    -0.3821,
+    0.4614,
+    0.1013
+   ],
+   "box_max": [
+    -0.185,
+    0.5906,
+    0.2308
+   ]
+  },
+  {
+   "name": "part_ram_leg_2_b",
+   "joint": "ram_leg_2_b",
+   "material": "Ceramic",
+   "triangles": 188,
+   "box_min": [
+    0.185,
+    0.4614,
+    0.1013
+   ],
+   "box_max": [
+    0.3821,
+    0.5906,
+    0.2308
+   ]
+  },
+  {
+   "name": "weak_core",
+   "joint": "core",
+   "material": "Radiator",
+   "triangles": 160,
+   "box_min": [
+    -0.1312,
+    0.7562,
+    -0.1312
+   ],
+   "box_max": [
+    0.1312,
+    0.8599,
+    0.1312
+   ]
+  }
+ ],
+ "hits": [
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "disc",
+   "at": [
+    0.0,
+    -0.215,
+    0.0
+   ],
+   "size": [
+    0.36,
+    0.23,
+    0.36
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "disc",
+   "at": [
+    0.0,
+    -0.055,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.11,
+    0.8
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "deck",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.022,
+    0.0
+   ],
+   "size": [
+    0.86,
+    0.085,
+    0.86
+   ]
+  },
+  {
+   "part": "weak_core",
+   "joint": "core",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.073,
+    0.0
+   ],
+   "size": [
+    0.32,
+    0.15,
+    0.32
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "disc",
+   "at": [
+    0.0,
+    -0.13,
+    0.0
+   ],
+   "size": [
+    0.14,
+    0.22,
+    0.14
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.01,
+    0.0
+   ],
+   "size": [
+    0.42,
+    0.075,
+    0.42
+   ]
+  },
+  {
+   "part": "part_head",
+   "joint": "head",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.06,
+    0.0
+   ],
+   "size": [
+    0.4,
+    0.115,
+    0.41
+   ]
+  },
+  {
+   "part": "part_barrel_0",
+   "joint": "barrel_0",
+   "shape": "box",
+   "at": [
+    -0.1475,
+    0.0,
+    -0.2555
+   ],
+   "size": [
+    0.052,
+    0.052,
+    0.11
+   ],
+   "turn": [
+    0,
+    -150.0,
+    0
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    -0.1225,
+    0.0,
+    -0.2122
+   ],
+   "size": [
+    0.095,
+    0.07,
+    0.14
+   ],
+   "turn": [
+    0,
+    -150.0,
+    0
+   ]
+  },
+  {
+   "part": "part_barrel_1",
+   "joint": "barrel_1",
+   "shape": "box",
+   "at": [
+    -0.295,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.052,
+    0.052,
+    0.11
+   ],
+   "turn": [
+    0,
+    -90.0,
+    0
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    -0.245,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.095,
+    0.07,
+    0.14
+   ],
+   "turn": [
+    0,
+    -90.0,
+    0
+   ]
+  },
+  {
+   "part": "part_barrel_2",
+   "joint": "barrel_2",
+   "shape": "box",
+   "at": [
+    -0.1475,
+    0.0,
+    0.2555
+   ],
+   "size": [
+    0.052,
+    0.052,
+    0.11
+   ],
+   "turn": [
+    0,
+    -30.0,
+    0
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    -0.1225,
+    0.0,
+    0.2122
+   ],
+   "size": [
+    0.095,
+    0.07,
+    0.14
+   ],
+   "turn": [
+    0,
+    -30.0,
+    0
+   ]
+  },
+  {
+   "part": "part_barrel_3",
+   "joint": "barrel_3",
+   "shape": "box",
+   "at": [
+    0.1475,
+    0.0,
+    0.2555
+   ],
+   "size": [
+    0.052,
+    0.052,
+    0.11
+   ],
+   "turn": [
+    0,
+    30.0,
+    0
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    0.1225,
+    0.0,
+    0.2122
+   ],
+   "size": [
+    0.095,
+    0.07,
+    0.14
+   ],
+   "turn": [
+    0,
+    30.0,
+    0
+   ]
+  },
+  {
+   "part": "part_barrel_4",
+   "joint": "barrel_4",
+   "shape": "box",
+   "at": [
+    0.295,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.052,
+    0.052,
+    0.11
+   ],
+   "turn": [
+    0,
+    90.0,
+    0
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    0.245,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.095,
+    0.07,
+    0.14
+   ],
+   "turn": [
+    0,
+    90.0,
+    0
+   ]
+  },
+  {
+   "part": "part_barrel_5",
+   "joint": "barrel_5",
+   "shape": "box",
+   "at": [
+    0.1475,
+    0.0,
+    -0.2555
+   ],
+   "size": [
+    0.052,
+    0.052,
+    0.11
+   ],
+   "turn": [
+    0,
+    150.0,
+    0
+   ]
+  },
+  {
+   "part": "part_guns",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    0.1225,
+    0.0,
+    -0.2122
+   ],
+   "size": [
+    0.095,
+    0.07,
+    0.14
+   ],
+   "turn": [
+    0,
+    150.0,
+    0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "blade_0",
+   "shape": "box",
+   "at": [
+    -0.0482,
+    0.1137,
+    0.0249
+   ],
+   "size": [
+    0.4056,
+    0.1259,
+    0.3021
+   ],
+   "turn": [
+    -62.8,
+    -46.6,
+    48.8
+   ]
+  },
+  {
+   "part": "part_blade_0",
+   "joint": "blade_0",
+   "shape": "box",
+   "at": [
+    -0.0984,
+    0.2748,
+    0.1229
+   ],
+   "size": [
+    0.3411,
+    0.1042,
+    0.2673
+   ],
+   "turn": [
+    -45.8,
+    -16.4,
+    24.2
+   ]
+  },
+  {
+   "part": "part_blade_0",
+   "joint": "blade_0",
+   "shape": "box",
+   "at": [
+    -0.0885,
+    0.3947,
+    0.297
+   ],
+   "size": [
+    0.2518,
+    0.088,
+    0.2884
+   ],
+   "turn": [
+    -24.2,
+    14.5,
+    6.6
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "blade_1",
+   "shape": "box",
+   "at": [
+    -0.0025,
+    0.1127,
+    0.0546
+   ],
+   "size": [
+    0.4036,
+    0.1265,
+    0.2952
+   ],
+   "turn": [
+    -62.8,
+    13.4,
+    48.8
+   ]
+  },
+  {
+   "part": "part_blade_1",
+   "joint": "blade_1",
+   "shape": "box",
+   "at": [
+    0.0576,
+    0.2712,
+    0.1481
+   ],
+   "size": [
+    0.3509,
+    0.0995,
+    0.2601
+   ],
+   "turn": [
+    -45.8,
+    43.6,
+    24.2
+   ]
+  },
+  {
+   "part": "part_blade_1",
+   "joint": "blade_1",
+   "shape": "box",
+   "at": [
+    0.2133,
+    0.3944,
+    0.2265
+   ],
+   "size": [
+    0.2547,
+    0.0837,
+    0.2828
+   ],
+   "turn": [
+    -24.2,
+    74.5,
+    6.6
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "blade_2",
+   "shape": "box",
+   "at": [
+    0.0461,
+    0.112,
+    0.03
+   ],
+   "size": [
+    0.4022,
+    0.1265,
+    0.2963
+   ],
+   "turn": [
+    -62.8,
+    73.4,
+    48.8
+   ]
+  },
+  {
+   "part": "part_blade_2",
+   "joint": "blade_2",
+   "shape": "box",
+   "at": [
+    0.1571,
+    0.2712,
+    0.0241
+   ],
+   "size": [
+    0.3509,
+    0.0995,
+    0.2601
+   ],
+   "turn": [
+    -45.8,
+    103.6,
+    24.2
+   ]
+  },
+  {
+   "part": "part_blade_2",
+   "joint": "blade_2",
+   "shape": "box",
+   "at": [
+    0.3025,
+    0.3944,
+    -0.0718
+   ],
+   "size": [
+    0.2556,
+    0.0837,
+    0.2828
+   ],
+   "turn": [
+    -24.2,
+    134.5,
+    6.6
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "blade_3",
+   "shape": "box",
+   "at": [
+    0.048,
+    0.1134,
+    -0.0248
+   ],
+   "size": [
+    0.4058,
+    0.1259,
+    0.3029
+   ],
+   "turn": [
+    -62.8,
+    133.4,
+    48.8
+   ]
+  },
+  {
+   "part": "part_blade_3",
+   "joint": "blade_3",
+   "shape": "box",
+   "at": [
+    0.0981,
+    0.2749,
+    -0.1229
+   ],
+   "size": [
+    0.3415,
+    0.1042,
+    0.2672
+   ],
+   "turn": [
+    -45.8,
+    163.6,
+    24.2
+   ]
+  },
+  {
+   "part": "part_blade_3",
+   "joint": "blade_3",
+   "shape": "box",
+   "at": [
+    0.0897,
+    0.3949,
+    -0.2972
+   ],
+   "size": [
+    0.2493,
+    0.09,
+    0.2884
+   ],
+   "turn": [
+    -24.2,
+    -165.5,
+    6.6
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "blade_4",
+   "shape": "box",
+   "at": [
+    0.0029,
+    0.1118,
+    -0.0548
+   ],
+   "size": [
+    0.4022,
+    0.1265,
+    0.2968
+   ],
+   "turn": [
+    -62.8,
+    -166.6,
+    48.8
+   ]
+  },
+  {
+   "part": "part_blade_4",
+   "joint": "blade_4",
+   "shape": "box",
+   "at": [
+    -0.0576,
+    0.2712,
+    -0.1481
+   ],
+   "size": [
+    0.3509,
+    0.0995,
+    0.2601
+   ],
+   "turn": [
+    -45.8,
+    -136.4,
+    24.2
+   ]
+  },
+  {
+   "part": "part_blade_4",
+   "joint": "blade_4",
+   "shape": "box",
+   "at": [
+    -0.2127,
+    0.3939,
+    -0.2292
+   ],
+   "size": [
+    0.2491,
+    0.084,
+    0.2828
+   ],
+   "turn": [
+    -24.2,
+    -105.5,
+    6.6
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "blade_5",
+   "shape": "box",
+   "at": [
+    -0.0461,
+    0.1127,
+    -0.0296
+   ],
+   "size": [
+    0.4033,
+    0.1265,
+    0.2952
+   ],
+   "turn": [
+    -62.8,
+    -106.6,
+    48.8
+   ]
+  },
+  {
+   "part": "part_blade_5",
+   "joint": "blade_5",
+   "shape": "box",
+   "at": [
+    -0.1571,
+    0.2712,
+    -0.0241
+   ],
+   "size": [
+    0.3509,
+    0.0995,
+    0.2601
+   ],
+   "turn": [
+    -45.8,
+    -76.4,
+    24.2
+   ]
+  },
+  {
+   "part": "part_blade_5",
+   "joint": "blade_5",
+   "shape": "box",
+   "at": [
+    -0.3036,
+    0.3942,
+    0.0707
+   ],
+   "size": [
+    0.2525,
+    0.0837,
+    0.2828
+   ],
+   "turn": [
+    -24.2,
+    -45.5,
+    6.6
+   ]
+  },
+  {
+   "part": "part_leg_0",
+   "joint": "leg_0",
+   "shape": "box",
+   "at": [
+    0.0492,
+    -0.1189,
+    0.0269
+   ],
+   "size": [
+    0.4101,
+    0.13,
+    0.3074
+   ],
+   "turn": [
+    62.4,
+    45.8,
+    -131.9
+   ]
+  },
+  {
+   "part": "part_leg_0",
+   "joint": "leg_0",
+   "shape": "box",
+   "at": [
+    0.0942,
+    -0.2703,
+    0.1437
+   ],
+   "size": [
+    0.3412,
+    0.1578,
+    0.2652
+   ],
+   "turn": [
+    44.6,
+    14.5,
+    -157.1
+   ]
+  },
+  {
+   "part": "part_leg_0",
+   "joint": "leg_0",
+   "shape": "box",
+   "at": [
+    0.0833,
+    -0.3691,
+    0.3111
+   ],
+   "size": [
+    0.2301,
+    0.1456,
+    0.2562
+   ],
+   "turn": [
+    23.3,
+    -15.7,
+    -173.9
+   ]
+  },
+  {
+   "part": "part_leg_0",
+   "joint": "claw_0",
+   "shape": "box",
+   "at": [
+    0.0845,
+    -0.3571,
+    -0.1734
+   ],
+   "size": [
+    0.0803,
+    0.0744,
+    0.3417
+   ],
+   "turn": [
+    31.9,
+    -26.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_leg_1",
+   "joint": "leg_1",
+   "shape": "box",
+   "at": [
+    -0.0013,
+    -0.1189,
+    -0.056
+   ],
+   "size": [
+    0.4101,
+    0.13,
+    0.3075
+   ],
+   "turn": [
+    62.4,
+    165.8,
+    -131.9
+   ]
+  },
+  {
+   "part": "part_leg_1",
+   "joint": "leg_1",
+   "shape": "box",
+   "at": [
+    0.0774,
+    -0.2703,
+    -0.1535
+   ],
+   "size": [
+    0.3412,
+    0.1578,
+    0.2653
+   ],
+   "turn": [
+    44.6,
+    134.5,
+    -157.1
+   ]
+  },
+  {
+   "part": "part_leg_1",
+   "joint": "leg_1",
+   "shape": "box",
+   "at": [
+    0.2282,
+    -0.3691,
+    -0.2258
+   ],
+   "size": [
+    0.2339,
+    0.1451,
+    0.2561
+   ],
+   "turn": [
+    23.3,
+    104.3,
+    -173.9
+   ]
+  },
+  {
+   "part": "part_leg_1",
+   "joint": "claw_1",
+   "shape": "box",
+   "at": [
+    -0.1924,
+    -0.3571,
+    0.0135
+   ],
+   "size": [
+    0.0803,
+    0.0744,
+    0.3417
+   ],
+   "turn": [
+    31.9,
+    94.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_leg_2",
+   "joint": "leg_2",
+   "shape": "box",
+   "at": [
+    -0.0479,
+    -0.1189,
+    0.0291
+   ],
+   "size": [
+    0.4101,
+    0.13,
+    0.3074
+   ],
+   "turn": [
+    62.4,
+    -74.2,
+    -131.9
+   ]
+  },
+  {
+   "part": "part_leg_2",
+   "joint": "leg_2",
+   "shape": "box",
+   "at": [
+    -0.1716,
+    -0.2703,
+    0.0097
+   ],
+   "size": [
+    0.3412,
+    0.1578,
+    0.2652
+   ],
+   "turn": [
+    44.6,
+    -105.5,
+    -157.1
+   ]
+  },
+  {
+   "part": "part_leg_2",
+   "joint": "leg_2",
+   "shape": "box",
+   "at": [
+    -0.3132,
+    -0.3689,
+    -0.0815
+   ],
+   "size": [
+    0.2243,
+    0.1457,
+    0.2563
+   ],
+   "turn": [
+    23.3,
+    -135.7,
+    -173.9
+   ]
+  },
+  {
+   "part": "part_leg_2",
+   "joint": "claw_2",
+   "shape": "box",
+   "at": [
+    0.1079,
+    -0.3571,
+    0.1599
+   ],
+   "size": [
+    0.0803,
+    0.0744,
+    0.3417
+   ],
+   "turn": [
+    31.9,
+    -146.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    -0.2962,
+    -0.1722,
+    -0.2391
+   ],
+   "size": [
+    0.397,
+    0.1835,
+    0.3767
+   ],
+   "turn": [
+    59.3,
+    99.7,
+    -137.3
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    -0.1013,
+    -0.3249,
+    -0.144
+   ],
+   "size": [
+    0.3025,
+    0.2662,
+    0.3576
+   ],
+   "turn": [
+    28.7,
+    51.6,
+    -170.8
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    -0.0586,
+    -0.1729,
+    0.3758
+   ],
+   "size": [
+    0.3963,
+    0.1835,
+    0.3755
+   ],
+   "turn": [
+    59.3,
+    -140.3,
+    -137.3
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    -0.0735,
+    -0.3252,
+    0.1596
+   ],
+   "size": [
+    0.3036,
+    0.2662,
+    0.3582
+   ],
+   "turn": [
+    28.7,
+    171.6,
+    -170.8
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    0.3547,
+    -0.1733,
+    -0.1367
+   ],
+   "size": [
+    0.3979,
+    0.1835,
+    0.3744
+   ],
+   "turn": [
+    59.3,
+    -20.3,
+    -137.3
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    0.1751,
+    -0.3251,
+    -0.0158
+   ],
+   "size": [
+    0.3028,
+    0.2662,
+    0.3582
+   ],
+   "turn": [
+    28.7,
+    -68.4,
+    -170.8
+   ]
+  }
+ ],
+ "aim": [
+  [
+   "ram_blade_0_a",
+   "ram_blade_0_b"
+  ],
+  [
+   "ram_blade_1_a",
+   "ram_blade_1_b"
+  ],
+  [
+   "ram_blade_2_a",
+   "ram_blade_2_b"
+  ],
+  [
+   "ram_blade_3_a",
+   "ram_blade_3_b"
+  ],
+  [
+   "ram_blade_4_a",
+   "ram_blade_4_b"
+  ],
+  [
+   "ram_blade_5_a",
+   "ram_blade_5_b"
+  ],
+  [
+   "ram_leg_0_a",
+   "ram_leg_0_b"
+  ],
+  [
+   "ram_leg_1_a",
+   "ram_leg_1_b"
+  ],
+  [
+   "ram_leg_2_a",
+   "ram_leg_2_b"
+  ]
+ ],
+ "blades": [
+  {
+   "piece": "part_blade_0",
+   "stays": [
+    "body_blade_0",
+    "body_ram_blade_0_a",
+    "body_ram_blade_0_b"
+   ]
+  },
+  {
+   "piece": "part_blade_1",
+   "stays": [
+    "body_blade_1",
+    "body_ram_blade_1_a",
+    "body_ram_blade_1_b"
+   ]
+  },
+  {
+   "piece": "part_blade_2",
+   "stays": [
+    "body_blade_2",
+    "body_ram_blade_2_a",
+    "body_ram_blade_2_b"
+   ]
+  },
+  {
+   "piece": "part_blade_3",
+   "stays": [
+    "body_blade_3",
+    "body_ram_blade_3_a",
+    "body_ram_blade_3_b"
+   ]
+  },
+  {
+   "piece": "part_blade_4",
+   "stays": [
+    "body_blade_4",
+    "body_ram_blade_4_a",
+    "body_ram_blade_4_b"
+   ]
+  },
+  {
+   "piece": "part_blade_5",
+   "stays": [
+    "body_blade_5",
+    "body_ram_blade_5_a",
+    "body_ram_blade_5_b"
+   ]
+  }
+ ],
+ "guns": {
+  "pieces": [
+   "part_guns",
+   "part_head",
+   "eye_lamp",
+   "part_barrel_0",
+   "part_barrel_1",
+   "part_barrel_2",
+   "part_barrel_3",
+   "part_barrel_4",
+   "part_barrel_5"
+  ],
+  "comes_loose_as": "one"
+ },
+ "roll": {
+  "joint": "body",
+  "height": 0.512,
+  "what": "shut it rolls about its middle, which then stands this high instead of at rest height; metres rolled / height = radians"
+ },
+ "poses": {
+  "shut": {
+   "body": {
+    "move": [
+     0,
+     -0.173,
+     0
+    ]
+   }
+  },
+  "open": {
+   "blade_0": {
+    "turn": [
+     [
+      "y",
+      -180.0
+     ],
+     [
+      "x",
+      109
+     ],
+     [
+      "y",
+      180.0
+     ]
+    ]
+   },
+   "blade_1": {
+    "turn": [
+     [
+      "y",
+      -120.0
+     ],
+     [
+      "x",
+      114
+     ],
+     [
+      "y",
+      120.0
+     ]
+    ]
+   },
+   "blade_2": {
+    "turn": [
+     [
+      "y",
+      -60.0
+     ],
+     [
+      "x",
+      108
+     ],
+     [
+      "y",
+      60.0
+     ]
+    ]
+   },
+   "blade_3": {
+    "turn": [
+     [
+      "y",
+      -0.0
+     ],
+     [
+      "x",
+      113
+     ],
+     [
+      "y",
+      0.0
+     ]
+    ]
+   },
+   "blade_4": {
+    "turn": [
+     [
+      "y",
+      60.0
+     ],
+     [
+      "x",
+      110
+     ],
+     [
+      "y",
+      -60.0
+     ]
+    ]
+   },
+   "blade_5": {
+    "turn": [
+     [
+      "y",
+      120.0
+     ],
+     [
+      "x",
+      115
+     ],
+     [
+      "y",
+      -120.0
+     ]
+    ]
+   },
+   "leg_0": {
+    "turn": [
+     [
+      "y",
+      -180.0
+     ],
+     [
+      "x",
+      -72
+     ],
+     [
+      "y",
+      180.0
+     ]
+    ]
+   },
+   "claw_0": {
+    "turn": [
+     [
+      "y",
+      154.0
+     ],
+     [
+      "x",
+      28
+     ],
+     [
+      "y",
+      -154.0
+     ]
+    ]
+   },
+   "leg_1": {
+    "turn": [
+     [
+      "y",
+      -60.0
+     ],
+     [
+      "x",
+      -72
+     ],
+     [
+      "y",
+      60.0
+     ]
+    ]
+   },
+   "claw_1": {
+    "turn": [
+     [
+      "y",
+      -86.0
+     ],
+     [
+      "x",
+      28
+     ],
+     [
+      "y",
+      86.0
+     ]
+    ]
+   },
+   "leg_2": {
+    "turn": [
+     [
+      "y",
+      60.0
+     ],
+     [
+      "x",
+      -72
+     ],
+     [
+      "y",
+      -60.0
+     ]
+    ]
+   },
+   "claw_2": {
+    "turn": [
+     [
+      "y",
+      34.0
+     ],
+     [
+      "x",
+      28
+     ],
+     [
+      "y",
+      -34.0
+     ]
+    ]
+   },
+   "barrel_0": {
+    "move": [
+     -0.0625,
+     0.0,
+     -0.1083
+    ]
+   },
+   "barrel_1": {
+    "move": [
+     -0.125,
+     0.0,
+     0.0
+    ]
+   },
+   "barrel_2": {
+    "move": [
+     -0.0625,
+     0.0,
+     0.1083
+    ]
+   },
+   "barrel_3": {
+    "move": [
+     0.0625,
+     0.0,
+     0.1083
+    ]
+   },
+   "barrel_4": {
+    "move": [
+     0.125,
+     0.0,
+     0.0
+    ]
+   },
+   "barrel_5": {
+    "move": [
+     0.0625,
+     0.0,
+     -0.1083
+    ]
+   },
+   "deck": {
+    "move": [
+     0,
+     0.045,
+     0
+    ]
+   },
+   "turret": {
+    "move": [
+     0,
+     0.205,
+     0
+    ]
+   }
+  }
+ },
+ "poses_how": "degrees about the joint's own axes, one after the other; moves in metres. The file rests with everything shut and the middle at the height it has when it stands.",
+ "opening": [
+  {
+   "joints": "leg_*, and body up to its rest height",
+   "start": 0.02,
+   "end": 0.55
+  },
+  {
+   "joints": "claw_*",
+   "start": 0.1,
+   "end": 0.5
+  },
+  {
+   "joints": "deck",
+   "start": 0.1,
+   "end": 0.4
+  },
+  {
+   "joints": "blade_N",
+   "start": 0.16,
+   "end": 0.6,
+   "later_by": 0.035
+  },
+  {
+   "joints": "turret",
+   "start": 0.45,
+   "end": 0.85
+  },
+  {
+   "joints": "barrel_*",
+   "start": 0.72,
+   "end": 0.98
+  }
+ ],
+ "damage": {
+  "file": "urchin_damage.glb",
+  "triangles": 13100,
+  "meshes": [
+   "scar_part_barrel_0",
+   "scar_part_barrel_1",
+   "scar_part_barrel_2",
+   "scar_part_barrel_3",
+   "scar_part_barrel_4",
+   "scar_part_barrel_5",
+   "scar_part_blade_0",
+   "scar_part_blade_1",
+   "scar_part_blade_2",
+   "scar_part_blade_3",
+   "scar_part_blade_4",
+   "scar_part_blade_5",
+   "scar_part_guns",
+   "scar_part_head",
+   "scar_part_leg_0",
+   "scar_part_leg_1",
+   "scar_part_leg_2"
+  ]
+ }
+}

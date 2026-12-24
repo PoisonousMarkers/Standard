@@ -1,0 +1,2274 @@
+{
+ "space": "metres, +Y up, front -Z, +X is the right side",
+ "size": [
+  2.2576,
+  1.9103,
+  2.4977
+ ],
+ "box_min": [
+  -1.1288,
+  -0.005,
+  -1.4577
+ ],
+ "box_max": [
+  1.1288,
+  1.9053,
+  1.04
+ ],
+ "triangles": 48717,
+ "joints": [
+  {
+   "name": "root",
+   "parent": null,
+   "at": [
+    -0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "body",
+   "parent": "root",
+   "at": [
+    -0.0,
+    0.3,
+    0.0
+   ]
+  },
+  {
+   "name": "turret",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.79,
+    -0.05
+   ]
+  },
+  {
+   "name": "gun",
+   "parent": "turret",
+   "at": [
+    -0.0,
+    1.035,
+    -0.07
+   ]
+  },
+  {
+   "name": "muzzle_L",
+   "parent": "gun",
+   "at": [
+    -0.042,
+    1.035,
+    -1.45
+   ]
+  },
+  {
+   "name": "muzzle_R",
+   "parent": "gun",
+   "at": [
+    0.042,
+    1.035,
+    -1.45
+   ]
+  },
+  {
+   "name": "shield",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.77,
+    -0.7
+   ]
+  },
+  {
+   "name": "visor",
+   "parent": "shield",
+   "at": [
+    -0.0,
+    1.5,
+    -0.62
+   ]
+  },
+  {
+   "name": "eye",
+   "parent": "visor",
+   "at": [
+    -0.0,
+    1.592,
+    -0.753
+   ]
+  },
+  {
+   "name": "lamp",
+   "parent": "visor",
+   "at": [
+    -0.0,
+    1.592,
+    -0.753
+   ]
+  },
+  {
+   "name": "core",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.79,
+    0.3
+   ]
+  },
+  {
+   "name": "smoke",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.65,
+    0.55
+   ]
+  },
+  {
+   "name": "run_L_0",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.2495,
+    -0.64
+   ]
+  },
+  {
+   "name": "bend_L_0",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.335,
+    -0.8
+   ]
+  },
+  {
+   "name": "run_L_1",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.164,
+    0.03
+   ]
+  },
+  {
+   "name": "bend_L_1",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.164,
+    -0.48
+   ]
+  },
+  {
+   "name": "run_L_2",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.247,
+    0.67
+   ]
+  },
+  {
+   "name": "bend_L_2",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.164,
+    0.54
+   ]
+  },
+  {
+   "name": "run_L_3",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.415,
+    0.44
+   ]
+  },
+  {
+   "name": "bend_L_3",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.33,
+    0.8
+   ]
+  },
+  {
+   "name": "run_L_4",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.494,
+    -0.17
+   ]
+  },
+  {
+   "name": "bend_L_4",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.5,
+    0.08
+   ]
+  },
+  {
+   "name": "run_L_5",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.4115,
+    -0.61
+   ]
+  },
+  {
+   "name": "wheel_L_0",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.335,
+    -0.8
+   ]
+  },
+  {
+   "name": "wheel_L_1",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.164,
+    -0.48
+   ]
+  },
+  {
+   "name": "wheel_L_2",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.164,
+    0.54
+   ]
+  },
+  {
+   "name": "wheel_L_3",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.33,
+    0.8
+   ]
+  },
+  {
+   "name": "wheel_L_4",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.144,
+    -0.23
+   ]
+  },
+  {
+   "name": "wheel_L_5",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.144,
+    0.03
+   ]
+  },
+  {
+   "name": "wheel_L_6",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.144,
+    0.29
+   ]
+  },
+  {
+   "name": "wheel_L_7",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.5,
+    0.08
+   ]
+  },
+  {
+   "name": "wheel_L_8",
+   "parent": "body",
+   "at": [
+    -0.665,
+    0.488,
+    -0.42
+   ]
+  },
+  {
+   "name": "ram_L_a",
+   "parent": "body",
+   "at": [
+    -0.285,
+    0.662,
+    -0.3
+   ]
+  },
+  {
+   "name": "ram_L_b",
+   "parent": "shield",
+   "at": [
+    -0.2435,
+    1.2032,
+    -0.663
+   ]
+  },
+  {
+   "name": "wing_L",
+   "parent": "shield",
+   "at": [
+    -0.796,
+    0.88,
+    -0.69
+   ]
+  },
+  {
+   "name": "run_R_0",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.2495,
+    -0.64
+   ]
+  },
+  {
+   "name": "bend_R_0",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.335,
+    -0.8
+   ]
+  },
+  {
+   "name": "run_R_1",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.164,
+    0.03
+   ]
+  },
+  {
+   "name": "bend_R_1",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.164,
+    -0.48
+   ]
+  },
+  {
+   "name": "run_R_2",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.247,
+    0.67
+   ]
+  },
+  {
+   "name": "bend_R_2",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.164,
+    0.54
+   ]
+  },
+  {
+   "name": "run_R_3",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.415,
+    0.44
+   ]
+  },
+  {
+   "name": "bend_R_3",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.33,
+    0.8
+   ]
+  },
+  {
+   "name": "run_R_4",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.494,
+    -0.17
+   ]
+  },
+  {
+   "name": "bend_R_4",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.5,
+    0.08
+   ]
+  },
+  {
+   "name": "run_R_5",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.4115,
+    -0.61
+   ]
+  },
+  {
+   "name": "wheel_R_0",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.335,
+    -0.8
+   ]
+  },
+  {
+   "name": "wheel_R_1",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.164,
+    -0.48
+   ]
+  },
+  {
+   "name": "wheel_R_2",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.164,
+    0.54
+   ]
+  },
+  {
+   "name": "wheel_R_3",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.33,
+    0.8
+   ]
+  },
+  {
+   "name": "wheel_R_4",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.144,
+    -0.23
+   ]
+  },
+  {
+   "name": "wheel_R_5",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.144,
+    0.03
+   ]
+  },
+  {
+   "name": "wheel_R_6",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.144,
+    0.29
+   ]
+  },
+  {
+   "name": "wheel_R_7",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.5,
+    0.08
+   ]
+  },
+  {
+   "name": "wheel_R_8",
+   "parent": "body",
+   "at": [
+    0.665,
+    0.488,
+    -0.42
+   ]
+  },
+  {
+   "name": "ram_R_a",
+   "parent": "body",
+   "at": [
+    0.285,
+    0.662,
+    -0.3
+   ]
+  },
+  {
+   "name": "ram_R_b",
+   "parent": "shield",
+   "at": [
+    0.2435,
+    1.2032,
+    -0.663
+   ]
+  },
+  {
+   "name": "wing_R",
+   "parent": "shield",
+   "at": [
+    0.796,
+    0.88,
+    -0.69
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "body_cage",
+   "joint": "core",
+   "material": "Ceramic",
+   "triangles": 658,
+   "box_min": [
+    -0.2294,
+    0.59,
+    0.1554
+   ],
+   "box_max": [
+    0.2297,
+    0.942,
+    0.486
+   ]
+  },
+  {
+   "name": "body_core",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 1611,
+   "box_min": [
+    -0.5242,
+    0.225,
+    -0.84
+   ],
+   "box_max": [
+    0.5242,
+    0.824,
+    0.789
+   ]
+  },
+  {
+   "name": "body_guard_L",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 416,
+   "box_min": [
+    -0.8484,
+    0.3,
+    -1.01
+   ],
+   "box_max": [
+    -0.3951,
+    0.655,
+    1.04
+   ]
+  },
+  {
+   "name": "body_guard_R",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 416,
+   "box_min": [
+    0.3951,
+    0.3,
+    -1.01
+   ],
+   "box_max": [
+    0.8484,
+    0.655,
+    1.04
+   ]
+  },
+  {
+   "name": "body_ram_L_a",
+   "joint": "ram_L_a",
+   "material": "Ceramic",
+   "triangles": 219,
+   "box_min": [
+    -0.3145,
+    0.6363,
+    -0.5663
+   ],
+   "box_max": [
+    -0.2254,
+    1.0373,
+    -0.2744
+   ]
+  },
+  {
+   "name": "body_ram_L_b",
+   "joint": "ram_L_b",
+   "material": "Ceramic",
+   "triangles": 66,
+   "box_min": [
+    -0.2827,
+    0.8667,
+    -0.6887
+   ],
+   "box_max": [
+    -0.2233,
+    1.2289,
+    -0.431
+   ]
+  },
+  {
+   "name": "body_ram_R_a",
+   "joint": "ram_R_a",
+   "material": "Ceramic",
+   "triangles": 219,
+   "box_min": [
+    0.2254,
+    0.6363,
+    -0.5663
+   ],
+   "box_max": [
+    0.3145,
+    1.0373,
+    -0.2744
+   ]
+  },
+  {
+   "name": "body_ram_R_b",
+   "joint": "ram_R_b",
+   "material": "Ceramic",
+   "triangles": 66,
+   "box_min": [
+    0.2233,
+    0.8667,
+    -0.6887
+   ],
+   "box_max": [
+    0.2827,
+    1.2289,
+    -0.431
+   ]
+  },
+  {
+   "name": "body_shield",
+   "joint": "shield",
+   "material": "Ceramic",
+   "triangles": 4051,
+   "box_min": [
+    -0.826,
+    0.115,
+    -1.4335
+   ],
+   "box_max": [
+    0.826,
+    1.5088,
+    -0.3778
+   ]
+  },
+  {
+   "name": "body_turret",
+   "joint": "turret",
+   "material": "Ceramic",
+   "triangles": 2383,
+   "box_min": [
+    -0.417,
+    0.725,
+    -0.83
+   ],
+   "box_max": [
+    0.417,
+    1.1291,
+    0.19
+   ]
+  },
+  {
+   "name": "body_wheel_L_0",
+   "joint": "wheel_L_0",
+   "material": "Ceramic",
+   "triangles": 1080,
+   "box_min": [
+    -0.7902,
+    0.195,
+    -0.94
+   ],
+   "box_max": [
+    -0.5398,
+    0.475,
+    -0.66
+   ]
+  },
+  {
+   "name": "body_wheel_L_1",
+   "joint": "wheel_L_1",
+   "material": "Ceramic",
+   "triangles": 840,
+   "box_min": [
+    -0.7891,
+    0.0502,
+    -0.595
+   ],
+   "box_max": [
+    -0.5409,
+    0.2778,
+    -0.365
+   ]
+  },
+  {
+   "name": "body_wheel_L_2",
+   "joint": "wheel_L_2",
+   "material": "Ceramic",
+   "triangles": 840,
+   "box_min": [
+    -0.7891,
+    0.0502,
+    0.425
+   ],
+   "box_max": [
+    -0.5409,
+    0.2778,
+    0.655
+   ]
+  },
+  {
+   "name": "body_wheel_L_3",
+   "joint": "wheel_L_3",
+   "material": "Ceramic",
+   "triangles": 1160,
+   "box_min": [
+    -0.7914,
+    0.165,
+    0.635
+   ],
+   "box_max": [
+    -0.5386,
+    0.495,
+    0.965
+   ]
+  },
+  {
+   "name": "body_wheel_L_4",
+   "joint": "wheel_L_4",
+   "material": "Ceramic",
+   "triangles": 576,
+   "box_min": [
+    -0.797,
+    0.049,
+    -0.325
+   ],
+   "box_max": [
+    -0.533,
+    0.239,
+    -0.135
+   ]
+  },
+  {
+   "name": "body_wheel_L_5",
+   "joint": "wheel_L_5",
+   "material": "Ceramic",
+   "triangles": 576,
+   "box_min": [
+    -0.797,
+    0.049,
+    -0.065
+   ],
+   "box_max": [
+    -0.533,
+    0.239,
+    0.125
+   ]
+  },
+  {
+   "name": "body_wheel_L_6",
+   "joint": "wheel_L_6",
+   "material": "Ceramic",
+   "triangles": 576,
+   "box_min": [
+    -0.797,
+    0.049,
+    0.195
+   ],
+   "box_max": [
+    -0.533,
+    0.239,
+    0.385
+   ]
+  },
+  {
+   "name": "body_wheel_L_7",
+   "joint": "wheel_L_7",
+   "material": "Ceramic",
+   "triangles": 60,
+   "box_min": [
+    -0.735,
+    0.445,
+    0.025
+   ],
+   "box_max": [
+    -0.595,
+    0.555,
+    0.135
+   ]
+  },
+  {
+   "name": "body_wheel_L_8",
+   "joint": "wheel_L_8",
+   "material": "Ceramic",
+   "triangles": 60,
+   "box_min": [
+    -0.735,
+    0.433,
+    -0.475
+   ],
+   "box_max": [
+    -0.595,
+    0.543,
+    -0.365
+   ]
+  },
+  {
+   "name": "body_wheel_R_0",
+   "joint": "wheel_R_0",
+   "material": "Ceramic",
+   "triangles": 1080,
+   "box_min": [
+    0.5398,
+    0.195,
+    -0.94
+   ],
+   "box_max": [
+    0.7902,
+    0.475,
+    -0.66
+   ]
+  },
+  {
+   "name": "body_wheel_R_1",
+   "joint": "wheel_R_1",
+   "material": "Ceramic",
+   "triangles": 840,
+   "box_min": [
+    0.5409,
+    0.0502,
+    -0.595
+   ],
+   "box_max": [
+    0.7891,
+    0.2778,
+    -0.365
+   ]
+  },
+  {
+   "name": "body_wheel_R_2",
+   "joint": "wheel_R_2",
+   "material": "Ceramic",
+   "triangles": 840,
+   "box_min": [
+    0.5409,
+    0.0502,
+    0.425
+   ],
+   "box_max": [
+    0.7891,
+    0.2778,
+    0.655
+   ]
+  },
+  {
+   "name": "body_wheel_R_3",
+   "joint": "wheel_R_3",
+   "material": "Ceramic",
+   "triangles": 1160,
+   "box_min": [
+    0.5386,
+    0.165,
+    0.635
+   ],
+   "box_max": [
+    0.7914,
+    0.495,
+    0.965
+   ]
+  },
+  {
+   "name": "body_wheel_R_4",
+   "joint": "wheel_R_4",
+   "material": "Ceramic",
+   "triangles": 576,
+   "box_min": [
+    0.533,
+    0.049,
+    -0.325
+   ],
+   "box_max": [
+    0.797,
+    0.239,
+    -0.135
+   ]
+  },
+  {
+   "name": "body_wheel_R_5",
+   "joint": "wheel_R_5",
+   "material": "Ceramic",
+   "triangles": 576,
+   "box_min": [
+    0.533,
+    0.049,
+    -0.065
+   ],
+   "box_max": [
+    0.797,
+    0.239,
+    0.125
+   ]
+  },
+  {
+   "name": "body_wheel_R_6",
+   "joint": "wheel_R_6",
+   "material": "Ceramic",
+   "triangles": 576,
+   "box_min": [
+    0.533,
+    0.049,
+    0.195
+   ],
+   "box_max": [
+    0.797,
+    0.239,
+    0.385
+   ]
+  },
+  {
+   "name": "body_wheel_R_7",
+   "joint": "wheel_R_7",
+   "material": "Ceramic",
+   "triangles": 60,
+   "box_min": [
+    0.595,
+    0.445,
+    0.025
+   ],
+   "box_max": [
+    0.735,
+    0.555,
+    0.135
+   ]
+  },
+  {
+   "name": "body_wheel_R_8",
+   "joint": "wheel_R_8",
+   "material": "Ceramic",
+   "triangles": 60,
+   "box_min": [
+    0.595,
+    0.433,
+    -0.475
+   ],
+   "box_max": [
+    0.735,
+    0.543,
+    -0.365
+   ]
+  },
+  {
+   "name": "body_wing_L",
+   "joint": "wing_L",
+   "material": "Ceramic",
+   "triangles": 529,
+   "box_min": [
+    -1.089,
+    0.6877,
+    -0.7493
+   ],
+   "box_max": [
+    -0.7501,
+    1.378,
+    -0.1614
+   ]
+  },
+  {
+   "name": "body_wing_R",
+   "joint": "wing_R",
+   "material": "Ceramic",
+   "triangles": 529,
+   "box_min": [
+    0.7501,
+    0.6877,
+    -0.7493
+   ],
+   "box_max": [
+    1.089,
+    1.378,
+    -0.1614
+   ]
+  },
+  {
+   "name": "eye_lamp",
+   "joint": "visor",
+   "material": "Status",
+   "triangles": 22,
+   "box_min": [
+    -0.0152,
+    1.5768,
+    -0.7545
+   ],
+   "box_max": [
+    0.0152,
+    1.6072,
+    -0.7534
+   ]
+  },
+  {
+   "name": "part_gun",
+   "joint": "gun",
+   "material": "Ceramic",
+   "triangles": 2280,
+   "box_min": [
+    -0.094,
+    0.963,
+    -1.4577
+   ],
+   "box_max": [
+    0.094,
+    1.159,
+    0.216
+   ]
+  },
+  {
+   "name": "part_track_L",
+   "joint": [
+    "bend_L_0",
+    "bend_L_1",
+    "bend_L_2",
+    "bend_L_3",
+    "bend_L_4",
+    "run_L_0",
+    "run_L_1",
+    "run_L_2",
+    "run_L_3",
+    "run_L_4",
+    "run_L_5"
+   ],
+   "material": "Ceramic",
+   "triangles": 6160,
+   "box_min": [
+    -0.8092,
+    -0.005,
+    -0.9934
+   ],
+   "box_max": [
+    -0.5208,
+    0.6086,
+    1.0167
+   ]
+  },
+  {
+   "name": "part_track_R",
+   "joint": [
+    "bend_R_0",
+    "bend_R_1",
+    "bend_R_2",
+    "bend_R_3",
+    "bend_R_4",
+    "run_R_0",
+    "run_R_1",
+    "run_R_2",
+    "run_R_3",
+    "run_R_4",
+    "run_R_5"
+   ],
+   "material": "Ceramic",
+   "triangles": 6160,
+   "box_min": [
+    0.5208,
+    -0.005,
+    -0.9934
+   ],
+   "box_max": [
+    0.8092,
+    0.6086,
+    1.0167
+   ]
+  },
+  {
+   "name": "part_visor",
+   "joint": "visor",
+   "material": "Ceramic",
+   "triangles": 399,
+   "box_min": [
+    -0.19,
+    1.4681,
+    -0.7623
+   ],
+   "box_max": [
+    0.19,
+    1.9053,
+    -0.5989
+   ]
+  },
+  {
+   "name": "plate_L_1",
+   "joint": "shield",
+   "material": "Ceramic",
+   "triangles": 901,
+   "box_min": [
+    -0.4846,
+    0.1155,
+    -1.2243
+   ],
+   "box_max": [
+    -0.0235,
+    0.6302,
+    -0.6757
+   ]
+  },
+  {
+   "name": "plate_L_2",
+   "joint": "shield",
+   "material": "Ceramic",
+   "triangles": 1840,
+   "box_min": [
+    -0.7762,
+    0.6708,
+    -1.2755
+   ],
+   "box_max": [
+    -0.0246,
+    1.1074,
+    -0.658
+   ]
+  },
+  {
+   "name": "plate_L_3",
+   "joint": "shield",
+   "material": "Ceramic",
+   "triangles": 1189,
+   "box_min": [
+    -0.6723,
+    1.1288,
+    -1.1826
+   ],
+   "box_max": [
+    -0.0197,
+    1.5417,
+    -0.4273
+   ]
+  },
+  {
+   "name": "plate_R_1",
+   "joint": "shield",
+   "material": "Ceramic",
+   "triangles": 1107,
+   "box_min": [
+    0.0235,
+    0.1155,
+    -1.2244
+   ],
+   "box_max": [
+    0.4847,
+    0.6302,
+    -0.6756
+   ]
+  },
+  {
+   "name": "plate_R_2",
+   "joint": "shield",
+   "material": "Ceramic",
+   "triangles": 1853,
+   "box_min": [
+    0.0246,
+    0.6708,
+    -1.2754
+   ],
+   "box_max": [
+    0.7762,
+    1.1074,
+    -0.658
+   ]
+  },
+  {
+   "name": "plate_R_3",
+   "joint": "shield",
+   "material": "Ceramic",
+   "triangles": 1136,
+   "box_min": [
+    0.0197,
+    1.1287,
+    -1.1826
+   ],
+   "box_max": [
+    0.6725,
+    1.5417,
+    -0.4271
+   ]
+  },
+  {
+   "name": "plate_skirt_L",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 112,
+   "box_min": [
+    -0.833,
+    0.255,
+    -0.6977
+   ],
+   "box_max": [
+    -0.799,
+    0.52,
+    0.6585
+   ]
+  },
+  {
+   "name": "plate_skirt_R",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 112,
+   "box_min": [
+    0.799,
+    0.255,
+    -0.6977
+   ],
+   "box_max": [
+    0.833,
+    0.52,
+    0.6585
+   ]
+  },
+  {
+   "name": "plate_wing_L_1",
+   "joint": "wing_L",
+   "material": "Ceramic",
+   "triangles": 378,
+   "box_min": [
+    -1.0872,
+    0.6868,
+    -0.7302
+   ],
+   "box_max": [
+    -0.8305,
+    0.9613,
+    -0.324
+   ]
+  },
+  {
+   "name": "plate_wing_L_2",
+   "joint": "wing_L",
+   "material": "Ceramic",
+   "triangles": 564,
+   "box_min": [
+    -1.1288,
+    0.9716,
+    -0.6534
+   ],
+   "box_max": [
+    -0.8305,
+    1.4333,
+    -0.148
+   ]
+  },
+  {
+   "name": "plate_wing_R_1",
+   "joint": "wing_R",
+   "material": "Ceramic",
+   "triangles": 378,
+   "box_min": [
+    0.8305,
+    0.6868,
+    -0.7302
+   ],
+   "box_max": [
+    1.0872,
+    0.9613,
+    -0.324
+   ]
+  },
+  {
+   "name": "plate_wing_R_2",
+   "joint": "wing_R",
+   "material": "Ceramic",
+   "triangles": 767,
+   "box_min": [
+    0.8305,
+    0.9716,
+    -0.6533
+   ],
+   "box_max": [
+    1.1288,
+    1.4332,
+    -0.1481
+   ]
+  },
+  {
+   "name": "weak_core",
+   "joint": "core",
+   "material": "Radiator",
+   "triangles": 660,
+   "box_min": [
+    -0.1372,
+    0.651,
+    0.3169
+   ],
+   "box_max": [
+    0.1372,
+    0.899,
+    0.44
+   ]
+  }
+ ],
+ "hits": [
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.115,
+    0.06
+   ],
+   "size": [
+    0.88,
+    0.39,
+    1.36
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.4,
+    -0.03
+   ],
+   "size": [
+    0.36,
+    0.19,
+    0.8
+   ]
+  },
+  {
+   "part": "weak_core",
+   "joint": "core",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.015,
+    0.065
+   ],
+   "size": [
+    0.36,
+    0.32,
+    0.25
+   ]
+  },
+  {
+   "part": "part_gun",
+   "joint": "gun",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2,
+    0.15,
+    0.57
+   ]
+  },
+  {
+   "part": "part_gun",
+   "joint": "gun",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.0,
+    -0.81
+   ],
+   "size": [
+    0.17,
+    0.1,
+    1.06
+   ]
+  },
+  {
+   "part": "part_visor",
+   "joint": "visor",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.09,
+    -0.08
+   ],
+   "size": [
+    0.39,
+    0.1,
+    0.13
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.12,
+    -0.25
+   ],
+   "size": [
+    0.24,
+    0.16,
+    0.98
+   ]
+  },
+  {
+   "part": "part_track_L",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    -0.665,
+    -0.025,
+    0.01
+   ],
+   "size": [
+    0.28,
+    0.53,
+    1.66
+   ]
+  },
+  {
+   "part": "plate_skirt_L",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    -0.821,
+    0.085,
+    -0.02
+   ],
+   "size": [
+    0.04,
+    0.24,
+    1.28
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    -0.31,
+    0.06,
+    -0.03
+   ],
+   "size": [
+    0.21,
+    0.25,
+    0.3
+   ]
+  },
+  {
+   "part": "plate_L_1",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.2372,
+    -0.3983,
+    -0.226
+   ],
+   "size": [
+    0.5246,
+    0.085,
+    0.5678
+   ],
+   "turn": [
+    -60.7,
+    -147.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "plate_L_2",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.3756,
+    0.0566,
+    -0.3025
+   ],
+   "size": [
+    0.8394,
+    0.125,
+    0.2937
+   ],
+   "turn": [
+    -77.2,
+    33.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_L_2",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.4806,
+    0.2651,
+    -0.1627
+   ],
+   "size": [
+    0.6176,
+    0.1,
+    0.1395
+   ],
+   "turn": [
+    -77.2,
+    33.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_L_3",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.3222,
+    0.4597,
+    -0.1209
+   ],
+   "size": [
+    0.7536,
+    0.075,
+    0.2222
+   ],
+   "turn": [
+    -50.7,
+    33.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_L_3",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.2407,
+    0.6546,
+    0.0237
+   ],
+   "size": [
+    0.5533,
+    0.065,
+    0.2893
+   ],
+   "turn": [
+    -50.7,
+    33.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.1936,
+    -0.348,
+    -0.1683
+   ],
+   "size": [
+    0.4769,
+    0.09,
+    0.5506
+   ],
+   "turn": [
+    -60.7,
+    -147.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.3194,
+    0.0389,
+    -0.2062
+   ],
+   "size": [
+    0.806,
+    0.1,
+    0.2789
+   ],
+   "turn": [
+    -77.2,
+    33.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    -0.2871,
+    0.5247,
+    0.0389
+   ],
+   "size": [
+    0.7059,
+    0.08,
+    0.4443
+   ],
+   "turn": [
+    -50.7,
+    33.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_wing_L_1",
+   "joint": "wing_L",
+   "shape": "box",
+   "at": [
+    -0.1678,
+    -0.0419,
+    0.1525
+   ],
+   "size": [
+    0.375,
+    0.062,
+    0.2511
+   ],
+   "turn": [
+    -81.0,
+    54.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "wing_L",
+   "shape": "box",
+   "at": [
+    -0.1159,
+    -0.0521,
+    0.1902
+   ],
+   "size": [
+    0.375,
+    0.06,
+    0.2511
+   ],
+   "turn": [
+    -81.0,
+    54.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_wing_L_2",
+   "joint": "wing_L",
+   "shape": "box",
+   "at": [
+    -0.1885,
+    0.2776,
+    0.2733
+   ],
+   "size": [
+    0.455,
+    0.055,
+    0.3645
+   ],
+   "turn": [
+    -81.0,
+    54.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "wing_L",
+   "shape": "box",
+   "at": [
+    -0.1394,
+    0.2679,
+    0.309
+   ],
+   "size": [
+    0.455,
+    0.06,
+    0.3645
+   ],
+   "turn": [
+    -81.0,
+    54.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "part_track_R",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    0.665,
+    -0.025,
+    0.01
+   ],
+   "size": [
+    0.28,
+    0.53,
+    1.66
+   ]
+  },
+  {
+   "part": "plate_skirt_R",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    0.821,
+    0.085,
+    -0.02
+   ],
+   "size": [
+    0.04,
+    0.24,
+    1.28
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "turret",
+   "shape": "box",
+   "at": [
+    0.31,
+    0.06,
+    -0.03
+   ],
+   "size": [
+    0.21,
+    0.25,
+    0.3
+   ]
+  },
+  {
+   "part": "plate_R_1",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.2372,
+    -0.3983,
+    -0.226
+   ],
+   "size": [
+    0.5246,
+    0.085,
+    0.5678
+   ],
+   "turn": [
+    60.7,
+    -33.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "plate_R_2",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.3756,
+    0.0566,
+    -0.3025
+   ],
+   "size": [
+    0.8394,
+    0.125,
+    0.2937
+   ],
+   "turn": [
+    77.2,
+    147.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_R_2",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.4806,
+    0.2651,
+    -0.1627
+   ],
+   "size": [
+    0.6176,
+    0.1,
+    0.1395
+   ],
+   "turn": [
+    77.2,
+    147.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_R_3",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.3222,
+    0.4597,
+    -0.1209
+   ],
+   "size": [
+    0.7536,
+    0.075,
+    0.2222
+   ],
+   "turn": [
+    50.7,
+    147.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_R_3",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.2407,
+    0.6546,
+    0.0237
+   ],
+   "size": [
+    0.5533,
+    0.065,
+    0.2893
+   ],
+   "turn": [
+    50.7,
+    147.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.1936,
+    -0.348,
+    -0.1683
+   ],
+   "size": [
+    0.4769,
+    0.09,
+    0.5506
+   ],
+   "turn": [
+    60.7,
+    -33.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.3194,
+    0.0389,
+    -0.2062
+   ],
+   "size": [
+    0.806,
+    0.1,
+    0.2789
+   ],
+   "turn": [
+    77.2,
+    147.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shield",
+   "shape": "box",
+   "at": [
+    0.2871,
+    0.5247,
+    0.0389
+   ],
+   "size": [
+    0.7059,
+    0.08,
+    0.4443
+   ],
+   "turn": [
+    50.7,
+    147.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_wing_R_1",
+   "joint": "wing_R",
+   "shape": "box",
+   "at": [
+    0.1678,
+    -0.0419,
+    0.1525
+   ],
+   "size": [
+    0.375,
+    0.062,
+    0.2511
+   ],
+   "turn": [
+    81.0,
+    126.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "wing_R",
+   "shape": "box",
+   "at": [
+    0.1159,
+    -0.0521,
+    0.1902
+   ],
+   "size": [
+    0.375,
+    0.06,
+    0.2511
+   ],
+   "turn": [
+    81.0,
+    126.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_wing_R_2",
+   "joint": "wing_R",
+   "shape": "box",
+   "at": [
+    0.1885,
+    0.2776,
+    0.2733
+   ],
+   "size": [
+    0.455,
+    0.055,
+    0.3645
+   ],
+   "turn": [
+    81.0,
+    126.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "wing_R",
+   "shape": "box",
+   "at": [
+    0.1394,
+    0.2679,
+    0.309
+   ],
+   "size": [
+    0.455,
+    0.06,
+    0.3645
+   ],
+   "turn": [
+    81.0,
+    126.0,
+    -0.0
+   ]
+  }
+ ],
+ "aim": [
+  [
+   "ram_L_a",
+   "ram_L_b"
+  ],
+  [
+   "ram_R_a",
+   "ram_R_b"
+  ]
+ ],
+ "tracks": {
+  "L": {
+   "piece": "part_track_L",
+   "pitch": 0.0617,
+   "runs": [
+    {
+     "joint": "run_L_0",
+     "slides": [
+      -0.0,
+      -0.4094,
+      0.9123
+     ]
+    },
+    {
+     "joint": "bend_L_0",
+     "turns_about": "x",
+     "radius": 0.156
+    },
+    {
+     "joint": "run_L_1",
+     "slides": [
+      -0.0,
+      0.0,
+      1.0
+     ]
+    },
+    {
+     "joint": "bend_L_1",
+     "turns_about": "x",
+     "radius": 0.131
+    },
+    {
+     "joint": "run_L_2",
+     "slides": [
+      -0.0,
+      0.3944,
+      0.9189
+     ]
+    },
+    {
+     "joint": "bend_L_2",
+     "turns_about": "x",
+     "radius": 0.131
+    },
+    {
+     "joint": "run_L_3",
+     "slides": [
+      -0.0,
+      0.0825,
+      -0.9966
+     ]
+    },
+    {
+     "joint": "bend_L_3",
+     "turns_about": "x",
+     "radius": 0.181
+    },
+    {
+     "joint": "run_L_4",
+     "slides": [
+      -0.0,
+      -0.024,
+      -0.9997
+     ]
+    },
+    {
+     "joint": "bend_L_4",
+     "turns_about": "x",
+     "radius": 0.071
+    },
+    {
+     "joint": "run_L_5",
+     "slides": [
+      -0.0,
+      -0.17,
+      -0.9854
+     ]
+    }
+   ],
+   "wheels": [
+    {
+     "joint": "wheel_L_0",
+     "radius": 0.156
+    },
+    {
+     "joint": "wheel_L_1",
+     "radius": 0.131
+    },
+    {
+     "joint": "wheel_L_2",
+     "radius": 0.131
+    },
+    {
+     "joint": "wheel_L_3",
+     "radius": 0.181
+    },
+    {
+     "joint": "wheel_L_4",
+     "radius": 0.115
+    },
+    {
+     "joint": "wheel_L_5",
+     "radius": 0.115
+    },
+    {
+     "joint": "wheel_L_6",
+     "radius": 0.115
+    },
+    {
+     "joint": "wheel_L_7",
+     "radius": 0.071
+    },
+    {
+     "joint": "wheel_L_8",
+     "radius": 0.071
+    }
+   ]
+  },
+  "R": {
+   "piece": "part_track_R",
+   "pitch": 0.0617,
+   "runs": [
+    {
+     "joint": "run_R_0",
+     "slides": [
+      -0.0,
+      -0.4094,
+      0.9123
+     ]
+    },
+    {
+     "joint": "bend_R_0",
+     "turns_about": "x",
+     "radius": 0.156
+    },
+    {
+     "joint": "run_R_1",
+     "slides": [
+      -0.0,
+      0.0,
+      1.0
+     ]
+    },
+    {
+     "joint": "bend_R_1",
+     "turns_about": "x",
+     "radius": 0.131
+    },
+    {
+     "joint": "run_R_2",
+     "slides": [
+      -0.0,
+      0.3944,
+      0.9189
+     ]
+    },
+    {
+     "joint": "bend_R_2",
+     "turns_about": "x",
+     "radius": 0.131
+    },
+    {
+     "joint": "run_R_3",
+     "slides": [
+      -0.0,
+      0.0825,
+      -0.9966
+     ]
+    },
+    {
+     "joint": "bend_R_3",
+     "turns_about": "x",
+     "radius": 0.181
+    },
+    {
+     "joint": "run_R_4",
+     "slides": [
+      -0.0,
+      -0.024,
+      -0.9997
+     ]
+    },
+    {
+     "joint": "bend_R_4",
+     "turns_about": "x",
+     "radius": 0.071
+    },
+    {
+     "joint": "run_R_5",
+     "slides": [
+      -0.0,
+      -0.17,
+      -0.9854
+     ]
+    }
+   ],
+   "wheels": [
+    {
+     "joint": "wheel_R_0",
+     "radius": 0.156
+    },
+    {
+     "joint": "wheel_R_1",
+     "radius": 0.131
+    },
+    {
+     "joint": "wheel_R_2",
+     "radius": 0.131
+    },
+    {
+     "joint": "wheel_R_3",
+     "radius": 0.181
+    },
+    {
+     "joint": "wheel_R_4",
+     "radius": 0.115
+    },
+    {
+     "joint": "wheel_R_5",
+     "radius": 0.115
+    },
+    {
+     "joint": "wheel_R_6",
+     "radius": 0.115
+    },
+    {
+     "joint": "wheel_R_7",
+     "radius": 0.071
+    },
+    {
+     "joint": "wheel_R_8",
+     "radius": 0.071
+    }
+   ]
+  }
+ },
+ "tracks_how": "for a belt that has moved d metres: every run slides by m along its direction, every bend turns by m / radius, with m = d modulo pitch; all plates are alike, so the jump back is not seen. Wheels turn by d / radius.",
+ "wing_axis": [
+  -0.0,
+  0.9654,
+  0.2607
+ ],
+ "damage": {
+  "file": "mantlet_damage.glb",
+  "triangles": 837,
+  "meshes": [
+   "scar_part_gun",
+   "scar_part_visor"
+  ]
+ }
+}

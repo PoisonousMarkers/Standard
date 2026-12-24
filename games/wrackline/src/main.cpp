@@ -8,6 +8,7 @@
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
+//   --model FILE [...]         any robot file by itself, before there is code that plays it (ModelScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --fx <folder> [--part N]    every effect by itself, with pictures of it at set times saved there (FxScene.h, tools/fx_sheet.py)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
@@ -55,6 +56,7 @@
 #include "LockerScene.h"
 #include "LoopTest.h"
 #include "LootScene.h"
+#include "ModelScene.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
@@ -116,6 +118,7 @@ int main(int argc, char** argv) {
     int fit = 0, locker = 0, gantry = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
+    wl::ModelOptions model;
     std::string reel, effects;
     wl::ReelScene::Options reelHow;
     std::optional<wl::BenchOptions> bench;
@@ -170,6 +173,17 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 3; ++k) to[k] = static_cast<float>(std::atof(argv[++i]));
             if (view.fov <= 0.0f) view.fov = 30.0f;
         } else if (!std::strcmp(a, "--fov") && more) view.fov = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--model") && more) model.file = argv[++i];
+        else if (!std::strcmp(a, "--turn") && more) model.turn = argv[++i];
+        else if (!std::strcmp(a, "--spin") && more) model.spin = argv[++i];
+        else if (!std::strcmp(a, "--hide") && more) model.hide = argv[++i];
+        else if (!std::strcmp(a, "--break") && more) model.breaks = argv[++i];
+        else if (!std::strcmp(a, "--scars") && more) model.scars = argv[++i];
+        else if (!std::strcmp(a, "--beside") && more) model.beside = argv[++i];
+        else if (!std::strcmp(a, "--pose") && more) model.pose = argv[++i];
+        else if (!std::strcmp(a, "--glow") && more) model.glow = argv[++i];
+        else if (!std::strcmp(a, "--drive") && more) model.drive = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--lift") && more) model.lift = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--reel") && more) reel = argv[++i];
         else if (!std::strcmp(a, "--fx") && more) effects = argv[++i];
         else if (!std::strcmp(a, "--old")) reelHow.old = true;
@@ -267,6 +281,7 @@ int main(int argc, char** argv) {
             app.attachLayer(wl::makeGraphicsBench(*bench));
             app.setScene(wl::firstBenchScene(*bench));
         } else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
+        else if (!model.file.empty()) model.outlines = outlines, model.steps = steps, model.view = view, app.setScene(std::make_unique<wl::ModelScene>(model));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));
