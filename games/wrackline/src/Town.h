@@ -20,6 +20,7 @@ public:
     // no room; what goes out makes room first. `really` false only asks.
     virtual bool swap(const Bill& out, int times, const std::string& item, int count, bool really = true) = 0;
     virtual void giveBack(const std::string& item, int count) = 0;  // always works, even when it is full
+    virtual bool setLevel(const std::string& gun, int level) = 0;   // of one that is as it was built; false: there is none
 };
 
 // The storage of Home.
@@ -32,6 +33,7 @@ public:
     int add(const std::string& item, int count) override { return m_home.add(item, count); }
     bool swap(const Bill& out, int times, const std::string& item, int count, bool really) override;
     void giveBack(const std::string& item, int count) override;
+    bool setLevel(const std::string& gun, int level) override;
 
 private:
     Home& m_home;
@@ -115,6 +117,9 @@ public:
     Can canRaise(const Stack& gun) const;
     // Pays from the storage, so afterwards `gun` may be at another place: look it up again.
     Can raise(Stack& gun);
+    // A raised gun is lost for good. The next one you build of its kind has its level again, once for each that was lost.
+    void gunLost(const std::string& gun, int level);
+    int lostLevel(const std::string& gun) const; // what the next one built comes back at; 1: none was lost
 
     // --- Drawings and building ---
     bool knows(const Recipe& r) const { return r.drawing.empty() || m_learned.count(r.with.empty() ? r.id : r.with) > 0; }
@@ -162,6 +167,7 @@ private:
     std::set<std::string> m_learned, m_built;
     bool m_table = false; // the upgrade table
     int m_pages = 0;      // told, not saved: Story knows
+    std::map<std::string, std::vector<int>> m_lost; // the levels of guns lost for good, the highest first
 };
 
 // The town's part of the file for everything at home. `seed` is asked for when a new game begins.

@@ -1,6 +1,7 @@
 #include "Town.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <utility>
@@ -43,6 +44,12 @@ void HomeHoldings::giveBack(const std::string& item, int count) {
     }
 }
 
+bool HomeHoldings::setLevel(const std::string& gun, int level) {
+    for (Stack& s : m_home.storage.slots)
+        if (s.item == gun && s.count == 1 && s.plain()) return s.level = level, true;
+    return false;
+}
+
 // --- Beginning, and coming home ----------------------------------------------------------------
 
 void Town::start(u64 seed) {
@@ -58,6 +65,7 @@ void Town::start(u64 seed) {
     m_built.clear();
     m_table = false;
     m_pages = 0;
+    m_lost.clear();
     news.clear();
     for (const Workshop& w : m_data.workshops) m_levels[w.id] = w.start;
     restock();
@@ -80,6 +88,7 @@ void Town::fit() {
     }
     for (auto* ids : {&m_learned, &m_built}) std::erase_if(*ids, [&](const std::string& id) { return !m_data.recipe(id); });
     std::erase_if(m_done, [&](const std::string& id) { return !m_data.contract(id); });
+    std::erase_if(m_lost, [&](const auto& l) { return !m_items.find(l.first) || weaponOf(l.first) < 0 || l.second.empty(); });
     // Others for those that are gone, but none before the next raid for those that are done.
     const size_t before = ordinary();
     std::erase_if(m_contracts, [&](const std::string& id) { return !m_data.contract(id) || m_done.count(id); });
@@ -376,6 +385,17 @@ Can Town::raise(Stack& gun) {
     return {};
 }
 
+void Town::gunLost(const std::string& gun, int level) {
+    if (weaponOf(gun) < 0 || level <= 1 || level > kMostLevel) return;
+    std::vector<int>& levels = m_lost[gun];
+    levels.insert(std::upper_bound(levels.begin(), levels.end(), level, std::greater<>()), level);
+}
+
+int Town::lostLevel(const std::string& gun) const {
+    const auto it = m_lost.find(gun);
+    return it == m_lost.end() ? 1 : it->second.front();
+}
+
 // --- Drawings and building ---------------------------------------------------------------------
 
 std::vector<const Recipe*> Town::teaches(const std::string& drawing) const {
@@ -431,15 +451,27 @@ Can Town::build(const std::string& recipe, int times) {
         const ItemDef* d = m_items.find(r.makes.item);
         news.push_back({TownNews::Type::FirstBuilt, "Built your first " + (d ? d->name : r.id)});
     }
+    for (int i = 0; i < r.makes.count * times; ++i) {
+        const std::string& gun = r.makes.item;
+        const int level = lostLevel(gun);
+        if (level <= 1 || !m_holdings.setLevel(gun, level)) break;
+        std::vector<int>& levels = m_lost.at(gun);
+        levels.erase(levels.begin());
+        if (levels.empty()) m_lost.erase(gun);
+        const ItemDef* d = m_items.find(gun);
+        news.push_back({TownNews::Type::Upgrade, (d ? d->name : gun) + " " + levelName(level) + " is rebuilt, at the level it had"});
+    }
     return {};
 }
 
 // --- Saving ------------------------------------------------------------------------------------
 
 Json Town::save() const {
-    return {{"version", 1}, {"seed", m_seed}, {"raids", m_raids}, {"money", m_money}, {"morale", m_morale},
+    Json j = {{"version", 1}, {"seed", m_seed}, {"raids", m_raids}, {"money", m_money}, {"morale", m_morale},
             {"contracts done", m_contractsDone}, {"stock", m_stock}, {"sold", m_sold}, {"contracts", m_contracts},
             {"done", m_done}, {"levels", m_levels}, {"learned", m_learned}, {"built", m_built}, {"upgrade table", m_table}};
+    if (!m_lost.empty()) j["lost guns"] = m_lost; // saves from before it have none
+    return j;
 }
 
 bool Town::load(const Json& j, std::string* error) {
@@ -474,6 +506,16 @@ bool Town::load(const Json& j, std::string* error) {
         j.at("learned").get_to(t.m_learned);
         j.at("built").get_to(t.m_built);
         t.m_table = j.value("upgrade table", false); // saves from before it have none
+        if (const auto lost = j.find("lost guns"); lost != j.end()) {
+            if (!lost->is_object()) throw std::runtime_error("lost guns can't be read");
+            for (const auto& [gun, levels] : lost->items()) {
+                if (!levels.is_array()) throw std::runtime_error("lost guns can't be read");
+                for (const Json& l : levels)
+                    if (!l.is_number_integer() || l < 2 || l > kMostLevel) throw std::runtime_error("the level of a lost " + gun + " is out of range");
+                std::vector<int>& of = t.m_lost[gun] = levels.get<std::vector<int>>();
+                std::sort(of.begin(), of.end(), std::greater<>());
+            }
+        }
         t.fit();
         m_seed = t.m_seed;
         m_raids = t.m_raids;
@@ -488,6 +530,7 @@ bool Town::load(const Json& j, std::string* error) {
         m_learned = std::move(t.m_learned);
         m_built = std::move(t.m_built);
         m_table = t.m_table;
+        m_lost = std::move(t.m_lost);
         news.clear();
         return true;
     } catch (const std::exception& e) {
