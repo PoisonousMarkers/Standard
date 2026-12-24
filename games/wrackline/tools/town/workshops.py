@@ -64,9 +64,9 @@ def net_loft(t):
     t.person("netmaker", -1.2, 2.6, 0, "bench", y=.035, role="net_loft"); t.place("net_loft", "Net loft", "Workshops", (0, 0, -.9), (.8, 1.75, .3), (-.9, 1.3, 3.0), 2.6, "net_loft")
 
 
-def drum(m, x0, y, z, long, r, back=(0, 5)):
+def drum(m, x0, y, z, long, r, back=(0, 6)):
     """A drum of cable along x with a half cover of plates over it, open to the room. back: which of twelve parts of the circle are covered."""
-    m.lathe((x0, y, z), "x", [q for i in range(int(long / .07)) for q in ((i * .07, r * .60), (i * .07 + .035, r * .68))], 22, "gunmetal")
+    m.lathe((x0, y, z), "x", [q for i in range(int(long / .052)) for q in ((i * .052, r * .62), (i * .052 + .026, r * .68))], 22, "gunmetal")
     for k in (0, long - .03): facet(m, (x0 + k, y, z), "x", [(0, 0), (0, r), (.03, r), (.03, 0)], "graphite", 12)
     for i in range(*back):
         a, b = (i * 30 - 45) * math.pi / 180, (i * 30 - 15) * math.pi / 180; R = r + .07; p = lambda x, c, R: (x, y + R * math.sin(c), z + R * math.cos(c)); o = (0, math.sin((a + b) / 2), math.cos((a + b) / 2)); n = 2
