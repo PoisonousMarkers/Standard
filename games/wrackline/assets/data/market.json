@@ -72,7 +72,8 @@
         {"item": "battery", "stock": [1, 2], "chance": 0.4},
         {"item": "wheel_motor", "stock": [1, 1], "chance": 0.3},
         {"item": "gun_coil", "stock": [1, 1], "chance": 0.25},
-        {"item": "power_cell", "stock": [1, 1], "chance": 0.2, "needs": {"raids": 5}}
+        {"item": "power_cell", "stock": [1, 1], "chance": 0.2, "needs": {"raids": 5}},
+        {"item": "ceramic_plate", "stock": [1, 1], "chance": 0.15, "price": 60, "needs": {"raids": 8}} // rare and dear: a way out, not a source
       ]
     },
     {

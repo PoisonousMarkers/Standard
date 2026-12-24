@@ -126,13 +126,13 @@
     "valves": ["pump_valve"],
     "valve controls": ["pump_valve", "wiring"],
     "pump parts": ["pump_valve", "wheel_motor"],
-    "filter parts": ["pump_valve", "bolts"],
+    "filter parts": ["pump_valve", "bolts", "ceramic_plate"], // the filters are plates of it
     "engine spares": ["fan_motor", "bolts"],
     "instruments": ["camera_glass", "wiring"],
     "salvage": ["shell_plate", "copper_cable", "bolts"],
     "salvage tools": ["tools", "bolts", "copper_cable"],
     "chain locker": ["shell_plate", "bolts"],
-    "hopper": ["bolts", "shell_plate", "pump_valve"],
+    "hopper": ["bolts", "shell_plate", "pump_valve", "ceramic_plate"], // which lines it
     "backwash gallery": ["pump_valve", "mods"],
     "ammunition": ["halyard_round", "scupper_round", "bodkin_round", "longshore_round"],
     "gun coils": ["gun_coil"],

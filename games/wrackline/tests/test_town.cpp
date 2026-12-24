@@ -192,6 +192,30 @@ TEST_CASE("town files: every level, recipe, offer and contract can be reached") 
     }
 }
 
+TEST_CASE("town files: ceramic plate can be had without breaking a Bulwark, but not for little") {
+    const TownFiles f = shippedTown();
+    std::set<std::string> from;
+    for (const auto& [id, m] : f.items.machines)
+        for (const Salvage& s : m.parts)
+            if (s.item == "ceramic_plate") from.insert(id);
+    CHECK(from == std::set<std::string>{"bailiff", "bulwark", "mantlet", "urchin"});
+    int words = 0;
+    for (const auto& [word, ids] : f.items.labels) words += static_cast<int>(std::count(ids.begin(), ids.end(), "ceramic_plate"));
+    CHECK(words == 3);
+    CHECK_FALSE(f.items.find("ceramic_plate")->inCases); // only where a word says so
+    int offers = 0;
+    for (const Trader& t : f.data.traders)
+        for (const Offer& o : t.sells) {
+            if (o.item != "ceramic_plate") continue;
+            ++offers;
+            CHECK(o.price >= 2 * f.data.worthOf(o.item));
+            CHECK(o.chance <= 0.2f);
+            CHECK(o.most == 1);
+            CHECK(o.needs.raids >= 5);
+        }
+    CHECK(offers == 1);
+}
+
 // What a wreck gives on average, at the price traders ask.
 double worthOf(const TownFiles& f, const Machine& m) {
     const auto of = [&](const std::string& item, double chance) {
