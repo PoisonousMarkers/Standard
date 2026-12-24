@@ -388,7 +388,7 @@ const TextLayout& UiNode::layoutTextCached(std::string_view text, const TextForm
     for (const TextCacheEntry& e : m_textCache)
         if (same(e)) return e.layout;
     TextCacheEntry& e = m_textCache[m_textCacheNext];
-    m_textCacheNext = static_cast<u8>((m_textCacheNext + 1) % 2);
+    m_textCacheNext = static_cast<u8>((m_textCacheNext + 1) % std::size(m_textCache));
     e.layout = layoutText(text, f, maxWidth);
     // layoutText may rasterise new glyphs (bumping the atlas version): key on the version after.
     e.atlasVersion = f.font ? f.font->atlasVersion() : 0;

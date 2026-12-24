@@ -222,7 +222,7 @@ Surface readSurface(PSInput input) {
         float upward = saturate((geomN.y - 0.75) * 4.0);
         float puddle = 0.0;
         if (input.wet.y > 0.0 && upward > 0.0) {
-            float2 q = input.worldPos.xz * abs(input.wet.z);
+            float2 q = input.worldPos.xz * input.wet.z;
             float m = valueNoise(float3(q, 1.7)) * 0.7 + valueNoise(float3(q * 3.1, 4.2)) * 0.3;
             // Lower parts of the surface (darker albedo: gaps, cracks) fill first.
             float cavity = 1.0 - saturate(luminance(s.albedo / max(input.color.rgb, 1e-3)) * 1.5);
@@ -248,8 +248,10 @@ Surface readSurface(PSInput input) {
 #endif
 #if defined(FOLIAGE)
         const float flatness = 0.0;
+#elif defined(TERRAIN)
+        const float flatness = 1.0;
 #else
-        float flatness = input.wet.z < 0.0 ? 0.0 : 1.0;  // below 0: the mesh moves, puddles would swim over it
+        const float flatness = input.seam.w > 0.0 ? 0.0 : 1.0;  // the mesh moves: puddles would swim over it
 #endif
         // Lower parts of a surface are darker: gaps, cracks.
         float relief = saturate(luminance(texel.rgb) * 1.6);
@@ -318,7 +320,7 @@ float gbufferKind(PSInput input) {
 
 #ifdef PAINTMASK
 // Paint mask pass (paintmask.frag.hlsl): how much of the pixel has lost its paint, for the
-// painterly post-process, and where on the mesh it is if the mesh moves (wet.w). Only meshes
+// painterly post-process, and where on the mesh it is if the mesh moves (seam.w). Only meshes
 // with paint loss and moving ones are drawn, over the prepass depth.
 struct PaintMaskOutput {
     float bare : SV_Target0;
@@ -329,7 +331,7 @@ PaintMaskOutput main(PSInput input) {
     PaintMaskOutput o;
     o.bare = 0.0;
     if (input.paint.x > 0.0) o.bare = paintFlakes(input.localPos, footprint, input.paint).bare;
-    o.anchor = float4(input.localPos, input.wet.w);
+    o.anchor = float4(input.localPos, input.seam.w);
     return o;
 }
 #else

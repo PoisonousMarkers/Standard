@@ -355,8 +355,9 @@ struct RenderStats {
     u32 lights = 0;         // drawn (at most Renderer::kMaxPointLights)
     u32 droppedLights = 0;  // submitted but left out this frame (least important first)
     u32 shadowedLights = 0;
-    u32 shadowDraws = 0;    // into shadow maps, of the sun and of lamps
-    u32 sunShadowDraws = 0; // those of them for the sun
+    u32 shadowDraws = 0;      // into shadow maps, of the sun and of lamps
+    u32 sunShadowDraws = 0;   // those of them for the sun
+    u32 shadowCubes = 0;      // point light cubes drawn; the other shadowed lights reused last frame's
     u32 probeDraws = 0;
     u32 particles = 0;        // particle instances drawn
     u32 particleDraws = 0;    // one per emitter
@@ -630,10 +631,10 @@ private:
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
-        vec4 wet;       // wetness, puddles, puddle scale (below 0: the mesh moves), 1 = the mesh moves (until RendererBake.cpp fills it)
+        vec4 wet;       // wetness, puddles, puddle scale, local probe and volumes (resolveLocalLighting)
         vec4 paint;     // paint loss, flakes per metre, seed, grid on the bare surface
         vec4 under;     // linear colour under the paint, its roughness
-        vec4 seam;      // linear glow along the flake edges * intensity, unused
+        vec4 seam;      // linear glow along the flake edges * intensity, 1 = the mesh moves (Material::paintMoves)
     };
     static_assert(sizeof(InstanceData) == 272);
 
@@ -680,13 +681,17 @@ private:
         SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
     };
 
+    // One cube of m_shadowMaps. A light keeps its cube while it stays where it is, and the cube
+    // is only drawn again when the light or a caster it reaches has changed.
     struct ShadowSlot {
-        int light = -1;   // index into m_lights
+        int light = -1;   // index into m_lights this frame; -1: not used by any
         vec3 position{0.0f};
         float range = 1.0f;
-        u32 id = 0;       // PointLight::id
         vec3 direction{0.0f, -1.0f, 0.0f};
-        float angle = 0.0f; // of a spot light, degrees; 0: all around
+        float angle = 0.0f;    // of a spot light, degrees; 0: all around
+        bool drawn = false;    // the cube holds shadows for all of the above and casters
+        u64 casters = 0;       // what was drawn into it (shadowCasters)
+        u64 lastUsed = 0;      // frame index
     };
 
     void createPipelines();
@@ -710,13 +715,16 @@ private:
     void bindMeshBuffers(SDL_GPURenderPass* pass, bool skinned, bool motion);
     // Draws with pipelines.base, which the caller has bound together with the instance
     // buffer; switches to pipelines.skinned (and back) for skinned batches.
+    void drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<const Batch*>& batches,
+                     const mat4& viewProj, bool bindMaterials, u32 materialSlot, const MeshPipelines& pipelines);
     void drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
                      const mat4& viewProj, bool bindMaterials, u32 materialSlot, const MeshPipelines& pipelines);
     void selectShadowLights();
+    u64 shadowCasters(const std::vector<const Batch*>& casters, const vec3& position, float range) const;
     void updateFrameConstants();
 
     // Passes (RendererPasses.cpp)
-    void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters, const std::vector<InstanceData>& instances);
+    void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& all);
     void setupCascades(const std::vector<Batch>& casters);
     void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters);
     void ensureCascades();
@@ -959,7 +967,8 @@ private:
     // Frame state
     Camera m_camera;
     Environment m_env;
-    std::vector<InstanceData> m_instances, m_ordered; // as they were drawn; in the order of the batches
+    std::vector<InstanceData> m_instances;
+    std::vector<InstanceData> m_orderedInstances; // in draw order, as uploaded
     std::vector<AABB> m_instanceBounds;
     std::vector<mat4> m_joints;
     size_t m_lastJointCount = 0; // where the previous drawSkinnedMesh put its matrices, to share
@@ -968,7 +977,7 @@ private:
     std::vector<DrawItem> m_transparent;
     std::vector<PointLight> m_lights;
     std::vector<u32> m_keptLightIds; // keepImportantLights: the ids kept last frame (sorted)
-    std::vector<ShadowSlot> m_shadowSlots;
+    std::vector<ShadowSlot> m_shadowSlots; // one per cube: m_shadowCount
     struct DecalBatch {
         TextureRef atlas;
         float relief = 0.0f;
@@ -979,7 +988,6 @@ private:
     SDL_GPUBuffer* m_decalBuffer = nullptr;
     SDL_GPUTransferBuffer* m_decalUpload = nullptr;
     u32 m_decalCapacity = 0, m_decalUploadCapacity = 0;
-    std::array<u64, kMaxShadowedLights> m_shadowDrawn{}; // what each slot's maps were drawn from; 0: nothing
     struct ParticleBatch {
         ParticleDrawParams params;
         u32 first = 0;

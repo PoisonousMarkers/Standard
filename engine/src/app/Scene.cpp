@@ -7,7 +7,9 @@
 namespace sd {
 
 Scene::Scene() = default;
-Scene::~Scene() = default; // here, where ScriptEngine and UiContext are complete
+// Here, where ScriptEngine and UiContext are complete. The scripts go first: their destroy hooks
+// may still use the UI.
+Scene::~Scene() { m_scripts.reset(); }
 
 UiContext& Scene::ui() {
     if (!m_ui) m_ui = std::make_unique<UiContext>();

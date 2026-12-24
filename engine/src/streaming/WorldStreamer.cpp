@@ -47,6 +47,12 @@ bool readFile(const std::string& path, std::string& out) {
     return true;
 }
 
+// A string member of an object; empty if it is missing or something else (Json::value throws then).
+std::string text(const Json& object, const char* key) {
+    auto it = object.find(key);
+    return it != object.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
 } // namespace
 
 // What a worker hands back for one cell.
@@ -95,9 +101,9 @@ bool StreamingManifest::fromJson(const Json& j, StreamingManifest& out, std::str
         if (error) *error = msg;
         return false;
     };
-    if (!j.is_object() || j.value("format", std::string()) != kManifestFormat)
+    if (!j.is_object() || text(j, "format") != kManifestFormat)
         return fail(std::string("not a streaming manifest: \"format\" should be \"") + kManifestFormat + "\"");
-    if (j.value("version", 0) > kManifestVersion) return fail("the manifest was written by a newer engine");
+    if (auto v = j.find("version"); v != j.end() && v->is_number() && v->get<double>() > kManifestVersion) return fail("the manifest was written by a newer engine");
     StreamingManifest m;
     if (auto it = j.find("loadRadius"); it != j.end() && it->is_number()) m.loadRadius = it->get<float>();
     if (auto it = j.find("unloadRadius"); it != j.end() && it->is_number()) m.unloadRadius = it->get<float>();
@@ -107,8 +113,8 @@ bool StreamingManifest::fromJson(const Json& j, StreamingManifest& out, std::str
     for (const Json& cj : *cells) {
         if (!cj.is_object()) return fail("every cell should be an object");
         StreamingCell c;
-        c.id = cj.value("id", std::string());
-        c.file = cj.value("file", std::string());
+        c.id = text(cj, "id");
+        c.file = text(cj, "file");
         if (c.id.empty() || c.file.empty()) return fail("every cell needs an \"id\" and a \"file\"");
         if (m.find(c.id)) return fail("cell id '" + c.id + "' appears twice");
         auto mn = cj.find("min");
@@ -258,7 +264,7 @@ void WorldStreamer::startLoad(const StreamingCell& def, Cell& cell) {
             auto comps = e.find("components");
             if (comps == e.end() || !comps->is_object()) continue;
             if (auto mr = comps->find("ModelRenderer"); mr != comps->end() && mr->is_object()) {
-                const std::string model = mr->value("Model", std::string());
+                const std::string model = sd::text(*mr, "Model");
                 if (!model.empty() && std::find(result->models.begin(), result->models.end(), model) == result->models.end())
                     result->models.push_back(model);
             }
@@ -353,7 +359,7 @@ void WorldStreamer::unloadCell(const StreamingCell& def, Cell& cell) {
             m_snapshots[def.id] = std::move(text);
         }
     }
-    for (Entity e : entities) m_world.destroyWithChildren(e);
+    m_world.destroyWithChildren(entities);
     cell.state = CellState::Unloaded;
     cell.entityCount = 0;
     cell.hash = 0;

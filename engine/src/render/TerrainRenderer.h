@@ -12,7 +12,9 @@
 #include "terrain/TerrainLod.h"
 #include <SDL3/SDL_gpu.h>
 #include <array>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -48,6 +50,8 @@ public:
     void prepare(SDL_GPUCommandBuffer* cmd);
     // World bounds of the terrains that cast shadows; false if none.
     bool casterBounds(AABB& out) const;
+    // Feeds hash(const void*, size_t bytes) all that decides what a point light's shadow map shows of the terrains.
+    void hashCasters(const vec3& position, float range, const std::function<void(const void*, size_t)>& hash) const;
     void draw(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const PassInfo& info);
     // Ray tracing: adds a plain mesh and a baked colour map standing in for each terrain
     // (grass is left out). Remade when the terrain changed, but not in the middle of an edit.
@@ -60,6 +64,7 @@ private:
     };
     struct Gpu {
         std::weak_ptr<TerrainData> owner;
+        u64 id = 0; // never reused, unlike the address of the data
         SDL_GPUTexture* height = nullptr;
         SDL_GPUTexture* splat[2] = {nullptr, nullptr};
         SDL_GPUTexture* albedo = nullptr;
@@ -125,6 +130,7 @@ private:
     MeshRef m_grassMesh;
 
     std::unordered_map<const TerrainData*, std::unique_ptr<Gpu>> m_gpu;
+    u64 m_nextGpuId = 0;
     std::unordered_map<std::string, std::vector<FoliagePart>> m_foliageMeshes;
     std::vector<Draw> m_draws;
     std::vector<SDL_GPUTransferBuffer*> m_transfers; // released after the frame's uploads are recorded

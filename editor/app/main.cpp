@@ -2691,6 +2691,14 @@ void runSelfTestFrames(editor::Editor& ed) {
         case 2: {
             check(ed.playFrame() == st->stepFrame + 1, "pause / step: nothing runs while paused");
             ed.stop();
+            st->startedAt = st->frame;
+            st->phase = 60;
+            return true;
+        }
+        case 60: {
+            // The first frames where nothing moves can take a second on a software renderer that
+            // compiles shaders as it goes (lavapipe): have that done before frames are counted.
+            if (st->frame - st->startedAt < 6) return true;
             ed.showBuildDialog(true);
             const auto t0 = std::chrono::steady_clock::now();
             const bool started = editor::startBuildCommand(

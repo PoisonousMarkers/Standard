@@ -1,4 +1,5 @@
 #include "core/WallClock.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -19,7 +20,10 @@ double wallClockPrecise() {
 
 i64 wallClockSeconds() { return static_cast<i64>(std::floor(wallClockPrecise())); }
 
-void setWallClockOffset(double seconds) { offset().store(std::isfinite(seconds) ? seconds : 0.0); }
+void setWallClockOffset(double seconds) {
+    // Some 30,000 years either way: what is added to it must still fit a whole number of seconds.
+    offset().store(std::isfinite(seconds) ? std::clamp(seconds, -1.0e12, 1.0e12) : 0.0);
+}
 double wallClockOffset() { return offset().load(); }
 
 } // namespace sd

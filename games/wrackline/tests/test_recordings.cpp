@@ -1,5 +1,6 @@
 // The recordings the game ships with: all there, readable, clean, and as long as the fight needs them.
 #include "Sounds.h"
+#include "Recordings.h"
 #include "Soundscape.h"
 #include <doctest/doctest.h>
 #include <algorithm>
@@ -21,7 +22,7 @@ SoundBank& shipped() {
 }
 } // namespace
 
-TEST_CASE("recordings: every file in the catalogue is there, clean and used once") {
+TEST_CASE("recordings: every file in the catalogue is there, clean and used once" * needsRecordings()) {
     SoundBank& bank = shipped();
     std::set<std::string> listed;
     for (const std::string& name : bank.names()) {
@@ -48,7 +49,7 @@ TEST_CASE("recordings: every file in the catalogue is there, clean and used once
         if (e.path().extension() == ".ogg") CHECK_MESSAGE(listed.count(e.path().filename().string()) == 1, e.path().filename().string());
 }
 
-TEST_CASE("recordings: the machines' weapons, the blasts and the big engines have a version for far away") {
+TEST_CASE("recordings: the machines' weapons, the blasts and the big engines have a version for far away" * needsRecordings()) {
     SoundBank& bank = shipped();
     auto bright = [](const SoundGroup& g) { // how fast it moves for how loud it is: higher sounds move faster
         double moves = 0.0, loud = 0.0;
@@ -71,7 +72,7 @@ TEST_CASE("recordings: the machines' weapons, the blasts and the big engines hav
     }
 }
 
-TEST_CASE("recordings: the takes of one sound are as loud as each other") {
+TEST_CASE("recordings: the takes of one sound are as loud as each other" * needsRecordings()) {
     SoundBank& bank = shipped();
     for (const std::string& name : bank.names()) {
         const SoundGroup& g = bank.group(name);
@@ -105,7 +106,7 @@ TEST_CASE("recordings: the takes of one sound are as loud as each other") {
     }
 }
 
-TEST_CASE("recordings: every event of the test has one, and each machine and gun its own") {
+TEST_CASE("recordings: every event of the test has one, and each machine and gun its own" * needsRecordings()) {
     Sounds sounds;
     sounds.use(shipped());
     for (int f = 0; f <= static_cast<int>(Fx::PlayerDown); ++f) {
@@ -134,7 +135,7 @@ TEST_CASE("recordings: every event of the test has one, and each machine and gun
     CHECK(sounds.sounds(Fx::WallHit, Sounds::Metal).variants[0] != sounds.sounds(Fx::WallHit).variants[0]);
 }
 
-TEST_CASE("recordings: a warning lasts as long as the attack takes to come") {
+TEST_CASE("recordings: a warning lasts as long as the attack takes to come" * needsRecordings()) {
     SoundBank& bank = shipped();
     const RobotTuning t;
     auto lasts = [&](const char* name) { return bank.first(name)->durationSeconds(); };
@@ -147,7 +148,7 @@ TEST_CASE("recordings: a warning lasts as long as the attack takes to come") {
     CHECK(lasts("locker_warn") == doctest::Approx(LockerTuning{}.warning).epsilon(0.03));
 }
 
-TEST_CASE("recordings: what comes many times over is short, and what you hold a key for lasts") {
+TEST_CASE("recordings: what comes many times over is short, and what you hold a key for lasts" * needsRecordings()) {
     SoundBank& bank = shipped();
     // The seconds until a sound has dropped by 20 dB from its loudest hundredth.
     auto rings = [&](const SoundRef& s) {
@@ -179,7 +180,7 @@ TEST_CASE("recordings: what comes many times over is short, and what you hold a 
         }
 }
 
-TEST_CASE("recordings: the beats of the new reload are recorded, each gun its own") {
+TEST_CASE("recordings: the beats of the new reload are recorded, each gun its own" * needsRecordings()) {
     SoundBank& bank = shipped();
     for (const char* event : {"ReloadHands", "MagazineFree", "MagazineIn", "BoltBack", "BoltHome"})
         for (const int gun : {kHalyard, kScupper, kBodkin}) {
@@ -197,7 +198,7 @@ TEST_CASE("recordings: the beats of the new reload are recorded, each gun its ow
     CHECK(bank.forEvent("BoltBack", kHalyard) == "halyard_bolt_back");
 }
 
-TEST_CASE("recordings: everything the soundscape and the radio ask for by name exists") {
+TEST_CASE("recordings: everything the soundscape and the radio ask for by name exists" * needsRecordings()) {
     SoundBank& bank = shipped();
     for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "heart_low", "amb_flats_slack"}) {
         CAPTURE(n);
@@ -218,7 +219,7 @@ TEST_CASE("recordings: everything the soundscape and the radio ask for by name e
     }
 }
 
-TEST_CASE("recordings: each of the twelve guns has its own shot, which hits at once and only once") {
+TEST_CASE("recordings: each of the twelve guns has its own shot, which hits at once and only once" * needsRecordings()) {
     SoundBank& bank = shipped();
     std::set<std::string> own;
     for (const char* name : {"halyard_shot", "scupper_shot", "bodkin_shot", "gaff_shot", "sprat_shot", "fid_shot", "longshore_shot", "windlass_shot", "donkey_shot", "keelson_shot", "bollard_shot",
@@ -243,7 +244,7 @@ TEST_CASE("recordings: each of the twelve guns has its own shot, which hits at o
     }
 }
 
-TEST_CASE("recordings: a shot rings on over the flats, and only briefly in a room") {
+TEST_CASE("recordings: a shot rings on over the flats, and only briefly in a room" * needsRecordings()) {
     Sounds sounds;
     sounds.build();
     sounds.use(shipped());

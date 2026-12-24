@@ -2,6 +2,7 @@
 // out of the mixer says which sounds were started, and how often.
 #include "HomeScreen.h"
 #include "PackScreen.h"
+#include "Recordings.h"
 #include "StorageScreen.h"
 #include "TownFiles.h"
 #include "TownSounds.h"
@@ -477,7 +478,7 @@ TEST_CASE("The rooms of the town: silent at volume 0, and they come back with it
     CHECK(d.audio.activeVoices() == 1);
 }
 
-TEST_CASE("The shipped recordings have every sound the pages and the town ask for") {
+TEST_CASE("The shipped recordings have every sound the pages and the town ask for" * needsRecordings()) {
     SoundBank bank;
     std::string error;
     REQUIRE_MESSAGE(bank.load(WL_DATA_DIR "/../audio", &error), error);

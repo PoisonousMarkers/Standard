@@ -87,10 +87,11 @@ void Audio::init(const AudioConfig& config) {
         m_available = true;
         return;
     }
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) { // counted: ~Audio gives back only this one
         SD_WARN("Audio disabled: SDL audio init failed: {}", SDL_GetError());
         return;
     }
+    m_ownsSubsystem = true;
     m_device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
     if (!m_device) {
         SD_WARN("Audio disabled: no playback device: {}", SDL_GetError());
@@ -128,7 +129,7 @@ Audio::~Audio() {
     m_slotSounds.clear();
     m_mixer.reset();
     if (m_device) SDL_CloseAudioDevice(m_device);
-    if (m_config.device && SDL_WasInit(SDL_INIT_AUDIO)) SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    if (m_ownsSubsystem) SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 
 void SDLCALL Audio::streamCallback(void* userdata, SDL_AudioStream* stream, int additional, int /*total*/) {

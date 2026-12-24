@@ -299,6 +299,7 @@ TerrainRenderer::Gpu& TerrainRenderer::gpuFor(const std::shared_ptr<TerrainData>
     if (!slot) {
         slot = std::make_unique<Gpu>();
         slot->owner = data;
+        slot->id = ++m_nextGpuId;
     }
     return *slot;
 }
@@ -361,6 +362,8 @@ void TerrainRenderer::submitMeshFoliage(const Terrain& terrain, const TerrainDat
     const int n = data.foliageCellsPerSide();
     const vec2 cellSize = data.size() / static_cast<float>(n);
     const AABB bounds = data.bounds();
+    // The parts of each mesh layer in reach, with materials of our own to tint for each plant.
+    std::vector<std::optional<std::vector<FoliagePart>>> layerParts(terrain.foliage.size());
     for (int cz = 0; cz < n; ++cz)
         for (int cx = 0; cx < n; ++cx) {
             const std::vector<FoliageInstance>& cell = data.foliageCell(cz * n + cx);
@@ -376,17 +379,21 @@ void TerrainRenderer::submitMeshFoliage(const Terrain& terrain, const TerrainDat
                 // Shrinks away over the last fifth of the distance instead of popping.
                 const float fade = std::clamp((layer.cullDistance - dist) / std::max(layer.cullDistance * 0.2f, 1.0e-3f), 0.0f, 1.0f);
                 if (fade <= 0.02f) continue;
-                const std::vector<FoliagePart>& parts = foliageParts(layer.mesh);
+                if (!layerParts[f.layer]) {
+                    layerParts[f.layer] = foliageParts(layer.mesh);
+                    for (FoliagePart& p : *layerParts[f.layer]) p.material.castShadows = layer.castShadows;
+                }
+                std::vector<FoliagePart>& parts = *layerParts[f.layer];
                 if (parts.empty()) continue;
                 mat4 m = glm::translate(mat4(1.0f), origin + f.position);
                 m = glm::rotate(m, f.rotation, vec3(0.0f, 1.0f, 0.0f));
                 m = glm::scale(m, vec3(f.scale * fade));
                 const float shade = 1.0f - std::clamp(layer.colorVariation, 0.0f, 1.0f) * hashPosition(f.position);
-                for (const FoliagePart& part : parts) {
-                    Material material = part.material;
-                    material.color = vec4(vec3(material.color) * layer.color * shade, 1.0f);
-                    material.castShadows = layer.castShadows;
-                    m_renderer.drawMesh(*part.mesh, m * part.transform, material);
+                for (FoliagePart& part : parts) {
+                    const vec4 color = part.material.color;
+                    part.material.color = vec4(vec3(color) * layer.color * shade, 1.0f);
+                    m_renderer.drawMesh(*part.mesh, m * part.transform, part.material);
+                    part.material.color = color;
                 }
             }
         }
@@ -708,6 +715,29 @@ bool TerrainRenderer::casterBounds(AABB& out) const {
         any = true;
     }
     return any;
+}
+
+void TerrainRenderer::hashCasters(const vec3& position, float range, const std::function<void(const void*, size_t)>& hash) const {
+    for (const Draw& d : m_draws) {
+        if (!d.settings.castShadows || !d.gpu || !d.gpu->height || !d.gpu->albedo || !d.gpu->normal) continue; // as in draw()
+        const TerrainData& data = *d.data;
+        bool any = false;
+        for (const TerrainChunk& c : d.chunks) { // their detail follows the camera
+            AABB box = terrain::chunkBounds(data, c);
+            box.min += d.origin;
+            box.max += d.origin;
+            if (distanceToBox(box, position) > range) continue;
+            const i32 key[4] = {c.sampleX(), c.sampleZ(), c.step(), static_cast<i32>(c.stitch & 15u)};
+            hash(key, sizeof(key));
+            any = true;
+        }
+        if (!any) continue;
+        const u64 revisions[2] = {data.layoutRevision(), data.revision(TerrainChannel::Height)};
+        const float place[6] = {d.origin.x, d.origin.y, d.origin.z, data.cellSize().x, data.cellSize().y, data.heightScale()};
+        hash(&d.gpu->id, sizeof(d.gpu->id));
+        hash(revisions, sizeof(revisions));
+        hash(place, sizeof(place));
+    }
 }
 
 void TerrainRenderer::draw(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const PassInfo& info) {

@@ -411,3 +411,74 @@ TEST_CASE("navigation: time-sliced build matches build() and keeps the old navme
     CHECK_FALSE(nav.building());
     CHECK(nav.polygonCount() == polys);
 }
+
+TEST_CASE("navigation: changes made while a build is spread over frames are not lost") {
+    Scene scene;
+    World& w = scene.world();
+    buildLevel(w);
+    const Entity crate = addBox(w, {-5.0f, 0.5f, -6.0f}, vec3(0.5f));
+    Navigation& nav = scene.navigation();
+    NavMeshSettings settings;
+    settings.tileSize = 16; // several tiles, so it takes several steps
+    REQUIRE(nav.beginBuild(settings));
+    while (nav.buildProgress() < 0.9f) REQUIRE_FALSE(nav.buildStep(0.0f));
+    // Its tiles are built by now: a new pillar, an obstacle, and a crate that is taken away.
+    addBox(w, {-6.0f, 1.0f, -3.0f}, {0.8f, 1.0f, 0.8f});
+    nav.addBoxObstacle({4.0f, 0.5f, -6.0f}, vec3(0.8f));
+    w.destroy(crate);
+    w.flushDestroyed();
+    scene.physics().sync();
+    while (!nav.buildStep(1000.0f)) {}
+    REQUIRE(nav.buildSucceeded());
+    CHECK(nav.dirtyTileCount() > 0);
+    nav.updateTiles();
+    CHECK_FALSE(nav.nearestPoint({-6.0f, 0.0f, -3.0f}, vec3(0.1f, 0.3f, 0.1f)));
+    CHECK_FALSE(nav.nearestPoint({4.0f, 0.0f, -6.0f}, vec3(0.1f, 0.3f, 0.1f)));
+    CHECK(nav.nearestPoint({-5.0f, 0.0f, -6.0f}, vec3(0.1f, 0.3f, 0.1f)));
+
+    // Nothing happened during this one: nothing is left to do.
+    REQUIRE(nav.build(settings));
+    CHECK(nav.dirtyTileCount() == 0);
+}
+
+TEST_CASE("navigation: static bodies are tracked however they change") {
+    Scene scene;
+    World& w = scene.world();
+    buildLevel(w);
+    const Entity crate = addBox(w, {-5.0f, 0.5f, -6.0f}, vec3(0.6f));
+    Navigation& nav = scene.navigation();
+    NavMeshSettings settings;
+    settings.layerMask = kLayerDefault;
+    REQUIRE(nav.build(settings));
+    const auto blocked = [&](const vec3& p) { // the search box touches polygons whose closest point is outside it
+        const auto q = nav.nearestPoint(p, vec3(0.1f, 0.3f, 0.1f));
+        return !q || glm::distance(vec2(q->x, q->z), vec2(p.x, p.z)) > 0.2f;
+    };
+    const auto tick = [&] {
+        w.flushDestroyed();
+        scene.physics().step(kDt);
+        nav.step(kDt);
+    };
+    const vec3 a{-5.0f, 0.0f, -6.0f}, b{-5.0f, 0.0f, 5.0f};
+    tick();
+    CHECK(blocked(a));
+    w.setTransformImmediate(crate, Transform{b + vec3(0.0f, 0.5f, 0.0f)}); // moved
+    tick();
+    CHECK_FALSE(blocked(a));
+    CHECK(blocked(b));
+    scene.physics().teleport(crate, Transform{a + vec3(0.0f, 0.5f, 0.0f)});
+    nav.step(kDt);
+    CHECK(blocked(a));
+    CHECK_FALSE(blocked(b));
+    w.get<RigidBody>(crate).layer = 1u << 5; // off the navmesh's layers
+    tick();
+    CHECK_FALSE(blocked(a));
+    w.get<RigidBody>(crate).layer = kLayerDefault;
+    tick();
+    CHECK(blocked(a));
+    w.destroy(crate); // counts as gone at once, before the flush
+    nav.step(kDt);
+    CHECK_FALSE(blocked(a));
+    tick();
+    CHECK_FALSE(blocked(a));
+}

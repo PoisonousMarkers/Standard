@@ -7,6 +7,7 @@
 // declares a lot of file-local helpers.
 #define STB_VORBIS_NO_PUSHDATA_API
 #define STB_VORBIS_NO_STDIO
+#define STB_VORBIS_NO_COMMENTS // unused here, and their sizes come from the file
 #include <stb_vorbis.c>
 
 namespace sd {
