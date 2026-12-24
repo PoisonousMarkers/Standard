@@ -191,7 +191,7 @@ def altar(m, STEPS):
                 if s1 < L - .1: g = p + d * s1; e = d * .22; m.face([V(g - e - o * .05, y0), V(g + e - o * .05, y0), V(g + e - o * .05, top - .02), V(g - e - o * .05, top - .02)], (n[0], 0, n[1]), "frond"); m.face([V(g - e - o * .05, top - .02), V(g + e - o * .05, top - .02), V(g + e - o * .8, top - .02), V(g - e - o * .8, top - .02)], (0, 1, 0), "frond")
             if L < 5: W.hanging(m, p, q, n, y0 + .6, .45, 8); continue
             for s0, s1 in D.segments(0, L, 8.0):
-                a_, b_ = p + d * s0, p + d * s1; W.hanging(m, a_, b_, n, (y0 + .45, y0 + .55, y0 + .62, y0 + .66)[i], (.3, .4, .45, .5)[i], (1.4, 2.8, 4.4, 5)[i])
+                a_, b_ = p + d * s0, p + d * s1; W.hanging(m, a_, b_, n, (y0 + .45, y0 + .55, y0 + .62, y0 + .66)[i], (.3, .4, .45, .5)[i], (.8, 1.6, 2.4, 2.8)[i])
                 if i: W.barnacles(m, V(a_, y0 + .02), V(b_, y0 + (.35, .35, .5, .6)[i]), (n[0], 0, n[1]), (0, 4, 9, 12)[i], (.013, .032), .10)
         for sg in (-1, 1): m.face([(sg * a, -2, 33), (sg * (a + .8), -2, 33), (sg * (a + .8), top, 33), (sg * (a + .12), top, 33), (sg * a, top - .12, 33)], (0, 0, 1), base=-2)
     for sg, f in ((-1, "E"), (1, "W")):                      # irons in the risers, rings, and by the gate a ladder whose foot is gone

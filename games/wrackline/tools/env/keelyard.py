@@ -271,7 +271,7 @@ def torn(m, x0, x1, y0, y1, z, out, reach, droop=.5):
     m.face([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], (0, 0, out), "steel")
 
 
-def smooth_path(pts, step=1.5):
+def smooth_path(pts, step=2.1):
     """Points along a rounded line through pts (x, z)."""
     P = [np.array(p, float) for p in pts]; P = [2 * P[0] - P[1], *P, 2 * P[-1] - P[-2]]; out = []
     for a, b, c, d in zip(P, P[1:], P[2:], P[3:]):
@@ -308,7 +308,7 @@ def turntable(m, x, z, r):
 
 def puddle(m, x, z, rx, rz, yaw=0.0, y=0.0, lip="silt"):
     """A shallow hollow: a dark wet bed inside an uneven rim of silt."""
-    n = 30; ph = m.rng.uniform(0, 6.28, 3); ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); ring = []
+    n = 22; ph = m.rng.uniform(0, 6.28, 3); ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); ring = []
     for i in range(n):
         a = i * math.tau / n; e = 1 + .2 * math.sin(2 * a + ph[0]) + .12 * math.sin(3 * a + ph[1]) + .07 * math.sin(5 * a + ph[2]) + .03 * math.sin(9 * a + ph[0]); px, pz = rx * e * math.cos(a), rz * e * math.sin(a); ring.append((px * ca - pz * sa, px * sa + pz * ca))
     at = lambda p, k, h: (x + p[0] * k, y + h, z + p[1] * k)
@@ -370,7 +370,7 @@ def dock_gate(m, lo, hi, q):
         with W.On(m, at, f) as o:
             for i in ((1, 3) if n > 3 else (1, 2)): K.paddle(m, o.u(a + w * (i + .5)), -1.45, 0, 2.7, .36)
             for i in range(0, n, 2): u = o.u(a + w * (i + .5)); m.box((u - .11, -1.9, -.14), (u + .11, 2.4, .02), .02, "timber", skip="s")      # rubbing timbers
-        W.barnacles(m, (a, -1.95, at), (b, -.4, at), (0, 0, -1 if f == "N" else 1), 55, (.015, .036))
+        W.barnacles(m, (a, -1.95, at), (b, -.4, at), (0, 0, -1 if f == "N" else 1), 34, (.016, .04))
 
 
 @D.look("gate_winch")
@@ -732,7 +732,7 @@ def gate_sand(m):
     at = K.fan(m, 1.0, 36.6, -1.985, 9.5, .34, 1.9); r = m.rng; st = []; wr = []
     for _ in range(70): a, f = -math.pi / 2 + r.normal(0, .5), r.uniform(.2, 1.05); x, y, z = at(a, min(f, .99)); st.append((x, max(y, -1.985), z, .05 + .24 * r.random() ** 3))
     for _ in range(150): a = -math.pi / 2 + r.uniform(-1.1, 1.1); f = .80 + .05 * math.sin(5 * a) + r.normal(0, .02); x, y, z = at(a, f); wr.append(((x, y + .03, z), (r.normal(0, .4), 1, r.normal(0, .4)), r.uniform(.3, 1)))
-    W.cobbles(m, st); W.tress(m, wr, (.14, .4), (.02, .05), 5)
+    W.cobbles(m, st); W.tress(m, wr, (.16, .46), (.03, .07), 3)
     for x, z, yaw, l, w in ((-1.6, 33.6, 28, 3.1, .13), (3.4, 31.0, -52, 2.2, .11), (.6, 30.2, 8, 1.3, .15), (4.8, 34.6, 74, 1.7, .12)): lean(m, x, -1.93, z, yaw, 0, r.uniform(1, 4)); m.box((-l / 2, 0, -w), (l / 2, .13, w), .02, "timber", skip=""); m.pop()
 
 
@@ -753,13 +753,21 @@ def trench(m):
     for z0 in (-41.5, -36.0, -31.5, -27.5, -22.0, -15.0, -11.0):
         x0 = r.choice((-26.2, -24.9)); st += [(x0 + r.normal(0, .35), -.80, z0 + r.normal(0, .9), .05 + .22 * r.random() ** 2.5) for _ in range(9)]
         a = r.uniform(0, 3); wr += [((np.clip(x0 + .5 * math.sin(a + 5 * k / 60) + r.normal(0, .08), -26.8, -24.2), -.76, z0 + 1.6 * (k / 60 - .5) + r.normal(0, .05)), (r.normal(0, .4), 1, r.normal(0, .4)), r.uniform(.3, 1)) for k in range(0, 60, 2)]
-    W.cobbles(m, st); W.tress(m, wr, (.18, .46), (.03, .065), 4)
+    W.cobbles(m, st); W.tress(m, wr, (.18, .5), (.035, .08), 3)
     for x, z, yaw, l in ((-25.0, -43.2, 80, 2.6), (-26.0, -29.0, 100, 1.9), (-25.4, -20.2, 62, 1.5)): lean(m, x, -.77, z, yaw, 0, 2); m.box((-l / 2, 0, -.11), (l / 2, .07, .11), .01, "timber", skip=""); m.pop()
+
+
+def by_way(s, at, far=11):
+    """Is it near one of the three ways? What lies further off gets no sand of its own: nobody comes close enough to miss it."""
+    c = np.array([at[0], at[2]], float); out = 1e9
+    for _, _, w in s.routes:
+        for p, q in zip(w, w[1:]): a, b = np.array(p[:2], float), np.array(q[:2], float); out = min(out, np.linalg.norm(c - (a + (b - a) * np.clip((c - a) @ (b - a) / max((b - a) @ (b - a), 1e-9), 0, 1))))
+    return out < far
 
 
 def extras(s, m):
     inside = lambda q: q["at"][0] < -48 and -36 < q["at"][2] < 12 or abs(q["at"][0]) < 5.6 and -29 < q["at"][2] < 24
-    settle(m, SimpleNamespace(props=[q for q in s.props if not inside(q)]), "sand"); shelters(m, s); pipe_piles(m, s); side_pieces(m, s)
+    settle(m, SimpleNamespace(props=[q for q in s.props if not inside(q) and by_way(s, q["at"])]), "sand"); shelters(m, s); pipe_piles(m, s); side_pieces(m, s)
     dock_floor(m); K.altar(m, STEPS); barge(m, s); K.runway(m); stowage(m, s); gate_sand(m); trench(m)
     for sg in (-1, 1): K.brink(m, sg * 12, -sg, -19.9, 35.9)
     K.bending_slab(m, -58, -28); K.pump_wall(m, -63.8, -19.4, -4.6, (-17.7, -15.9)); K.rigging(m, -63.8, -3.2, 11.4); K.loft(m, -62.6, -50.8, -.6, 7.6); K.fallen_deck(m, 8, 20, 6.7)
@@ -811,12 +819,12 @@ def extras(s, m):
                                 (-62.6, 1, 1.2, 3, .14, 0, 0), (-58, -18.6, 4, 1.2, .12, 0, 0), (-49, -34, 2.2, 1.4, .14, 30, 0), (-34, 20, 7, 1.3, .16, 4, 0), (-46.2, 28, 1.0, 5, .14, 0, 0), (-28, 40, 9, 2.4, .2, 0, 0), (-60, 30, 4, 2.2, .18, 20, 0), (-34, -45, 5, 2, .2, 0, 0),
                                 (30, 41.6, 8, 1.6, .2, 0, 0), (48.8, -30, 1.4, 5, .2, 0, 0), (50.5, 14, 1.4, 7, .2, 0, 0), (28, -41, 9, 1.6, .2, 0, 0), (66, 0, 2, 9, .2, 0, 0), (103, 6, 2, 8, .2, 0, 0), (70, -23, 6, 1.6, .2, 0, 0), (97, 23, 6, 1.6, .2, 0, 0), (60, -36, 6, 3, .2, 20, 0), (95, -33, 7, 2.4, .2, -10, 0), (74, 33, 5, 2.2, .2, 10, 0),
                                 (-9.6, 34.8, 2.4, 1.2, .2, 0, -2), (9.4, 34.9, 2.4, 1.3, .22, 0, -2), (5.6, 39.6, 1.0, 2.0, .01, 0, 0), (0, -17.0, 6, 1.0, .16, 0, -2), (-3.4, 6, 1.6, 5, .1, 0, -2), (3.2, 17, 1.8, 4, .1, 0, -2), (8.0, 21, .8, 6, .12, 0, -2), (-8.1, 9, .7, 7, .12, 0, -2),
-                                (-4.4, 15.2, 1.1, 2.4, .12, 0, 0), (4.4, 21.6, 1.2, 1.8, .14, 0, 0), (0, 22.8, 4.4, .8, .12, 0, 0), (4.2, 6, 1.2, 2.6, .1, 0, 0), (-3.6, -13.8, 1.8, 1.4, .1, 0, 0), (0, 3, 3, 1.5, .08, 20, 0), (-25.5, -30, 1.2, 3, .1, 0, -.8), (-25.5, -13, 1.2, 3, .1, 0, -.8), (-13.2, 26, .7, 3, .06, 0, 3), (13.2, -22, .8, 3, .06, 0, 3), (8.4, -28.6, 2.4, 1, .08, 0, 3), (-9, -21.4, 2.4, .9, .07, 0, 3)): m.heap(x, z, rx, rz, h, y, "silt", a, 12, 2)
+                                (-4.4, 15.2, 1.1, 2.4, .12, 0, 0), (4.4, 21.6, 1.2, 1.8, .14, 0, 0), (0, 22.8, 4.4, .8, .12, 0, 0), (4.2, 6, 1.2, 2.6, .1, 0, 0), (-3.6, -13.8, 1.8, 1.4, .1, 0, 0), (0, 3, 3, 1.5, .08, 20, 0), (-25.5, -30, 1.2, 3, .1, 0, -.8), (-25.5, -13, 1.2, 3, .1, 0, -.8), (-13.2, 26, .7, 3, .06, 0, 3), (13.2, -22, .8, 3, .06, 0, 3), (8.4, -28.6, 2.4, 1, .08, 0, 3), (-9, -21.4, 2.4, .9, .07, 0, 3)): m.heap(x, z, rx, rz, h, y, "silt", a, 10, 2)
     for x, z, r, n, y in ((-30, 21, 3, 30, 0), (-46, 24, 2.5, 26, 0), (2, 12, 4, 40, 0), (0, 7.4, 3, 24, 0), (6, 34, 3, 26, -2), (-9.4, 30, 1.8, 14, -2), (-57, 5, 5, 24, 0), (-54, -9, 3, 18, 0), (18.4, 26, 2, 14, 0), (31, -28, 3, 16, 0), (46, 26, 3, 16, 0), (65, 5, 2.4, 14, 0), (99, 21, 3, 14, 0)): m.rubble(x, z, r, int(n * .24), y)
     for x, z, y in ((-57.4, -8.4, 0), (-32, 15.9, 0), (1.4, 10.2, 0), (-24.5, 20.3, 0)):       # sheets that lie about, walked over
         m.push(x, y + .012, z, m.rng.uniform(0, 90)); m.box((-.8, 0, -.5), (.8, .03, .5), .008, "steel", near=True); m.pop()
-    W.by_the_way(m, s.routes, 5.0, .10, 14000)
+    W.by_the_way(m, s.routes, 5.0, .06, 3000)
     small, m.worn = [w for w in m.worn if max(np.subtract(w[2][1], w[2][0])) < 2.05], [w for w in m.worn if max(np.subtract(w[2][1], w[2][0])) >= 2.05]
     m.wear = 0                                               # what is small gets a plain chamfer: its worn edge would cost more than it shows
-    for at, _, (lo, hi, c, base, style, gone, near) in small: m.stack.append(at); m.box(lo, hi, c, "concrete", base, style, "".join(k for k, v in dict(w=(0, 0), e=(0, 1), b=(1, 0), t=(1, 1), n=(2, 0), s=(2, 1)).items() if v in gone), near); m.stack.pop()
+    for at, _, (lo, hi, c, base, style, gone, near) in small: m.stack.append(at); m.box(lo, hi, c if max(np.subtract(hi, lo)) > .9 and by_way(s, at[0] @ ((np.asarray(lo) + hi) / 2) + at[1], 7) else 0, "concrete", base, style, "".join(k for k, v in dict(w=(0, 0), e=(0, 1), b=(1, 0), t=(1, 1), n=(2, 0), s=(2, 1)).items() if v in gone), near); m.stack.pop()
     m.wear = 1.0
