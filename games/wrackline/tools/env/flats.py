@@ -925,10 +925,6 @@ def marker(m, lo, hi, q):
     m.box((-.28, -.3, -.28), (.28, .32, .28), .07, base=0); m.tube([(0, .3, 0), (0, hi[1] - .1, 0)], .06, 6, "steel"); m.box((-.3, hi[1] - .75, -.05), (.3, hi[1], .05), .12, "steel", skip="")
 
 
-@D.look("withy")
-def withy(m, lo, hi, q): g = np.random.default_rng(q["seed"]); m.tube([(0, -.4, 0), (g.uniform(-.1, .1), hi[1] * .55, g.uniform(-.1, .1)), (g.uniform(-.35, .35), hi[1], g.uniform(-.35, .35))], .05, 5, "steel")
-
-
 @D.look("landing")
 def landing(m, lo, hi, q):
     m.box(lo, hi, .1, base=q["g"])
@@ -954,16 +950,16 @@ def shelter_wall(m, lo, hi, q): D.canopy_wall(m, lo, hi, q)
 # what stands along each road, in turn. "block": two mooring blocks, one on the other
 ALONG = [("site_causeway_barrier", "prop_concrete_a", "prop_container", "prop_bollard", "block", "prop_slab", "site_causeway_lorry"),
          ("prop_pipe_straight", "block", "hall_cable_coil", "prop_rudder", "hall_duct_covers", "prop_concrete_a", "prop_sinker_c", "prop_valve", "block", "prop_pipe_broken", "site_outfall_head", "prop_slab"),
-         ("site_causeway_barrier", "prop_concrete_b", "prop_skiff", "prop_bollard", "block", "prop_slab", "prop_junction_box", "site_ponds_tank", "prop_pipe_bend"),
+         ("site_causeway_barrier", "prop_concrete_b", "prop_bollard", "block", "prop_slab", "prop_junction_box", "site_ponds_tank", "prop_pipe_bend"),
          ("site_keel_shores", "prop_concrete_f", "prop_ship_engine", "site_keel_shaft"),
-         ("site_causeway_barrier", "prop_channel_buoy", "prop_concrete_a", "prop_sinker_a", "prop_wreck_bow", "prop_sinker_b", "block")]
+         ("site_causeway_barrier", "prop_channel_buoy", "prop_concrete_a", "prop_sinker_a", "prop_sinker_b", "block")]
 
 
 @lru_cache(None)
 def extent(name):
     """Half sizes along x and z, how deep it goes and how high, from its collision boxes."""
     b = boxes(name)
-    if not b: return dict(prop_chain_run=(2, .3), trace_stakes=(2, .1), trace_ladder=(1.6, .25), prop_net_heap=(.9, .7)).get(name, (.6, .5)) + (.12, .3)
+    if not b: return dict(prop_chain_run=(2, .3)).get(name, (.6, .5)) + (.12, .3)
     return max(abs(c[0]) + s[0] / 2 for c, s, _ in b), max(abs(c[2]) + s[2] / 2 for c, s, _ in b), -min(c[1] - s[1] / 2 for c, s, _ in b), max(c[1] + s[1] / 2 for c, s, _ in b)
 
 
@@ -1008,28 +1004,15 @@ def stories(s):
     """The clusters, each with something that happened. Near the bank people, in the middle wrecks and moorings, near the Barrage
     pipes, machines and broken concrete."""
     s.ruts = []                                                      # wheel tracks: lines in the plan
-    T = lambda name, x, z, yaw=0, sink=.03: stand(s, name, x, z, yaw, sink, name in ("trace_tool_cart", "trace_workbench", "trace_lamp_stand"))
+    T = lambda name, x, z, yaw=0, sink=.03: stand(s, name, x, z, yaw, sink, name in ("trace_tool_cart", "trace_lamp_stand"))
     # 1. The lost convoy: nine lorries that left the Causeway for Pumphouse Nine and met the tide. The last ones tried to turn round
     for d, sg, off, turn, name in ((50, 1, 6.0, 5, "site_causeway_lorry"), (62, 1, 6.6, -10, "prop_container"), (77, 1, 5.8, 3, "site_causeway_lorry"), (96, -1, 6.6, 24, "prop_container_open"), (112, 1, 5.9, -4, "site_causeway_lorry"), (124, 1, 9.5, 62, "site_causeway_lorry"),
                                    (133, -1, 6.4, 172, "site_causeway_lorry"), (176, -1, 6.2, 14, "site_causeway_lorry"), (189, -1, 8.4, 74, "prop_container"), (206, 1, 6.0, -6, "site_causeway_lorry"), (219, 1, 10.5, -52, "prop_container_open")):
         x, z, yaw = road_at(0, d, sg, off); stand(s, name, x, z, yaw + turn, .06 if turn % 2 else .22)
         if name.endswith("lorry"): a = math.radians(yaw + turn); s.ruts.append([(x - 3 * math.cos(a), z + 3 * math.sin(a)), (x - 10 * math.cos(math.radians(yaw + turn * .5)), z + 10 * math.sin(math.radians(yaw + turn * .5))), road_at(0, d - 21, sg, 2.6)[:2]])
-    for d, sg, off, turn, name in ((55, 1, 9.6, 40, "prop_barrel_b"), (69, 1, 9.0, 0, "prop_barrel_a"), (83, 1, 9.4, 70, "prop_tyres"), (100, -1, 10.8, 20, "prop_barrel_b"), (118, 1, 5.0, 15, "prop_barrel_a"), (183, -1, 10.4, -30, "prop_tyres"), (212, 1, 11.4, 10, "prop_barrel_b")): x, z, yaw = road_at(0, d, sg, off); stand(s, name, x, z, yaw + turn, .06)
-    x, z, yaw = road_at(0, 104, 1, 11); T("trace_meal", x, z, 30); T("trace_waders", x + 1.7, z + .6, 100); T("trace_lamp_stand", x - 1.8, z + 1.2, 200)
-    # 2. The boat graveyard west of the Causeway: hauled up side by side before the machines came, and left
-    go = group(s, 236, 60, -14)
-    stand(s, "prop_sinker_c", 245, 75, 25, .08)
-    for q in (("prop_wreck_bow", 0, 0, 78), ("prop_wreck_ribs", 9, 3, 84), ("prop_wreck_keel", 17.5, -1, 97), ("prop_skiff", 25, 5, 70), ("prop_skiff", -8.5, 4, 110), ("prop_wreck_ribs", -17, -1, 99, .3), ("prop_wreck_bow", -27, 5, 118, .35), ("prop_wreck_keel", 5, 21, 8), ("prop_skiff", 15, 19, -15), ("prop_trawl_beam", -4, 11.5, 8),
-              ("prop_quay_ladder", -12, -8, 10), ("prop_post_a", -4, -8.5, 0), ("prop_post_b", 5, -9, 30), ("prop_post_a", 14, -9, 160), ("prop_post_b", 23, -8, 0), ("prop_pots", 3.6, 9.5, 20), ("prop_pots", 5.2, 10.4, -35), ("prop_rudder", -13, 13, 60), ("prop_anchor", 27, 15, 140), ("prop_propeller", -20, 11, 25), ("prop_barrel_b", 12.4, 9, 50)): go(*q)
-    for q in (("prop_net_heap", 1.2, 8.6, 0), ("prop_net_heap", 20.6, 9.6, 60), ("prop_chain_pile", 24.4, 12.8, 0), ("trace_ladder", 12.6, 1.0, 85), ("trace_plate_tally", 6.6, 6.2, 200)): go(*q, .03, False)
-    # 3. The old landing east of the Causeway: two rows of piles that go out and stop
-    for i in range(9):
-        z = 20 + i * 8.0
-        for sg in (-1, 1):
-            if (i, sg) in ((3, 1), (5, -1), (7, 1), (8, -1)): continue
-            stand(s, "prop_post_b" if (i + (sg > 0)) % 3 == 0 else "prop_post_a", 688 + sg * 2.1 + .25 * i, z, 40 * i + (90 if sg > 0 else 0), .05 + .04 * i)
-    for q in (("prop_bollard", 684.5, 24, 90), ("prop_quay_ladder", 694.4, 53, 95), ("prop_skiff", 681, 45, 78), ("prop_tyres", 693.6, 34, 0), ("prop_barrel_b", 684, 34, 60), ("prop_wreck_keel", 700, 72, 60), ("prop_pots", 694, 63.5, 12), ("prop_slab", 690.5, 99, 95), ("prop_bollard", 680, 82, 180), ("prop_channel_buoy", 703, 92, 150)): stand(s, *q)
-    for q in (("prop_net_heap", 684.5, 61, 30), ("trace_ladder", 691, 45, 85), ("trace_meal", 686, 26.4, 60)): stand(s, *q, .03, False)
+    x, z, yaw = road_at(0, 104, 1, 11); T("trace_meal", x, z, 30); T("trace_lamp_stand", x - 1.8, z + 1.2, 200)
+    # 3. The old landing east of the Causeway: what is left of it in concrete
+    for q in (("prop_bollard", 684.5, 24, 90), ("prop_slab", 690.5, 99, 95), ("prop_bollard", 680, 82, 180), ("prop_channel_buoy", 703, 92, 150)): stand(s, *q)
     chain(s, (691, 90), (700.5, 91.5))
     # 4. Wave breakers: a line that guarded the bank in the west, and one before the Barrage in the south east
     for (ax, az), (bx, bz), gaps in (((22, 226), (96, 252), (6, 12)), ((668, 852), (770, 858), (4, 11, 17))):
@@ -1039,8 +1022,8 @@ def stories(s):
             f = i / n; o = 1.5 * (-1) ** i + 1.1 * math.sin(i * 2.4); stand(s, "prop_wave_breaker", ax + (bx - ax) * f - (bz - az) / L * o, az + (bz - az) * f + (bx - ax) / L * o, i * 71 % 360, .04 + .30 * (i % 4 == 1) + .5 * (i % 7 == 3))
     # 5. The dead Drover west of the first creek, and the people of High Staithe who were taking it apart when the water came
     go = group(s, 306, 326, 20)
-    for q in (("old_drover_hull", 0, 0, 0), ("old_bulwark_wheels", 3.4, 2.2, 40), ("trace_workbench", -2.8, 1.8, 65), ("trace_tool_cart", -4.6, -2.0, 160), ("trace_lamp_stand", 1.2, -2.7, 180), ("prop_slab", 6.5, -4.5, 30), ("prop_container_open", -9, 5, 14), ("old_picker", 5.6, -1.0, 20)): go(*q)
-    for q in (("old_shells", 2.0, -1.0, 10), ("old_shells", -1.4, 2.8, 120), ("trace_meal", -3.6, 4.0, 10), ("trace_waders", -5.8, .6, 200), ("trace_plate_tally", -5.4, 2.6, 160)): go(*q, .02, False)
+    for q in (("old_drover_hull", 0, 0, 0), ("old_bulwark_wheels", 3.4, 2.2, 40), ("trace_tool_cart", -4.6, -2.0, 160), ("trace_lamp_stand", 1.2, -2.7, 180), ("prop_slab", 6.5, -4.5, 30), ("prop_container_open", -9, 5, 14), ("old_picker", 5.6, -1.0, 20)): go(*q)
+    for q in (("old_shells", 2.0, -1.0, 10), ("old_shells", -1.4, 2.8, 120), ("trace_meal", -3.6, 4.0, 10), ("trace_plate_tally", -5.4, 2.6, 160)): go(*q, .02, False)
     s.ruts.append([(347, 468), (368, 462), (384, 462), (393, 470), (394.5, 484), (395, 503), (402, 527), (414, 552), (430, 578), (446, 604)])      # along the creek, where somebody still goes
     s.ruts.append([(302, 325), (292, 322), (276, 318), (262, 312)])
     # 6. The anchor field between the Marigold and the big wreck: every chain leads from a sinker to what it held
@@ -1049,16 +1032,15 @@ def stories(s):
         a = math.radians(ang); e = (hub[0] + math.cos(a) * (n * 4.235 + 1.7), hub[1] + math.sin(a) * (n * 4.235 + 1.7)); chain(s, (hub[0] + math.cos(a) * 1.5, hub[1] + math.sin(a) * 1.5), e); stand(s, end, e[0] + math.cos(a) * 1.4, e[1] + math.sin(a) * 1.4, -ang + turn - turn % 90, .08)
     for q in (("prop_anchor", 640, 376, 30), ("prop_anchor", 676, 389, 200), ("prop_sinker_a", 632, 316, 12), ("prop_channel_buoy", 690, 290, 60), ("prop_sinker_a", 688, 302, 80), ("prop_chain_pile", 641.6, 373.6, 0), ("prop_chain_pile", 633.6, 317.2, 0)): stand(s, *q)
     # 7. What the big wreck lost on its last few hundred metres: rudder, propeller, engine, boiler, one after the other
-    for q in (("prop_rudder", 717, 340, 40, .1), ("prop_propeller", 707, 326, 130), ("prop_ship_engine", 721, 328, 65, .1), ("prop_boiler", 700, 344, 20, .25), ("site_keel_shaft", 712, 350, 62, .06), ("prop_barrel_b", 727, 337, 10), ("prop_boiler", 729, 308, 100, .1), ("prop_wreck_ribs", 688, 362, 40, .4)): stand(s, *q)
+    for q in (("prop_rudder", 717, 340, 40, .1), ("prop_propeller", 707, 326, 130), ("prop_ship_engine", 721, 328, 65, .1), ("prop_boiler", 700, 344, 20, .25), ("site_keel_shaft", 712, 350, 62, .06), ("prop_boiler", 729, 308, 100, .1), ): stand(s, *q)
     # 8. Moorings between the Ponds and the Keelyard: a double row of sinkers, what still hangs on them, and one boat that sank at its place
-    for i, (a, b) in enumerate((("prop_sinker_a", "prop_channel_buoy"), ("prop_sinker_b", None), ("prop_sinker_c", "prop_skiff"), ("prop_sinker_a", None), ("prop_sinker_b", "prop_channel_buoy"))):
+    for i, (a, b) in enumerate((("prop_sinker_a", "prop_channel_buoy"), ("prop_sinker_b", None), ("prop_sinker_c", None), ("prop_sinker_a", None), ("prop_sinker_b", "prop_channel_buoy"))):
         x, z = 462 + i * 13.5, 470 + i * 21; stand(s, a, x, z, 40 * i, .06)
         if b: chain(s, (x + 1.2, z), (x + 13.6, z - 4.4)); stand(s, b, x + 16, z - 5.4, 150 + 20 * i, .08)
-    for q in (("prop_wreck_keel", 498, 474, 55, .15), ("prop_wreck_ribs", 480, 538, 20, .2), ("prop_anchor", 505, 505, 100), ("prop_wreck_bow", 462, 582, 200, .2)): stand(s, *q)
+    for q in (("prop_anchor", 505, 505, 100), ): stand(s, *q)
     # 9. A row of old mooring posts for ships at the eastern edge, with a boat that broke loose
     for i in range(6): x, z = 868 + 4 * math.sin(i * 1.9), 560 + i * 21; s.turn("dolphin", "concrete", *W(x, z), 1.7, 1.7, 2.6, 17 * i, G(*W(x, z)))
-    for q in (("prop_wreck_bow", 858, 589, 70, .15), ("prop_quay_ladder", 871, 604, 90), ("prop_skiff", 860, 636, 20), ("prop_sinker_a", 875, 650, 0), ("prop_tyres", 866, 583, 0), ("prop_anchor", 850, 617, 210)): stand(s, *q)
-    chain(s, (867, 583), (860.6, 587.6)); chain(s, (869, 624), (862, 634))
+    for q in (("prop_sinker_a", 875, 650, 0), ("prop_anchor", 850, 617, 210)): stand(s, *q)
     # 10. The pipe run, half dug out: from the Outfall's spare pipes to a pump that never ran. Along one side the spoil still lies
     line = [(562, 768), (604, 773), (650, 778), (684, 800), (706, 826)]; q = curve(line, 4.35); s.spoil = [tuple(p) for p in q]
     for i, (x, z) in enumerate(q):
@@ -1066,7 +1048,7 @@ def stories(s):
         if i in (9, 17, 18, 27): continue
         stand(s, "prop_pipe_broken" if i in (8, 16, 19, 26) else "prop_valve" if i == 23 else "prop_pipe_straight", x, z, yaw + (180 if i in (19, 28) else 0), .02 + .62 * max(0, math.sin(f * 9.2)) ** 2 * (i not in (8, 16, 19, 26, 23)))
     for a in (("prop_pump", 711, 827, 170), ("prop_junction_box", 712.5, 823, 80), ("prop_pipe_bend", 556.6, 767, 200), ("prop_pipe_straight", 584, 764, -8, .1), ("prop_pipe_straight", 585, 760.5, -3, .3), ("hall_duct_covers", 620, 770, 30), ("trace_tool_cart", 648, 773, 70), ("prop_grille", 702, 834, 10), ("prop_valve", 672, 800, 40)): stand(s, *a)
-    T("trace_ladder", 636, 780.5, 5); T("trace_lamp_stand", 652, 774, 100); T("trace_plate_arrow", 610, 769.5, 200); s.ruts.append([(646, 772), (630, 769), (606, 767), (578, 757)])
+    T("trace_lamp_stand", 652, 774, 100); T("trace_plate_arrow", 610, 769.5, 200); s.ruts.append([(646, 772), (630, 769), (606, 767), (578, 757)])
     # 11. Machines that ended here, at the feet of the Barrage. One wheel is far too large for any of them; its track goes on to the wall
     go = group(s, 168, 812, 8)
     for a in (("old_gantry_wheel", 0, 0, 20, .1), ("old_drover_hull", 7, 5, 60), ("old_drover_hull", -6, 7, 200, .12), ("old_bulwark_wheels", 11, -4, 10), ("old_picker", 4, 8.4, 40), ("old_picker", -3, -6, 110), ("old_bulwark_wheels", -12, 0, 80, .1), ("prop_sluice_plate", 15, 4, 40), ("prop_slab", -13, 9, 70), ("prop_grille", 17, -9, 120)): go(*a)
@@ -1075,16 +1057,8 @@ def stories(s):
     # 12. Sluice plates and grilles that were meant for the Barrage, set down in a yard that nobody marked
     go = group(s, 236, 768, -20)
     for a in (("prop_sluice_plate", 0, 0, 4), ("prop_sluice_plate", 0, 3.0, 0, .1), ("prop_sluice_plate", .6, 6.2, -5, .3), ("prop_grille", 6, 1, 88), ("prop_grille", 8.6, 1.6, 95, .2), ("prop_junction_box", -6, -2, 30), ("prop_valve", 5, 8, 0), ("prop_valve", 7, 9.2, 50, .2), ("prop_pipe_bend", -5, 7, 140), ("site_outfall_flap", -10, 3, 100, .1)): go(*a)
-    # 13. The marked path: people of High Staithe staked a way from Pumphouse Nine past the shelter to the bare wreck, and further
-    path = curve([(158, 338), (152, 358), (120, 394), (103, 432), (99, 470), (82, 520), (72, 566), (80, 606), (98, 634)], 17.0)
-    for i, (x, z) in enumerate(path):
-        t = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]; yaw = -math.degrees(math.atan2(t[1], t[0])); w = t / np.hypot(*t)
-        if i in (2, 9, 15): T("trace_plate_arrow", x, z, yaw + 4)
-        elif i == 6: T("trace_plate_water", x, z, yaw + 90)
-        elif i == len(path) - 1: T("trace_cairn", x, z, 0); T("trace_plate_tally", x + 1.4, z + 1.0, yaw + 80)
-        else: T("trace_stakes", x - w[1] * .8 * (-1) ** i, z + w[0] * .8 * (-1) ** i, yaw + 6 * (-1) ** i)
     # 14. Things beside the shelters: someone waited there
-    for q in (("trace_meal", 326.4, 104.6, 20), ("trace_plate_water", 333.6, 104.4, 180), ("trace_plate_tally", 585.8, 121.6, 100), ("trace_waders", 105.6, 451.6, 40), ("trace_plate_arrow", 448.8, 264.6, 130), ("trace_plate_tally", 866, 484.4, 90), ("trace_cairn", 516, 595.6, 0), ("trace_waders", 99.6, 786.4, 0), ("trace_meal", 704.4, 764.6, 80), ("trace_plate_water", 304.8, 381.4, 200)): T(*q)
+    for q in (("trace_meal", 326.4, 104.6, 20), ("trace_plate_water", 333.6, 104.4, 180), ("trace_plate_tally", 585.8, 121.6, 100), ("trace_plate_arrow", 448.8, 264.6, 130), ("trace_plate_tally", 866, 484.4, 90), ("trace_cairn", 516, 595.6, 0), ("trace_meal", 704.4, 764.6, 80), ("trace_plate_water", 304.8, 381.4, 200)): T(*q)
     # 15. The ends of the sea cables, and what was left where they were being laid
     for q in (("prop_cable_end", 444.4, 438.4, 20), ("hall_cable_coil", 441, 446, 0, .1), ("hall_sheave", 433, 443, 60), ("prop_cable_end", 163, 299.5, 10), ("hall_cable_coil", 120, 272, 30, .3), ("hall_duct_covers", 389, 452, 70)): stand(s, *q)
     # 16. Loose concrete right under the Barrage in the middle and east: the crown blocks that came down
@@ -1096,11 +1070,8 @@ def stories(s):
         dx, dz = tx - ex, tz - ez; L = math.hypot(dx, dz); dx, dz = dx / L, dz / L; px, pz = ex + dx * ahead - dz * right, ez + dz * ahead + dx * right
         if solid and field("road", *W(px, pz)) < 4.6 + max(extent(name)[:2]): print("  in the road:", name, round(px), round(pz), round(field("road", *W(px, pz)), 1))
         stand(s, name, px, pz, math.degrees(math.atan2(-dx, -dz)) + yaw, sink, solid)
-    v = (372, 236, 350, 198); front(*v, 8, -3.6, "prop_barrel_b", 40); front(*v, 9.4, -4.4, "prop_barrel_a", 10); front(*v, 7.4, 3.8, "trace_stakes", 60, .05, False)
     v = (811, 449, 768, 414); front(*v, 8.5, -3.6, "prop_anchor", 50, .15); front(*v, 6.6, -1.8, "prop_chain_pile", 0, .05, False)
-    v = (160, 150, 118, 172); front(*v, 8, -3.2, "prop_trawl_beam", 24, .08); front(*v, 9.6, -.9, "prop_net_heap", 70, .05, False); front(*v, 12.5, -6.4, "prop_pots", 15)
     v = (541, 507, 560, 545); front(*v, 8, -3.4, "prop_sinker_a", 20, .15); front(*v, 6.4, -1.9, "prop_chain_pile", 40, .05, False)
-    v = (172, 655, 122, 682); front(*v, 8.5, 3.2, "prop_wreck_keel", 64, .15); front(*v, 6, -3, "trace_stakes", 50, .05, False)
     v = (560, 830, 430, 884); front(*v, 9.5, -4.6, "prop_pipe_broken", 54, .2); front(*v, 12, 4.5, "prop_junction_box", 24, .15)
     x, z = W(390.6, 477.6); s.turn("clump", "concrete", x, z, 3.4, 2.3, 1.2, -14, foot(x, z, 3.4, 2.3, -14), rise=1, seed=77, chain=0)      # the block in front of the view down the creek
     v = (583, 668, 596, 648); front(*v, 6.5, 3.0, "prop_sinker_c", 30, .15); front(*v, 5.2, 1.7, "prop_chain_pile", 0, .05, False)
@@ -1109,7 +1080,7 @@ def stories(s):
 
 
 SINGLE = dict(bank=("prop_concrete_a", "prop_stones_a", "prop_slab", "prop_concrete_b", "prop_stone_e", "prop_sinker_a", "prop_concrete_c"),          # only what stops a round: a boat's planks are no cover
-              middle=("prop_sinker_c", "prop_stones_a", "prop_boiler", "prop_stone_e", "prop_ship_engine", "prop_stones_a", "prop_concrete_c"),
+              middle=("prop_sinker_c", "prop_stones_a", "prop_stone_e", "prop_stones_a", "prop_concrete_c"),
               dam=("prop_wave_breaker", "prop_concrete_c", "prop_pipe_broken", "prop_slab", "prop_concrete_b", "prop_valve", "prop_wave_breaker", "prop_concrete_a"))
 TALL = dict(bank=("prop_concrete_d", "prop_concrete_e"), middle=("prop_concrete_f", "prop_concrete_d"), dam=("prop_concrete_f", "prop_concrete_e", "prop_concrete_d"))
 
@@ -1275,15 +1246,6 @@ def layout():
             w = rng.uniform(4.2, 7.5); f = (d + w / 2) / L; x, z = W(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f); h = 2.5 if f < .3 else 1.25 if f < .85 else .38
             s.turn("sheetpile", "concrete", x, z, w, .9, h, yaw + rng.uniform(-1.5, 1.5), foot(x, z, w, .9, yaw), rise=1, seed=int(rng.integers(1, 1 << 30))); d += w + (rng.uniform(.05, .3) if rng.uniform() < .6 else rng.uniform(3.2, 6.5))
     infill(s, rng)
-    # --- Poles along the creeks ---
-    for ci, p in enumerate(CREEKS):
-        c = curve(p, 34); c = c[1:-1]
-        for i, (px, pz) in enumerate(c):
-            x, z = W(px, pz); t = c[min(i + 1, len(c) - 1)] - c[max(i - 1, 0)]; t = t / max(np.hypot(*t), 1e-6); best = None
-            for k in np.arange(6, 26, 1.0):                           # the first place on that side that is out of the bed
-                a, b = x - t[1] * k * (-1) ** i, z + t[0] * k * (-1) ** i
-                if field("c", a, b) < .12: best = (a, b); break
-            if best and field("away", *best) > 6 and field("road", *best) > 9: s.turn("withy", "thin", *best, .14, .14, float(rng.uniform(2.6, 4.2)), 0, G(*best), seed=i + 50 * ci)
     # --- Machines: few. Larks over open ground, Pickers round wrecks ---
     air = lambda px, pz, y=9: (W(px, pz)[0], W(px, pz)[1], G(*W(px, pz)) + y)
     for i, r in enumerate((((330, 170), (395, 235), (320, 225)), ((605, 235), (640, 320), (570, 290)), ((130, 560), (165, 640), (95, 610)), ((800, 610), (845, 700), (780, 720)))):
@@ -1308,6 +1270,8 @@ def shots(s):
     at("bell", 576, 672, 595, 648, to=4, fov=64, minute=16); at("high from the bank", 450, 14, 450, 500, up=34, to=0, fov=62, minute=9)
     walk = ((845, 380, 893, 420), (420, 545, 455, 600), (424, 470, 405, 540), (425, 505, 447, 523), (868, 520, 893, 470), (455, 500, 452, 523), (150, 455, 190, 600), (835, 480, 800, 600), (380, 300, 432, 420), (650, 320, 760, 400), (820, 700, 895, 640), (300, 850, 450, 880))
     for i, q in enumerate(walk): at(f"walk {i}", *q, to=1.2, fov=64, minute=9)
+    between = ((345, 330, 300, 300), (250, 130, 200, 200), (70, 540, 120, 600), (150, 260, 60, 330), (560, 160, 560, 260), (640, 480, 720, 500), (790, 250, 760, 330), (860, 420, 820, 520), (800, 760, 720, 800), (100, 750, 200, 830), (330, 600, 250, 660), (500, 640, 560, 720))
+    for i, q in enumerate(between): at(f"open {i}", *q, to=1.0, fov=66, minute=9)
 
 
 def drape(m, pts, r, sides=4, bury=.35, mat="cable"):
@@ -1417,7 +1381,7 @@ def extras(s, m):
         a = math.radians(q["yaw"]); c_, n_ = math.cos(a), math.sin(a); sg = 1 if c_ > 0 else -1; L = max(w, d)
         if abs(c_) > .5: hx, hz, lx = x + sg * (d + .35) * n_, z + sg * (d + .35) * c_, w
         else: sg = -1 if n_ > 0 else 1; hx, hz, lx = x + sg * (w + .35) * c_, z - sg * (w + .35) * n_, d
-        if high > .9 and name not in ("prop_wreck_ribs", "prop_wave_breaker", "prop_post_a", "prop_post_b", "prop_anchor"):
+        if high > .9 and name not in ("prop_wave_breaker", "prop_anchor"):
             for sd in (-1, 1):
                 if rng.uniform() < .5: continue
                 e = rng.uniform(.5, .95) * w; u = rng.uniform(-w, w - e); f = lambda v: (x + v * c_ + sd * d * .96 * n_, z - v * n_ + sd * d * .96 * c_); A, B = f(u), f(u + e); m.weed(A, B, (sd * n_, sd * c_), min(G(*A), G(*B)), .26, 4)

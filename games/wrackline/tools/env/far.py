@@ -272,7 +272,9 @@ def hoist_house(k, f, base):
 
 # --- The walls along the sides ----------------------------------------------------------------------------------------------------
 # One letter for 18 m, from the bank to the Barrage: C caissons, P sheet piles, B broken down, R ribbed concrete by the bank
-SIDES = {-1: "RRCCCCCCCBBCCCCCPPPPPPBCCCCCCCCBBBCCCPPPPPPPCCCCCCC", 1: "RRPPPPPPBBCCCCCCCBBBCCCCCCBCCPPPPPPPBBCCCCCCCCCCCCC"}
+SIDES = {-1: "RRCCCCCCCBBCCCCCPPPPPPBCCCCCCCCBBBCCCPPPPPPPCCCCCCC", 1: "RRPPPPPPBBCCCCCCCBBBCCCCCCBCCPPPPPPPBBCCCCCBCCCCCCC"}
+# What stands on or opens in some of the caissons: W a pump house on the crest with its pipes, O an old outlet, M a sensor mast on a bracket
+EXTRA = {-1: {3: "O", 5: "W", 7: "M", 12: "O", 14: "W", 24: "M", 25: "O", 27: "W", 29: "O", 35: "O", 36: "M", 46: "W", 48: "O"}, 1: {11: "O", 12: "W", 14: "M", 15: "O", 21: "O", 22: "W", 24: "M", 25: "O", 28: "M", 39: "O", 40: "W", 42: "M", 45: "O", 47: "W", 48: "O"}}
 def heel(g): return g - 7 * float(smooth(g, 2.5, 7.5))              # what is under the picture's foot: no weed where the sea hardly comes
 
 
@@ -329,6 +331,35 @@ def caisson(k, L, g, y0, top, rng, i, ends):
         if rng.uniform() < .7: k.lathe((x, top, 1.6), "y", [(0, .4), (.6, .22), (.64, .38), (.86, .30), (.86, 0)], 5, "far_steel")
     if rng.uniform() < .35: x = rng.uniform(5, 13); bar(k, (x, top, 6.6), (x + rng.uniform(-.8, .8), top + rng.uniform(3, 6), 6.6 + rng.uniform(-.3, .3)), .22, "far_steel")      # what is left of a lamp post
     if rng.uniform() < .22: x = rng.uniform(3, 12); bx(k, x, x + 2.6, top, top + 2.0, 4, 6.2, "wall", base=b - 9, c=.15)
+
+
+def addition(k, kind, L, g, top, rng):
+    """What the works built into their wall later: so that no hundred metres of it are alike."""
+    b = heel(g)
+    if kind == "W":                                                   # a pump house: a closed shell that leans out over the edge, on brackets, with its pipes down the face
+        x0, x1 = 2.2, L - 2.6; h = 5.2; z = -.55
+        for u0, u1 in ((x0, x0 + 4.4), (x0 + 4.46, x0 + 8.9), (x0 + 8.96, x1)): k.prism([(z + .7, top + .1), (z, top + .9), (z, top + h - 1.2), (z + 1.2, top + h), (6.4, top + h), (6.4, top + .1)], "x", u0, u1, mat="wall", base=top - 14)
+        k.prism([(z + .8, top + .15), (z + .1, top + 1), (z + .1, top + h - 1.25), (z + 1.25, top + h - .1), (6.3, top + h - .1), (6.3, top + .15)], "x", x0 + .1, x1 - .1, mat="seal")
+        for x in (x0 + .8, x0 + 4.4, x0 + 8.9, x1 - .8): k.prism([(.72, top - 2.6), (.72, top + .12), (z + .75, top + .12), (z + .75, top - .25)], "x", x - .22, x + .22, mat="plate", base=top - 9)
+        slot(k, x0 + 6.6, top + 1.7, z, 2.6, 1.0, grille=5); slot(k, x0 + 2.2, top + 1.9, z, 1.6, .5)
+        k.box((x1 - 2.6, top + 3.35, z - .05), (x1 - .7, top + 3.43, z + .02), 0, "lamp", skip="s")      # still on its battery
+        for x in (x0 + 2.0, x0 + 2.9): k.tube([(x, top + .5, .30), (x, top - 1.0, .32), (x, g + 2.4, .40), (x, g + 1.75, .5)], .27, 8, "far_steel"); [bx(k, x - .36, x + .36, y, y + .14, .1, .74, "plate", base=y - 4) for y in np.arange(g + 3.0, top - .9, 2.1)]
+        for x, w, u in ((x0 + 1.2, 1.7, .9), (x0 + 8.0, 2.6, 1.2)): bx(k, x, x + w, top + h - .02, top + h + u, 2.2, 4.4, "plate", base=top, c=.15)
+        rail(k, [(x0 + 3.4, top + h, .75), (x0 + 7.6, top + h, .75)], 1.0, 2.1, .06); bar(k, (x1 - .5, top + h, 5.6), (x1 - .5, top + h + 5.5, 5.6), .16, "far_steel"); bar(k, (x1 - 1.3, top + h + 4.7, 5.6), (x1 + .3, top + h + 4.7, 5.6), .10, "far_steel")
+        for x in rng.uniform(x0 + .5, x1 - .5, 5): streak(k, x, .73, max(g + 2.1, top - 6), top - .3, .6, rng)
+    if kind == "O":                                                   # an outlet as high as a man, black inside, its flap hanging by one hinge
+        x, y, R = L * .5 + rng.uniform(-3, 3), 0, 1.55; y = min(g + 2.2 + R, top - 1.3 - R); a = np.arange(8) * math.tau / 8 + math.tau / 16; P = [(x + R * math.cos(t), y + R * math.sin(t)) for t in a]; Q = [(x + (R + .42) * math.cos(t), y + (R + .42) * math.sin(t)) for t in a]
+        k.face([(u, v, .715) for u, v in P], (0, 0, -1), "seal")
+        for i in range(8):
+            j = (i + 1) % 8; n = (math.cos((a[i] + math.pi / 8)), math.sin(a[i] + math.pi / 8)); kw = dict(mat="plate", base=y - 5)
+            k.face([(*P[i], .28), (*P[j], .28), (*Q[j], .28), (*Q[i], .28)], (0, 0, -1), **kw); k.face([(*P[i], .28), (*P[j], .28), (*P[j], .74), (*P[i], .74)], (-n[0], -n[1], 0), **kw); k.face([(*Q[i], .28), (*Q[j], .28), (*Q[j], .76), (*Q[i], .76)], (n[0], n[1], 0), **kw)
+        for u in (-.8, 0, .8): bar(k, (x + u, y - 1.25 + abs(u) * .3, .5), (x + u, y + 1.25 - abs(u) * .3, .5), .09, "far_steel")
+        for u in (-.7, -.1, .5, .9): streak(k, x + u, .735, g + 1.95, y - R * .9 - .4, .9, rng); streak(k, x + u, -.0, g + .1, g + 1.2, 1.0, rng)
+        if rng.uniform() < .6: c = x + R + 1.5; k.lathe((c, y - .2, .62), "z", [(0, 0), (0, 1.5), (.10, 1.5), (.10, 0)], 8, "far_steel"); bx(k, c - .2, c + .2, y - 1.2, y + 1.6, .50, .64, "plate", base=y - 5)
+    if kind == "M":                                                   # a mast that listened to the machines: a bracket, a pole, three flat aerials
+        x = L * .5 + rng.uniform(-5, 5); bx(k, x - .9, x + .9, top, top + 1.1, 2.2, 4.0, "plate", base=top - 4, c=.2); H = rng.uniform(9, 13); q = rng.uniform(-.5, .5); at = lambda t: np.array([x + q * t, top + 1 + H * t, 3.1])
+        for t0, t1, w in ((0, .45, .42), (.45, .8, .30), (.8, 1, .16)): bar(k, at(t0), at(t1), w, "far_steel")
+        for t, w in ((.62, 1.0), (.78, .8), (.90, .6)): p = at(t); bx(k, p[0] - w, p[0] - .15, p[1] - .7, p[1] + .7, 2.7, 2.85, "plate", base=p[1] - 6, skip=""); bx(k, p[0] + .15, p[0] + w * .8, p[1] - .5, p[1] + .9, 2.7, 2.85, "plate", base=p[1] - 6, skip="")
 
 
 def wrack(k, a, b, over, rng, density=.52, high=.95):
@@ -407,7 +438,7 @@ def edges(m):
             k.push(side * 440.45, 0, z0 if side < 0 else z1, side * 90); near = lambda j: S[j][5] if 0 <= j < n else "C"; before, after = (near(i - 1), near(i + 1)) if side < 0 else (near(i + 1), near(i - 1))
             if t == "C":
                 k.pop(); a = math.radians(side * 90); u = L / 2; X, Z = side * 440.45 + u * math.cos(a), (z0 if side < 0 else z1) - u * math.sin(a); F.spin(k, X, rng.uniform(-.3, .12), Z, side * 90 + rng.uniform(-.35, .35), rng.uniform(-.2, 1.1), rng.uniform(-.55, .55)); k.stack.append((k.stack[-1][0], k.stack[-1][0] @ np.array([-u, 0, 0.]) + k.stack[-1][1]))
-                caisson(k, L, g, y0 - .5, y1, rng, i, None); k.pop()
+                caisson(k, L, g, y0 - .5, y1, rng, i, None); addition(k, EXTRA[side].get(i), L, g, y1, np.random.default_rng(700 + i * 2 + (side > 0))); k.pop()
             elif t == "P": new = float(np.clip(lean + rng.uniform(-.25, .28), 0, .7)) if after == "P" else .1; sheetpile(k, L, g, y0, y1, rng, i, (lean, new)); lean = new
             elif t == "B": hi = lambda q, d: next((S[j][3] for j in range(i, i + d * 9, d) if 0 <= j < n and not S[j][4]), y1); d = 1 if side < 0 else -1; breach(k, L, g, y0, y1, rng, before != "B", after != "B", max(hi(0, 1), hi(0, -1)) - .4)
             else: ribbed(k, L, g, y0, y1, rng)
