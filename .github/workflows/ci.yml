@@ -37,7 +37,7 @@ jobs:
       - name: Build
         run: cmake --build build/windows --config ${{ matrix.config }} --parallel
       - name: Unit tests
-        run: ctest --test-dir build/windows -C ${{ matrix.config }} -L unit --output-on-failure --output-junit junit.xml
+        run: ctest --test-dir build/windows -C ${{ matrix.config }} -L unit --parallel 4 --output-on-failure --output-junit junit.xml
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -74,7 +74,7 @@ jobs:
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Unit tests
-        run: ctest --preset ${{ matrix.preset }} -L unit --output-junit junit.xml
+        run: ctest --preset ${{ matrix.preset }} -L unit --parallel 4 --output-junit junit.xml
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
