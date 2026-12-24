@@ -193,29 +193,24 @@ def column(m="parkerized", ap=False, light=False):
     """Tube inside the grip: steel box, narrowing to the feed lips, follower and top round."""
     s0 = -.02
     w = .0128
-    hs = [.0110 + i * .0098 for i in range(4)]
     c, n = at(.0005, .0742, s=s0), (0, -1, .03)
     N = V(*n).normalized()
-    cs = [mcap((.0120, h), (.0120, h + .0001), .0042, m=m) for h in hs]
+    cs = [mcap((.0057, .0150), (.0057, .0470), .0084, m=m)]            # the rounds show through it, also in the open grip of the Fid
     cs += [hull([sec(.052, .0072, .0185, .002, s=s0), sec(.0745, .0072, .0185, .002, s=s0)], m, bevel=0),
            hull([sec(.070, .0043, .0185, .001, s=s0), sec(.095, .0043, .0185, .001, s=s0)], m, bevel=0),
            kit.rod(c + N * .05, c - N * .0185, .0054, m, seg=36),
            kit.beam(at(-.030, .0765, s=s0), at(-.0085, .0765, s=s0), (.06, .0190), (.06, .0190), m, bevel=0),       # open in front of the lips
            kit.beam(at(.0160, .0785, s=s0), at(.030, .0785, s=s0), (.0078, .0110), (.0078, .0110), m, bevel=0)]       # room for the extractor
+    cs.append(hull([sec(.004, .0112, .0185, .002), sec(.056, .0072, .0185, .002, s=s0)], m, bevel=0))
     if light:
-        cs += [mcap((-.0085, .0140), (-.0085, .0245), .0090, m=m), mcap((-.0085, .0355), (-.0085, .0400), .0090, m=m), hull([sec(.004, .0112, .0185, .002), sec(.056, .0072, .0185, .002, s=s0)], m, bevel=0)]
+        cs += [mcap((-.0085, .0140), (-.0085, .0245), .0090, m=m), mcap((-.0085, .0355), (-.0085, .0400), .0090, m=m)]
     else:                            # pressed stiffening rib
         for s in (-1, 1):
             cs.append(capsule(at(-.0060, .0120, s * w), at(-.0060, .0400, s * w), (s, 0, 0), .0066, .01, .0007, m))
     hull([sec(-.002, w, .0205, .0045, .0020), sec(.0440, w, .0205, .0045, .0020, s=s0), sec(.0590, .0092, .0205, .0036, .0020, s=s0), sec(.0722, .0092, .0205, .0036, .0020, s=s0),
           sec(.0750, .0086, .0205, .0030, .0018, s=s0), sec(.0766, .0074, .0205, .0024, .0016, s=s0), sec(.0775, .0056, .0205, .0016, .0014, s=s0)], m, cuts=cs, bevel=.0004)
-    if light:
-        for i in range(8):
-            cartridge(at(0, .0080 + i * .0052, (1 if i % 2 else -1) * .0052), (0, -1, 0), .0050, .0340)
-    else:
-        for h in hs:
-            for sx in (-1, 1):
-                disc(at(.0120, h, sx * (w - .0014)), (1, 0, 0), .0028, .001, "brass", bevel=0)
+    for i in range(8):
+        cartridge(at(0, .0080 + i * .0052, (1 if i % 2 else -1) * .0052), (0, -1, 0), .0050, .0340)
     hull([sec(.054, .0068, .0182, .002, s=s0), sec(.0668, .0068, .0182, .002, s=s0)], "polymer", bevel=.0008)
     cartridge(c, n, .0050, .0350, "steel" if ap else "gunmetal", ap)
 

@@ -37,7 +37,7 @@ def fine(gun):
 
 def modules():
     """Everything that may hold one of the building blocks under its own name."""
-    return [m for n, m in list(sys.modules.items()) if m and n in ("kit", "real", "style_c", "guns_c", "parts_kit", "parts_halyard", "parts_halyard_b", "parts_scupper", "parts_scupper_b", "parts_bodkin")]
+    return [m for n, m in list(sys.modules.items()) if m and n in ("kit", "real", "style_c", "guns_c", "parts_kit", "parts_halyard", "parts_halyard_b", "parts_scupper", "parts_scupper_b", "parts_bodkin", "parts_more", "parts_more_b")]
 
 
 def swap(old, new):
@@ -176,6 +176,56 @@ def mend(ob, drawn=False):
     out.polygons.foreach_set("use_smooth", [True] * len(faces))
     out.normals_split_custom_set([c for f in faces for c in f[1]])
     ob.data = out
+    return ob
+
+
+def straighten(ob):
+    """Cuts and bevels sometimes leave a large flat face with normals that lean or even point inwards: smears and black fans on it.
+    Then every corner gets the normal of the one large plane at that point, or the mean of the faces round it where there is none."""
+    me = ob.data
+    n = len(me.polygons)
+    facing, area = np.empty(n * 3), np.empty(n)
+    me.polygons.foreach_get("normal", facing)
+    me.polygons.foreach_get("area", area)
+    facing = facing.reshape(n, 3)
+    now = np.array([c.vector for c in me.corner_normals])
+    round_, corners = {}, []
+    for f in me.polygons:
+        for k in f.loop_indices:
+            q = tuple(round(c * 1e6) for c in me.vertices[me.loops[k].vertex_index].co)
+            round_.setdefault(q, []).append(f.index)
+            corners.append((k, f.index, q))
+
+    def normal(f, q):
+        """The normal at q seen from face f, and whether f is part of a large plane, which then keeps its own."""
+        near = np.array([g for g in round_[q] if facing[g] @ facing[f] > .64])
+        planes = []
+        for g in near[np.argsort(-area[near])]:
+            for p in planes:
+                if p[0] @ facing[g] > .9998:
+                    p[1] += area[g]
+                    break
+            else:
+                planes.append([facing[g], area[g]])
+
+        def flat(p):                                        # large, and not one facet of something round
+            return p[1] > 1e-5 and not any(o is not p and o[0] @ p[0] > .94 and o[1] > .15 * p[1] for o in planes)
+        own = next(p for p in planes if p[0] @ facing[f] > .9998)
+        if flat(own):
+            return own[0], True
+        top = max(planes, key=lambda p: p[1])
+        if top[1] > 4 * own[1] and flat(top):               # a bevel rolls over into the plane beside it
+            return top[0], False
+        mean = sum((p[0] * p[1] for p in planes if p[0] @ facing[f] > .766), np.zeros(3))
+        long = np.linalg.norm(mean)
+        return (mean / long if long > 1e-14 else facing[f]), False
+    new, wrong = now.copy(), False
+    for k, f, q in corners:
+        new[k], flat = normal(f, q)
+        wrong |= bool(flat and now[k] @ new[k] < .985)
+    if wrong:
+        me.polygons.foreach_set("use_smooth", [True] * n)
+        me.normals_split_custom_set(new.tolist())
     return ob
 
 

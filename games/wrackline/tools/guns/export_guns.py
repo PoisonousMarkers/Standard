@@ -65,6 +65,7 @@ class Solid:
     def __init__(self, ob, piece):
         self.piece, self.made, self.material = piece, ob["made"], ob.data.materials[0].name
         L.outward(ob)
+        L.straighten(ob)
         L.triangles(ob)
         me = ob.data
         n = len(me.polygons)
@@ -103,6 +104,7 @@ def draw(build):
     for o in high.values():
         L.outward(o)
         L.mend(o)
+        L.straighten(o)
     missing = [s.made for s in low if s.made not in high]
     assert not missing, f"the two runs differ: {missing}"
     return low, high, guests, stands, order, pivots
@@ -598,21 +600,24 @@ def main():
 
 
 # Parts that would get less than .8 pixels to the millimetre out of a sheet of 512.
-LARGE = {f"{n}_{t}" for n in ("scupper_barrel_choke", "scupper_stock_heavy") for t in (1, 2, 3)} | {"halyard_barrel_muffled_3", "halyard_barrel_long_3", "halyard_magazine_long_3"}
+LARGE = {f"{n}_{t}" for n in ("scupper_barrel_choke", "scupper_stock_heavy") for t in (1, 2, 3)} | {"halyard_barrel_muffled_3", "halyard_barrel_long_3", "halyard_magazine_long_3", "windlass_magazine_large_3"}
+MIDDLE = {"donkey_magazine_large_2", "donkey_magazine_large_3", "windlass_magazine_large_1", "windlass_magazine_large_2", "scupper_stock_heavy_2@tube", "scupper_stock_heavy_3@tube"}      # 640
 
 
 def parts(wanted, out, size, samples):
     """The parts that can be swapped, each with its origin at its slot. The drawings call tier 2 ..._2, the game leaves the number out."""
     import importlib
     os.makedirs(out, exist_ok=True)
-    for f in ("halyard", "halyard_b", "scupper", "scupper_b", "bodkin"):
+    for f in ("halyard", "halyard_b", "scupper", "scupper_b", "bodkin", "more", "more_b"):
         m = importlib.import_module("parts_" + f)
-        L.fine("small" if m.GUN == "bodkin" else "long")
         for name, build in m.PARTS.items():
             if not any(name.startswith(w) or w == "all" for w in wanted):
                 continue
-            low, order, _, _, pics = make(build, G.GUNS[m.GUN][4], size or (768 if name in LARGE else 512), samples)
-            own = name[:-2] if name.endswith("_2") else name
+            gun = getattr(m, "OF", {}).get(name) or m.GUN           # parts_more.py draws parts for many guns
+            L.fine("small" if "pistol" in G.GUNS[gun][1] else "long")
+            low, order, _, _, pics = make(build, G.GUNS[gun][4], size or (768 if name in LARGE else 640 if name in MIDDLE else 512), samples)
+            own, _, only = name.partition("@")                      # name@gun: the shape of a part on that gun alone
+            own = (own[:-2] if own.endswith("_2") else own) + ("@" + only if only else "")
             write(os.path.join(out, own + ".glb"), own, low, order, pics)
 
 
