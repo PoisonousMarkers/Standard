@@ -418,7 +418,7 @@ struct PlayerModel::Impl {
     Spring reachOut; // longReach() of the gun in the hands
     Spring reachBack, settle, relaxed;  // a swap turns the shoulders; the gun coming up; 1 = not about to shoot
     Spring walk;
-    std::array<Spring, 18> eased{};     // one for each value eased below
+    std::array<Spring, 19> eased{};     // one for each value eased below
     vec3 velocity{0.0f}, along{0.0f, 0.0f, -1.0f};
     float yaw = 0.0f, pitch = 0.0f;
     // Each gun's way between the hands (0) and where it is carried (1), and the hands' share in it.
