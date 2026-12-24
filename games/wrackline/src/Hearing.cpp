@@ -1,3 +1,4 @@
+#include "Gantry.h"
 #include "Hearing.h"
 #include "Machine.h"
 #include "SaveFields.h"
@@ -205,7 +206,7 @@ void Hearing::step(RobotContext& c, const Robots& robots, const std::function<bo
         float least = m_t->breakage;
         for (const auto& r : robots) {
             const float d = glm::length(at - r->position());
-            if (d >= least || !r->hears() || !calm(*r) || !awake(*r) || errandOf(r->id()) || bellFor(*r) || (shot && hearsShot(*r, *shot))) continue;
+            if (d >= least || r->kind() == RobotKind::Gantry || !r->hears() || !calm(*r) || !awake(*r) || errandOf(r->id()) || bellFor(*r) || (shot && hearsShot(*r, *shot))) continue;
             best = r.get();
             least = d;
         }
@@ -237,7 +238,7 @@ void Hearing::stepFight(const Robots& robots, const Noise* shot, const std::func
         float least = shot->radius;
         for (const auto& r : robots) {
             const float d = glm::length(shot->position - r->position());
-            if (d >= least || heavy(*r) || r->mood() == Mood::Hostile || !r->hears() || holds(m_brought, r->id()) || !awake(*r) || bellFor(*r)) continue;
+            if (d >= least || heavy(*r) || r->kind() == RobotKind::Gantry || r->mood() == Mood::Hostile || !r->hears() || holds(m_brought, r->id()) || !awake(*r) || bellFor(*r)) continue;
             best = r.get();
             least = d;
         }
@@ -414,6 +415,7 @@ bool Robot::hears() const {
     case RobotKind::Bulwark: return !lost(m_mastPart) && bulwarkDrives();
     case RobotKind::Lark: return !m_crippled;
     case RobotKind::Picker: return true;
+    case RobotKind::Gantry: return m_gantry->hears(*this);
     default: return m_machine && m_machine->hears(*this);
     }
 }
@@ -424,7 +426,8 @@ bool Robot::attend(RobotContext& c, const vec3& where, float unseen) {
     Mood mood = m_mood == Mood::Searching ? Mood::Searching : Mood::Curious;
     if (m_mood == Mood::Hostile) {
         const bool busy = m_warn > 0.0f || m_shotsLeft > 0 || m_ramWarn > 0.0f || m_ramming || (m_kind == RobotKind::Lark && m_pass != Pass::Circle) ||
-                          (m_kind == RobotKind::Picker && (m_rush == Rush::Warn || m_rush == Rush::Ram)) || (m_machine && m_machine->busy(*this));
+                          (m_gantry && m_gantry->stage() != Gantry::Stage::Walks) || (m_kind == RobotKind::Picker && (m_rush == Rush::Warn || m_rush == Rush::Ram)) ||
+                          (m_machine && m_machine->busy(*this));
         if (busy || m_unseen < unseen) return false;
         // As when it loses you.
         m_warn = m_ramWarn = 0.0f;

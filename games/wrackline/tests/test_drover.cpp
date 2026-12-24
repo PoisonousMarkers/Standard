@@ -127,8 +127,9 @@ TEST_CASE("a Drover notices sooner up close, later when you crouch, and close be
         if (blind) {
             f.hit(d, "part_mast", 45);
             f.until([&] { return d.mood() == Mood::Working; }, 30.0f);
+            f.run(1.0f); // it has turned as it looked for whoever that was
         }
-        f.me.feet = d.position() + vec3(metres, 0, 0);
+        f.me.feet = d.position() + yawForward(d.yaw()) * metres;
         f.me.crouched = crouched;
         if (crouched) f.me.height = 1.2f;
         return f.until([&] { return d.mood() == Mood::Hostile; }, 5.0f);

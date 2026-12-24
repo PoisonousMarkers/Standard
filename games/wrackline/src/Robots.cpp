@@ -8,6 +8,7 @@ namespace wl {
 namespace {
 const vec3 kAmber = color::hex(0xffa326);
 const vec3 kPlate = color::hex(0x8c8f86), kFrame = color::hex(0x3a3d3c);
+constexpr float kComesAfter = 45.0f; // s it follows you out of its area. PLACEHOLDER
 constexpr float kDroverEye = 1.427f; // the sensor drum: where it sees from
 
 float wrap(float a) {
@@ -66,6 +67,16 @@ bool RobotContext::mayAttack() {
     std::erase_if(attacks, [&](float at) { return time - at > 1.0f; });
     if (tuning->robots.attacksPerSecond > 0 && static_cast<int>(attacks.size()) >= tuning->robots.attacksPerSecond) return false;
     attacks.push_back(time);
+    return true;
+}
+
+bool RobotContext::mayAttack(const vec3& from) {
+    constexpr float kSeen = 1.05f, kBehind = 2.5f, kSteals = 0.7f; // radians to each side of where you look; s
+    const float off = std::remainder(std::atan2(-(from.x - player.feet.x), -(from.z - player.feet.z)) - player.yaw, math::kTau);
+    const bool behind = player.looks && std::abs(off) > kSeen;
+    if (behind && (time - lastBehind < kBehind || std::any_of(attacks.begin(), attacks.end(), [&](float at) { return time - at < kSteals; }))) return false;
+    if (!mayAttack()) return false;
+    if (behind) lastBehind = time;
     return true;
 }
 
@@ -287,6 +298,9 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     m_lastHit = point;
     m_lastPush = direction;
     m_burst = r.kind == PartKind::Weak;
+    m_wits.sinceHit = 0.0f;
+    m_wits.after = kComesAfter;
+    m_wits.way = vec3(0.0f);
     m_flinch = std::min(m_flinch + (r.damage > 0.0f ? 0.5f : 0.25f), 1.0f);
     const vec3 back = -direction;
     if (m_kind == RobotKind::Lark && r.partBroke) {
@@ -315,6 +329,8 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
         m_lastSeen = c.player.feet;
         setMood(c, Mood::Hostile);
         pickerDoes(Rush::Weave);
+    } else if (m_kind == RobotKind::Lark && !m_crippled && (m_mood == Mood::Working || m_mood == Mood::Curious)) {
+        larkStarts(c);
     } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker || m_gantry || m_machine) && m_mood != Mood::Hostile) {
         m_lastSeen = c.player.feet;
         setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
@@ -388,16 +404,23 @@ void Robot::setMood(RobotContext& c, Mood mood) {
         // Something new while it is already looking: go there, without stopping to think again.
         m_moodTime = std::min(m_moodTime, 1.0f);
         m_searchStop = 0;
+        if (m_wits.began && flatDistance(m_wits.about, m_lastSeen) < 4.0f) m_wits.search.goBack(); // the same place again: it keeps its plan
+        else m_wits.began = false;
         if (mood == Mood::Searching) m_moving = false;
         return;
     }
     const Mood old = m_mood;
+    // Whoever gets away and is only found again doesn't wind this up again.
+    if (old == Mood::Working || (old == Mood::Curious && mood == Mood::Hostile)) m_wits.after = kComesAfter;
     m_mood = mood;
     m_moodTime = 0.0f;
     m_searchStop = 0;
     m_moving = false;
     m_wait = 0.0f;
+    m_wits.began = m_wits.hunts = false;
+    m_wits.searched = m_wits.stop = m_wits.ducks = m_wits.shut = 0.0f;
     if (mood == Mood::Hostile) {
+        halt(); // it was on its way to where you are
         m_unseen = 0.0f;
         m_nextBurst = 0.35f;
         m_sinceMove = 0;
@@ -417,9 +440,16 @@ void Robot::alert(RobotContext& c, const vec3& where) {
 void Robot::step(RobotContext& c, float dt) {
     // Its own ways, for its own width.
     Navigation* usual = std::exchange(c.nav, c.navFor(m_kind));
+    if (m_chassis) {
+        const Mate me = mate();
+        m_chassis->among(c.crew, m_id, me.radius, me.weight, threatens() || m_shotsLeft > 0 || m_kind == RobotKind::Dummy, m_ramming || (m_kind == RobotKind::Picker && m_rush == Rush::Ram));
+    }
     stepMind(c, dt);
     c.nav = usual;
     m_attends = false;
+    m_wits.sinceHit = std::min(m_wits.sinceHit + dt, 1.0e3f);
+    if (m_mood != Mood::Working) m_wits.after = std::max(m_wits.after - dt, 0.0f);
+    m_wits.wary = std::max(m_wits.wary - dt, 0.0f);
 }
 
 void Robot::stepMind(RobotContext& c, float dt) {

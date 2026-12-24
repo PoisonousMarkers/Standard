@@ -623,6 +623,7 @@ void RaidScene::draw(float alpha, float dt) {
         camera.fovY = math::radians(m_siteShot->fov);
         camera.lookAt(m_siteShot->look);
     }
+    if (watch) watch(camera);
     if (m_sites) {
         m_sites->update(camera.position, camera.fovY, dt);
         m_loot->show(camera.position, std::tan(0.5f * camera.fovY) / std::tan(math::radians(30.0f)));
@@ -630,7 +631,7 @@ void RaidScene::draw(float alpha, float dt) {
 }
 
 void RaidScene::updateHud(float dt) {
-    const bool bare = m_siteShot || (m_raidShot >= 13 && m_raidShot <= 19);
+    const bool bare = m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
     m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place

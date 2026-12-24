@@ -7,6 +7,8 @@
 // The ground may slope and need not be at 0, and with a tide in the context (RobotContext::tide)
 // what drives leaves for high ground before the water reaches its hull (RobotTide.cpp). Every robot
 // can be saved in the middle of anything and put back (RobotSave.cpp).
+#include "Crew.h"
+#include "Search.h"
 #include "Breakup.h"
 #include "Chassis.h"
 #include "Guns.h"
@@ -58,6 +60,8 @@ struct PlayerView {
     vec3 feet{0.0f}, velocity{0.0f};
     float height = 1.8f;
     bool alive = true, crouched = false;
+    float yaw = 0.0f;    // where you look
+    bool looks = false;  // it is known where
     vec3 chest() const { return feet + vec3(0.0f, height * 0.65f, 0.0f); }
 };
 
@@ -98,6 +102,12 @@ struct RobotContext {
     // Robots take turns: only so many may start an attack within a second (RobotTuning::attacksPerSecond).
     bool mayAttack();
     std::vector<float> attacks; // when they started
+    // The same for one at `from`: from behind your back only one at a time, and not while another one attacks.
+    bool mayAttack(const vec3& from);
+    float lastBehind = -1.0e9f; // when that was
+    // All of them, as they stood when the step began (Crew.h): for ways, places and lines of fire.
+    std::vector<Mate> crew;
+    float chase = 0.0f; // m a machine leaves its home for, to get at you or to look for you
     std::function<void(float damage, const vec3& from)> hurtPlayer;
     std::mt19937* rng = nullptr;
     // Is there smoke in the way of this line of sight (Smoke.h)? Also for a Locker's aim.
@@ -185,6 +195,11 @@ public:
     const Gantry* gantry() const { return m_gantry.get(); }
     const Automaton* machine() const { return m_machine.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
+    Mate mate() const; // as the others see it
+    const Search& search() const { return m_wits.search; }
+    bool wary() const { return m_wits.wary > 0.0f; }
+    const Zone& home() const { return m_home; }
+    bool inCover() const { return m_wits.ducks > 0.0f; }
     mat4 mouth(const World& world, float alpha) const { return world.interpolatedWorldMatrix(m_muzzle, alpha); } // of its gun, with the way it points
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
@@ -275,12 +290,16 @@ private:
     enum class Pass { Circle, Warn, Dive, Climb };
     void stepLark(RobotContext& c, float dt);
     void larkPass(Pass pass);
+    void larkTurnsOnYou(RobotContext& c);
+    void larkStarts(RobotContext& c);
     void larkFlies(RobotContext& c, float dt, bool sees);
     void larkFalls(RobotContext& c, float dt);
     void larkCrashes(RobotContext& c);
     void larkLosesFan(RobotContext& c, int part, const vec3& push);
     void larkPose(RobotContext& c, float dt);
     bool underRoof(RobotContext& c) const; // the player
+    bool diveIsClear(RobotContext& c) const;
+    bool larkSearches(RobotContext& c, float dt);
     // Picker.cpp
     enum class Rush { Weave, Warn, Ram, Away };
     void stepPicker(RobotContext& c, float dt);
@@ -325,7 +344,33 @@ private:
     void turnBody(float yaw, float degreesPerSecond, float dt);
     void halt();
     bool arrived() const;
+    // RobotWits.cpp: what it does with what it knows of you and of the others
+    struct Wits {
+        Search search;
+        bool began = false;                       // its search
+        bool hunts = false;                       // it drives to where you may be: not on once it sees you
+        vec3 about{0.0f};                         // where the search is about
+        vec3 way{0.0f};                           // m/s, how you went when it last saw you
+        vec3 goal{0.0f};                          // the place it looks at next
+        float stop = 0.0f, searched = 0.0f;       // s it stands there; s it has looked for you
+        float wary = 0.0f;                        // s after that it still notices you sooner
+        float ducks = 0.0f, sinceHit = 1.0e3f;    // s behind something; s since you hit it
+        float shut = 0.0f;                        // s another one stood in its line of fire
+        float after = 0.0f;                       // s it still comes after you out of its area
+    };
+    void saw(const RobotContext& c);              // you, where and how you go
+    vec3 guess(RobotContext& c) const;            // where you may be by now
+    std::function<std::optional<vec3>(const vec3&)> standsFor(RobotContext& c, float inside) const;
+    void beginSearch(RobotContext& c, int places);
+    bool looksForYou(RobotContext& c, float dt, float speed, int places); // on the ground. False: it has looked everywhere
+    void givesUp(RobotContext& c);                // back to work, but it has not forgotten
     vec3 fightingSpot(RobotContext& c);
+    vec3 huntingSpot(RobotContext& c);            // it can't see you: after you, or round the other way if another one is after you
+    bool takesCover(RobotContext& c, float dt, bool sees); // from someone it can't get at
+    bool goesBehind(RobotContext& c);             // something near that hides it from there. False: there is nothing
+    void seesAgain(RobotContext& c, float speed); // not on to where it thought you were, but to ground of its choice
+    bool laneShut(RobotContext& c, const vec3& from, const vec3& to, float dt); // one of its own is in the line. After a while it goes elsewhere
+    Zone range(const RobotContext& c) const;      // its home, and some more while it is after you
     void lampColour(RobotContext& c, const vec3& colour, float power);
     void loosen(RobotContext& c, const Piece& p, const vec3& push); // becomes a real object
     void die(RobotContext& c);
@@ -346,6 +391,7 @@ private:
     std::shared_ptr<Locker> m_locker; // only a Locker has one
     std::shared_ptr<Gantry> m_gantry; // and only a Gantry this
     std::shared_ptr<Automaton> m_machine; // each of the second set
+    Wits m_wits;
     TideRetreat m_tide;
     float m_wet = -1.0e9f; // ground below this is under water, or soon will be
 

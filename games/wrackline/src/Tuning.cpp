@@ -228,6 +228,7 @@ const ComponentInfo& robotsInfo() {
             .field("Curious Time", &R::curiousTime, range(1, 30, 0.5f, "s"))
             .field("Lose Sight Time", &R::loseSightTime, range(0.5f, 30, 0.5f, "s"))
             .field("Search Time", &R::searchTime, range(1, 60, 0.5f, "s"))
+            .field("Chase", &R::chase, range(0, 80, 1, "m a machine leaves its own ground for, after you"))
             .field("Ram Speed", &R::ramSpeed, range(1, 12, 0.05f, "m/s with the gun gone"))
             .field("Ram Damage", &R::ramDamage, range(0, 100, 1))
             .field("Ram Warning", &R::ramWarning, range(0, 3, 0.05f, "s"))

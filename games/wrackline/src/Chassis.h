@@ -3,6 +3,7 @@
 // different speeds, so it can turn on the spot but never slides sideways. The arms put every
 // wheel on the ground under it, and the hull sways on them. On a slope the whole of it stands
 // square to the ground.
+#include "Crew.h"
 #include "PlayerMotor.h"
 
 namespace wl {
@@ -33,11 +34,17 @@ public:
 
     // Drives there along the navmesh. `reverse`: may go backwards when that is the shorter turn.
     void go(const Navigation& nav, const vec3& from, const vec3& to, float speed, bool reverse);
+    // The others on the ground, for the next step(): it goes round them, and gives way where there is no room.
+    // `staysPut`: it is in the middle of an attack and makes room for nobody. `straight`: nor goes round anybody, for a ram.
+    void among(std::span<const Mate> crew, int id, float radius, float weight, bool staysPut, bool straight = false) { m_crew = crew, m_id = id, m_radius = radius, m_weight = weight, m_staysPut = staysPut, m_straight = straight; }
+    const vec3& wants() const { return m_wants; } // m/s, before it minded the others
+    float held() const { return m_held; }         // s one of them has kept it from getting on
     void turn(float radiansPerSecond) { m_turnOnly = radiansPerSecond; } // on the spot, for one step
     void stop();
     void slow(float speed) { m_topSpeed = std::min(m_topSpeed, speed); } // for the way it is on
     bool going() const { return !m_path.empty(); }
     const vec3& target() const { return m_target; }
+    bool caught(const vec3& at) const { return glm::length(vec2(at.x - m_stuckAt.x, at.z - m_stuckAt.z)) < 1.0f; } // something stopped it there, not the end of its way
     // The lowest ground it drives down onto: the edge of the water. Always out of it, never further in.
     void wade(float lowest) { m_lowest = lowest; }
     bool atWater() const { return m_atWater; } // that is what stopped it in the last step
@@ -80,6 +87,26 @@ private:
     void pose(World& world, PhysicsWorld& physics, vec3& position, float yaw, float dt);
     float rises(const vec3& at) const { return at.x * std::tan(m_lean.y) - at.z * std::tan(m_lean.x); } // the slope under a place on it
     template <class Self, class Visitor> static void visit(Self& s, Visitor& v); // RobotSave.cpp
+
+    vec3 clearOf(const Navigation& nav, const vec3& position, float yaw, const vec3& want, float dt); // the others
+    void backsOff(const Navigation& nav, const vec3& position, float yaw);
+    vec3 m_stuckAt{1.0e6f};
+    void makesRoom(const Navigation& nav, const vec3& position, const Mate& other);
+    Mate asMate(const vec3& position) const {
+        Mate m;
+        m.id = m_id, m.at = position, m.radius = m_radius, m.weight = m_weight;
+        return m;
+    }
+    std::span<const Mate> m_crew; // only for the step it is in
+    bool m_staysPut = false, m_blocked = false;
+    bool m_straight = false;
+    vec3 m_wants{0.0f};
+    float m_shoves = 0.0f;        // s it pushes past wrecks
+    int m_id = 0;
+    float m_radius = 1.0f, m_weight = 1.0f;
+    float m_held = 0.0f;          // s that another one has kept it from getting on
+    float m_yields = 0.0f;        // s it still makes room for that one, at:
+    vec3 m_aside{0.0f};
 
     ChassisSpec m_spec;
     Entity m_hull = kNullEntity;

@@ -7,6 +7,7 @@
 #include "Machine.h"
 #include "Rockets.h"
 #include "Skeletons.h"
+#include <set>
 #include <nlohmann/json.hpp>
 
 using namespace wl;
@@ -417,7 +418,11 @@ TEST_CASE("robots: a damaged save is refused, and the robot left as it is") {
         });
         CHECK_MESSAGE(accepted == 0, which);
         // Anything missing, but for what came after the first saves.
-        const auto later = [](const std::string& key) { return key == "headUp" || key == "headYaw" || key == "look" || key == "raised"; };
+        const auto later = [](const std::string& key) {
+            static const std::set<std::string> keys{"headUp", "headYaw", "look", "raised", "held", "yields", "aside", "wants", "shoves", "blocked", "stuckAt", "began", "youWent", "looksAt", "stops",
+                                                    "searched", "wary", "ducks", "sinceHit", "after", "hunts", "about", "shut", "search"};
+            return keys.count(key) > 0;
+        };
         for (const auto& [key, value] : good.items()) {
             j = good;
             j.erase(key);

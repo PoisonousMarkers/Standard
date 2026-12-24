@@ -504,6 +504,14 @@ float Gantry::senses(Robot& r, RobotContext& c, float dt) {
     const RobotTuning& all = c.tuning->robots;
     float seen = r.exposure(c, r.m_mood == Mood::Hostile ? 360.0f : t.cone, t.sees);
     if (seen <= 0.0f && !c.player.crouched && flatDistance(c.player.feet, r.m_position) < t.senses) seen = r.exposure(c, 360.0f, t.sees);
+    if (r.m_mood != Mood::Hostile && hears(r)) {
+        for (const Noise& n : c.noises) {
+            // It is tall and loud itself: your steps it does not hear, a shot it does.
+            if (!n.gunfire || flatDistance(n.position, r.m_position) > n.radius) continue;
+            r.m_lastSeen = n.position;
+            r.setMood(c, Mood::Searching);
+        }
+    }
     if (seen <= 0.0f) {
         r.m_unseen += dt;
         if (r.m_mood != Mood::Hostile) r.m_notice = std::max(r.m_notice - 0.5f * dt, 0.0f);
@@ -512,6 +520,7 @@ float Gantry::senses(Robot& r, RobotContext& c, float dt) {
     float time = math::lerp(all.noticeNear, all.noticeFar, math::saturate((flatDistance(c.player.feet, r.m_position) - 5.0f) / std::max(t.sees - 5.0f, 1.0f)));
     if (c.player.crouched) time *= 2.0f;
     if (seen < 1.0f) time *= 1.5f;
+    if (r.wary()) time *= 0.65f;
     r.m_notice = std::min(r.m_notice + dt / std::max(time, 0.01f), 1.0f);
     r.m_lastSeen = c.player.feet;
     r.m_unseen = 0.0f;
@@ -589,6 +598,8 @@ void Gantry::thinks(Robot& r, RobotContext& c, float dt, bool sees) {
     switch (r.m_mood) {
     case Mood::Working: round(); break;
     case Mood::Curious:
+        // Something rang or broke: along its round to where that is nearest, and a look at it.
+        if (r.m_attends && m_day == Day::Rounds && !r.m_route.empty()) walksTo(r, t, lapNearest(r, r.m_lastSeen), false);
         turnsTo(r, t, r.m_lastSeen);
         if (r.m_moodTime > all.curiousTime) r.setMood(c, Mood::Working);
         break;
@@ -601,10 +612,12 @@ void Gantry::thinks(Robot& r, RobotContext& c, float dt, bool sees) {
         if (m_day == Day::Leaves) {
             round();
         } else {
-            if (!r.m_route.empty()) walksTo(r, t, lapNearest(r, r.m_lastSeen), false);
-            turnsTo(r, t, r.m_lastSeen);
+            const bool there = r.m_route.empty() || walksTo(r, t, lapNearest(r, r.m_lastSeen), false);
+            // There it looks to both sides of the place, as far as something that size turns.
+            const vec3 to = r.m_lastSeen - r.m_position;
+            turnsTo(r, t, there ? r.m_position + glm::angleAxis(0.7f * std::sin(0.45f * r.m_moodTime), math::kUp) * to : r.m_lastSeen);
         }
-        if (r.m_moodTime > all.searchTime) r.setMood(c, Mood::Working);
+        if (r.m_moodTime > all.searchTime) r.givesUp(c);
         break;
     }
 }
