@@ -23,6 +23,7 @@ constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
+constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
 constexpr float kNewsTime = 6.0f;          // s, PLACEHOLDER: a line over the town
 constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
 
@@ -594,7 +595,7 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
-    if (n >= kTaleShots) return stageTale();
+    if (n >= kTaleShots && n < kPeopleShots) return stageTale();
     if (n == kTownShots || n == kTownShots + 1 || n >= 30) return stageTown();
     if (n >= 2) sampleThings(300);
     if (m_staithe.there()) m_staithe.finish(app().renderer()), m_screen.open();
@@ -775,6 +776,7 @@ void HomeScene::stageTown() {
     m_staithe.grown();
     m_staithe.finish(app().renderer());
     const auto& places = m_staithe.file().places;
+    if (n >= kPeopleShots) return m_staithe.visit(static_cast<size_t>(n - kPeopleShots) % 30, n >= kPeopleShots + 30);
     if (n >= 30) {
         const StaitheFile::Place& p = places[static_cast<size_t>(n - 30) % 20 % places.size()];
         m_staithe.body().face(p);

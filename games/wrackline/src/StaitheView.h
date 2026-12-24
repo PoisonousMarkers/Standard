@@ -45,6 +45,7 @@ public:
     float dark() const; // 0..1: the view has jumped, so draw this much black over it
 
     void finish(Renderer& renderer); // everything there at once, for a picture
+    void visit(size_t person, bool behind); // from 2 m, for a picture
     StaitheWalk& body();
     const StaitheFile& file() const;
 

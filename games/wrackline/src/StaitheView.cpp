@@ -95,6 +95,7 @@ struct StaitheView::Impl {
         float fov = 55.0f; // degrees
     };
     View now, from;
+    std::optional<std::pair<size_t, bool>> visited; // of file.folk, from behind
     float glide = 1.0f, blink = 0.0f;  // 0..1; seconds left
     bool fresh = true;
 
@@ -216,6 +217,12 @@ struct StaitheView::Impl {
 
     // --- The view ---
     View seen(float alpha) const {
+        for (const Person& p : folk)
+            if (visited && p.of == visited->first) {
+                const Transform& t = scene.world().get<Transform>(p.entity);
+                const vec3 to = t.rotation * vec3(0.0f, 0.0f, visited->second ? 1.0f : -1.0f); // they face +z
+                return {t.position - to * 2.0f + vec3(0.0f, 1.25f, 0.0f), glm::angleAxis(std::atan2(-to.x, -to.z), math::kUp) * glm::angleAxis(math::radians(-9.0f), math::kRight), 60.0f};
+            }
         if (!at) {
             const CameraPose c = walk->camera(alpha);
             return {c.eye, c.rotation(), c.fov};
@@ -289,7 +296,7 @@ struct StaitheView::Impl {
         p.world = &scene.physics();
         p.cameraDistance = glm::length(now.eye - (p.feet + vec3(0.0f, 1.45f, 0.0f)));
         p.fadeDistance = tuning.camera.fadeDistance;
-        you.setVisible(!at || glide < 0.45f);
+        you.setVisible(!visited && (!at || glide < 0.45f));
         you.pose(p, dt);
     }
 };
@@ -389,6 +396,8 @@ void StaitheView::fixedUpdate(float dt) {
         m->scene.app().audio().play(takes, p);
     }
 }
+
+void StaitheView::visit(size_t person, bool behind) { m->visited = {person, behind}; }
 
 void StaitheView::finish(Renderer& renderer) {
     if (!m) return;
