@@ -516,8 +516,8 @@ void Sim::stepBullets(float dt) {
         b.previous = b.position;
         b.velocity.y -= b.gravity * dt;
         vec3 move = b.velocity * dt;
-        if (b.pulse) { // down to its height within the first metre, then level
-            if (b.travelled >= m_t.robots.pulseReach) b.life = 1.0e9f;
+        if (b.pulse) { // to its height within the first metre, then level, and on past the metres it is fired from
+            if (b.travelled >= 3.0f * m_t.robots.pulseReach) b.life = 1.0e9f;
             const float across = glm::length(vec2(move.x, move.z));
             const float rises = b.velocity.y * dt; // it follows the ground
             b.level += rises;
@@ -535,7 +535,7 @@ void Sim::stepBullets(float dt) {
             float s = 0.0f;
             const float reach = hit ? hit.distance : length;
             bool touches = segmentDistance(b.position, b.position + d * reach, feet + vec3(0, radius, 0), feet + vec3(0, height - radius, 0), s) < radius;
-            if (b.pulse) { // wide, but flat: feet above it are safe
+            if (b.pulse) { // feet above it are safe
                 const vec2 along = vec2(d.x, d.z) * reach, to(feet.x - b.position.x, feet.z - b.position.z);
                 s = math::saturate(glm::dot(to, along) / std::max(glm::dot(along, along), 1.0e-8f));
                 touches = glm::length(to - along * s) < radius + 0.5f * m_t.robots.pulseWidth && b.position.y > feet.y && b.position.y < feet.y + height;

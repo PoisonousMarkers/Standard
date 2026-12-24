@@ -23,7 +23,7 @@ struct Bullet {
     bool robot = false;  // fired at the player
     float damage = 0.0f; // robots only; the player's comes from the gun
     WeaponTuning gun;    // the player's, as it was when it fired
-    bool pulse = false;  // a Picker's: flat, wide and short
+    bool pulse = false;  // a Picker's: level, at knee height
     float level = 0.0f;  // the height a pulse flies at, here
     float drop = 0.0f;   // and how far below its gun that is
 };

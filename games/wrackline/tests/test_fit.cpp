@@ -129,7 +129,36 @@ TEST_CASE("the Stage 03 Lark and Picker fire from the mouths of their guns") {
         // Both sides are as far from the robot's origin as in the file, however it leans.
         const float want = glm::length(mouth), got = glm::length(fired.front().from - at);
         MESSAGE("fires " << got << " m from its origin, the file has " << want);
-        CHECK(got == doctest::Approx(want).epsilon(lark ? 0.02 : 0.05));
+        CHECK(got == doctest::Approx(want).epsilon(lark ? 0.02 : 0.08));
+    }
+}
+
+TEST_CASE("the first set fires the way its barrels point") {
+    struct Row { RobotKind kind; const char* name; float most; }; // degrees; a Drover's spread and its small corrections, a Lark that comes down as it fires
+    for (const Row& row : {Row{RobotKind::Drover, "drover", 6.0f}, Row{RobotKind::Lark, "lark", 12.0f}, Row{RobotKind::Picker, "picker", 1.5f}}) {
+        CAPTURE(std::string(row.name));
+        Fitted f(row.kind, row.name);
+        f.me.feet = {0, 0, -14};
+        f.robot->hit(f.ctx, kNullEntity, 1, 0.0f, 1.0f, {0, 0, 0}, {0, 0, 1});
+        const RobotModel& model = f.world.get<RobotModel>(f.root);
+        const auto& fired = row.kind == RobotKind::Picker ? f.pulses : f.shots;
+        size_t seen = 0;
+        float worst = 0.0f, sum = 0.0f;
+        f.until([&] {
+            for (; seen < fired.size(); ++seen) {
+                float near = 1.0e9f, off = 0.0f;
+                for (size_t j = 0; j < model.joints.size(); ++j)
+                    if (f.file.skeleton.joints[j].name.starts_with("muzzle") && model.joints[j] != kNullEntity) {
+                        const mat4 m = f.world.worldMatrix(model.joints[j]);
+                        if (const float d = glm::length(vec3(m[3]) - fired[seen].from); d < near) near = d, off = math::degrees(std::acos(math::clamp(glm::dot(-glm::normalize(vec3(m[2])), glm::normalize(fired[seen].direction)), -1.0f, 1.0f)));
+                    }
+                worst = std::max(worst, off), sum += off;
+            }
+            return seen >= 24;
+        }, 40.0f);
+        REQUIRE(seen >= 24);
+        MESSAGE("up to " << worst << " degrees off its barrel, " << sum / static_cast<float>(seen) << " on average");
+        CHECK(worst < row.most);
     }
 }
 

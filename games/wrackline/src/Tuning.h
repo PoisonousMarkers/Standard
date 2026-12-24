@@ -156,7 +156,7 @@ struct RobotTuning {
     float pickerCore = 60, pickerEmitter = 30, pickerWheel = 25, pickerRun = 6.0f, pickerCrawl = 1.2f, pickerSees = 25.0f;
     float pickerNotice = 0.6f; // s; twice that when you crouch
     float pickerStops = 5.0f, pickerWarning = 0.6f, pickerAway = 2.0f, pickerRam = 10.0f;
-    float pulseDamage = 4.0f, pulseReach = 8.0f, pulseHeight = 0.35f, pulseSpeed = 20.0f, pulseWidth = 0.4f;
+    float pulseDamage = 3.0f, pulseReach = 8.0f, pulseHeight = 0.44f, pulseSpeed = 30.0f, pulseWidth = 0.12f;
 };
 
 // You: nothing heals by itself, only bandages do.

@@ -290,7 +290,7 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("pitch", s.m_pitch);
     v("roll", s.m_roll);
     // Picker
-    v.pick("rush", s.m_rush, static_cast<int>(Rush::Away) + 1);
+    v.pick("rush", s.m_rush, static_cast<int>(Rush::Fire) + 1);
     v("rushTime", s.m_rushTime);
     v("turnTime", s.m_turnTime);
     v("side", s.m_side);

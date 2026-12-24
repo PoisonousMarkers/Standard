@@ -389,7 +389,7 @@ void Sounds::make(Impl& all) {
         }
         return c.make(0.75f);
     });
-    set(Fx::RobotPulse, 2, [](u32 s) { // a flat slap with a falling whistle
+    set(Fx::RobotPulse, 2, [](u32 s) { // a slap with a falling whistle
         return Clip(0.40f, s).tone(0.0f, 0.001f, 0.05f, 0.9f, 1500, 160, 0.10f, 0.5f).noise(0.0f, 0.001f, 0.025f, 0.6f, 5000, 500).tone(0.0f, 0.002f, 0.06f, 0.8f, 120, 60, 0.08f).make(0.8f);
     });
     set(Fx::RobotNotice, 2, [](u32 s) {
@@ -696,6 +696,7 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
     PlayParams p;
     p.volume = mix.volume * m_volume;
     if (e.type == Fx::Footstep || e.type == Fx::Land || e.type == Fx::Splash || e.type == Fx::RobotStep) p.volume *= math::lerp(0.35f, 1.0f, math::saturate(e.strength));
+    if (e.type == Fx::RobotPulse && e.value == static_cast<int>(RobotKind::Picker)) p.volume *= 0.6f; // six in half a second
     p.pitchVariation = mix.pitch;
     p.volumeVariation = 0.06f;
     p.priority = mix.priority;

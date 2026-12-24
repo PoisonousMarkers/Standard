@@ -55,8 +55,9 @@ void MachineScene::onEnter() {
 }
 
 const Robot* MachineScene::first() const {
+    const std::vector<RobotKind> kinds = kindsIn(m_o.kinds);
     for (const auto& r : m_sim->robots())
-        if (r->machine()) return r.get();
+        if (!kinds.empty() && r->kind() == kinds.front()) return r.get();
     return nullptr;
 }
 
@@ -70,7 +71,7 @@ void MachineScene::fixedUpdate(float dt) {
     if (m_o.calm) m_sim->motor().teleport({-50, 0, 9});
     const Robot* r = first();
     if (r) {
-        const vec3 d = r->position() + vec3(0, r->machine()->airborne(r->kind()) ? 0.0f : 0.8f, 0) - (m_sim->motor().feet() + vec3(0, 1.5f, 0));
+        const vec3 d = r->position() + vec3(0, Automaton::airborne(r->kind()) ? 0.0f : 0.8f, 0) - (m_sim->motor().feet() + vec3(0, 1.5f, 0));
         m_sim->setLook(std::atan2(-d.x, -d.z), std::atan2(d.y, glm::length(vec2(d.x, d.z))));
         for (const Shot& s : m_shots)
             if (m_time >= s.at && m_time - dt < s.at) {
@@ -94,7 +95,7 @@ void MachineScene::fixedUpdate(float dt) {
     m_sim->marks.clear();
     if (r && std::floor(m_time) != std::floor(m_time - dt)) {
         const vec3 p = r->position();
-        SD_INFO("fight {:5.1f} s  {} {} {}  at {:.1f} {:.1f} {:.1f}  core {:.0f}  bursts {}  hurt you {:.0f}{}{}", m_time, robotName(r->kind()), moodName(r->mood()), r->machine()->doing(), p.x, p.y, p.z, r->body().core, r->bursts(), m_hurt,
+        SD_INFO("fight {:5.1f} s  {} {} {}  at {:.1f} {:.1f} {:.1f}  core {:.0f}  bursts {}  hurt you {:.0f}{}{}", m_time, robotName(r->kind()), moodName(r->mood()), r->machine() ? r->machine()->doing() : "", p.x, p.y, p.z, r->body().core, r->bursts(), m_hurt,
                 r->threatens() ? "  WARNS" : "", r->dead() ? "  DEAD" : "");
     }
     if (m_time >= m_o.from + m_o.seconds) {
@@ -150,6 +151,7 @@ void MachineScene::render(Renderer& renderer, float alpha) {
     const vec3 muzzle = m_player.muzzle();
     m_effects.update(dt);
     m_effects.follow(*m_sim, -1.0e9f, dt);
+    m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     for (const FxEvent& e : m_shown) m_effects.play(e, muzzle);
     m_shown.clear();
