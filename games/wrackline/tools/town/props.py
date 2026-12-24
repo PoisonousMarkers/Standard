@@ -26,6 +26,12 @@ class Prop(Shape):
         s.parts = whole
         return super().write(path)
 
+    def look(s, m, tex):
+        """Lamps hang close over the benches and shine along these plates: their picture of dents is laid on lightly, or they look like sandstone."""
+        d = super().look(m, tex)
+        if m.startswith("shell"): d["normalTexture"]["scale"] = .3
+        return d
+
     def can(s, x, y, z, r, h, mat="shell", lid="graphite", sides=12):
         """A sealed tin: a body and a dark cap."""
         s.lathe((x, y, z), "y", [(0, 0), (0, r), (h * .8, r)], sides, mat); s.lathe((x, y, z), "y", [(h * .8, r * .93), (h - .006, r * .93), (h, r * .82), (h, 0)], sides, lid)
@@ -63,7 +69,7 @@ def kettle(m):
     x = -.07
     m.lathe((x, .02, 0), "y", [(0, 0), (0, .078), (.018, .078)], 20, "graphite"); m.lathe((x, .02, 0), "y", [(.018, .084), (.030, .088), (.105, .078), (.150, .060)], 20, "shell")
     m.lathe((x, .02, 0), "y", [(.150, .057), (.163, .055), (.168, .046), (.168, 0)], 20, "graphite"); m.box((x - .014, .187, -.014), (x + .014, .203, .014), .004, "gunmetal")
-    m.prism([(x - .068, .118), (x - .062, .148), (x - .118, .168), (x - .128, .160)], "z", -.013, .013, "shell")               # the spout
+    m.prism([(x - .066, .098), (x - .058, .152), (x - .112, .178), (x - .128, .170)], "z", -.015, .015, "shell")               # the spout
     m.tube([(x + .058, .176, 0), (x + .085, .205, 0), (x + .085, .24, 0), (x + .05, .242, 0), (x - .055, .242, 0), (x - .068, .225, 0), (x - .055, .18, 0)], .0085, 8, "graphite")
     m.box((x - .006, .040, .083), (x + .006, .070, .0905), .001, "light")
     m.mug(.115, .02, -.068, "shell", -.3, .036, .088); m.mug(.115, .02, .066, "shell_green", .4, .036, .088)
@@ -126,7 +132,7 @@ def tote(m):
     m.box((-.31, .05, -.21), (.31, .20, .21), .01, "rubber")
     for i, (x, z, h, k) in enumerate(((-.235, -.12, .19, "shell"), (-.245, .02, .17, "shell_green"), (-.225, .145, .20, "shell"), (-.10, -.13, .17, "shell_green"), (-.095, .125, .19, "shell"))): m.can(x, .20, z, .058, h, k)
     for i in range(4): m.ring((.13, .225 + i * .040, 0), .125 - .004 * (i % 2), .021, "y", "rubber", 20, 8)
-    m.box((.06, .36, -.02), (.095, .385, .02), .003, "gunmetal", skip=""); m.box((-.12, .20, -.045), (-.03, .345, .045), .012, "graphite"); m.box((-.105, .335, -.03), (-.045, .349, .03), .002, "mark")
+    m.box((.06, .36, -.02), (.095, .385, .02), .003, "gunmetal", skip=""); m.box((-.12, .20, -.045), (-.03, .345, .045), .012, "graphite"); m.box((-.095, .335, -.012), (-.055, .347, .012), .002, "mark")
 
 
 @model("env/town_net_rack")
@@ -146,16 +152,6 @@ def cloth_rack(m):
             for c in range(5):
                 a = x0 + .02 + c * (w - .04) / 5; b = 1.70 - (r + 1) * .112
                 for q, f in ((-1, "n"), (1, "s")): m.plate((a + .006, b + .006, q * .002), (a + (w - .04) / 5 - .006, b + .106, q * .016), f, "shell_green" if (r * 3 + c * 2) % 13 == 5 else "shell", .028, (1, 1, 0, 0))
-
-
-@model("town/meal")
-def meal(m):
-    """Somebody's meal on a tray. Its foot is at -.14: it stands where env/trace_meal did."""
-    m.push(0, -.14, 0); m.plate((-.27, 0, -.18), (.27, .014, .18), "u", "graphite", .05); m.plate((-.25, .010, -.16), (.25, .018, .16), "u", "shell", .045)
-    m.lathe((-.11, .018, .02), "y", [(0, 0), (0, .05), (.012, .058), (.045, .085), (.052, .085), (.052, .079), (.022, .050), (.022, 0)], 20, "shell_green"); m.lathe((-.11, .018, .02), "y", [(.036, .070), (.038, 0)], 16, "cloth_straw")
-    m.tube([(-.085, .058, .03), (-.02, .080, .07), (.03, .082, .10)], .004, 6, "gunmetal")
-    m.can(.185, .018, -.085, .036, .19, "shell"); m.mug(.075, .018, -.09, "shell", 2.6); m.mug(.17, .018, .075, "shell_green", .5)
-    m.box((.02, .018, .02), (.10, .040, .09), .008, "cloth_straw"); m.box((.03, .036, .03), (.095, .054, .082), .008, "cloth_straw"); m.pop()
 
 
 def clamp(m, x, y, z, w=.16):
