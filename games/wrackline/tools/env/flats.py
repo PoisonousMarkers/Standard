@@ -1147,7 +1147,7 @@ def layout():
         x, z = W(px, pz); bx, bz = x + 4.6, z; s.exit("Boat", f"Bell buoy {'ABC'[i]}", x, z, G(x, z), 0, (bx, G(bx, bz), bz)); lx = bx + 3.4
         for k, (dz, h) in enumerate(((0, 1.2), (2.7, .8), (3.9, .4))):          # beside the boat, with two steps up to it
             g = foot(lx, z + dz, 3.6, 4.2 if k == 0 else 1.2); s.at("landing", "concrete", lx, z + dz, 3.6, 4.2 if k == 0 else 1.2, h + .5, g - .5, g=g, bollard=k == 0)
-            if k == 0: s.at("daymark", "steel", lx + 1.2, z - 1.45, .5, .5, 2.6, g + 1.2)
+            if k == 0: s.at("daymark", "thin", lx + 1.2, z - 1.45, .5, .5, 2.6, g + 1.2)
     stories(s)
     # --- Cover along the roads: something every 20 m, low and high turn about. Every road has its own things ---
     k = 0; marks = []

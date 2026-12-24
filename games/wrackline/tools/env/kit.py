@@ -605,12 +605,12 @@ class Mesh:
         ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._soft(c[0], c[2], c[1], mat); near = near or (mat == "drift" and h < .3)
         w, k0 = MATERIALS[mat]; ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); big = max(rx, rz); hem = mat not in ("weed", "deep") and big > .3
         sides = int(np.clip(math.tau * (rx + rz) / 2 / .5, 9, 22)) if hem else sides; rings = 3 if big < 1.2 else rings; pool = mat == "deep" and big > .8 and h < .1
-        if pool: sides, rings, q = max(sides, 44), 2, g.uniform(0, 6.28, 4)
+        if pool: sides, rings, q = max(sides, 44), 3, g.uniform(0, 6.28, 4)
         shape = lambda a, f: 1 + .16 * math.sin(2 * a + ph[0]) + .11 * math.sin(3 * a + ph[1]) + .09 * f * math.sin(5 * a + ph[2])
         put = lambda a, f: (lambda px, pz: (x + px * ca - pz * sa, z + px * sa + pz * ca))(rx * f * math.cos(a), rz * f * math.sin(a))
         thin = min(.010, h * .25)
         for i in range(rings + 1):
-            f = i / rings
+            f = (0, .5, .8, 1)[i] if pool else i / rings
             for j in range(sides):
                 a = j * math.tau / sides; X, Z = put(a, f * shape(a, f) * (.94 if hem and i == rings else 1) * (1 + f * sum(e * math.sin(k * a + b) for k, b, e in zip((4, 7, 11, 17), q, (.07, .06, .05, .035))) if pool else 1))
                 pos.append((X, y + h * (1 - f * f) ** 1.7 * (1 + .30 * f * math.sin(3 * a + ph[1]) + .22 * f * math.sin(7 * f + 2 * a + ph[2])) + (thin if hem else -.015) * (i == rings), Z)); uv.append((X / w, -Z / k0))
@@ -632,6 +632,7 @@ class Mesh:
             if np.linalg.norm(q) > 1e-9: idx += t
             for v in t: N[v] += q
         N += (0, 1e-6, 0); N /= np.linalg.norm(N, axis=1, keepdims=True); N[:sides] = unit(N[:sides].mean(0))
+        if pool: v = P[-sides:] - P[:sides].mean(0); v[:, 1] = 0; N[-sides:] = unit(unit(v) * .21 + (0, .978, 0))      # its rim leans as far as water still lies: puddles end softly
         s._own(P, N, uv, idx, mat, near)
         if not hem: return
         for _ in range(int(min(9, 1.5 + 1.8 * big))):               # crumbs and thin films that came apart from it

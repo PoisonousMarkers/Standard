@@ -96,7 +96,8 @@ def flap(m, x, y, z, yaw, r=.55, open_=8.0, collar=.1):
     a = math.radians(open_); R = lambda p: (p[0], (r * 1.05) + (p[1] - r * 1.05) * math.cos(a), -collar - .03 - (r * 1.05 - p[1]) * math.sin(a)); F = [R(p) for p in ring(r, 20)]
     m.face(F, (0, math.sin(a), -1), "hull", base=-2); m.face([(p[0], p[1], p[2] + .035) for p in F], (0, -math.sin(a), 1), "steel")
     for p, q in zip(F, F[1:] + F[:1]): m.face([p, q, (q[0], q[1], q[2] + .035), (p[0], p[1], p[2] + .035)], ((p[0] + q[0]), (p[1] + q[1]), 0), "steel")
-    for sx in (-.45, .45): bar(m, [np.add(R((sx * r, r * 1.2)), (0, 0, -.02)), np.add(R((sx * r, -r * .3)), (0, 0, -.02))], .07, .035)
+    for q in (.62, .24): c = [R((math.cos(u) * r * 1.02 * q, r * 0 + math.sin(u) * r * 1.02 * q)) for u in np.linspace(0, math.tau, 17)]; m.tube([(x_, y_, z_ - .012) for x_, y_, z_ in c], .016, 4, "steel")      # cast rings and a boss, no straps
+    for sx in (-.3, .3): m.box((sx * r - .05, r * 1.02, -collar - .06), (sx * r + .05, r * 1.24, -collar + .02), .012, "steel", skip="")
     m.tube([(-r * .6, r * 1.12, -collar - .03), (r * .6, r * 1.12, -collar - .03)], .03, 6, "steel")
     for _ in range(5):
         u = m.rng.uniform(-r * .6, r * .6); hang(m, u, -r * .8, -.03, (0, -1), m.rng.uniform(.08, .25), m.rng.uniform(.3, .8))

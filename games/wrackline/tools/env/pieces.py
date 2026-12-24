@@ -16,6 +16,17 @@ def spin(m, x, y, z, yaw=0.0, pitch=0.0, roll=0.0):
     R, t = m.stack[-1]; m.stack.append((R @ ry @ rx @ rz, R @ np.array([x, y, z], float) + t))
 
 
+def lying(m, path, size=.42, r=.045, y=0.0):
+    """A heavy chain on a hard floor along (x, z) points. No link can stand on its edge there: they lean on each other, left and right in turn."""
+    P = np.asarray(path, float); T = np.linspace(0, 1, 60)[:, None]; k = (len(P) - 1) * T[:, 0]; i = np.minimum(k.astype(int), len(P) - 2); f = (k - i)[:, None]; Q = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
+    a, b, c, d = Q[i], Q[i + 1], Q[i + 2], Q[i + 3]; P = .5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f ** 3)
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; n = int(far[-1] / (size * .74)); at = lambda u: np.array([np.interp(u, far, P[:, 0]), np.interp(u, far, P[:, 1])])
+    for j in range(n):
+        u = (j + .5) * far[-1] / n; q = at(u); t = at(u + .1) - at(u - .1); t = t / np.linalg.norm(t); lean = math.radians(38 + m.rng.uniform(-9, 9)) * (1 if j % 2 else -1)
+        L = np.array([t[0], 0, t[1]]); W = np.array([-t[1] * math.cos(lean), math.sin(lean), t[0] * math.cos(lean)]); w = size * .31; o = np.array([q[0], y + r + w * abs(math.sin(lean)), q[1]])
+        m.tube([o + L * size / 2 * g + W * w * v for g, v in ((-1, -.45), (-1, .45), (-.62, 1), (.62, 1), (1, .45), (1, -.45), (.62, -1), (-.62, -1))], r, 5, "steel", True, closed=True)
+
+
 def links(m, path, size=.62, r=.065, near=False):
     """A chain along a line, in the air or on the ground: every other link stands on its edge."""
     P = np.asarray(path, float); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; n = int(d[-1] / (size * .72)); at = lambda u: np.array([np.interp(u, d, P[:, k]) for k in range(3)])

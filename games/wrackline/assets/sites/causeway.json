@@ -382,8 +382,6 @@
     {"model": "models/env/prop_chain_run.glb", "at": [48.965, 0.0, 22.384], "yaw": 196.0},
     {"model": "models/env/prop_net_heap.glb", "at": [48.7, 0.0, 23.8], "yaw": 40.0},
     {"model": "models/env/hall_winch.glb", "at": [-17.4, 0.0, -15.9], "yaw": 188.0},
-    {"model": "models/env/prop_chain_run.glb", "at": [-21.402, 0.0, -15.842], "yaw": 187.0},
-    {"model": "models/env/prop_chain_run.glb", "at": [-25.605, 0.0, -15.326], "yaw": 187.0},
     {"model": "models/env/prop_bollard.glb", "at": [-30.6, 0.0, -12.1], "yaw": 0.0},
     {"model": "models/env/prop_bollard.glb", "at": [12.6, 0.0, -12.2], "yaw": 0.0},
     {"model": "models/env/trace_tool_cart.glb", "at": [9.9, 0.0, -15.7], "yaw": 200.0},

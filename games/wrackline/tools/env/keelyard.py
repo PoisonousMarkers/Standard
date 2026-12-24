@@ -8,6 +8,7 @@ import dress as D
 import halls_kit as W
 import keel_parts as K
 from props import put
+import pieces as PC
 from causeway import DRIFT, chains, cover, foot, lean, pipe_piles, pipes, settle, shelter, shelters, track
 
 BAYS = (-36, -20, -4, 12)
@@ -129,7 +130,7 @@ def layout():
         for z in (-26, 26): s.at("lane_mark", "concrete", x, z, 1.6, 1.6, 7)
     s.at("propeller", "hull", -57, 5, 1.6, 1.6, .9, 1); s.at("anchor", "hull", 17.0, 7, 1.6, 2.4, 1.6)
     # in the dock, on its walls and in the cabin
-    put(s, "trace_tool_cart", 9.6, 34.9, 170, -2); put(s, "trace_lamp_stand", -10.4, 34.6, 40, -2); chains(s, -7.4, 24.6, 82, 2, -2.0); put(s, "prop_net_heap", 7.4, 10, 70, -2, solid=False); put(s, "trace_ladder", 7.6, -11.4, 86, -2, solid=False); put(s, "prop_chain_pile", -13.0, 11.2, 0, 3, solid=False); put(s, "trace_tool_cart", -14.6, 7.6, 100, 3); put(s, "prop_barrel_a", -14.9, 5.6, 0, 3)
+    put(s, "trace_tool_cart", 9.6, 34.9, 170, -2); put(s, "trace_lamp_stand", -10.4, 34.6, 40, -2); put(s, "prop_net_heap", 7.4, 10, 70, -2, solid=False); put(s, "trace_ladder", 7.6, -11.4, 86, -2, solid=False); put(s, "prop_chain_pile", -13.0, 11.2, 0, 3, solid=False); put(s, "trace_tool_cart", -14.6, 7.6, 100, 3); put(s, "prop_barrel_a", -14.9, 5.6, 0, 3)
     put(s, "hall_oilskins", .6, -28.25, 180, 3); put(s, "hall_test_desk", 4.3, -25.4, 90, 3); put(s, "trace_meal", -1.9, -25.4, 82, 4.23, solid=False); put(s, "trace_waders", -4.3, -23.0, 40, 3, solid=False); put(s, "trace_workbench", 4.6, 10.4, 90)
     for x, z, yaw in ((-18.4, 33, 90), (18.6, -16, -90), (18.6, 14, -90), (-45.6, -39, -90), (66, -24.5, -90), (66, 24.5, -90)):    # lamp posts
         a = math.radians(yaw); s.at("lamp_post", "thin", x, z, .3, .3, 5.4); s.lamp(x - 1.1 * math.sin(a), 5.12, z - 1.1 * math.cos(a), 9, 16, mount="none")
@@ -797,6 +798,7 @@ def extras(s, m):
     dock_floor(m); K.altar(m, STEPS); barge(m, s); K.runway(m); stowage(m, s); gate_sand(m); trench(m); tide_foot(m)
     for sg in (-1, 1): K.brink(m, sg * 12, -sg, -19.9, 35.9)
     K.bending_slab(m, -58, -28); K.pump_wall(m, -63.8, -19.4, -4.6, (-17.7, -15.9)); K.rigging(m, -63.8, -3.2, 11.4); K.loft(m, -62.6, -50.8, -.6, 7.6); K.fallen_deck(m, 8, 20, 6.7)
+    PC.lying(m, [(-7.7, 26.6), (-7.2, 24.4), (-7.5, 22.0), (-6.7, 19.8), (-6.9, 17.6), (-6.2, 16.0), (-6.9, 15.1), (-7.5, 15.9)], y=-2.0)      # what held her stem, let go
     # repair bays: frames, pipes, a chain hoist, floor grates
     for a, b in zip(BAYS, BAYS[1:]):
         D.portal(m, "z", -56, .8, a + .3, b - .3, 8, .8, 1.5); zc = (a + b) / 2

@@ -504,8 +504,6 @@
     {"model": "models/env/trace_plate_water.glb", "at": [66.0, 0.0, -11.6], "yaw": 100.0},
     {"model": "models/env/trace_tool_cart.glb", "at": [9.6, -2.0, 34.9], "yaw": 170.0},
     {"model": "models/env/trace_lamp_stand.glb", "at": [-10.4, -2.0, 34.6], "yaw": 40.0},
-    {"model": "models/env/prop_chain_run.glb", "at": [-7.105, -2.0, 22.503], "yaw": 82.0},
-    {"model": "models/env/prop_chain_run.glb", "at": [-6.516, -2.0, 18.309], "yaw": 82.0},
     {"model": "models/env/prop_net_heap.glb", "at": [7.4, -2.0, 10.0], "yaw": 70.0},
     {"model": "models/env/trace_ladder.glb", "at": [7.6, -2.0, -11.4], "yaw": 86.0},
     {"model": "models/env/prop_chain_pile.glb", "at": [-13.0, 3.0, 11.2], "yaw": 0.0},

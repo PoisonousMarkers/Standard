@@ -378,7 +378,7 @@ def tunnels(m):
             for i, y in enumerate((4.7, 4.95)): D.conduit(m, [(x + d * .09, y, FACE + .4), (x + d * .09, y, END - .2)], .06 - .02 * i, 4)
         y = LOW if low else 0
         m.face([(a, 4.9, END - .01), (b, 4.9, END - .01), (b, k, END - .01), (b - CUT, CROWN, END - .01), (a + CUT, CROWN, END - .01), (a, k, END - .01)], (0, 0, -1), base=0)      # the end wall goes up to the crown
-        if low: m.face([(a, y + .02, 17), (b, y + .02, 17), (b, y + .02, END), (a, y + .02, END)], (0, 1, 0), "floor")
+        if low: D.soft_floor(m, a, b, 17, END, y + .02, "floor", ("-z",))
         # a pool along the middle and silt in the corners
         for z0, w, l in ((30 if low else 27, 3.4 if low else 1.8, 5.5), (20, 2.0, 4)): m.heap(c + m.rng.uniform(-1, 1), z0, w, l, .035, y + .015, "deep", sides=18, rings=2)
         for x, d in ((a, 1), (b, -1)): m.heap(x + d * .3, 32, 1.3, 3.4, .28, y, "silt", 0, 14, 2); m.heap(x + d * .3, 13 if not low else 24, 1.1, 4, .2, y, "silt", 0, 14, 2)
@@ -600,7 +600,7 @@ def extras(s, m):
         if w["name"] == "valve_wall": D.pilasters(m, w, 5.2, .12, .9, (-1 if w["at"] < 0 and w["at"] in (-62,) or w["at"] == 10 else 1,), 2.8)
     # the basin's floor over the silt, pools and drifts on it
     for x0, x1 in D.segments(-43, 43, 4):
-        for z0, z1 in ((-21, -16.75), (-16.75, -12.5), (-12.5, -8.25), (-8.25, -4)): m.face([(x0, LOW + .02, z0), (x1, LOW + .02, z0), (x1, LOW + .02, z1), (x0, LOW + .02, z1)], (0, 1, 0), "floor")
+        for z0, z1 in ((-21, -16.75), (-16.75, -12.5), (-12.5, -8.25), (-8.25, -4)): D.soft_floor(m, x0, x1, z0, z1, LOW + .02, "floor", ("+z",) if z1 == -4 else ())
     for x, z, rx, rz, a in ((-24, -11, 9, 3, 6), (8, -11, 5, 3.4, -10), (30, -9.8, 8, 2.6, 4), (-6, -17.4, 7, 1.8, 2), (24, -17.6, 6, 1.6, -4), (-38, -15, 3.4, 4.6, 0)): m.heap(x, z, rx, rz, .035, LOW + .02, "deep", a, sides=20, rings=3)
     for x, z, rx, rz, h, a in ((-41.6, -10, 1.4, 6, .3, 0), (41.7, -6, 1.3, 5, .28, 0), (-20, -19.4, 8, .9, .26, 0), (18, -19.4, 9, .9, .28, 0), (-14, -12.8, 3, 1.4, .2, 0), (12, -4.6, 5, 1.2, .15, 0), (1.6, -11, 1.1, 4, .26, 0)): m.heap(x, z, rx, rz, h, LOW, "silt", a, 16, 3)
     for x, z, r, n in ((2, -9, 4.4, 34), (0, 1, 3.4, 10)): m.rubble(x, z, r, n, LOW if z < -4 else -.3, (.08, .35))

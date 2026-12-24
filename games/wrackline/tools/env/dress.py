@@ -322,6 +322,19 @@ def junction(m, x, y, z, yaw=0, w=.5, h=.7, d=.14):
 
 
 # --- The ground ---------------------------------------------------------------------------------------------------------
+def soft_floor(m, x0, x1, z0, z1, y, mat, ends, wide=.5):
+    """Level ground whose puddles end before the sides named in `ends` ("-x", "+x", "-z", "+z"), where another ground begins: the rim
+    leans as far as water still lies (mesh.frag.hlsl), which nobody sees otherwise."""
+    cut = lambda a, b, lo, hi: [a] + [a + min(wide, (b - a) * .4)] * lo + [b - min(wide, (b - a) * .4)] * hi + [b]
+    X, Z = cut(x0, x1, "-x" in ends, "+x" in ends), cut(z0, z1, "-z" in ends, "+z" in ends); P, N, k = [], [], len(Z)
+    for x in X:
+        for z in Z: P.append((x, y, z)); N.append(unit(((x == x1 and "+x" in ends) * .21 - (x == x0 and "-x" in ends) * .21, .978, (z == z1 and "+z" in ends) * .21 - (z == z0 and "-z" in ends) * .21)))
+    m.sheet(P, [t for i in range(len(X) - 1) for j in range(k - 1) for a in (i * k + j,) for t in ((a, a + 1, a + k + 1), (a, a + k + 1, a + k))], (0, 1, 0), mat, N=N)
+
+
+HOLDS = ("floor", "silt", "deep", "road")                        # grounds with puddles (soak() in SiteView.cpp)
+
+
 def ground(m, s, step=4.0):
     """Level ground, trenches with cast walls, covered ducts."""
     xs, zs, level = s.grid()
@@ -335,7 +348,10 @@ def ground(m, s, step=4.0):
     for x0, x1 in zip(X, X[1:]):
         for z0, z1 in zip(Z, Z[1:]):
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; c = level(cx, cz); q = lambda y: [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
-            if c is None or c[1]: m.face(q(0), (0, 1, 0), kind(cx, cz))
+            if c is None or c[1]:
+                k = kind(cx, cz); ends = [e for e, x, z in (("-x", x0 - .01, cz), ("+x", x1 + .01, cz), ("-z", cx, z0 - .01), ("+z", cx, z1 + .01)) if k in HOLDS and s.x0 < x < s.x1 and s.z0 < z < s.z1 and kind(x, z) != k and (level(x, z) or (0, 1))[1]]
+                if ends: soft_floor(m, x0, x1, z0, z1, 0, k, ends)
+                else: m.face(q(0), (0, 1, 0), k)
             if c is None: continue
             y = c[0]; m.face(q(y), (0, 1, 0), "silt" if c[1] or y > -2.05 else "deep")
             if c[1]: m.face(q(-.3), (0, -1, 0))
@@ -368,7 +384,7 @@ def wet_edges(m, s, r, kind, level):
                 g = at_random(*(a + t * run[0]), *(a + t * run[-1])); u0, u1 = run[0] - .1, run[-1] + .1; w = u1 - u0; k = max(6, int(w / .22)); us = np.linspace(u0, u1, k); ph = g.uniform(0, 6.28, 4); e = np.minimum(us - u0, u1 - us)
                 d = (.75 + .35 * np.sin(us * 1.3 + ph[0]) + .28 * np.sin(us * 2.9 + ph[1]) + .16 * np.sin(us * 6.7 + ph[2])) * np.clip(.55 + w * .10, .6, 1.5) * np.clip(.35 + e / .5, 0, 1) + g.uniform(-.12, .12, k); d = np.maximum(d, .05); y = .005
                 P = np.array([[*(a + t * v - inn * .02), 0] for v in us] + [[*(a + t * v * 1 + inn * c + t * o), 0] for v, c, o in zip(us, d, g.uniform(-.08, .08, k))]); P = np.c_[P[:, 0], np.full(2 * k, y), P[:, 1]]
-                ok = lambda j: level(P[j, 0], P[j, 2]) is None; m.sheet(P, [q for i in range(k - 1) if ok(k + i) and ok(k + i + 1) and ok(i) and ok(i + 1) for q in ((i, i + 1, k + i + 1), (i, k + i + 1, k + i))], (0, 1, 0), "floor")
+                ok = lambda j: level(P[j, 0], P[j, 2]) is None; m.sheet(P, [q for i in range(k - 1) if ok(k + i) and ok(k + i + 1) and ok(i) and ok(i + 1) for q in ((i, i + 1, k + i + 1), (i, k + i + 1, k + i))], (0, 1, 0), "floor", N=[(0, 1, 0)] * k + [unit((inn[0] * .21, .978, inn[1] * .21))] * k)
             run = []
 
 

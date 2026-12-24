@@ -220,16 +220,19 @@ Surface readSurface(PSInput input) {
         float3 geomN = normalize(input.normal);
         if (!input.frontFace) geomN = -geomN;
         float upward = saturate((geomN.y - 0.75) * 4.0);
+        // Water runs off what slopes: full at 3.5 degrees, none at 11. A mesh whose rim leans that much ends its puddles softly.
+        float level = smoothstep(0.982, 0.998, geomN.y);
         float puddle = 0.0;
-        if (input.wet.y > 0.0 && upward > 0.0) {
+        if (input.wet.y > 0.0 && level > 0.0) {
             float2 q = input.worldPos.xz * abs(input.wet.z);
             float m = valueNoise(float3(q, 1.7)) * 0.7 + valueNoise(float3(q * 3.1, 4.2)) * 0.3;
             // Lower parts of the surface (darker albedo: gaps, cracks) fill first.
             float cavity = 1.0 - saturate(luminance(s.albedo / max(input.color.rgb, 1e-3)) * 1.5);
-            float level = 1.0 - input.wet.y * 0.6;
-            puddle = smoothstep(level - 0.05, level + 0.05, m + cavity * 0.15) * upward;
+            float fill = 1.0 - input.wet.y * 0.6 * level;
+            puddle = smoothstep(fill - 0.05, fill + 0.05, m + cavity * 0.15) * level;
         }
-        float wet = saturate(input.wet.x * lerp(0.6, 1.0, upward) + puddle);
+        float drained = input.wet.y > 0.0 ? lerp(0.45, 1.0, level) : lerp(0.6, 1.0, upward);
+        float wet = saturate(input.wet.x * drained + puddle);
         float porosity = 1.0 - s.metallic;
         s.albedo *= lerp(1.0, lerp(1.0, 0.45, porosity), wet);
         s.roughness = lerp(s.roughness, 0.12, wet * 0.85);

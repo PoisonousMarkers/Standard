@@ -478,7 +478,7 @@ def layout():
     shelter(s, "sheets", 43, 21.4, 6, 5); put(s, "trace_workbench", 41.4, 23.1, 180); put(s, "trace_tool_cart", 38.9, 18.2, 62); put(s, "trace_lamp_stand", 45.4, 22.9, 200); put(s, "trace_meal", 44.2, 22.6, 24, .03, solid=False); put(s, "trace_waders", 45.7, 20.9, 100, solid=False); put(s, "trace_stakes", 36.2, 22.6, 88, solid=False); put(s, "prop_barrel_a", 39.6, 23.4, 0)
     put(s, "prop_channel_buoy", 52.4, 21.2, 20); chains(s, 51.0, 21.8, 196, 1); put(s, "prop_net_heap", 48.7, 23.8, 40, solid=False)
     # at the wall and the towers: a winch and its chain, tools by the door; upstairs somebody waited out a tide
-    put(s, "hall_winch", -17.4, -15.9, 188); chains(s, -19.3, -16.1, 187, 2); put(s, "prop_bollard", -30.6, -12.1, 0); put(s, "prop_bollard", 12.6, -12.2, 0); put(s, "trace_tool_cart", 9.9, -15.7, 200); put(s, "trace_ladder", -13.6, -15.6, 12, solid=False); put(s, "prop_barrel_a", 8.3, -16.4, 30)
+    put(s, "hall_winch", -17.4, -15.9, 188); put(s, "prop_bollard", -30.6, -12.1, 0); put(s, "prop_bollard", 12.6, -12.2, 0); put(s, "trace_tool_cart", 9.9, -15.7, 200); put(s, "trace_ladder", -13.6, -15.6, 12, solid=False); put(s, "prop_barrel_a", 8.3, -16.4, 30)
     put(s, "trace_plate_arrow", -4.5, 10.3, 200); put(s, "trace_plate_tally", -25.0, 2.7, -80); put(s, "trace_cairn", -24.4, 4.4, 0); put(s, "trace_meal", -29.5, 7.4, 20, 3.6, solid=False); put(s, "trace_waders", -27.7, 6.1, 130, 3.6, solid=False); put(s, "trace_lamp_stand", -29.2, 11.0, 20, 3.6)
     put(s, "hall_tide_board", 13.86, 4.6, 90); put(s, "hall_oilskins", 15.65, -1.35, 180); put(s, "trace_meal", 10.6, -.6, 8, 1.23, solid=False); put(s, "trace_workbench", 18.9, 6.9, 0); put(s, "prop_net_heap", 23.4, -9.4, 10, -1.6, solid=False); put(s, "prop_pots", 21.7, -5.9, 80, -2.0); put(s, "prop_grille", -18.8, -9.6, 0, -1.6)
     # the breakers that the wall was meant to have, in heaps along the seaward edge
@@ -848,6 +848,7 @@ def along_the_wall(m):
 
 
 def extras(s, m):
+    from pieces import lying; lying(m, [(-19.2, -16.1), (-21, -16.0), (-23, -16.6), (-25.2, -16.2), (-26.6, -17.1), (-27.4, -16.3), (-26.6, -15.7)])      # paid out from the winch (pieces.py needs this module, so not at the top)
     settle(m, s); shelters(m, s); pipe_piles(m, s); gatehouse(m); toll_house(m); refuge(m); along_the_wall(m); left_behind(m)
     track(m, [(-22, 29.6), (-17, 24), (-11.5, 18)], 1.7, .26); track(m, [(-20.4, 29.5), (-20.6, 23.8)], 2.6, .3); track(m, [(49.6, 29.4), (49.2, 19.4)], 2.6, .3, .05, "sand"); track(m, [(59, 9.8), (52, 7.4), (44.2, 7.6)], 2.4, .5); track(m, [(42, 18), (34, 15.4), (28.8, 17.6), (22, 29)], .7, .12, .02); track(m, [(-42, 15.4), (-34, 17.4), (-26, 22), (-24.4, 29.4)], 2.6, .3, .04)
     for w in s.walls:
