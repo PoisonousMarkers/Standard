@@ -1,6 +1,7 @@
 // What is heard while loot goes through the hands: by its kind, by the case, and nothing from the pack's own page.
 #include "Fight.h"
 #include "LootFiles.h"
+#include "OwnTemp.h"
 #include "PackCues.h"
 #include "Recordings.h"
 #include <algorithm>
@@ -107,7 +108,7 @@ TEST_CASE("pack cues: a case is heard while it opens, then its lid, then each th
 }
 
 TEST_CASE("pack cues: a kind of container has its own sound as soon as there is one, and only the sealed case blips" * needsRecordings()) {
-    const auto folder = std::filesystem::temp_directory_path() / "wrackline-test-sounds";
+    const auto folder = ownTemp() / "wrackline-test-sounds";
     std::filesystem::create_directories(folder);
     std::filesystem::copy_file(std::string(WL_DATA_DIR) + "/../audio/case_open_1.ogg", folder / "a.ogg", std::filesystem::copy_options::overwrite_existing);
     std::ofstream(folder / "sounds.json") << R"({"sounds": {"case_open": {"files": ["a.ogg"]}, "case_lid": {"files": ["a.ogg"]}, "case_light": {"files": ["a.ogg"]},

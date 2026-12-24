@@ -1,6 +1,7 @@
 // The one file for what you own at home.
 #include "Home.h"
 #include "LootFiles.h"
+#include "OwnTemp.h"
 #include "save/SaveSystem.h"
 #include <filesystem>
 #include <fstream>
@@ -12,7 +13,7 @@ namespace {
 struct Disk {
     fs::path dir;
     LootData data = shippedLoot();
-    explicit Disk(const char* name) : dir(fs::temp_directory_path() / (std::string("wrackline-home-") + name)) { fs::remove_all(dir); }
+    explicit Disk(const char* name) : dir(ownTemp() / (std::string("wrackline-home-") + name)) { fs::remove_all(dir); }
     ~Disk() { fs::remove_all(dir); }
     void spoil(const std::string& slot) {
         std::ofstream(SaveSystem(dir.string()).pathOf(slot), std::ios::trunc) << "{ half a fi";

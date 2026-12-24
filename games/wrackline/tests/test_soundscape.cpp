@@ -1,4 +1,5 @@
 // The recorded sounds: the catalogue, the loops that follow the machines, and the radio.
+#include "OwnTemp.h"
 #include "Sounds.h"
 #include "Soundscape.h"
 #include <SDL3/SDL_timer.h>
@@ -19,7 +20,7 @@ constexpr float kDt = 1.0f / 60.0f;
 // A folder with a catalogue and small sounds, so these tests need no recordings.
 struct Folder {
     fs::path dir;
-    explicit Folder(const char* name) : dir(fs::temp_directory_path() / ("wl_audio_" + std::string(name) + "_" + std::to_string(SDL_GetTicksNS()))) { fs::create_directories(dir); }
+    explicit Folder(const char* name) : dir(ownTemp() / ("wl_audio_" + std::string(name) + "_" + std::to_string(SDL_GetTicksNS()))) { fs::create_directories(dir); }
     ~Folder() {
         std::error_code ignored;
         fs::remove_all(dir, ignored);

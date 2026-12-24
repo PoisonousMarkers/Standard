@@ -1,4 +1,5 @@
 // Whole raids on the grey ground without a screen: played, quit, resumed, lost and won.
+#include "OwnTemp.h"
 #include "RaidSim.h"
 #include "save/SaveSystem.h"
 #include <doctest/doctest.h>
@@ -82,7 +83,7 @@ bool toValve(Play& p) { return downRight(p, -89.5f); }
 bool toBuoy(Play& p) { return p.go(-36.0f, -146.5f, 0.5f) && p.go(-26.0f, -146.5f, 0.5f); }
 
 struct TempDir {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / "wrackline_test_raid_sim";
+    std::filesystem::path path = ownTemp() / "wrackline_test_raid_sim";
     TempDir() { std::filesystem::remove_all(path); }
     ~TempDir() { std::filesystem::remove_all(path); }
 };
