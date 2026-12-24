@@ -66,7 +66,7 @@ def paint(name, col, **kw):
 
 
 def wood(name, col, **kw):
-    LIB[name] = {**dict(kind="wood", col=col, rough=.86, wear=.4, dirt=.55, grey=.5), **kw}
+    LIB[name] = {**dict(kind="wood", col=col, rough=.86, wear=.4, dirt=.55, grey=.5, bump=1.0, even=False), **kw}
     return name
 
 
@@ -336,9 +336,10 @@ def surface(m):
         frayed = n.mul(edge, n.step(n.noise(.03, 7, (.3, 1, 1), .7, at), .5, .62), wear)
         colour = n.mix(n.mul(frayed, .7), colour, "#A08763")
         colour = n.mix(n.mul(crack, .9), colour, "#1D1612")
-        rough = n.num(late, p["rough"] + .05, p["rough"] - .08)
+        soft = 0 if p["even"] else 1                                     # varnish shines the same over all of the grain
+        rough = n.num(late, p["rough"] + .05 * soft, p["rough"] - .08 * soft)
         h = n.add(n.mul(fibre, .35), n.add(n.mul(late, .45), n.mul(n.inv(crack), 1.0)))
-        normal = n.bump(h, .0022, 1.0)
+        normal = n.bump(h, .0022, p["bump"])
     else:
         colour = n.scaled(colour, n.num(n.step(mid, .3, .7), .82, 1.1))
         for d in DECALS.get(m.name, []):

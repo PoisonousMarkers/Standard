@@ -29,6 +29,9 @@ def faces_seen(kind):
         z, a = 1 - 2 * (i + .5) / 64, i * 2.399963
         r = (1 - z * z) ** .5
         ways.append(Vector((r * np.cos(a), r * np.sin(a), z)))
+    # A box is looked into by someone who stands before it: these see what the few ways above miss.
+    h, d = B.KINDS[kind]["size"][1] + B.KINDS[kind].get("mount", 0), B.KINDS[kind]["size"][2]
+    eyes = [Vector((x, -d / 2 - far, z)) for x in (-1.2, -.7, -.3, 0, .3, .7, 1.2) for far in (.25, .8, 1.6) for z in (h * .5, 1.1, 1.65, h + .5)]
     for t in (0, 1):
         now, verts, polys, owner = B.poses(kind, t), [], [], []
         for name, p in B.S.parts.items():
@@ -44,12 +47,19 @@ def faces_seen(kind):
         for poly, (o, index, no) in zip(polys, owner):
             if index in seen.setdefault(o, {}):
                 continue
-            c = sum((verts[i] for i in poly), Vector()) / len(poly)
-            for p in [c] + [c.lerp(verts[i], .8) for i in poly]:
-                if any(w.dot(no) > .05 and tree.ray_cast(p + no * 2e-4, w)[0] is None for w in ways):
+            a, b, c = (verts[i] for i in poly)
+            k = min(9, 2 + int(max((b - a).length, (c - a).length, (c - b).length) / .03))
+            for p in [a + (b - a) * ((u + .34) / k) + (c - a) * ((v + .34) / k) for u in range(k) for v in range(k - u)]:
+                p = p + no * 2e-4
+                if any(w.dot(no) > .05 and tree.ray_cast(p, w)[0] is None for w in ways) or any(_sees(tree, p, no, e) for e in eyes):
                     seen[o][index] = (.4 if no.z < -.7 else .55 if no.y > .7 else 1.0) if t == 0 else .6
                     break
     return seen
+
+
+def _sees(tree, p, no, eye):
+    way = eye - p
+    return way.dot(no) > 0 and tree.ray_cast(p, way.normalized(), way.length)[0] is None
 
 
 def join(kind):

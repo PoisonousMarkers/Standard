@@ -289,6 +289,15 @@ TEST_CASE("containers: things lie beside and on each other, inside, and only shr
                 CHECK(std::max({apart.x, apart.y, apart.z}) > -0.0051f);
             }
         }
+        // No towers: what lies on something lies on what stands on the floor, but for the last resort.
+        for (size_t i = 0; i < all.size(); ++i) {
+            const float foot = all[i].at.y - all[i].half.y;
+            if (all[i].scale < 0.3f || foot < o.inside.y - o.insideHalf.y + 0.01f) continue;
+            bool low = false;
+            for (size_t k = 0; k < i; ++k)
+                low |= std::abs(all[k].at.y + all[k].half.y - foot) < 0.011f && all[k].at.y - all[k].half.y < o.inside.y - o.insideHalf.y + 0.011f;
+            CHECK(low);
+        }
         CHECK(all.front().scale > (c.id == "medicine_box" || c.id == "chart_drawers" ? 0.55f : 0.8f)); // a plate of 38 cm
     }
     // Plenty of room: nothing shrinks, and a gun lies down.

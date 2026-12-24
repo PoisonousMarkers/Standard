@@ -206,16 +206,24 @@ float overlap(const Lying& a, const Lying& b) {
     const float z = std::min(a.at.z + a.half.z, b.at.z + b.half.z) - std::max(a.at.z - a.half.z, b.at.z - b.half.z);
     return x > kTouch && z > kTouch ? x * z : 0.0f;
 }
-// The height it comes to lie at, and how much of it is held up there.
-std::pair<float, float> support(const Lying& l, const std::vector<Lying>& there, size_t count, float floor) {
+struct Hold {
+    float y;    // the height it comes to lie at
+    float held; // how much of it is held up there
+    bool third; // on something that lies on something itself
+};
+Hold support(const Lying& l, const std::vector<Lying>& there, size_t count, float floor) {
     float y = floor;
     for (size_t i = 0; i < count; ++i)
         if (overlap(l, there[i]) > 0.0f) y = std::max(y, there[i].at.y + there[i].half.y);
-    if (y <= floor) return {floor, 1.0f};
+    if (y <= floor) return {floor, 1.0f, false};
     float held = 0.0f;
-    for (size_t i = 0; i < count; ++i)
-        if (there[i].at.y + there[i].half.y > y - 0.01f) held += overlap(l, there[i]);
-    return {y, math::saturate(held / (4.0f * l.half.x * l.half.z))};
+    bool third = false;
+    for (size_t i = 0; i < count; ++i) {
+        const float over = there[i].at.y + there[i].half.y > y - 0.01f ? overlap(l, there[i]) : 0.0f;
+        held += over;
+        third |= over > 0.0f && there[i].at.y - there[i].half.y > floor + 0.01f;
+    }
+    return {y, math::saturate(held / (4.0f * l.half.x * l.half.z)), third};
 }
 vec3 boxRound(const quat& turn, const vec3& half) {
     const mat3 m = glm::mat3_cast(turn);
@@ -263,8 +271,8 @@ Lying layInside(const vec3& middle, const vec3& half, const vec3& thing, const s
                 for (int iz = 0; iz <= nz; ++iz)
                     for (int ix = 0; ix <= nx; ++ix) {
                         l.at = {middle.x - room.x + 2.0f * room.x * static_cast<float>(ix) / static_cast<float>(nx), 0.0f, middle.z - room.z + 2.0f * room.z * static_cast<float>(iz) / static_cast<float>(nz)};
-                        const auto [y, held] = support(l, there, there.size(), lo.y);
-                        if (!last && y + 2.0f * l.half.y > hi.y + 0.001f) continue;
+                        const auto [y, held, third] = support(l, there, there.size(), lo.y);
+                        if (!last && (y + 2.0f * l.half.y > hi.y + 0.001f || held < 0.7f || third)) continue; // no towers, and nothing wide on something narrow
                         const float cost = w.cost + 1.5f * (y - lo.y) / (2.0f * half.y) + 1.2f * (1.0f - held) + 0.25f * glm::length(vec2(l.at.x, l.at.z) - wish) / (half.x + half.z)
                                          + (w.leans ? 2.0f * (hi.z - l.half.z - l.at.z) / half.z : 0.0f);
                         if (cost >= least) continue;
@@ -283,7 +291,7 @@ Lying layInside(const vec3& middle, const vec3& half, const vec3& thing, const s
 }
 
 void settle(std::vector<Lying>& things, float floor) {
-    for (size_t i = 0; i < things.size(); ++i) things[i].at.y = support(things[i], things, i, floor).first + things[i].half.y;
+    for (size_t i = 0; i < things.size(); ++i) things[i].at.y = support(things[i], things, i, floor).y + things[i].half.y;
 }
 
 } // namespace wl

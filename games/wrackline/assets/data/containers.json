@@ -31,7 +31,7 @@
     "opening": {
       "parts": [{"node": "lid", "hinge": [0, 0.62, 0.32], "axis": [1, 0, 0], "degrees": 78, "when": [0.15, 1]}],
       "grips": [{"at": [0.0, 0.60, -0.38], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0}],
-      "inside": [0, 0.34, 0], "inside half": [0.56, 0.24, 0.26], "rim": [0.35, 0.62, -0.32], "low": 1}
+      "inside": [0, 0.53, 0], "inside half": [0.54, 0.17, 0.25], "rim": [0.35, 0.62, -0.32], "low": 1}
   },
   "cargo_box": {
     "name": "Cargo box", "size": [2.00, 1.20, 1.20], "stacks": [2, 3], "sound": "steel",
@@ -39,7 +39,7 @@
       "parts": [{"node": "door", "hinge": [0.44, 0.60, -0.58], "axis": [0, -1, 0], "degrees": 105, "when": [0.35, 1]},
                 {"node": "lever", "on": 0, "hinge": [-0.30, 0.62, -0.62], "axis": [0, 0, 1], "degrees": 90, "when": [0.0, 0.35]}],
       "grips": [{"at": [-0.12, 0.62, -0.66], "along": [1, 0, 0], "off": [0, 0, -1], "on": 1}],
-      "inside": [0, 0.55, -0.10], "inside half": [0.38, 0.40, 0.40], "rim": [-0.44, 0.90, -0.60], "stand": 1.1, "low": 1}
+      "inside": [0, 0.71, -0.08], "inside half": [0.38, 0.29, 0.34], "rim": [-0.44, 0.90, -0.60], "stand": 1.1, "low": 1}
   },
   "crew_locker": {
     "name": "Crew locker", "size": [0.80, 1.80, 0.50], "stacks": [1, 2], "sound": "sheet",
