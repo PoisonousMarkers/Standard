@@ -237,6 +237,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--fx <folder> [--part N]` | the effects, one by one, as pictures |
 | `--bench-graphics [file]` | what a frame costs here; `--bench-frames N`, `--bench-short` |
 | `--bench-flats [file]` | the same for a raid on the real Flats: loading time, memory, and at every site and in a fight with a Locker the frames, the slowest hundredth and every hitch with its cause; `--bench-at NAME` for one place ("Fight"), `--bench-stops N`, `--bench-frames N`; always the same raid, so two runs can be compared |
+| `--fight-film FOLDER` | a fight on the real Flats seen from above, as numbered pictures; `--film-at Keelyard`, `--film-plan fight` or `hide`, `--film-seconds N`, `--film-every N` frames, `--film-eyes` for the player's own view |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
 | `--size W H` | window size |
@@ -347,6 +348,19 @@ The Gantry (`Gantry.h`, its numbers under "Gantry" in `robots.json`) walks a rou
 goes to the deepest stop of it at 20:00, to wait for the sea. `RaidGame::gantryAt()` says where it is, for whoever wants to hear of it.
 It follows its stops in straight lines and knows no navmesh, so a route needs 6 m to each side with nothing higher than cover to
 climb.
+It hears shots, bells and blasts: it walks along its round to where that is nearest and looks round. It never leaves its round, and your
+steps it does not hear.
+
+How the machines behave on a raid's ground (the numbers are placeholders, in the `.cpp` files where they are used; `chase` is in `robots.json`):
+
+- They go round each other and don't drive through each other. The smaller one makes room; one that has waited pushes past wrecks.
+- Once they lose you they go where they lost you, then look at places you could have got to unseen, on the side you went, each at places
+  of its own. No machine tells another where you are; they only see what the others do.
+- They follow you 20 m (`chase`) out of their area. 45 s after you last hit one it draws back, and it looks for you less long.
+  For 25 s after a search it notices you sooner.
+- They take ground with a clear shot, behind something, on a side where no other one fights. Shot at from where they can't get at you
+  they go behind something. None shoots through another, and behind your back they attack one at a time.
+- Larks steer round walls and dive only when the line is clear and you are in their range.
 
 - `RaidGame`: a whole raid without a screen. It joins `Sim`, `Loot`, the pack (`PackCarried`), the sea and `Raid`.
 - `Raid`: its rules. The clock, the phases, the exits, the lost pack, going down, the sea.
@@ -445,6 +459,9 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Reload`: when each thing in a reload happens and what the gun, the hand and the magazine do then. `Guns` takes its
   sounds from it and `PlayerModel` its picture.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
+  `RobotWits`: how they search, choose their ground and take cover, with parts that know no robot and serve new kinds too:
+  `Crew` (round each other, lines of fire), `Search` (where you could be), `Places` (where to fight from or hide), `Flight` (round walls in the air).
+  `wrackline_fight_lab` (`tools/fight_lab.cpp`) plays fights on the real map without a screen and counts what goes wrong; `tools/fight_film.py` draws its traces.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
 - `RobotTide`: what drives leaves for high ground before the sea, by the rule in `TideRetreat`. `RobotSave`: robots in a saved
   raid; a new member that lasts longer than a step belongs in its list there.
