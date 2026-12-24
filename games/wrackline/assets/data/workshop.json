@@ -36,9 +36,9 @@
       "id": "radio_room", "name": "Radio room", "about": "What the bay is about to do.",
       "levels": [
         {"gives": "Tide and weather forecast", "cost": {"wiring": 6, "camera_glass": 2, "battery": 1}, "money": 80, "numbers": {"Forecast": 1}},
-        // Board 05 leaves this one open. The text is the proposal that stands there.
-        {"gives": "Not decided. Proposal: where heavy machines will patrol", "cost": {"wiring": 8, "pulse_emitter": 2, "camera_glass": 3}, "money": 220, "numbers": {"Heavy Patrols": 1}},
-        {"gives": "Hear where the Gantry is", "cost": {"lark_core": 2, "pulse_emitter": 3, "workshop_drawing": 1}, "money": 420, "numbers": {"Hear Gantry": 1}}
+        // Board 05 leaves this one open. What it does is the proposal that stands there.
+        {"gives": "Heavy machines' patrols on the map", "cost": {"wiring": 8, "pulse_emitter": 2, "camera_glass": 3}, "money": 220, "numbers": {"Heavy Patrols": 1}},
+        {"gives": "About where the Gantry is, on the map", "cost": {"lark_core": 2, "pulse_emitter": 3, "workshop_drawing": 1}, "money": 420, "numbers": {"Hear Gantry": 1}}
       ]
     },
     {
