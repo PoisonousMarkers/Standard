@@ -1370,7 +1370,7 @@ void RaidScene::selftestStep() {
             const Json& was = m_profile.raid;
             check(m_resumed["raid"] == was["raid"] && m_resumed["raid"]["seconds"] == m_secondsWas, "the clock and the exits are as they were");
             check(m_resumed["parts"]["game"] == was["parts"]["game"] && glm::length(m_sim->motor().feet() - m_feetWas) < 0.1f, "you stand where you stood");
-            check(m_resumed["carried"] == was["carried"] && m_loot->pack.count("bodkin_round") == 24, "with the same pack");
+            check(m_resumed["carried"] == was["carried"] && m_loot->pack.count("bodkin_round") == m_data.rules.inFreeKit("bodkin_round"), "with the same pack");
             check(m_resumed == was, "and everything else is the same too");
             m_round = 0;
             go(5);

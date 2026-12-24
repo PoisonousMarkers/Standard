@@ -85,7 +85,7 @@ RaidRules::RaidRules() {
     difficulties[0] = {"Calm Water", 32.0f, 0.6f, 1.5f, WhenDown::KeepAllButLoot};
     difficulties[1] = {"Fair Tide", 25.0f, 1.0f, 1.0f, WhenDown::OneRaidToFetch};
     difficulties[2] = {"Spring Tide", 20.0f, 1.3f, 0.75f, WhenDown::LoseForGood};
-    freeKit = {{"bodkin", 1}, {"bodkin_round", 24}, {"bandage", 1}, {"small_pack", 1}};
+    freeKit = {{"gaff", 1}, {"bodkin", 1}, {"halyard_round", 72}, {"bodkin_round", 60}, {"bandage", 2}, {"small_pack", 1}};
 }
 
 RaidTimes RaidRules::timesFor(Difficulty d) const {
