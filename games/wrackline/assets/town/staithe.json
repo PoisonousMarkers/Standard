@@ -98,8 +98,8 @@
     {"lo": [-9.1, 0.0, 14.7], "hi": [-8.7, 3.0, 19.7]},
     {"lo": [-9.1, 0.0, 14.6], "hi": [-4.7, 2.6, 14.8]},
     {"lo": [-9.1, 0.0, 19.6], "hi": [-4.7, 2.6, 19.8]},
-    {"lo": [-7.55, 0.0, 15.55], "hi": [-6.95, 1.9, 16.15]},
-    {"lo": [-8.05, 0.0, 16.45], "hi": [-7.45, 1.9, 17.05]},
+    {"lo": [-7.45, 0.0, 14.93], "hi": [-6.85, 1.9, 16.37]},
+    {"lo": [-8.1, 0.0, 16.38], "hi": [-7.5, 1.9, 17.82]},
     {"lo": [-8.6, 0.0, 17.9], "hi": [-8.0, 2.2, 19.0]},
     {"lo": [-7.0, 0.0, 18.9], "hi": [-5.8, 0.82, 19.5]}
   ],
@@ -259,6 +259,7 @@
     {"model": "models/env/prop_net_heap.glb", "at": [-6.0, 0.2, 5.9], "yaw": 300},
     {"model": "models/env/town_stool.glb", "at": [-7.15, 0.035, 2.9], "yaw": 270},
     {"model": "models/env/hall_oilskins.glb", "at": [-8.05, 0.13, 5.4], "yaw": 90, "since": "net_loft 1"},
+    {"model": "models/stage-03/vest_50.glb", "at": [-7.05, 0.085, 6.15], "yaw": 270, "since": "net_loft 2"},
     {"model": "models/env/town_net_rack.glb", "at": [-6.05, 0.035, 1.7], "yaw": 0, "since": "net_loft 3"},
     {"model": "models/env/town_boots.glb", "at": [-7.6, 0.035, 4.6], "yaw": 80, "since": "net_loft 3"},
     {"model": "models/env/town_boots.glb", "at": [-7.65, 0.035, 5.05], "yaw": 100, "since": "net_loft 3"},
@@ -271,7 +272,17 @@
     {"model": "models/env/town_kettle.glb", "at": [0.05, 0.74, 18.42], "yaw": 20},
     {"model": "models/env/trace_meal.glb", "at": [-2.05, 0.9, 16.65], "yaw": 80},
     {"model": "models/props/item_books.glb", "at": [2.15, 0.76, 17.25], "yaw": 320.33},
-    {"model": "models/env/town_barrel_table.glb", "at": [3.2, 0, 19.2], "yaw": 0}
+    {"model": "models/env/town_barrel_table.glb", "at": [3.2, 0, 19.2], "yaw": 0},
+    {"model": "models/looks/arms_heavy.glb", "at": [-7.15, 0.09, 15.65], "yaw": 270},
+    {"model": "models/looks/legs_heavy.glb", "at": [-7.15, 0.09, 15.65], "yaw": 270},
+    {"model": "models/stage-03/vest_75.glb", "at": [-7.15, 0.09, 15.65], "yaw": 270},
+    {"model": "models/looks/arms_light.glb", "at": [-7.8, 0.09, 17.1], "yaw": 270},
+    {"model": "models/looks/legs_light.glb", "at": [-7.8, 0.09, 17.1], "yaw": 270},
+    {"model": "models/stage-03/vest_50.glb", "at": [-7.8, 0.09, 17.1], "yaw": 270},
+    {"model": "models/looks/helmet_runner.glb", "at": [-8.54, 0.52, 15.2], "yaw": 256},
+    {"model": "models/looks/helmet_rigger.glb", "at": [-8.54, 0.52, 15.86], "yaw": 265},
+    {"model": "models/looks/helmet_breacher.glb", "at": [-8.54, 0.52, 16.52], "yaw": 276},
+    {"model": "models/looks/helmet_watcher.glb", "at": [-8.54, 0.52, 17.18], "yaw": 284}
   ],
   "lamps": [
     {"at": [7.6, 2.39, 11.2], "power": 5.5, "radius": 6.5, "kind": "room"},
@@ -297,8 +308,8 @@
     {"at": [0.0, 3.64, -1.5], "power": 18, "radius": 13, "kind": "lamp"},
     {"at": [-2.3, 3.34, 6.6], "power": 6, "radius": 8, "kind": "lamp", "since": "morale 10"},
     {"at": [2.3, 3.34, -14.5], "power": 6, "radius": 8, "kind": "lamp", "since": "morale 25"},
-    {"at": [-6.3, 2.44, 15.3], "power": 3.2, "radius": 6, "kind": "room"},
-    {"at": [-6.7, 2.44, 18.4], "power": 3.8, "radius": 6, "kind": "room"}
+    {"at": [-6.6, 2.99, 16.2], "power": 5.5, "radius": 6.5, "kind": "room"},
+    {"at": [-6.5, 2.54, 18.5], "power": 3.4, "radius": 6, "kind": "room"}
   ],
   "places": [
     {"key": "radio_room", "name": "Radio room", "page": "Workshops", "at": [3.8, 0, 10.6], "eye": [5.2, 1.72, 9.65], "look": [7.9, 1.2, 11.3], "wide": 2.6, "detail": "radio_room"},
@@ -315,7 +326,7 @@
     {"key": "notices_back", "name": "What the town asks for", "page": "Contracts", "at": [0.0, 0, 11.4], "eye": [0.5, 1.62, 12.9], "look": [0.0, 1.55, 10.2], "wide": 2.4},
     {"key": "mess", "name": "Round the stove", "page": "Skills", "at": [0.0, 0, 15.2], "eye": [-0.6, 1.62, 14.4], "look": [0.1, 1.05, 18.4], "wide": 1.6},
     {"key": "out", "name": "To the Flats", "page": "Out", "at": [0.0, 0, -24.4], "eye": [-2.4, 1.8, -21.0], "look": [1.2, 0.7, -34.0], "wide": 6.5},
-    {"key": "fitting", "name": "Fitting stand", "page": "Looks", "at": [-5.6, 0, 17.2], "eye": [-4.2, 1.72, 18.2], "look": [-7.5, 1.15, 16.45], "wide": 2.6},
+    {"key": "fitting", "name": "Fitting stand", "page": "Looks", "at": [-5.6, 0, 17.2], "eye": [-3.35, 1.66, 16.45], "look": [-7.3, 1.3, 15.84], "wide": 2.6},
     {"key": "ledger", "name": "Pages you found", "page": "Ledger", "at": [-6.25, 0, 12.05], "eye": [-5.85, 1.62, 11.75], "look": [-6.3, 0.85, 12.9], "wide": 0.8}
   ],
   "folk": [
