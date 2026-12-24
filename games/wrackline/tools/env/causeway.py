@@ -411,16 +411,17 @@ def sled(s, x, z, along, loads=(), n=8, tip=(0, 0)):
 
 
 def layout():
-    s = Site("causeway", "Causeway", 5, -60, 60, -30, 30); DRIFT[0] = "silt"
+    s = Site("causeway", "Causeway", 5, -62.5, 62.5, -30, 30); DRIFT[0] = "silt"
     # --- A drain along the wall, 1.6 m down, under the road through a duct, and a sump beside the toll house ---
-    s.cut(-60, -7, -10, -7, -1.6); s.cut(7, 60, -10, -7, -1.6); s.cut(-7, 7, -9.3, -7.7, -1.6, True)
+    for x0, x1 in ((-8.4, -7), (7, 8.4)): s.cut(x0, x1, -10, -7, -1.9)      # a step down before the duct, so that one can stand in it
+    s.cut(-60, -7, -10, -7, -1.6); s.cut(7, 60, -10, -7, -1.6); s.cut(-7, 7, -9.3, -7.7, -2.15, True)
     s.cut(21, 27.6, -7, -1, -2.0)
     s.ramp("ramp", -60, -53, -10, -7, 0, -1.6, "x", base=-2); s.ramp("ramp", 53, 60, -10, -7, -1.6, 0, "x", base=-2)
     for x, z in ((-11, -9.4), (11, -9.4), (-34, -7.6), (46, -7.6)): s.at("step", "concrete", x, z, 2, 1.2, .8, -1.6)
     s.at("step", "concrete", 21.6, -4, 1.2, 2, 1.0, -2.0)
     s.box("sump_roof", "roof", 20.6, 28, -5.4, -.6, 0, .3)
     for x0, x1 in ((-41, -36.5), (-24, -21), (31, 35.5), (47.8, 50.2)): s.box("slab", "concrete", x0, x1, -10.2, -6.8, -.3, 0)
-    s.surface(-60, 60, -30, -10, "floor"); s.surface(-60, 60, -7, 30, "silt"); s.surface(-9, 21, -7, 12, "floor"); s.surface(-60, 60, -30, -22.4, "silt"); s.surface(-9, 9, -30, -10, "floor")
+    s.surface(-62.5, 62.5, -30, -10, "floor"); s.surface(-62.5, 62.5, -7, 30, "silt"); s.surface(-9, 21, -7, 12, "floor"); s.surface(-62.5, 62.5, -30, -22.4, "silt"); s.surface(-9, 9, -30, -10, "floor")
 
     # --- The sea wall and the gate ---
     s.box("sea_wall", "concrete", -60, -9.3, -22.4, -20, 0, 5.2); s.box("sea_wall", "concrete", 9.3, 40, -22.4, -20, 0, 5.2); s.box("sea_wall", "concrete", 47, 60, -22.4, -20, 0, 5.2)
@@ -449,6 +450,7 @@ def layout():
     s.at("bench", "thin", -5.45, 4.2, .4, 2.2, .4, draw=False); s.at("handcart", "thin", 3.5, -11.9, 1.2, 1.9, 1.2, draw=False); s.at("bench", "thin", 9.5, 7.5, 1.9, .36, .4, draw=False)
     s.at("toll_desk", "concrete", 11.3, -.6, 3, .8, 1.2)
     s.at("boom_post", "thin", -8.5, -4.7, .6, .6, 1.25, draw=False)                       # the boom that closed the road
+    s.at("lockers", "thin", 8.26, -21.9, .46, 1.7, 1.85, draw=False)      # the watchman's, in the open tower
     s.at("stove", "thin", 8.72, 4.5, .55, .55, .75, draw=False); s.at("lockers", "thin", 14.88, 4.8, .46, 1.7, 1.85, draw=False)
 
     # --- The refuge: a room on legs, 3.6 m up ---
@@ -466,7 +468,7 @@ def layout():
     sled(s, 4.4, 17.5, "z", [(-2.3, 3), (1.6, 3.2)]); s.at("tug", "hull", 4.4, 24.6, 3, 4.6, 2.6, along="z")
     sled(s, -20.4, 19.4, "z", [(2.3, 3, "tank")], tip=(-1.6, 2.4)); sled(s, -46, 15.6, "x", [(-1.6, 4.4, "open")], tip=(1.2, -1.5)); sled(s, 33, 9.6, "x", [(2.2, 3, "tank")]); sled(s, 49, 15, "z", [(2.0, 3.6)], tip=(1.5, 3.2)); s.at("cargo", "hull", 45.4, 12.4, 3, 2.5, 2.4, -.0, along="x", what="open", tip=(0, 0)); s.at("tug", "hull", 41.6, 7.6, 4.6, 3, 2.6, along="x")
     # --- Cover: what the sea wall was mended with, and what the tide and the salvors left ---
-    put(s, "site_causeway_barrier", -3.9, -12.7, 7); put(s, "site_causeway_barrier", 4.8, 11.5, -5); cover(s, "high_torn", 4.4, 4.4, "z", 4); cover(s, "high_stem", -12.5, -3.4, "x", 4, 1.2); put(s, "prop_pipe_broken", -22.4, 9.4, -36)
+    put(s, "site_causeway_barrier", -3.9, -12.7, 7); put(s, "site_causeway_barrier", 4.8, 11.5, -5); cover(s, "high_stack", 4.4, 4.4, "z", 4); cover(s, "high_stem", -12.5, -3.4, "x", 4, 1.2); put(s, "prop_pipe_broken", -22.4, 9.4, -36)
     cover(s, "high_basket", -22, -3, "z", 2, 1.1); cover(s, "low_basket", -38.6, 2, "x", 3, .9); pipes(s, -50.4, .6, "z", 4)
     cover(s, "high_torn", -8.4, 25.4, "x", 4); put(s, "prop_slab", -30, 23.4, 14); cover(s, "high_posts", -38, 24, "x", 4, 1.1); cover(s, "low_heap", -54, 21.6, "z", 2.6, 1.3); put(s, "prop_sinker_c", -25.4, -13.6, -9); cover(s, "high_stack", -52, -14, "z", 3, 1.0); cover(s, "low_stack", 20, -13.4, "x", 3, .9); cover(s, "high_torn", 51, -14.6, "x", 4)
     shelter(s, "culvert", 16.6, 20, 6, 5); put(s, "prop_pipe_bend", 12.2, 26.4, 24); cover(s, "high_stem", 27, 14.6, "z", 4, 1.2); cover(s, "low_torn", 25, 4, "z", 3); cover(s, "high_stack", 38, 1.2, "x", 4, 1.0); put(s, "prop_boiler", 47.2, 3, 16); cover(s, "high_posts", 56, 2.6, "z", 4, 1.1); cover(s, "low_basket", 30, 25.4, "x", 4, .9); cover(s, "low_sunk", 57.4, 14, "z", 2)
@@ -504,14 +506,14 @@ def layout():
     s.exit("Gate", "Causeway gate", 0, -21, yaw=S, board=(0, 0, -19.2)); s.start = dict(at=[2.4, .15, -14.2], yaw=180)
 
     # --- Rooms and lamps ---
-    s.room("Gate tower", 3.7, 8.5, -24.2, -17.8, 0, 3.4); s.room("Toll room", 8.3, 14.1, -1.7, 7.7, 0, 4.5); s.room("Strong room", 14.7, 19.7, -1.7, 7.7, 0, 4.5); s.room("Refuge", -32.8, -27.2, 5.4, 11.6, 3.6, 6.4); s.room("Duct", -7, 7, -9.3, -7.7, -1.6, -.3); s.room("Sump", 21, 27.6, -5.4, -1, -2, 0)
-    s.lamp(6.1, 3.24, -21, 6, 9); s.lamp(11.2, 3.25, 2.2, 9, 11, mount="none"); s.lamp(17.2, 3.1, 7.55, 8, 11, down=False, mount="none"); s.lamp(-3, 4.34, 3, 6, 12); s.lamp(4.6, 4.34, 3, 6, 12); s.lamp(-30, 6.12, 8.5, 4, 8, down=False, mount="none"); s.lamp(-42.5, 2.8, -16.5, 4, 9); s.lamp(32.5, 2.8, -16.5, 4, 9); s.lamp(16.6, 2.8, 20, 3, 7)
+    s.room("Gate tower", 3.7, 8.5, -24.2, -17.8, 0, 3.4); s.room("Toll room", 8.3, 14.1, -1.7, 7.7, 0, 4.5); s.room("Strong room", 14.7, 19.7, -1.7, 7.7, 0, 4.5); s.room("Refuge", -32.8, -27.2, 5.4, 11.6, 3.6, 6.4); s.room("Duct", -7, 7, -9.3, -7.7, -2.15, -.3); s.room("Sump", 21, 27.6, -5.4, -1, -2, 0)
+    s.lamp(6.1, 3.24, -21, 6, 9); s.lamp(11.2, 3.25, 2.2, 9, 11); s.lamp(17.2, 3.1, 7.55, 8, 11, down=False, mount="none"); s.lamp(-3, 4.34, 3, 6, 12); s.lamp(4.6, 4.34, 3, 6, 12); s.lamp(-30, 6.12, 8.5, 4, 8, down=False, mount="none"); s.lamp(-42.5, 2.8, -16.5, 4, 9); s.lamp(32.5, 2.8, -16.5, 4, 9); s.lamp(16.6, 2.8, 20, 3, 7)
     for x, y, z, w in ((-3.6, 3.1, -16.9, S), (6.1 + 1.4, 3.1, -16.9, S), (-16.6, 3.4, -19.94, S), (23.4, 3.4, -19.94, S), (20.4, 3, 6.6, E), (11 + 1.4, 3, 8.4, S), (27.5, -.5, -3.4, W), (-30, 2.7, 6.2, S)): s.lamp(x, y, z, 3, 8, down=False, mount="wall", yaw=w)
 
     # --- For check.py ---
     s.routes = [("open", "Quick and open", [(0, 29), (-1.5, 12), (-2, 3), (0, -9), (0, -19), (0, -29)]),
                 ("covered", "Covered and slow", [(22, 29), (17, 20), (11, 10), (11, 3), (6, 2.6), (5, -6), (6.1, -16), (6.1, -21), (6.1, -28)]),
-                ("low", "Low water only", [(-59, -8.5, -.2), (-30, -8.5, -1.6), (-9, -8.2, -1.6), (0, -8.5, -1.6), (9, -8.2, -1.6), (24, -8.5, -1.6), (24, -3, -2), (24, -8.5, -1.6), (12, -8, -1.6), (8, -14), (0, -19)])]
+                ("low", "Low water only", [(-59, -8.5, -.2), (-30, -8.5, -1.6), (-9.4, -8.2, -1.6), (0, -8.5, -2.15), (9.4, -8.2, -1.6), (24, -8.5, -1.6), (24, -3, -2), (24, -8.5, -1.6), (12, -8, -1.6), (8, -14), (0, -19)])]
     s.zones = [("Forecourt", -36, 36, -17, -10.5), ("Road", -14, 24, -6, 29), ("West flats", -59, -14, -6, 29), ("East flats", 24, 59, 0, 29), ("Toll house", 8.4, 19.6, -1.6, 7.6)]
     s.upper = [("Refuge", -32.7, -27.3, 5.5, 11.5, 5.1)]
     s.shot("start", (3.0, 2.05, -17.4), (.6, 1.7, 0), 62, 5); s.shot("inside the refuge", (-28.0, 5.3, 10.4), (-32.6, 4.7, 7.2), 78, 9); s.shot("strong room", (19.2, 1.7, 7.0), (14.8, 1.4, 1.0), 78, 9); s.shot("home", (-1.5, 1.75, 29), (.3, 4.4, -20), 60, 18); s.shot("gate", (-6.5, 1.8, -5.4), (1.4, 5.6, -21), 72, 9); s.shot("wall", (-35.4, 1.8, -11.4), (-8, 3.8, -21), 66, 9); s.shot("refuge", (-18, 1.8, 3), (-34, 3.4, 11), 65, 9)
@@ -608,7 +610,7 @@ def plateway(m, lo, hi, q):
         u = -e
         while u < e - .1:
             v = min(e, u + m.rng.uniform(2.2, 3.2)); v = e if e - v < .8 else v; c = sg * 1.33
-            if m.rng.uniform() < .08: m.face([(c - .23, .004, u), (c + .23, .004, u), (c + .23, .004, v), (c - .23, .004, v)], (0, 1, 0), "deep"); u = v; continue
+            if m.rng.uniform() < .08: m.face([(c - .23, .004, u), (c + .23, .004, u), (c + .23, .004, v), (c - .23, .004, v)], (0, 1, 0), "drift"); u = v; continue
             lean(m, c, .0, (u + v) / 2, m.rng.uniform(-.3, .3), m.rng.uniform(-.25, .25), m.rng.uniform(-.8, .8)); g = (v - u) / 2 - .008; m.box((-.23, -.03, -g), (.23, .016, g), .006, "steel", skip="b"); [m.box((d * .23 - .02, .01, -g), (d * .23 + .02, .034, g), .006, "steel", skip="b") for d in (-1, 1)]
             for z in (-g + .14, g - .14): [m.lathe((x, .016, z), "y", [(0, .035), (.012, .03), (.016, 0)], 7, "seal", True) for x in (-.12, .12)]
             m.pop(); u = v
@@ -618,7 +620,7 @@ def plateway(m, lo, hi, q):
         z = -e + 2 * e * i / n; k = .013; m.face([(-1.08, .005, z - k + r.uniform(-.01, .01)), (1.08, .005, z - k + r.uniform(-.01, .01)), (1.08, .005, z + k), (-1.08, .005, z + k)], (0, 1, 0), "seal", near=True)
         if i == n: break
         for j in range(5): x = -1.08 + 2.16 * (j + (.5 if i % 2 else .02)) / 5 + r.uniform(-.03, .03); m.face([(x - .011, .005, z), (x + .011, .005, z), (x + .011, .005, z + 2 * e / n), (x - .011, .005, z + 2 * e / n)], (0, 1, 0), "seal", near=True)
-        if r.uniform() < .10: x = r.uniform(-.9, .9); m.heap(x, z, r.uniform(.1, .22), r.uniform(.05, .1), .03, -.005, "weed", r.uniform(-8, 8), 7, 2, True)
+        if r.uniform() < .10: x = r.uniform(-.9, .9); m.litter(x, z, .16, 3, .004, "wrack", .8)
     m.pop()
 
 
@@ -649,11 +651,6 @@ def toll_screen(m, lo, hi, q):
     m.weed((lo[0], lo[2]), (lo[0], hi[2]), (-1, 0), 0, .6, 3); m.weed((hi[0], lo[2]), (hi[0], hi[2]), (1, 0), 0, .4, 2)
 
 
-def puddle(m, x, z, rx, rz, y=.052, yaw=0.0):
-    """Standing water with a crooked shore."""
-    n = 16; a = m.rng.uniform(0, 6.28, 3); m.push(x, y, z, yaw); m.face([(rx * f * math.cos(t), 0, rz * f * math.sin(t)) for t in np.arange(n) * math.tau / n for f in (1 + .16 * math.sin(2 * t + a[0]) + .10 * math.sin(3 * t + a[1]) + .05 * math.sin(5 * t + a[2]),)], (0, 1, 0), "deep"); m.pop()
-
-
 def crack(m, x, z, yaw, L, y=.055, w=.018):
     """A crack through a slab, with a branch."""
     r = m.rng; m.push(x, y, z, yaw); n = max(4, int(L / .3)); u = np.linspace(0, L, n + 1); v = np.cumsum(r.normal(0, .09, n + 1)); k = w * np.sin(np.linspace(.25, 2.9, n + 1)) * r.uniform(.6, 1.4, n + 1)
@@ -667,7 +664,6 @@ def left_behind(m):
     """The last morning at the gate: who had a pass went through, and what they could not carry stayed in the queue."""
     import works as X
     X.grating(m, (-7.2, -13.4), (7.2, -13.4), .5, .055, .05)
-    for x, z, rx, rz, a in ((-2.02, -10.6, .16, 1.5, 2), (2.05, -4.8, .17, 1.8, -2), (-2.0, -2.0, .15, 1.3, 0), (2.0, 8.9, .18, 1.4, 1), (-2.02, 15.2, .18, 1.6, 0), (2.02, 24, .16, 1.8, 0)): puddle(m, x, z, rx, rz, .053, a)
     for x, z, a, L in ((3.6, -15.8, 70, 2.6), (-5.2, -10.6, 20, 2.4), (5.9, -9.9, 155, 2.2), (-3.9, -2.4, 110, 2.8), (3.1, -5.2, 60, 2.0), (-2.4, 7.9, 95, 2.4)): crack(m, x, z, a, L)
     # the queue before the window, in the order they stood
     r = m.rng
@@ -789,6 +785,45 @@ def gatehouse(m):
     F.shelf(m, 3.7, 1.55, -22.6, E, 1.5, .14, 2, seed=4); F.hooks(m, 8.5, 1.7, -22.6, W, 1.1, 6); F.dial(m, 8.5, 2.35, -19.4, W, .24, 4.0); F.pipe(m, [(3.78, .1, -18.1), (3.78, 3.1, -18.1), (3.78, 3.1, -23.8)], .05, 2.2); F.leak(m, 3.71, 3.0, -19.6, E, 1.6)
 
 
+def tower_room(m):
+    """The open tower at the player's back: where the watch sat. Boards up to the shoulder, lockers, the ropes' box, a gangway through."""
+    F.locker(m, 8.49, 0, -21.9, W, 4, .42, ajar=(1,)); F.boards(m, 5.5, 6.7, -24.1, -17.9, 0, "z"); F.lining(m, 8.5, 0, -19.5, W, 2.6, 1.25, gone=(.62,)); F.lining(m, 3.7, 0, -23.1, E, 1.9, 1.25); F.lining(m, 3.7, 0, -18.95, E, 2.1, 1.25, gone=(.2,))
+    for z in (-23.2, -19.1): D.portal(m, "x", z, .4, 3.7, 8.5, 3.4, .22, .5, base=0)
+    F.sheets(m, 3.7, 1.5, -18.9, E, 1.3, .8, 4, 11); F.pigeonholes(m, 8.5, 1.95, -20.1, W, 1.3, .8, .14, 5, 4); D.junction(m, 3.7, 1.7, -19.85, E, .4, .6)
+    F.bundle(m, [[(8.42, .05, -23.5 + k * .12), (8.42, 3.38, -23.5 + k * .12)] for k in range(4)], .035, [((8.44, y, -23.32), (.05, .03, .26)) for y in (.6, 1.7, 2.8)], "steel")
+
+
+def store_walls(m):
+    """The two open stores: ribs on their side walls, a shelf, a line along each."""
+    import works as X
+    for x in (-47.6, -37.4, 27.4, 37.6):
+        inn = 1 if x in (-47.6, 27.4) else -1
+        for sg in (-1, 1):
+            for z in (-18.2, -15.9, -13.6): X.rib(m, "z", z, x + sg * .4, sg, 0, 2.95, .5, .13, 0, 0)
+            D.conduit(m, [(x + sg * .46, 2.35, -19.9), (x + sg * .46, 2.35, -13.1)], .04); D.junction(m, x + sg * .4, 1.5, -14.75, E if sg > 0 else W, .5, .75)
+        F.shelf(m, x + inn * .4, 1.55, -17.05, E if inn > 0 else W, 1.5, .14, 2, .36, int(abs(x)))
+
+
+def duct(m):
+    """Under the road: rings of the cast, a cable on hooks, silt in both corners."""
+    y = -2.15
+    for x in np.arange(-5.6, 5.7, 2.8):
+        for z, d in ((-9.3, 1), (-7.7, -1)): m.box((x - .2, y, min(z, z + d * .07)), (x + .2, -.3, max(z, z + d * .07)), .03, base=y, skip="tb" + ("n" if d > 0 else "s"))
+        m.box((x - .2, -.38, -9.3), (x + .2, -.29, -7.7), .03, style="clean", skip="tns")
+    for z, d in ((-9.3, 1), (-7.7, -1)):
+        us = np.linspace(-7, 7, 22); w = .16 + .12 * m.rng.uniform(0, 1, 22); h = .07 + .09 * m.rng.uniform(0, 1, 22)
+        for a, b, w0, w1, h0, h1 in zip(us, us[1:], w, w[1:], h, h[1:]): m.face([(a, y + h0, z - d * .01), (b, y + h1, z - d * .01), (b, y - .01, z + d * w1), (a, y - .01, z + d * w0)], (0, 1, d * .5), "deep")
+    for z, d in ((-9.3, 1), (-7.7, -1)): m.box((-7, -.33, min(z - d * .01, z + d * .03)), (7, -.296, max(z - d * .01, z + d * .03)), 0, "seal", skip="t")
+    F.bundle(m, [[(-7.1, -.62 - k * .11, -9.21), (7.1, -.62 - k * .11, -9.21)] for k in range(3)], .045, [((x, -.73, -9.22), (.03, .24, .07)) for x in np.arange(-4.2, 5, 2.8)])
+
+
+def bed(m, *a, **k):
+    """A heap of the same silt that the floor of a trench is made of: no pale rim."""
+    g = m.ground_at; m.ground_at = None
+    try: m.heap(*a, **k)
+    finally: m.ground_at = g
+
+
 def toll_house(m):
     """The side that a raid sets out past: a counter window with its shutter half down, a lamp over it, pipes under the eaves, the signal
     mast and a rail on the roof, a boom that stands open over the road. In the rooms what a toll keeper leaves."""
@@ -811,16 +846,14 @@ def toll_house(m):
     F.arm_lamp(m, 12.95, 2.2, -1.69, S, .7, .16); F.shelf(m, 11.0, 1.62, -1.7, S, 2.6, .14, 3, .36, 7); F.dial(m, 13.45, 2.5, -1.7, S, .27, 2.4); F.hooks(m, 9.1, 1.75, -1.7, S, .9, 5, 9); F.stove(m, 8.72, 0, 4.5, E, 2.9, .5)
     F.pipe(m, [(14.08, .1, 7.5), (14.08, 3.5, 7.5), (14.08, 3.5, -1.55), (8.4, 3.5, -1.62)], .055, 2.2); F.pipe(m, [(14.09, 3.32, 7.3), (14.09, 3.32, -1.5)], .03, 2.6); F.leak(m, 14.13, 3.3, 3.0, W, 2.3, .3); F.leak(m, 8.32, 4.1, .2, E, 2.6, .3)
     # its own face: boards up to the shoulder, a grille over the counter, an office rack, a bell lamp on a cord, walking boards on the wet floor
-    F.lining(m, 10.95, 0, -1.7, S, 5.2, 1.25); F.lining(m, 14.15, 0, 4.7, W, 5.6, 1.25, gone=(.3, .34, .72)); F.lining(m, 8.3, 0, 5.75, E, 3.4, 1.25, gone=(.4,)); F.lining(m, 8.3, 0, .1, E, 3.0, 1.25); F.lining(m, 13.0, 0, 7.7, N, 2.2, 1.25)
-    F.pigeonholes(m, 9.15, 2.1, -1.7, S, 1.5, 1.0, .14, 7, 5); F.sheets(m, 8.3, 1.5, 6.0, E, 1.9, .95, 5); F.sheets(m, 14.15, 1.55, 6.1, W, 1.5, .8, 4, 8); F.grille(m, 9.82, 12.78, 1.24, 2.5, -.98, .13, (10.7, 11.3, 0, 1.6)); [m.box((x - .035, 1.2, -1.02), (x + .035, 2.55, -.94), .004, "steel", skip="") for x in (9.82, 12.78)]
-    F.pendant(m, 11.2, 3.25, 2.2, 4.5, .27); y = F.boards(m, 8.5, 13.6, 1.9, 3.1, 0); F.boards(m, 10.2, 11.4, .1, 1.8, 0, "z"); m.push(9.5, 0, 7.5); [m.box((-.95, .34, -.16 + k * .12), (.95, .385, -.06 + k * .12), .004, "timber", skip="") for k in range(3)]; [m.box((u - .05, 0, -.15), (u + .05, .34, .17), .02, "cast", skip="b") for u in (-.75, .75)]; m.pop(); F.suitcase(m, 9.9, .385, 7.5, 4, .5, .34, .17, False, "rubber")
+    F.lining(m, 10.95, 0, -1.7, S, 5.2, 1.25); F.lining(m, 14.15, 0, 4.7, W, 5.6, 1.25, gone=(.3, .34, .72)); F.lining(m, 8.3, 0, 4.85, E, 1.6, 1.25); F.lining(m, 8.3, 0, 7.3, E, .7, 1.25); F.lining(m, 8.3, 0, .1, E, 3.0, 1.25)
+    F.pigeonholes(m, 9.15, 2.1, -1.7, S, 1.5, 1.0, .14, 7, 5); F.sheets(m, 8.3, 2.05, 6.0, E, 1.9, .95, 5); F.sheets(m, 14.15, 1.55, 6.1, W, 1.5, .8, 4, 8); F.grille(m, 9.82, 12.78, 1.24, 2.5, -.98, .13, (10.7, 11.3, 0, 1.6)); [m.box((x - .035, 1.2, -1.02), (x + .035, 2.55, -.94), .004, "steel", skip="") for x in (9.82, 12.78)]
+    [m.tube([(11.2 + u, 3.36, 2.2), (11.2 + u, 4.5, 2.2)], .010, 4, "cable") for u in (-.5, .5)]; y = F.boards(m, 8.5, 13.6, 1.9, 3.1, 0); F.boards(m, 10.2, 11.4, .1, 1.8, 0, "z"); m.push(9.5, 0, 7.5); [m.box((-.95, .34, -.16 + k * .12), (.95, .385, -.06 + k * .12), .004, "timber", skip="") for k in range(3)]; [m.box((u - .05, 0, -.15), (u + .05, .34, .17), .02, "cast", skip="b") for u in (-.75, .75)]; m.pop(); F.suitcase(m, 9.9, .385, 7.5, 4, .5, .34, .17, False, "rubber")
     # the strong room: plates riveted over the cast, a wall of boxes, the door that kept it, a caged lamp by the way in
     F.lining(m, 17.2, 0, 7.7, N, 4.8, 2.35, "steel", t=.02, seam=1.0); F.lining(m, 19.7, 0, 3.9, W, .9, 2.35, "steel", t=.02); F.lining(m, 19.7, 0, 1.3, W, 5.6, 2.35, "steel", t=.02, seam=1.0); F.lining(m, 14.65, 0, 4.9, E, 5.4, 2.35, "steel", t=.02, seam=1.0); F.lining(m, 14.65, 0, -.6, E, 2.0, 2.35, "steel", t=.02, seam=1.0)
     F.deposit_boxes(m, 14.67, .35, 2.95, E, 1.7, 1.75, .13, 5, 6); F.deposit_boxes(m, 19.68, .35, 1.6, W, 3.4, 1.4, .13, 9, 5, 4); F.safe_door(m, 14.63, 0, -.45, E, 1.2, 2.2)
-    for x0, x1 in D.segments(14.75, 19.6, 1.25):                # tread plates with a seam between them, one gone
-        for z0, z1 in D.segments(-1.6, 7.6, 2.3):
-            if (round(x0), round(z0)) == (17, 3): continue
-            m.box((x0 + .006, 0, z0 + .006), (x1 - .006, .012 + m.rng.uniform(0, .012), z1 - .006), .0, "steel", skip="b")
+    F.boards(m, 16.3, 17.3, -1.3, 7.0, 0, "z"); F.boards(m, 17.5, 19.6, 4.5, 5.5, 0)      # a gangway over the wet floor, from door to door
+    for z in (3.0,): D.portal(m, "x", z, .5, 14.65, 19.7, 4.5, .4, .7, base=0); D.portal(m, "x", z + 1.6, .5, 8.3, 14.15, 4.5, .4, .7, base=0)
     D.lamp(m, dict(at=(17.2, 3.1, 7.66), mount="wall", yaw=N)); F.pipe(m, [(17.2, 3.3, 7.66), (17.2, 4.45, 7.66)], .022, 1)
     F.locker(m, 14.67, 0, 4.8, E, 4, .42, ajar=(2,)); F.shelf(m, 17.0, 1.5, 7.69, N, 1.8, .14, 2, .36, 12); F.pipe(m, [(19.62, .1, -1.4), (19.62, 3.6, -1.4), (19.62, 3.6, 7.6)], .055, 2.4); F.leak(m, 19.68, 3.5, 2.2, W, 2.2, .3); F.leak(m, 17.4, 4.3, -1.68, S, 2, .5); F.window(m, 16.2, 2.0, -1.7, S, 1.0, .5, 0, False, 4, False)
 
@@ -850,9 +883,32 @@ def along_the_wall(m):
     for x0, x1 in ((-52.8, -7.2), (7.2, 52.8)): F.bundle(m, [[(x0, -.42 - k * .13, -9.92), (x1, -.42 - k * .13, -9.92)] for k in range(4)], .055, [((x, -.62, -9.95), (.04, .32, .09)) for x in np.arange(x0 + 1.2, x1, 3.0)])
 
 
+def fewer(m, same=(("rubber", "seal"),), big=("cast", "silt", "sand", "hull", "timber", "floor", "road", "cable", "seal")):
+    """Every material and every split into near and far costs the game a draw call in each piece of ground. Last of all: what looks the
+    same becomes the same, and small amounts that are drawn from near only join the large part next to them."""
+    m.grow(); same = dict(same)
+    def join(a, b):
+        n = m.counts[b]; P, N, U, I = m.parts.pop(a); m.counts[b] += m.counts.pop(a); q = m.parts[b]; q[0].extend(P), q[1].extend(N), q[2].extend(U), q[3].extend(i + n for i in I)
+    for k in list(m.parts):
+        if k[2] in same: join(k, (k[0], k[1], same[k[2]], k[3]))
+    for mat in big:
+        near = [k for k in m.parts if k[2] == mat and k[3]]
+        if near and sum(sum(len(i) for i in m.parts[k][3]) for k in near) < 3 * 6000: [join(k, (k[0], k[1], mat, False)) for k in near]
+
+
+def strewn(s, m, x0, x1, z0, z1, n, stones=.35):
+    """As litter(), for this place: torn wrack instead of round mats of it, and nothing in the rooms."""
+    solid = [(q["lo"], q["hi"]) for q in s.solids if q["lo"][1] < .3 and q["hi"][1] > -.2 and "ramp" not in q]; r = m.rng
+    for _ in range(n):
+        x, z = r.uniform(x0, x1), r.uniform(z0, z1)
+        if any(c[0] - .5 < x < c[1] + .5 and c[2] - .5 < z < c[3] + .5 for c in s.cuts) or any(a[0] - .4 < x < b[0] + .4 and a[2] - .4 < z < b[2] + .4 for a, b in solid) or any(q["lo"][0] - .3 < x < q["hi"][0] + .3 and q["lo"][2] - .3 < z < q["hi"][2] + .3 for q in s.rooms): continue
+        if r.uniform() < stones: m.rubble(x, z, .7, 5, 0, (.06, .22))
+        else: m.litter(x, z, r.uniform(.35, .9), 5, .004, "wrack", r.uniform(1.0, 1.9), r.uniform(0, 180), r.uniform(.3, 1))
+
+
 def extras(s, m):
     from pieces import lying; lying(m, [(-19.2, -16.1), (-21, -16.0), (-23, -16.6), (-25.2, -16.2), (-26.6, -17.1), (-27.4, -16.3), (-26.6, -15.7)])      # paid out from the winch (pieces.py needs this module, so not at the top)
-    settle(m, s); shelters(m, s); pipe_piles(m, s); gatehouse(m); toll_house(m); refuge(m); along_the_wall(m); left_behind(m)
+    tower_room(m); store_walls(m); duct(m); settle(m, s); shelters(m, s); pipe_piles(m, s); gatehouse(m); toll_house(m); refuge(m); along_the_wall(m); left_behind(m)
     track(m, [(-22, 29.6), (-17, 24), (-11.5, 18)], 1.7, .26); track(m, [(-20.4, 29.5), (-20.6, 23.8)], 2.6, .3); track(m, [(49.6, 29.4), (49.2, 19.4)], 2.6, .3, .05, "sand"); track(m, [(59, 9.8), (52, 7.4), (44.2, 7.6)], 2.4, .5); track(m, [(42, 18), (34, 15.4), (28.8, 17.6), (22, 29)], .7, .12, .02); track(m, [(-42, 15.4), (-34, 17.4), (-26, 22), (-24.4, 29.4)], 2.6, .3, .04)
     for w in s.walls:
         if w["name"] == "toll_wall" and w["at"] != 14.4: D.pilasters(m, w, 6.0, .12, .8, (1,) if w["at"] in (20, 8) and w["axis"] == ("z" if w["at"] == 20 else "x") else (-1,), 2.4)
@@ -867,9 +923,10 @@ def extras(s, m):
     # gratings where the drain takes the road's water, flaps in the wall
     for x in (-50, -26, -17.4, 16.8, 54):
         m.lathe((x, 2.2, -19.98), "z", [(-.02, 0), (-.02, .52), (.06, .52), (.06, .4), (.1, .36), (.1, 0)], 18)
-    for x in (-46, -29, -16, 16, 29, 40): m.heap(x, -9.6, 3.4, .5, .18, -1.6, "silt")
-    for x, z, rx, rz, h, a in ((-19, -17, 5, 1.8, .25, 0), (-54, -17.4, 4, 1.8, .3, 0), (17, -17.6, 3, 1.6, .22, 0), (54, -17.8, 5, 1.6, .3, 0), (-42, -16, 4, 2, .2, 0), (33, -18, 3.6, 1.4, .25, 0), (-5.6, 3, 1.2, 5, .16, 0), (6.6, 4, 1.1, 4, .14, 0), (-36, 27, 9, 2.4, .35, 0), (-50, 25, 8, 3, .35, 10), (34, 27, 10, 2.4, .35, 0), (50, 25, 7, 3, .3, -10), (-30, 8.6, 5, 4, .22, 0), (20.8, 12, 2, 4, .2, 0), (14, -3.6, 4, 1, .18, 0), (43, -23.6, 5, 1.4, .4, 0), (-28, -24, 9, 1.4, .35, 0), (24, -24, 9, 1.4, .35, 0), (-9, 15, 5, 2, .15, 40), (12, 14, 4, 2, .15, -50), (-15, 26, 3, 5, .2, 0), (46, 11, 6, 2, .2, 0), (-24, 1, 6, 2.4, .2, 0), (-52, 8, 5, 4, .3, 0), (55, 10, 3, 5, .28, 0)):
+    for x in (-46, -29, -16, 16, 29, 40): bed(m, x, -9.6, 3.4, .5, .18, -1.6, "silt")
+    for x, z, rx, rz, h, a in ((-19, -17, 5, 1.8, .25, 0), (-54, -17.4, 4, 1.8, .3, 0), (17, -17.6, 3, 1.6, .22, 0), (54, -17.8, 5, 1.6, .3, 0), (-42, -16, 4, 2, .2, 0), (30.4, -17.6, 2.2, 1.1, .2, 0), (-5.6, 3, 1.2, 5, .16, 0), (6.6, 4, 1.1, 4, .14, 0), (-36, 27, 9, 2.4, .35, 0), (-50, 25, 8, 3, .35, 10), (34, 27, 10, 2.4, .35, 0), (50, 25, 7, 3, .3, -10), (-30, 8.6, 5, 4, .22, 0), (20.8, 12, 2, 4, .2, 0), (14, -3.6, 4, 1, .18, 0), (43, -23.6, 5, 1.4, .4, 0), (-28, -24, 9, 1.4, .35, 0), (24, -24, 9, 1.4, .35, 0), (-9, 15, 5, 2, .15, 40), (12, 14, 4, 2, .15, -50), (-15, 26, 3, 5, .2, 0), (46, 11, 6, 2, .2, 0), (-24, 1, 6, 2.4, .2, 0), (-52, 8, 5, 4, .3, 0), (55, 10, 3, 5, .28, 0)):
         m.heap(x, z, rx, rz, h, 0, "silt" if abs(x) < 34 or z < 20 else "sand", a)
     m.rubble(43.6, -15.6, 5, 60); m.rubble(43.6, -23.8, 3.4, 26); m.rubble(24, 0, 2.4, 14)
     for x, z, rx, rz, a in ((-46, 22, 12, 6, 8), (-22, 25, 7, 4, -20), (-50, 4, 7, 6, 0), (44, 25, 13, 4, 4), (55, 16, 4, 9, 0), (30, 20, 8, 4, 25), (2, 27, 6, 3, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 24, 5)
-    litter(s, m, -59, 59, -6, 29, 190); litter(s, m, -59, 59, -18.5, -11, 30)
+    strewn(s, m, -59, 59, -6, 29, 190); strewn(s, m, -59, 59, -18.5, -11, 30)
+    fewer(m)
