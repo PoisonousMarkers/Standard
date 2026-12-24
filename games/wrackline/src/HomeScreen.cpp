@@ -1469,7 +1469,8 @@ struct HomeScreen::Impl {
             icon[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(icon[0])));
             tabs[i].button->setSign(icon);
             tabs[i].button->be(Button::Kind::Dark); // there is sky behind them
-            tabs[i].button->setPadding(UiEdges(tabs[i].button->icon ? 56.0f : 26.0f, 9.0f, 26.0f, 9.0f));
+            const bool many = tabs.size() > 8; // they end before the couplings of the head, also beside a place
+            tabs[i].button->setPadding(UiEdges(tabs[i].button->icon ? (many ? 50.0f : 56.0f) : 26.0f, 9.0f, many ? 16.0f : 26.0f, 9.0f));
         }
         turnRight = &tabRow->add<KeyHints>();
 
