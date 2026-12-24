@@ -240,7 +240,7 @@ def energy_block(m, lo, hi, q):
     if H > 2: m.prism([o[0], (o[6][0], y), o[6], o[7], o[8]], "x", lo[0] + .03, hi[0] - .03, base=y, style="block"); m.prism([(o[6][0], y), *o[1:7]], "x", lo[0], hi[0], base=y, style="block")
     else: m.prism(o, "x", lo[0], hi[0], base=y, style="block")
     for sx, x in ((-1, lo[0]), (1, hi[0])): m.box((min(x, x - sx * .5), y, z0 - .06), (max(x, x - sx * .5), y + .28, z1 + .06), .1)
-    for _ in range(5): u = g.uniform(lo[0] + .2, hi[0] - .2); K.hang(m, u, y + H - .12, z1 + .015, (0, 1), g.uniform(.15, .4), g.uniform(.3, .9), False)
+    for _ in range(2): u = g.uniform(lo[0] + .2, hi[0] - .2); K.hang(m, u, y + H - .12, z1 + .015, (0, 1), g.uniform(.15, .4), g.uniform(.3, .9), False)
     if H > 2: [m.box((u - .16, y, z0 + w * .3 - .1), (u + .16, y + H * .92, z0 + w * .3 + .5), .06, style="block", skip="b") for u in np.linspace(lo[0] + .45, hi[0] - .45, 3)]
     if H > 2: [m.box((min(x, x + sx * .06), y + .3, z0 + w * .52), (max(x, x + sx * .06), y + H - .35, z0 + w * .82), .05, style="clean", skip="e" if sx < 0 else "w") for sx, x in ((-1, lo[0]), (1, hi[0]))]
     if H > 2: bars(m, (lo[0] + hi[0]) / 2 + g.uniform(-.6, .6), y + H - .05, z1 - .25, 5, .5, .4)
@@ -418,8 +418,8 @@ def chamber(m):
         y = LOW if abs(x) < 10 else 0; K.rib(m, "x", x, 43.6, -1, y, 4.1, .6, .14, -.6, .4)
         if abs(x) > 3.4: K.rib(m, "x", x, 37.2, 1, y, 4.1, .6, .14, -.6, .4)
     for a, b in ((-18.9, -15.6), (-14.8, -10.0), (-9.2, -3.6)):
-        for u, v in ((a, b), (-b, -a)): K.band(m, (u, 37.2), (v, 37.2), (0, 1), 2.35, .5, "weed", .2, .6, beard=.8, seed=2); K.band(m, (u, 37.2), (v, 37.2), (0, 1), 1.1, .16, "shell", .3, .5, True, 5); K.scour(m, (u, 37.2), (v, 37.2), (0, 1), (.2, .45, .7), 1, .03); K.band(m, (u, 43.6), (v, 43.6), (0, -1), 2.2, .6, "weed", .2, .6, beard=.8, seed=6); K.band(m, (u, 43.6), (v, 43.6), (0, -1), 1.0, .16, "shell", .3, .5, True, 7)
-    K.grating(m, (-8.8, 38.05), (8.8, 38.05), .55, LOW + .03, .12); K.drape(m, (-18, 3.45, 42.95), (-8, 3.45, 42.95), .46, 9, (.3, 1.0)); K.drape(m, (4, 3.45, 42.95), (17, 3.45, 42.95), .46, 8, (.3, .9)); K.staff(m, -8.4, LOW + .1, 37.22, 180, 3.6, .22)
+        for u, v in ((a, b), (-b, -a)): K.band(m, (u, 37.2), (v, 37.2), (0, 1), 2.35, .5, "weed", .2, .6, beard=.8, seed=2); K.band(m, (u, 37.2), (v, 37.2), (0, 1), 1.1, .16, "shell", .3, .5, True, 5); K.scour(m, (u, 37.2), (v, 37.2), (0, 1), (.2, .45, .7), 1, .03); K.band(m, (u, 43.6), (v, 43.6), (0, -1), 1.0, .16, "shell", .3, .5, True, 7)
+    K.grating(m, (-8.8, 38.05), (8.8, 38.05), .55, LOW + .03, .12); K.drape(m, (-18, 3.45, 42.95), (-8, 3.45, 42.95), .46, 4, (.3, 1.0)); K.drape(m, (4, 3.45, 42.95), (17, 3.45, 42.95), .46, 4, (.3, .9)); K.staff(m, -8.4, LOW + .1, 37.22, 180, 3.6, .22)
     K.jam(m, -6.2, LOW, 39.38, 0, 2.2, .8, 3, 3); K.log(m, -12.4, -.42, 42.9, 3.4, .12, 6, -9, 3); K.leak(m, -12.4, 4.6, 37.22, 180, .8, 2.6); K.leak(m, 5.4, 4.6, 37.22, 180, .7, 2.4)
     m.heap(-1, 40.2, 5, 1.6, .035, LOW + .02, "deep", 6, sides=20, rings=2); m.heap(-8.6, 43, 2.2, .9, .24, LOW, "silt"); m.heap(8.6, 37.7, 2.4, .8, .22, LOW, "silt")
     # the broken cover of the middle tunnel: a ring you walk through, half its spokes gone
@@ -469,7 +469,7 @@ def screen(m, lo, hi, q):
     for y in (lo[1] + .2, (lo[1] + hi[1]) / 2, hi[1] - .15): m.box((c - .1, y - .1, lo[2]), (c + .1, y + .1, hi[2]), .015, "steel", skip="")
     for i in range(1, n):
         z = lo[2] + (hi[2] - lo[2]) * i / n; b = g.uniform(-.3, .3) if g.uniform() < .2 else 0; top = hi[1] - (g.uniform(.6, 2.2) if g.uniform() < .12 else .15); m.tube([(c - .12, lo[1], z), (c - .12 + b, (lo[1] + top) / 2 + .6, z + b * .4), (c - .12, top, z)], .032, 4, "steel")
-    for _ in range(8): K.hang(m, c - .17, g.uniform(lo[1] + 1.2, hi[1] - .4), g.uniform(lo[2] + .3, hi[2] - .5), (-1, 0), g.uniform(.3, .8), g.uniform(.4, 1.1))
+    for _ in range(4): K.hang(m, c - .17, g.uniform(lo[1] + 1.2, hi[1] - .4), g.uniform(lo[2] + .3, hi[2] - .5), (-1, 0), g.uniform(.3, .8), g.uniform(.4, 1.1))
 
 
 def works(s, m):
@@ -505,7 +505,7 @@ def works(s, m):
         for y in (2.62, 3.4): m.box((48.2, y - .05, z - .06), (51.8, y + .05, z + .06), .01, "steel", skip="")
         for x in np.linspace(48.35, 51.65, 17): m.tube([(x, 2.6, z), (x, 3.55, z)], .022, 4, "steel")
         for x in (48.9, 51.1): K.headstock(m, x, 3.98, z, 1.4, .5, 0, .28, .9)
-        for _ in range(9): K.hang(m, m.rng.uniform(48.3, 51.6), 2.66, z - .07, (0, -1), m.rng.uniform(.1, .3), m.rng.uniform(.2, .7), False)
+        for _ in range(5): K.hang(m, m.rng.uniform(48.3, 51.6), 2.66, z - .07, (0, -1), m.rng.uniform(.1, .3), m.rng.uniform(.2, .7), False)
     for x, z, yaw in ((48, -24.0, E), (52, -16.4, W), (48, -9.4, E), (52, -37.0, W)): K.flap(m, x, -.42, z, yaw, .27, 14, .04)
     # the valve house: what stands on its roof and hangs on its walls, a piece of the roof on the floor under the hole
     K.goose(m, -60.4, 5.0, 13, 2.4, .32, W, .55); K.goose(m, -60.4, 5.0, 14.6, 2.4, .32, W, .55); K.stack(m, -47.4, 29.4, 5.0, .38, 5.4, True); [K.headstock(m, x, 5.0, 15.0 + .8 * (i % 2), 1.5, .7, 0, .34) for i, x in enumerate((-55.5, -53.7, -51.9, -50.1))]
@@ -550,14 +550,14 @@ def current(m):
                 K.rib(m, "z", z, at, d, y0 if z < 15 or not low else y, 4.55, .8, .14, 0, .5)
             for a, b in spans(FACE + .3, END - .1, [(h[0] - .5, h[1] + .5)]):
                 if b - a < 1: continue
-                K.band(m, (at, a), (at, b), (d, 0), 2.45, .5, "weed", .22, 1.0, beard=.55, seed=c); K.band(m, (at, a), (at, b), (d, 0), 3.5, .10, "drift", .3, 1.4, True, 3); K.band(m, (at, a), (at, b), (d, 0), 1.25, .22, "shell", .35, .5, True, 9)
+                K.band(m, (at, a), (at, b), (d, 0), 2.45, .5, "weed", .52, 1.0, beard=.3, seed=c); K.band(m, (at, a), (at, b), (d, 0), 3.5, .10, "drift", .3, 1.4, True, 3); K.band(m, (at, a), (at, b), (d, 0), 1.25, .22, "shell", .35, .5, True, 9)
                 K.scour(m, (at, a), (at, b), (d, 0), (.35, .52, .78, 1.02, 1.7), 2, .035)
         for z in (14.4, 25.2): x = c + r.uniform(-2.2, 2.2); m.heap(x, z, .55, 4.2, .11, y if z > 17 else y * .6, "silt", r.uniform(-4, 4), 14, 2)
     # the covered drain: short piers under every other lid, a flap that still weeps, roots through the joints of the lids, a cable that hangs
     for z in (13.2, 17.0, 23.4, 27.2): K.rib(m, "z", z, 48, 1, LOW, .46, .5, .13, LOW, .3); K.rib(m, "z", z, 52, -1, LOW, .46, .5, .13, LOW, .3)
     for x, d in ((48, 1), (52, -1)): K.band(m, (x, 11.2), (x, 29.8), (d, 0), .16, .34, "weed", .1, .7, beard=1.4, seed=x); K.band(m, (x, 11.2), (x, 29.8), (d, 0), -.42, .14, "shell", .3, .5, True, x); K.scour(m, (x, 11.2), (x, 29.8), (d, 0), (-.72, -.62), 2, .03)
     K.flap(m, 48, -.28, 15.2, -90, .3, 16, .06); m.heap(48.7, 15.4, .9, 1.3, .16, LOW, "silt", 0, 14, 3); K.flap(m, 52, -.28, 20.6, 90, .24, 9, .05); m.heap(51.5, 25.0, .8, 3.2, .2, LOW, "silt", 0, 14, 3); m.heap(50, 13.4, 1.1, 2.4, .02, LOW + .015, "deep", 6, 18, 2)
-    for z in (13, 15, 17, 19, 21, 23, 25, 27, 29): m.box((48, .47, z - .05), (52, .5, z + .05), 0, "seal", skip="t"); [K.hang(m, r.uniform(48.3, 51.7), .5, z, (0, 1), .2, r.uniform(.08, .4), True) for _ in range(3)]
+    for z in (13, 15, 17, 19, 21, 23, 25, 27, 29): m.box((48, .47, z - .05), (52, .5, z + .05), 0, "seal", skip="t"); [K.hang(m, r.uniform(48.3, 51.7), .5, z, (0, 1), .2, r.uniform(.08, .4), True) for _ in range(1)]
     D.conduit(m, [(51.93, .3, 11.4), (51.93, .3, 18.2), (51.8, .1, 19.4), (51.5, -.5, 20.2)], .03)
     # against the stop logs, the pump, the heads of the piers: what floated
     K.jam(m, -2.6, LOW, 19.3, 0, 2.3, 1.5, 5, 5); K.jam(m, -30.6, 0, 31.3, 0, 2.2, 1.3, 4, 3); K.jam(m, 48.7, LOW, 19.58, 0, 1.3, 1.1, 4, 5); K.jam(m, 40.92, LOW, 29.4, -90, 1.1, 1.0, 3, 4)

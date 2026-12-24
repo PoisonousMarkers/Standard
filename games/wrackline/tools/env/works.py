@@ -396,7 +396,7 @@ def ceiling_plug(m, x0, x1, z0, z1, y): m.face([(x0, y, z0), (x1, y, z0), (x1, y
 
 def leak(m, x, y, z, floor, r=.5, long=.8):
     """Where water comes through a ceiling: strands of weed round the crack, a dark wet place and a little silt below it."""
-    for _ in range(9): a = m.rng.uniform(0, 6.28); d = r * m.rng.uniform(.1, .8); hang(m, x + d * math.cos(a), y, z + d * math.sin(a), (math.cos(a * 2.3), math.sin(a * 2.3)), m.rng.uniform(.1, .3), long * m.rng.uniform(.35, 1)); hang(m, x + d * math.cos(a), y, z + d * math.sin(a), (-math.cos(a * 2.3), -math.sin(a * 2.3)), .2, long * m.rng.uniform(.35, 1))
+    for _ in range(5): a = m.rng.uniform(0, 6.28); d = r * m.rng.uniform(.1, .8); hang(m, x + d * math.cos(a), y, z + d * math.sin(a), (math.cos(a * 2.3), math.sin(a * 2.3)), m.rng.uniform(.1, .3), long * m.rng.uniform(.35, 1)); hang(m, x + d * math.cos(a), y, z + d * math.sin(a), (-math.cos(a * 2.3), -math.sin(a * 2.3)), .2, long * m.rng.uniform(.35, 1))
     m.heap(x, z, 1.5, 1.2, .02, floor, "deep", 20, sides=22); m.heap(x + .2, z, .5, .4, .06, floor, "silt")
 
 
@@ -442,7 +442,7 @@ def launders(s, m):
 
 def hang(m, x, y, z, out, w, l, near=True, mat="weed"):
     """Weed hanging down a face that looks toward `out` (x, z): strands side by side, long in the middle."""
-    o = unit((out[0], 0, out[1])); t = np.array([o[2], 0, -o[0]]); c = np.array([x, y, z], float); n = max(2, int(w / .045)); P, N, U, I = [], [], [], []
+    o = unit((out[0], 0, out[1])); t = np.array([o[2], 0, -o[0]]); c = np.array([x, y, z], float); n = max(2, int(w / .062)); P, N, U, I = [], [], [], []
     for i in range(n):
         f = (i + .5) / n * 2 - 1 + m.rng.uniform(-.08, .08); e = l * (1 - .6 * f * f) * m.rng.uniform(.45, 1.0); b = m.rng.uniform(.012, .036); a = c + t * f * w / 2 + o * m.rng.uniform(.004, .03); s = t * m.rng.uniform(-.05, .05); k = len(P); u = m.rng.uniform()
         P += [a - t * b, a + t * b, a + t * b * .8 + s - (0, e * .6, 0) + o * .02, a - t * b * .8 + s - (0, e * .6, 0) + o * .02, a + s * 1.6 - (0, e, 0) + o * .008]; N += [o] * 5; U += [(u, 0), (u + b * 2, 0), (u + b * 1.8, e * .6), (u, e * .6), (u + b, e)]; I += [k, k + 2, k + 1, k, k + 3, k + 2, k + 3, k + 4, k + 2]
@@ -517,7 +517,7 @@ def services(m, L, d, h, side, g):
         n = max(2, round(L * 1.1))
         for i in range(n): x = -L + .3 + (2 * L - .6) * i / (n - 1); m.box((x - .14, 0, min(z, z + side * .13)), (x + .14, h - .25, max(z, z + side * .13)), .05, base=0, skip="bn" if side > 0 else "bs")
         m.box((-L + .02, h - .3, min(z, z + side * .13)), (L - .02, h - .06, max(z, z + side * .13)), .04, style="clean")
-    for _ in range(int(L * 2.5)): hang(m, g.uniform(-L + .1, L - .1), h - .02, z + side * .012, (0, side), g.uniform(.1, .3), g.uniform(.2, .7))
+    for _ in range(int(L * 1.3)): hang(m, g.uniform(-L + .1, L - .1), h - .02, z + side * .012, (0, side), g.uniform(.1, .3), g.uniform(.2, .7))
 
 
 def roof_gear(m, lo, hi, g):
@@ -584,9 +584,9 @@ def band(m, a, b, out, y, h=.16, mat="weed", gaps=.25, step=.7, near=True, seed=
     a, b = np.array([a[0], a[1]], float), np.array([b[0], b[1]], float); L = np.linalg.norm(b - a); n = max(2, round(L / step)); t = (b - a) / L; o = unit((out[0], 0, out[1])); full = h; h = h * .4 if beard else h; g = kit.at_random(*(m.stack[-1][0] @ np.array([a[0], y, a[1]]) + m.stack[-1][1]), L, seed + h)
     u = np.linspace(0, L, n + 1); u[1:-1] += g.uniform(-.3, .3, n - 1) * L / n; ph = g.uniform(0, 6.28, 4); f = .56 + .24 * np.sin(u * .9 + ph[0]) + .16 * np.sin(u * 2.3 + ph[1]) + g.uniform(-.34, .30, n + 1); f = np.where(f < gaps, 0, np.clip(f, 0, 1.15))
     if mat == "weed":                                          # not a stripe: blades of wrack side by side, thick here and thin there, each of its own length
-        s_ = np.arange(.05, L - .04, .06 if beard else .075); s_ = s_ + g.uniform(-.03, .03, len(s_)); k = np.interp(s_, u, f); k = np.clip(k * (.62 + .5 * np.sin(s_ * 2.9 + ph[2]) * np.sin(s_ * 1.3 + ph[3])) - .30, 0, 1) * 1.7; s_, k = s_[k > .03], k[k > .03]; P, N, U, I = [], [], [], []
+        s_ = np.arange(.05, L - .04, .092 if beard else .11); s_ = s_ + g.uniform(-.045, .045, len(s_)); k = np.interp(s_, u, f); k = np.clip(k * (.62 + .5 * np.sin(s_ * 2.9 + ph[2]) * np.sin(s_ * 1.3 + ph[3])) - .30, 0, 1) * 1.7; s_, k = s_[k > .03], k[k > .03]; P, N, U, I = [], [], [], []
         for q, w in zip(s_, k):
-            c = np.array([a[0] + t[0] * q, y + slope * q / L + g.uniform(-.05, .02), a[1] + t[1] * q]) + o * g.uniform(.006, .02); T = np.array([t[0], 0, t[1]]); b = g.uniform(.020, .048); l = full * (.07 + (1.0 + .3 * beard) * w * g.uniform(.4, 1)); d = T * g.uniform(-.05, .05) * min(1, l * 3); j = len(P); v = g.uniform()
+            c = np.array([a[0] + t[0] * q, y + slope * q / L + g.uniform(-.05, .02), a[1] + t[1] * q]) + o * g.uniform(.006, .02); T = np.array([t[0], 0, t[1]]); b = g.uniform(.024, .056); l = full * (.07 + (1.0 + .3 * beard) * w * g.uniform(.4, 1)); d = T * g.uniform(-.05, .05) * min(1, l * 3); j = len(P); v = g.uniform()
             P += [c - T * b, c + T * b, c + T * b * .85 + d - (0, l * .55, 0) + o * .012, c - T * b * .85 + d - (0, l * .55, 0) + o * .012, c + d * 1.7 - (0, l, 0)]; N += [o] * 5; U += [(v, 0), (v + b * 2, 0), (v + b * 1.8, l * .55), (v, l * .55), (v + b, l)]; I += [j, j + 2, j + 1, j, j + 3, j + 2, j + 3, j + 4, j + 2]
         if P: e = np.cross(P[2] - P[0], P[1] - P[0]) @ o; m.raw(P, N, U, I if e > 0 else [q for z in range(0, len(I), 3) for q in I[z:z + 3][::-1]], mat, near)
         return
