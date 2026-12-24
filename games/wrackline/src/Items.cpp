@@ -186,6 +186,20 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
             }
             if (all <= 0.0f) wrong("Mod Tiers are all zero");
         }
+        if (n.contains("Labelled Mod Tiers")) {
+            const Json& rows = n["Labelled Mod Tiers"];
+            if (!rows.is_array() || rows.size() != r.labelledTiers.size()) wrong("Labelled Mod Tiers needs four rows, for places of tier 1 to 4");
+            for (size_t i = 0; i < rows.size(); ++i) {
+                if (!rows[i].is_array() || rows[i].size() != r.labelledTiers[i].size()) wrong("Labelled Mod Tiers needs three shares in each row, for tier 1 to 3");
+                float all = 0.0f;
+                for (size_t t = 0; t < rows[i].size(); ++t) {
+                    const float share = r.labelledTiers[i][t] = rows[i][t].get<float>();
+                    if (share < 0.0f) wrong("Labelled Mod Tiers has a share below zero");
+                    all += share;
+                }
+                if (all <= 0.0f) wrong("Labelled Mod Tiers has a row of nothing");
+            }
+        }
         number("Core Luck", r.coreLuck, 0.0f);
         number("Reach", r.reach, 0.5f);
         whole("Storage Slots", r.storageSlots, 0);

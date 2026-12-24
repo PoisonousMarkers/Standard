@@ -52,6 +52,7 @@ struct LootRules {
     int stacksMin = 2, stacksMax = 4; // in a case, without the mod
     float modChance = 0.33f;
     std::array<float, 4> modTiers{1.0f, 1.0f, 1.0f, 1.0f}; // shares of tier 1 to 4 among those
+    std::array<std::array<float, 3>, 4> labelledTiers{{{1, 0, 0}, {1, 0, 0}, {1, 0, 0}, {1, 0, 0}}}; // of parts a word stands for: shares of tier 1 to 3, by the place's tier
     float coreLuck = 0.0f;         // share a machine's core chance grows by for every wreck of it in a row that had none
     float reach = 1.9f;            // m
     int storageSlots = 0;          // at home; 0: as many as it takes

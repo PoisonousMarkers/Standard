@@ -14,6 +14,8 @@
     "Mod In A Case": 0.33,
     "Core Luck": 0.1,                // for every wreck in a row without a core the next raid's chance of one grows by this share of it, for that machine; PLACEHOLDER
     "Mod Tiers": [50, 30, 14, 6],    // shares of tier 1 to 4 among those; PLACEHOLDERS, like all below
+    // Shares of tier 1, 2 and 3 when a word on a real site's loot stands for gun parts, at places of tier 1, 2, 3 and 4. PLACEHOLDERS
+    "Labelled Mod Tiers": [[1, 0, 0], [85, 15, 0], [70, 24, 6], [55, 32, 13]],
     // PLACEHOLDERS
     "Weight Is A Limit": true,       // the pack takes nothing past 45 kg. false: it does, and you can only walk
     "Case Keeps Progress": false,    // leaving it half open starts it over
@@ -112,8 +114,8 @@
     }
   },
 
-  // The words on the loot of the real sites (assets/sites): the items they stand for. "mods sight" is any tier 1 sight,
-  // "mods" any tier 1 gun part. Two of three stacks come from here, the others from the site's "kinds",
+  // The words on the loot of the real sites (assets/sites): the items they stand for. "mods sight" is any sight,
+  // "mods" any gun part, better ones at places of a higher tier ("Labelled Mod Tiers"). Two of three stacks come from here, the others from the site's "kinds",
   // and so does everything under "any" or a word that is not here. PLACEHOLDERS.
   "labels": {
     "tools": ["tools", "bolts"],

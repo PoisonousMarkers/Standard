@@ -129,12 +129,25 @@ void Loot::start(u64 seed, const std::vector<Site>& sites) {
     m_physics.sync();
 }
 
-void Loot::put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice) const {
+void Loot::put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice, int tier) const {
     if (pool.empty()) return;
-    const ItemDef& d = *pool[static_cast<size_t>(dice.between(0, static_cast<int>(pool.size()) - 1))];
+    const ItemDef& one = *pool[static_cast<size_t>(dice.between(0, static_cast<int>(pool.size()) - 1))];
+    const ItemDef& d = tier > 0 && one.kind == ItemKind::Mod ? ofTier(one, tier, dice) : one;
     // Rounds have no "found": they never turn up one at a time.
     const bool rounds = d.kind == ItemKind::Ammo && d.foundMax <= 1;
     c.holds.add(m_data, d.id, rounds ? dice.between(d.stack / 4, d.stack / 2) : dice.between(d.foundMin, d.foundMax));
+}
+
+// The same part in the tier that a place like this gives.
+const ItemDef& Loot::ofTier(const ItemDef& part, int place, Dice& dice) const {
+    const std::array<float, 3>& shares = m_data.rules.labelledTiers[static_cast<size_t>(std::clamp(place, 1, 4) - 1)];
+    if (shares[1] + shares[2] <= 0.0f) return part; // nothing to draw, so what else is in it stays as it was
+    float at = dice.share() * (shares[0] + shares[1] + shares[2]);
+    int tier = 1;
+    while (tier < 3 && at >= shares[static_cast<size_t>(tier - 1)]) at -= shares[static_cast<size_t>(tier++ - 1)];
+    for (const ItemDef& d : m_data.items)
+        if (d.kind == ItemKind::Mod && d.inCases && d.tier == tier && d.family == part.family) return d;
+    return part;
 }
 
 // First the tier, then any part of it.
@@ -233,7 +246,7 @@ void Loot::fillPlace(Case& c, const Site::Place& p, const LootSite& site, Dice d
     const int least = p.supply ? r.stacksMin : k.stacksMin, most = p.supply ? r.stacksMax : k.stacksMax;
     for (int n = dice.between(least, most) + over / 2; n > 0; --n) {
         const bool label = dice.share() < 0.67f;
-        if (!own.empty() && (label || all <= 0.0f)) put(c, own, dice);
+        if (!own.empty() && (label || all <= 0.0f)) put(c, own, dice, over + 1);
         else if (all > 0.0f) put(c, ofKind(m_data, draw(site.kinds, all, dice)), dice);
     }
 }

@@ -218,6 +218,10 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodLoot, "[0.6, 0.4, 0.8]", "[0.6, 0.4]"),
         swapped(goodLoot, R"("name": "Lark",)", R"("name": "",)"),
         swapped(goodLoot, R"("open": 2.0)", R"("open": -2.0)"),
+        swapped(goodLoot, "[[1, 0, 0], ", "["), // a tier of place without its row
+        swapped(goodLoot, "[[1, 0, 0], ", "[[1, 0], "),
+        swapped(goodLoot, "[[1, 0, 0], ", "[[0, 0, 0], "),
+        swapped(goodLoot, "[[1, 0, 0], ", "[[2, -1, 0], "),
         swapped(goodLoot, R"("Core Luck": 0.1)", R"("Core Luck": -0.1)"),
     };
     for (const std::string& text : badLoot) {

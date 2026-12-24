@@ -166,7 +166,8 @@ private:
     void fill(Case& c, const LootSite& site, Dice dice) const;
     void furnish(const Site& s, const LootSite& site); // a site with places of its own
     void fillPlace(Case& c, const Site::Place& p, const LootSite& site, Dice dice) const;
-    void put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice) const;
+    void put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice, int tier = 0) const; // tier: of the place, for words that stand for gun parts
+    const ItemDef& ofTier(const ItemDef& part, int place, Dice& dice) const;
     void putMod(Case& c, const std::array<float, 4>& shares, Dice& dice) const;
     std::vector<const ItemDef*> labelled(const std::string& label) const;
     void build(Case& c);  // body and look

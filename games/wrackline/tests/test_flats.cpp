@@ -509,6 +509,46 @@ TEST_CASE("flats: loot of a real site: some at the supply places, all of the res
     CHECK_FALSE(cabinet->supply);
 }
 
+TEST_CASE("flats: gun parts at a place whose label says so are better the higher its tier") {
+    const LootData data = shippedLoot();
+    World world;
+    PhysicsWorld physics{world};
+    Art art;
+    Loot loot(world, physics, art, data);
+    for (int place = 1; place <= 4; ++place) {
+        CAPTURE(place);
+        Loot::Site site{"cable_halls", vec3(0.0f), {}};
+        for (int i = 0; i < 12; ++i) site.places.push_back({{{3.0f * static_cast<float>(i), 0.0f, 0.0f}, 0.0f}, "crew_locker", "optics", place}); // no supplies: their own gun parts are another matter
+        std::map<int, int> tiers;
+        for (u64 seed = 1; seed <= 150; ++seed) {
+            loot.start(seed, {site});
+            for (const Loot::Case& c : loot.cases())
+                for (const Stack& s : c.holds.slots) {
+                    const wl::ItemDef* d = data.find(s.item);
+                    if (!d || d->kind != wl::ItemKind::Mod) continue;
+                    CHECK(d->part == "sight"); // still what the word stands for
+                    ++tiers[d->tier];
+                }
+        }
+        const float all = static_cast<float>(tiers[1] + tiers[2] + tiers[3]);
+        REQUIRE(all > 300.0f);
+        CHECK(tiers[4] == 0);
+        const auto& want = data.rules.labelledTiers[static_cast<size_t>(place - 1)];
+        const float sum = want[0] + want[1] + want[2];
+        for (int t = 1; t <= 3; ++t) {
+            CAPTURE(t);
+            const float share = want[static_cast<size_t>(t - 1)] / sum;
+            if (share <= 0.0f) CHECK(tiers[t] == 0);
+            else CHECK(std::abs(static_cast<float>(tiers[t]) / all - share) < 0.08f);
+        }
+    }
+    // Nothing better at a tier 1 place, and a better share with every tier.
+    const auto& rows = data.rules.labelledTiers;
+    CHECK(rows[0][1] + rows[0][2] == 0.0f);
+    CHECK(rows[1][2] == 0.0f);
+    for (size_t i = 1; i < 4; ++i) CHECK(rows[i][0] / (rows[i][0] + rows[i][1] + rows[i][2]) < rows[i - 1][0] / (rows[i - 1][0] + rows[i - 1][1] + rows[i - 1][2]));
+}
+
 TEST_CASE("flats: a save knows its ground, and one from before there was another is on the grey one") {
     RaidProfile p;
     CHECK_FALSE(p.toJson().contains("ground")); // an older game can still read it
