@@ -389,7 +389,7 @@ struct Effects::Impl {
     FluidSystem* sea = nullptr; // whose surface dents
     float water = -1.0e9f, aim = 0.0f; // where the player is
     // Going on.
-    vec3 muzzle{0.0f};
+    vec3 muzzle{0.0f}, eye{0.0f};
     float heat = 0.0f, sinceShot = 10.0f; // of the gun: 1 after a dozen shots
     Marks* marks = nullptr;
     float seared = 0.0f; // s the beam has been burning
@@ -405,6 +405,11 @@ struct Effects::Impl {
         float in, deep, wide; // s from now
     };
     std::vector<Dent> dents;
+    struct Mist {
+        vec3 at;
+        float in, size; // s from now
+    };
+    std::vector<Mist> mists;
     void plunge(const vec3& at, float deep, float wide) {
         dent(at, deep, wide);
         const float beat = 0.22f + 0.32f * std::sqrt(wide);
@@ -420,6 +425,15 @@ struct Effects::Impl {
         for (Dent& d : dents)
             if ((d.in -= dt) <= 0.0f) dent(d.at, d.deep, d.wide);
         std::erase_if(dents, [](const Dent& d) { return d.in <= 0.0f; });
+        for (Mist& m : mists) { // off the column where it breaks up: the wind takes it along
+            if ((m.in -= dt) > 0.0f) continue;
+            ParticleSpray mist = from(m.at + vec3(0, 0.6f * m.size, 0), math::kUp, vec4(vec3(kFoam), 0.16f), 1.0f + 1.8f * m.size);
+            mist.to = m.at + vec3(0, 3.4f * m.size, 0);
+            mist.radius = 8.0f * m.size;
+            mist.life = 1.6f;
+            spray(kDust, 4 + static_cast<int>(5.0f * m.size), mist);
+        }
+        std::erase_if(mists, [](const Mist& m) { return m.in <= 0.0f; });
     }
 
     float random() { // 0..1
@@ -546,12 +560,27 @@ struct Effects::Impl {
         sinceShot = 0.0f;
     }
 
+    // An event is seen from the side. When it comes straight at you there is no side: three of them lean out all round.
+    void burst(Kind kind, ParticleSpray s) {
+        const vec3 toEye = eye - s.from;
+        const float reach = glm::length(toEye);
+        if (reach < 0.1f || glm::dot(s.up, toEye) < 0.80f * reach) return emit(kind, s);
+        const vec3 a = glm::normalize(std::abs(s.up.y) < 0.9f ? glm::cross(s.up, math::kUp) : glm::cross(s.up, math::kRight)), c = glm::cross(s.up, a), n = s.up;
+        const float turn = random() * math::kTau, size = 0.62f * s.size;
+        for (int i = 0; i < 3; ++i) {
+            const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.2f, 0.2f)) / 3.0f;
+            s.up = glm::normalize(a * std::cos(w) + c * std::sin(w) + 0.35f * n);
+            s.size = size * random(0.85f, 1.2f);
+            emit(kind, s);
+        }
+    }
+
     // A bullet in a wall or in the ground. `share`: less for each of a shell's pellets.
     Ground struck(const vec3& at, const vec3& n, float share) {
         const Ground ground = hitGround(at, n);
         const auto some = [share](int count) { return std::max(static_cast<int>(std::lround(share * static_cast<float>(count))), 1); };
         // From afar a true one is a pixel or two, and you could not see where you shoot: it grows with the distance.
-        const float far = math::saturate((glm::length(at - muzzle) - 8.0f) / 32.0f);
+        const float far = math::saturate((glm::length(at - eye) - 8.0f) / 32.0f);
         const float size = (0.6f + 0.4f * share) * (1.0f + 1.3f * far);
         if (ground == Ground::Silt) { // wet: a dark spike that falls back, and no haze
             emit(kThrow, from(at - n * 0.02f, n, vec4(vec3(kMud), 1.0f), random(0.65f, 1.05f) * size));
@@ -578,7 +607,7 @@ struct Effects::Impl {
             // Grit that is torn out, darker than the haze behind it: one of the two shows on any wall.
             ParticleSpray grit = from(at - n * 0.02f, n, vec4(0.62f * dust, 1.0f), random(0.45f, 0.70f) * size);
             grit.life = 0.6f;
-            emit(kThrow, grit);
+            burst(kThrow, grit);
             spray(kJets, some(3), from(at + n * 0.01f, n, vec4(1.25f * dust, 0.85f), 1.15f * size));
             if (share >= 1.0f) { // a stone in it, now and then, and the bullet's own jacket
                 flash(at + n * 0.015f, kSmall, 0.12f * size, kWhiteHot);
@@ -613,7 +642,7 @@ struct Effects::Impl {
         const vec3 dust(of), burnt = math::lerp(vec3(kDarkSmoke), 0.45f * dust, floor ? 0.45f : 0.2f);
         ParticleSpray fire = from(at - n * (0.05f * size), n, vec4(burnt, 1.0f), (lasting ? 7.8f : 6.0f) * size);
         fire.life = lasting ? 0.8f + 0.4f * size : 0.55f;
-        emit(kBlast, fire);
+        burst(kBlast, fire);
         if (lasting && size > 0.6f) { // a second one beside it, or every blast would have the same outline
             const float w = random() * math::kTau;
             fire.from = fire.to = fire.from + vec3(std::sin(w), -0.15f, std::cos(w)) * (0.9f * size);
@@ -623,7 +652,7 @@ struct Effects::Impl {
         // Dark spikes of wet silt; off concrete only grit, lower.
         ParticleSpray torn = from(at - n * 0.03f, n, vec4(soft ? 0.8f * vec3(kMud) : 0.5f * dust, 1.0f), (soft ? 7.4f : 4.8f) * size);
         torn.life = 0.75f + 0.45f * size;
-        emit(kThrow, torn);
+        burst(kThrow, torn);
         if (soft && lasting) torn.size *= 0.7f, torn.from = torn.to = torn.from + vec3(0.5f, 0.0f, 0.35f) * size, emit(kThrow, torn);
         ParticleSpray clods = from(at + n * 0.1f, n, vec4((soft ? 0.7f * vec3(kMud) : 0.8f * dust), 1.0f), (soft ? 1.3f : 0.9f) + 1.1f * size);
         clods.speed = 1.1f + 1.4f * size;
@@ -660,8 +689,8 @@ struct Effects::Impl {
 
     // The same in water: hardly any fire, a white column that stands for a moment and comes down as spray.
     void waterBlast(const vec3& at, float size) {
-        flash(at + vec3(0, 0.25f * size, 0), kBurst, 1.8f * size, kWhiteHot, 1.2f);
-        light(at + vec3(0, 0.6f, 0), 20.0f + 60.0f * size, kWhiteLight, 0.08f, kLightReach * (1.0f + size));
+        flash(at + vec3(0, 0.25f * size, 0), kBurst, 1.3f * size, 0.6f * kWhiteHot, 1.0f);
+        light(at + vec3(0, 0.6f, 0), 8.0f + 18.0f * size, kBlastLight, 0.07f, kLightReach * (1.0f + 0.5f * size));
         emit(kColumn, from(at, math::kUp, kFoam, 5.6f * size));
         for (int i = 0; i < 3; ++i) { // the skirt, on every side
             const float w = math::kTau * (static_cast<float>(i) + random()) / 3.0f;
@@ -673,12 +702,8 @@ struct Effects::Impl {
         drops.speed = 1.4f + 1.6f * size;
         drops.life = 1.4f + 0.6f * size;
         spray(kDrops, 14 + static_cast<int>(26.0f * size), drops);
-        ParticleSpray mist = from(at + vec3(0, 0.3f * size, 0), math::kUp, vec4(vec3(kFoam), 0.30f), 0.8f + 1.8f * size);
-        mist.to = at + vec3(0, 1.8f * size, 0);
-        mist.radius = 8.0f * size;
-        mist.velocity = vec3(0, 0.5f * size, 0);
-        mist.life = 1.2f;
-        spray(kDust, 3 + static_cast<int>(4.0f * size), mist);
+        mists.push_back({at, 0.55f, size});
+        if (sea) sea->froth(at, 2.4f * size, 5.0f + 5.0f * size);
         emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, kFoam, 4.0f * size));
         plunge(at, 0.16f + 0.14f * size, 0.6f + 0.7f * size);
     }
@@ -697,6 +722,7 @@ struct Effects::Impl {
         spray(kDrops, 2 + static_cast<int>(12.0f * s), d);
         emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.35f + 0.5f * s), 0.7f + 1.6f * s));
         plunge(at, 0.02f + 0.16f * s, 0.20f + 0.45f * s);
+        if (sea && s > 0.35f) sea->froth(at, 0.5f + 0.7f * s, 1.5f + 2.5f * s);
     }
     // Something heavy or fast on the ground: a low ring of dust, or of mud.
     void thump(const vec3& at, float size, int ways) {
@@ -911,6 +937,8 @@ void Effects::build(World& world, const Art& art) {
 void Effects::play(const FxEvent& e, const vec3& muzzle) {
     if (!m) return;
     Impl& b = *m;
+    b.muzzle = muzzle;
+    b.eye = m_eye.value_or(muzzle);
     if (e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) // it finds the part itself
         m_marks.machine(e.position, e.normal, e.type == Fx::PlateHit, 0.05f);
     const vec3 n = glm::length(e.normal) > 1e-4f ? glm::normalize(e.normal) : math::kUp;
@@ -1229,6 +1257,8 @@ void Effects::clear() {
     m_marks.clear();
     if (!m) return;
     Impl& b = *m;
+    b.dents.clear();
+    b.mists.clear();
     for (const Entity e : b.kinds) b.world->get<ParticleEmitter>(e).clear();
     for (Impl::Light& f : b.lights) {
         f.left = 0.0f;

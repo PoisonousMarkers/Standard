@@ -24,6 +24,7 @@ cbuffer WaterConstants : WATER_REGISTER {
                                   // height that go with it
     float4 SeaBedAt;              // x, z of the bed picture's corner, 1 / its size
     float4 SeaBedHeight;          // lowest ground, range (0 = no picture)
+    float4 Froth[8];              // foam left behind: x, z, radius (0 = no more), share
 };
 
 // World (x, z) to the volume's own axes.

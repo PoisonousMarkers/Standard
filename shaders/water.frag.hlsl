@@ -152,6 +152,12 @@ float4 seaSurface(float2 pixel, float3 P, float3 V, float dist, float viewDepth,
         float strips = smoothstep(0.60, 0.80, valueNoise(float3(along.x * 0.045, along.y * 0.62 + valueNoise(float3(along * 0.09, 5.0)) * 3.0, 1.0 + time * 0.01)))
                      * smoothstep(0.45, 0.7, valueNoise(float3(along * 0.03, 9.0))) * saturate(depth * 4.0) * (0.12 + 0.36 * valueNoise(float3(xz * 0.8, 2.0)));
         float splash = saturate(abs(rippleHeight) * 14.0 - 0.35) * 0.8;
+        float left = 0.0;
+        [loop] for (int i = 0; i < 8 && Froth[i].z > 0.0; ++i) {
+            float out01 = length(xz - Froth[i].xy) / Froth[i].z;
+            if (out01 < 1.5) left = max(left, Froth[i].w * smoothstep(1.0, 0.35, out01 + (valueNoise(float3(xz * 1.7, 4.0)) - 0.5) * 0.7));
+        }
+        splash = max(splash, left * 0.62);
         float cover = saturate(max(max(edge, breaks), max(stands, max(strips, splash))) * amount * 2.0);
         float foam = seaFoam(xz, slope, cover, dist);
         color = lerp(color, float3(0.52, 0.51, 0.47) * light, foam * 0.8 * saturate(depth * 120.0));

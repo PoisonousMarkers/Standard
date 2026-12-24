@@ -84,6 +84,9 @@ struct WaterDraw {
     float wind = 0.0f;
     float windAngle = 0.0f; // degrees round Y
     std::shared_ptr<const WaterBed> bed;
+    // Foam that something left on open water: x, z, radius (m), share 0..1. The ones in use come first.
+    static constexpr int kMaxFroth = 8;
+    std::array<vec4, kMaxFroth> froth{};
 };
 
 // One particle of a liquid, as drawn.

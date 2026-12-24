@@ -991,6 +991,20 @@ void FluidSystem::splash(const vec3& point, float strength, float radius) {
     }
 }
 
+void FluidSystem::froth(const vec3& point, float radius, float seconds) {
+    if (radius <= 0.0f || seconds <= 0.0f) return;
+    if (m_waters.empty()) syncWaters();
+    const World& world = *m_world;
+    for (auto& [e, state] : m_waters) {
+        if (!world.valid(e)) continue;
+        const WaterFrame frame = waterFrame(world, e, world.get<Transform>(e), state->settings);
+        if (!frame.covers(point) || std::abs(point.y - frame.centre.y) > frame.depth + 2.0f) continue;
+        std::erase_if(state->froth, [&](const Froth& f) { return m_time < f.born || m_time - f.born >= f.seconds; });
+        if (state->froth.size() >= WaterDraw::kMaxFroth) state->froth.erase(state->froth.begin());
+        state->froth.push_back({vec2(point.x, point.z), radius, m_time, seconds});
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // Drawing
 // ---------------------------------------------------------------------------------------
@@ -1079,6 +1093,12 @@ void FluidSystem::render(Renderer& renderer, float alpha) {
         draw.wind = std::max(water.wind, 0.0f);
         draw.windAngle = water.windAngle - glm::degrees(frame.yaw);
         draw.bed = water.bed;
+        size_t shown = 0;
+        for (const Froth& f : state.froth) {
+            const float age = time - f.born, share = age / f.seconds;
+            if (share < 0.0f || share >= 1.0f || shown == draw.froth.size()) continue;
+            draw.froth[shown++] = vec4(f.at, f.radius * (0.55f + 0.75f * std::sqrt(share)), std::min(age * 4.0f, 1.0f) * (1.0f - share));
+        }
         renderer.drawWater(draw);
     }
 }

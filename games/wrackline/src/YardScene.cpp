@@ -578,6 +578,7 @@ void YardScene::draw(float alpha, float dt) {
     }
     const PlayerMotor& motor = m_sim->motor();
     const CameraPose c = m_sim->camera(alpha);
+    m_effects.seenFrom(camera.position); // as last drawn: pictures of a place are taken from elsewhere
     camera.position = c.eye;
     camera.rotation = c.rotation();
     camera.fovY = math::radians(c.fov);

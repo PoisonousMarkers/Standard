@@ -53,6 +53,7 @@ struct WaterConstants {
     vec4 seaWind;  // xy where the wind blows to, z spread of the short waves' slopes (0 = no open sea), w metres of height with it
     vec4 seaBedAt; // corner, 1 / size
     vec4 seaBedHeight; // lowest, range
+    vec4 froth[WaterDraw::kMaxFroth]; // x, z, radius, share
 };
 
 struct UnderwaterConstants {
@@ -699,6 +700,7 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
             c.grid = vec4(grid.centre, grid.before);
             c.gridCell = vec4(grid.followsCamera ? WaterGrid::kCoreCell : 0.0f, WaterGrid::kCoreCells, WaterGrid::kGrowth, 0.0f);
             c.seaWind = c.seaBedAt = c.seaBedHeight = vec4(0.0f);
+            std::copy(water->froth.begin(), water->froth.end(), c.froth);
             if (water->wind > 0.0f && m_sea) {
                 // Measured over the open sea (Cox and Munk): the spread of all slopes together grows with the wind.
                 // The silt flats lie sheltered, and the waves have only a few hundred metres to grow.
