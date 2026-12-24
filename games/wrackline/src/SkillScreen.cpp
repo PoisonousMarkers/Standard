@@ -1,4 +1,5 @@
 #include "SkillScreen.h"
+#include "HudInk.h"
 #include "Ears.h"
 #include "Fittings.h"
 #include <algorithm>
@@ -117,12 +118,15 @@ struct Steps : UiNode {
 struct EarSample : UiNode {
     SkillEffects can;
     SkillRules rules;
+    HudInk ink; // it keeps its words laid out
 
     const char* typeName() const override { return "skill_hearing"; }
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
         const float s = std::max(p.scale, 1e-3f);
         const vec2 at = p.rect.pos / s, size = p.rect.size / s, middle = at + size * 0.5f - vec2(0.0f, 8.0f), reach(0.5f * size.x - 92.0f, 0.5f * size.y - 48.0f);
         if (reach.y < 20.0f) return;
+        ink.begin(ctx, list, p, 0.0f);
+        ink.k = s; // this picture has a scale of its own
         // You, seen from above, facing up.
         drawPicture(list, sign("you"), {(middle - vec2(17.0f)) * s, vec2(34.0f) * s}, kPlayer, p.opacity);
         struct Thing { HeardMark::Kind kind; RobotKind machine; float metres; int way; vec2 place; };
@@ -140,7 +144,7 @@ struct EarSample : UiNode {
                 m.name = can.tellsName > 0.0f ? robotName(t.machine) : "";
                 m.way = can.tellsWay > 0.0f ? t.way : 0;
             }
-            drawHeard(ctx, list, m, middle + t.place * reach, glm::normalize(t.place * reach), s, p.opacity);
+            drawHeard(ink, m, middle + t.place * reach, glm::normalize(t.place * reach), 1.0f);
         }
     }
 };
@@ -167,7 +171,7 @@ struct SkillScreen::Impl {
     const Tuning* tuning = nullptr;
     const LootData* items = nullptr;
     bool shown = false, wantFocus = false;
-    Skill skill = Skill::Legs;
+    Skill skill = Skill::Mobility;
     int step = 1;
 
     std::array<Column, kSkills> columns;
@@ -226,7 +230,8 @@ struct SkillScreen::Impl {
         const SkillEffects from = skills->effects(skill, step - 1), to = skills->effects(skill, step);
         setText(*before, step - 1 == has ? "Now" : step == 1 ? "Without" : "Step " + std::to_string(step - 1));
         setText(*with, step == has ? "Now" : "Step " + std::to_string(step));
-        const bool listens = skill == Skill::Ears;
+        const auto gives = [&](const char* key) { return std::any_of(of.gives.begin(), of.gives.end(), [&](const auto& g) { return std::string(skillGains()[g.first].key) == key; }); };
+        const bool listens = gives("hears machines") || gives("hears cases") || gives("hears cores") || gives("tells weight") || gives("tells name") || gives("tells way");
         for (size_t i = 0; i < std::max(of.gives.size(), changes.size()); ++i) {
             if (i >= changes.size()) {
                 UiNode& box = changeBox->add<UiNode>();
@@ -261,7 +266,6 @@ struct SkillScreen::Impl {
         hearing->rules = data().rules;
         changeBox->setHeight(listens ? UiSize{} : fill());
         changeBox->layout.maxSize.y = 250.0f * static_cast<float>(of.gives.size()) + 22.0f * static_cast<float>(of.gives.size() - 1);
-        const auto gives = [&](const char* key) { return std::any_of(of.gives.begin(), of.gives.end(), [&](const auto& g) { return std::string(skillGains()[g.first].key) == key; }); };
         // A machine that makes less noise has no mark from as far as your ears would reach.
         std::string quiet;
         for (const RobotKind k : {RobotKind::Picker, RobotKind::Drover, RobotKind::Lark, RobotKind::Locker, RobotKind::Bulwark, RobotKind::Gantry})
@@ -310,6 +314,7 @@ struct SkillScreen::Impl {
         }
         if (all) text += "All eight steps of " + data().line(skill).name + " are yours.";
         else if (!got.held) text += "You keep your points when you go down. Getting out adds " + quarter + ". One step a raid is the most.";
+        if (!all) text += " Near means within " + number("%.0f m", data().rules.near) + ".";
         setText(*raid, text);
     }
 
@@ -427,7 +432,7 @@ void SkillScreen::choose(Skill skill, int step) {
     m->skill = skill;
     m->step = std::clamp(step, 1, kSkillSteps);
 }
-Skill SkillScreen::skill() const { return m ? m->skill : Skill::Legs; }
+Skill SkillScreen::skill() const { return m ? m->skill : Skill::Mobility; }
 int SkillScreen::step() const { return m ? m->step : 1; }
 
 void SkillScreen::show(bool shown) {

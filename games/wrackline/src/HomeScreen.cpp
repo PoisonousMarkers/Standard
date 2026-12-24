@@ -1032,7 +1032,8 @@ struct HomeScreen::Impl {
             b.amount.limit(mostTimes(*r));
             const int n = b.amount.value;
             const i64 count = static_cast<i64>(r->makes.count) * n;
-            setText(*b.makes, r->makes.count > 1 ? "Makes " + std::to_string(r->makes.count) + " at a time in the " + workshopName(r->workshop) + ". It takes:" : "Made in the " + workshopName(r->workshop) + ". It takes:");
+            const int level = town->lostLevel(r->makes.item);
+            setText(*b.makes, level > 1 ? std::string(count > 1 ? "The first comes" : "Comes") + " back at level " + levelName(level) + ". It takes:" : r->makes.count > 1 ? "Makes " + std::to_string(r->makes.count) + " at a time in the " + workshopName(r->workshop) + ". It takes:" : "Made in the " + workshopName(r->workshop) + ". It takes:");
             b.bill.show(*town, r->cost, r->money, n);
             std::string lock;
             if (!town->knows(*r)) lock = "Needs a " + itemName(r->drawing) + " to learn it from";

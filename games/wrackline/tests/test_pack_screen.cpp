@@ -27,7 +27,6 @@ struct Bench {
     LootData data;
     std::unique_ptr<Loot> loot;
     PackScreen screen;
-    LootHud hud;
     Input in;
     LootInput body;
     vec2 size{1920.0f, 1080.0f};
@@ -47,7 +46,6 @@ struct Bench {
         REQUIRE(t.font);
         scene.ui().setTheme(t);
         loot = std::make_unique<Loot>(scene.world(), scene.physics(), art, data);
-        hud.build(scene);
         screen.build(scene, *loot, [this] { ++closed; });
         body.eye = vec3(0, 1.6f, 0);
         in.onGamepadAdded(kPad);
@@ -750,35 +748,6 @@ TEST_CASE("pack screen: the parts of a gun with the pad, and on every window") {
         b.screen.close();
         b.frame();
     }
-}
-
-TEST_CASE("loot hud: the prompt, the case's progress and the weight") {
-    Bench b;
-    LootHudState s;
-    s.kg = 21.2f;
-    b.hud.update(s);
-    b.frame();
-    CHECK(b.reads("21 of 45 kg"));
-    CHECK_FALSE(b.reads("Hold E"));
-    s.prompt = "Hold E to open the supply case";
-    s.progress = 0.4f;
-    b.hud.update(s);
-    b.frame();
-    CHECK(b.reads("Hold E to open"));
-
-    // The weight fades when it has not changed for a while, and comes back with a change.
-    UiNode* weight = b.ui().root().children()[0]->children()[1].get();
-    CHECK(weight->opacity == 1.0f);
-    for (int i = 0; i < 300; ++i) b.hud.update(s), b.frame();
-    CHECK(weight->opacity == 0.0f);
-    s.kg = 25.0f;
-    b.hud.update(s);
-    CHECK(weight->opacity == 1.0f);
-    b.frame();
-    CHECK(weight->rect().max().y < b.ui().size().y - 36.0f - 126.0f); // above the gun's block
-    s.visible = false;
-    b.hud.update(s);
-    CHECK_FALSE(b.reads("25 of 45 kg"));
 }
 
 TEST_CASE("pack screen: Take all during a search takes what turns up, also after something that does not fit") {

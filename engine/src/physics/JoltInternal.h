@@ -198,6 +198,7 @@ struct PhysicsWorld::Impl {
         return it == joints.end() ? nullptr : &it->second;
     }
     void applySettings(jolt::BodyRecord& rec, const RigidBody& rb);
+    void noteStatic(RigidBody::Type type) { staticsRevision += type == RigidBody::Type::Static ? 1 : 0; }
 
     std::shared_ptr<jolt::Runtime> runtime; // first: everything below needs it alive
     JPH::BroadPhaseLayerInterfaceTable broadPhaseLayers;
@@ -212,8 +213,13 @@ struct PhysicsWorld::Impl {
     std::unordered_map<Entity, jolt::JointRecord> joints;
     std::vector<vec3> contactPoints; // last step, while debug drawing
     // Hull and mesh shapes are costly to build: one per geometry, shared by its bodies.
-    std::unordered_map<std::shared_ptr<const CollisionGeometry>, JPH::RefConst<JPH::Shape>> hullCache;
-    std::unordered_map<std::shared_ptr<const CollisionGeometry>, JPH::RefConst<JPH::Shape>> meshCache;
+    struct ShapeCache {
+        std::unordered_map<std::shared_ptr<const CollisionGeometry>, JPH::RefConst<JPH::Shape>> shapes;
+        size_t purgeAt = 64; // size at which geometry that nothing else holds any more is dropped
+    };
+    ShapeCache hullCache;
+    ShapeCache meshCache;
+    u64 staticsRevision = 1;
     JPH::BodyIDVector scratchIds;
     bool warnedFull = false;
 };

@@ -2,6 +2,7 @@
 // radio's reach, the loudspeakers, and going on with a saved raid.
 #include "LootFiles.h"
 #include "RaidSounds.h"
+#include "Recordings.h"
 #include "Sounds.h"
 #include <SDL3/SDL_timer.h>
 #include <filesystem>
@@ -193,7 +194,7 @@ TEST_CASE("raid sounds: every name it asks for is in the game's catalogue, and t
 }
 
 // With the real recordings, as loud as they come out.
-TEST_CASE("raid sounds: the air of every site stays far under a machine's warning") {
+TEST_CASE("raid sounds: the air of every site stays far under a machine's warning" * needsRecordings()) {
     Play p(stand());
     SoundBank& bank = p.scape.bank();
     REQUIRE(bank.load(std::string(WL_DATA_DIR) + "/../audio"));

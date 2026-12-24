@@ -7,6 +7,8 @@
 
 namespace wl {
 
+struct HudInk;
+
 struct HeardMark {
     enum class Kind { Machine, Case, Core } kind = Kind::Machine;
     int id = 0;               // of the robot, or its place in the list of containers
@@ -40,8 +42,8 @@ private:
     std::vector<HeardMark> m_marks;
 };
 
-// One mark, `at` in units of the screen's scale `k`; `towards`: which way on the screen what makes the sound is.
-void drawHeard(UiContext& ctx, UiDrawList& list, const HeardMark& mark, vec2 at, vec2 towards, float k, float alpha);
+// One mark, `at` in units of the ink; `towards`: which way on the screen what makes the sound is.
+void drawHeard(HudInk& ink, const HeardMark& mark, vec2 at, vec2 towards, float alpha);
 
 // Draws them on the ring of those who watch you.
 class EarsView {

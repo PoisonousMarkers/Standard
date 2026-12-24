@@ -1,4 +1,5 @@
 #include "HomeScene.h"
+#include <SDL3/SDL_timer.h>
 #include "PretendRaid.h"
 #include "RaidSea.h"
 #include "RaidScene.h"
@@ -23,6 +24,8 @@ constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
+constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
+constexpr int kTalkShots = 260;            // and from here on what they say to you
 constexpr float kNewsTime = 6.0f;          // s, PLACEHOLDER: a line over the town
 constexpr int kKeyEvery = 4;               // frames from one scripted key to the next
 
@@ -223,6 +226,7 @@ void HomeScene::onEnter() {
             m_home->fit();
             m_town->fit();
             m_story->fit();
+            m_talk = {}; // names and lines may be others now
             m_ledger.dataChanged();
             m_storage.dataChanged();
             tell(std::string(file) + " loaded");
@@ -262,6 +266,11 @@ void HomeScene::papers() {
 void HomeScene::save() {
     papers();
     m_staithe.grown(); // it is called after everything that changes the town
+    if (m_staithe.there())
+        m_talk.check([this](size_t who, const std::string& line) { // something new is said at once
+            const std::vector<std::string> now = m_story->lines(m_staithe.file().folk[who].who);
+            return !now.empty() && now.back() == m_newest[who] && std::find(now.begin(), now.end(), line) != now.end();
+        });
     dress();
     if (m_homeOptions.shot > 0) return;
     std::string error;
@@ -501,6 +510,15 @@ void HomeScene::buildSigns() {
     s.hints = &s.all->add<KeyHints>();
     s.hints->anchorTo(anchor::BottomRight, vec2(-28.0f, -22.0f));
     for (UiLabel* l : {s.name, s.money, s.news, s.what}) l->wrap = false;
+    s.said = &s.all->add<UiPanel>();
+    stripLook(*s.said);
+    s.said->anchorTo(anchor::TopLeft).column().setAlign(UiAlign::Start).setGap(2.0f).setPadding(UiEdges(18.0f, 10.0f)).setBlocksInput(false);
+    s.said->setVisible(false);
+    s.who = &label(*s.said, "", 17.0f, kSoft);
+    s.line = &label(*s.said, "", 21.0f, kCream);
+    s.line->layout.maxSize.x = 460.0f;
+    s.who->rich = s.line->rich = false;
+    s.who->wrap = false;
 }
 
 void HomeScene::tell(const std::string& text) {
@@ -540,6 +558,7 @@ void HomeScene::walkAbout(Input& in, float dt) {
     if (!m_staithe.there()) return;
     const bool walks = walking();
     const float dark = m_staithe.dark();
+    hear(dt);
     m_signs.dark->setVisible(dark > 0.0f);
     flat(*m_signs.dark, color::hex(0x0c1012, dark), 0.0f);
     if (walks != std::exchange(m_wasWalking, walks)) app().window().setRelativeMouse(walks && !m_options.selftest && m_homeOptions.shot == 0);
@@ -581,6 +600,52 @@ void HomeScene::walkAbout(Input& in, float dt) {
     }
 }
 
+void HomeScene::hear(float dt) {
+    Signs& s = m_signs;
+    if (!walking() || !m_staithe.settled()) { // a page is open, or the view is on its way back from one
+        m_talk.rest(dt);
+        m_staithe.hears({});
+        s.saidShare = 0.0f;
+        s.said->setVisible(false);
+        return;
+    }
+    const auto& folk = m_staithe.file().folk;
+    m_talk.step(m_staithe.neighbours(), dt, [&](size_t who) {
+        const std::vector<std::string> now = m_story->lines(folk[who].who);
+        m_newest[who] = now.empty() ? "" : now.back();
+        return m_story->say(folk[who].who);
+    });
+    const std::optional<size_t> who = m_talk.who();
+    m_staithe.hears(who);
+    if (who && (*who != s.of || m_talk.line() != s.line->text())) {
+        s.of = *who;
+        s.saidShare = 0.0f; // and it is measured before it is seen
+        const Townsperson* p = m_tale->person(folk[*who].who);
+        setText(*s.who, p ? p->name : "");
+        setText(*s.line, m_talk.line());
+    }
+    const bool fresh = s.saidShare <= 0.0f;
+    s.saidShare = math::clamp(s.saidShare + (who ? dt : -dt) / 0.2f, 0.0f, 1.0f);
+    s.said->setVisible(s.saidShare > 0.0f);
+    s.said->opacity = fresh ? 0.0f : s.saidShare;
+    if (s.saidShare <= 0.0f) return;
+
+    const vec2 size(static_cast<float>(app().window().width()), static_cast<float>(app().window().height()));
+    const mat4 seen = camera.projection(size.x / std::max(size.y, 1.0f)) * camera.view();
+    const auto onScreen = [&](const vec3& top) -> std::optional<Head> {
+        constexpr float kHead = 0.27f; // m
+        const vec4 a = seen * vec4(top, 1.0f), b = seen * vec4(top - vec3(0.0f, kHead, 0.0f), 1.0f);
+        if (a.w <= 0.05f || b.w <= 0.05f) return std::nullopt;
+        const auto at = [&](const vec4& c) { return vec2(c.x / c.w * 0.5f + 0.5f, 0.5f - c.y / c.w * 0.5f) * ui().size(); };
+        return Head{at(a), std::abs(at(b).y - at(a).y)};
+    };
+    const std::optional<Head> head = onScreen(m_staithe.overHead(s.of)), you = onScreen(m_staithe.overYou());
+    if (!head) return; // behind you by now: it stays where it was
+    const vec2 to = you ? captionAt(*head, s.said->rect().size, ui().size(), *you) : captionAt(*head, s.said->rect().size, ui().size());
+    s.saidAt = s.saidShare < 1.0f ? to : math::lerp(s.saidAt, to, 1.0f - std::exp(-14.0f * dt)); // no hop when it changes sides
+    s.said->layout.offset = s.saidAt;
+}
+
 void HomeScene::fixedUpdate(float dt) { m_staithe.fixedUpdate(dt); }
 
 void HomeScene::render(Renderer& renderer, float alpha) {
@@ -597,7 +662,7 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
-    if (n >= kTaleShots) return stageTale();
+    if (n >= kTaleShots && n < kPeopleShots) return stageTale();
     if (n == kTownShots || n == kTownShots + 1 || n >= 30) return stageTown();
     if (n >= 2) sampleThings(300);
     if (m_staithe.there()) m_staithe.finish(app().renderer()), m_screen.open();
@@ -687,22 +752,22 @@ void HomeScene::stage() {
         m_storage.openParts(place);
         break;
     }
-    // The skills, 24 to 29: a new game, after one raid, half way, on the last step of the ears, at step 4, and all of it.
+    // The skills, 24 to 29: a new game, after one raid, half way, on step 8 of Tech, at step 4, and all of it.
     case 24: m_screen.open("Skills"); break;
     case 25:
-        m_skills->earn({3, 2, 0, 1, 6, 2, 1, 3, 1, 1}, true);
+        m_skills->earn({3, 2, 0, 1, 1, 6, 1, 3, 1, 2, 1, 2, 1}, true);
         m_screen.open("Skills");
         break;
     case 26:
     case 27:
     case 28:
-        m_skills->set(Skill::Legs, 3, 41.0f), m_skills->set(Skill::Hands, 5, 120.0f), m_skills->set(Skill::Ears, 1, 24.0f);
-        m_skills->earn({4, 1, 1, 0, 9, 3, 0, 4, 2, 2}, false);
+        m_skills->set(Skill::Mobility, 3, 41.0f), m_skills->set(Skill::Tech, 1, 20.0f), m_skills->set(Skill::Combat, 5, 112.0f);
+        m_skills->earn({4, 1, 1, 0, 2, 9, 1, 3, 1, 3, 2, 3, 0}, false);
         m_screen.open("Skills");
-        if (n != 26) m_skillPage.choose(Skill::Ears, n == 27 ? 7 : 4);
+        if (n != 26) m_skillPage.choose(Skill::Tech, n == 27 ? 8 : 4);
         break;
     case 29:
-        for (const Skill s : {Skill::Legs, Skill::Hands, Skill::Ears}) m_skills->set(s, kSkillSteps);
+        for (const Skill s : {Skill::Mobility, Skill::Tech, Skill::Combat}) m_skills->set(s, kSkillSteps);
         m_screen.open("Skills");
         break;
     default: break;
@@ -772,12 +837,16 @@ void HomeScene::stageTown() {
             }
         Json grown = m_town->save();
         grown["morale"] = 60;
+        const auto& folk = m_staithe.file().folk;
+        if (n >= kPeopleShots && !folk.empty()) folk[static_cast<size_t>(n - kPeopleShots) % 30 % folk.size()].since.grow(grown, *m_market);
         m_town->load(grown);
         m_town->news.clear();
     }
     m_staithe.grown();
     m_staithe.finish(app().renderer());
     const auto& places = m_staithe.file().places;
+    if (n >= kTalkShots) return m_staithe.approach(static_cast<size_t>(n - kTalkShots));
+    if (n >= kPeopleShots) return m_staithe.visit(static_cast<size_t>(n - kPeopleShots) % 30, n >= kPeopleShots + 30);
     if (n >= 30) {
         const StaitheFile::Place& p = places[static_cast<size_t>(n - 30) % 20 % places.size()];
         m_staithe.body().face(p);
@@ -826,9 +895,43 @@ void HomeScene::selftestStep() {
     if (m_homeOptions.part > 1) return;
 
     if (t == 3 && m_staithe.there()) check(walking(), "a new game starts on foot in the town");
+    if (t == 4 && m_staithe.there() && m_meets >= 0) { // the rest waits
+        --m_frame;
+        const auto& folk = m_staithe.file().folk;
+        const auto goal = std::find_if(folk.begin(), folk.end(), [](const StaitheFile::Person& p) { return p.who == "chandler"; });
+        if (m_meets++ == 0) {
+            m_staithe.finish(app().renderer());
+            m_staithe.approach(static_cast<size_t>(goal - folk.begin()), 3.0f);
+            return;
+        }
+        if (m_meets == 5) check(!m_staithe.neighbours().empty() && !m_talk.who() && !m_signs.said->visible(), "nobody talks to you from afar");
+        if (m_meets == 5) {
+            press(SDL_SCANCODE_W, true);
+            m_meetsSince = SDL_GetTicks();
+        }
+        const bool there = m_talk.who() && m_signs.saidShare >= 1.0f;
+        if (!there && (m_meets <= 5 || SDL_GetTicks() - m_meetsSince < 20000)) return;
+        press(SDL_SCANCODE_W, false);
+        m_meets = -1;
+        check(there, "W leads to somebody who has a word for you");
+        if (!there) return;
+        const std::string& who = folk[*m_talk.who()].who;
+        const std::vector<std::string> lines = m_story->lines(who);
+        check(!lines.empty() && m_signs.line->text() == lines.back() && m_signs.who->text() == m_tale->person(who)->name, "it is their newest line, under their name");
+        const UiRect r = m_signs.said->rect();
+        const auto apart = [&](const UiNode& n) {
+            const UiRect& q = n.rect();
+            return !n.visible() || r.pos.x + r.size.x <= q.pos.x || q.pos.x + q.size.x <= r.pos.x || r.pos.y + r.size.y <= q.pos.y || q.pos.y + q.size.y <= r.pos.y;
+        };
+        const vec2 end = r.pos + r.size, all = ui().size();
+        check(r.size.x > 50.0f && r.pos.x >= 0.0f && r.pos.y >= 0.0f && end.x <= all.x && end.y <= all.y, "all of it is on the screen");
+        check(apart(*m_signs.name) && apart(*m_signs.money) && apart(*m_signs.news) && apart(*m_signs.use) && apart(*m_signs.hints), "and it covers none of the other signs");
+        return;
+    }
     if (t == 4 && walking()) press(SDL_SCANCODE_TAB, true);
     if (t == 7) press(SDL_SCANCODE_TAB, false);
     if (t == 8) {
+        if (m_staithe.there()) check(!m_signs.said->visible(), "nobody talks over a page");
         check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "Tab opens the menus, on an empty storage");
         for (const Amount& a : m_town->next("net_loft")->cost) m_home->add(a.item, a.count + 10);
         m_home->add("wiring", 5);

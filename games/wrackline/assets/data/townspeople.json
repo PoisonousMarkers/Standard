@@ -179,7 +179,7 @@
     ]
   },
   "ames": {
-    "name": "Mr Ames", "about": "Morrow's stock clerk. Sits where he's put. Stands nowhere in town yet.",
+    "name": "Mr Ames", "about": "Morrow's stock clerk. Sits where he's put, which is by the stove.",
     "lines": [
       {"text": "I haven't touched anything. I haven't written anything down.", "since": "act 3"},
       {"text": "They gave me a hook for my coat. I don't know what to do about it.", "since": "act 3"},
@@ -188,7 +188,7 @@
     ]
   },
 
-  // Nine, so she has no figure in the town yet: every one there is grown up.
+  // Nine, and the only child with a figure in the town. She stands by her grandmother's stall, with the boat.
   "cass": {
     "name": "Cass Tully", "about": "Nine. Has a boat called PERHAPS.",
     "lines": [

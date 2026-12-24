@@ -1,23 +1,47 @@
 #pragma once
-// What a raid adds to the screen: the time left, the water, the ways out and where your lost pack
+// What a raid adds to the screen: the time left, the map's own hazard, the ways out and where your lost pack
 // lies. Also the pages before, during and after one.
 #include "GraphicsPage.h"
+#include <optional>
 #include "PackCarried.h"
 #include "Raid.h"
 #include "Yard.h"
 
 namespace wl {
 
+class HudHazard;
+struct HudState;
+
 struct RaidHudState {
-    // The clock
-    std::string left, phase; // "21:00 left", "Slack water"
-    std::string clock;       // "4:00 of 25:00"
-    bool hurry = false;      // the last water
-    float leftShare = 1.0f;  // of the time there was
-    // Where you stand
-    std::string place, water, floods;
-    bool floodsSoon = false;
-    float waterAt = 0.0f, groundAt = 0.0f; // m, over the chart's zero
+    vec2 screen{1920.0f, 1080.0f};       // pixels
+    double seconds = 0.0, length = 0.0;  // of this raid: how much is over, and all of it
+    std::shared_ptr<const HudHazard> hazard; // the map's own, with its words and its instrument; none: only the time runs
+    float heading = 0.0f;                // where you look, radians clockwise from north
+    struct Danger {                      // machines, for the compass
+        float angle = 0.0f;              // radians clockwise from straight ahead, as everywhere here
+        bool hostile = false;            // else it only looks for you
+    };
+    std::vector<Danger> dangers;
+    // Where something stands: on the compass, and over the thing itself when it is in the picture.
+    struct Spot {
+        float angle = 0.0f, metres = 0.0f, rise = 0.0f; // rise: m it is higher than you
+        std::optional<vec2> at;          // pixels; none: behind you
+    };
+    struct Task {                        // what a teaching raid, or a contract, asks of you now
+        std::string title, line, key;    // "First raid", "Ring the bell at the buoy", "E": only while it can be pressed
+        int count = 0, of = 0;           // of 0: it is not counted
+        std::optional<Spot> where;
+        bool done = false;               // it shows so for a moment
+        bool compass = true;             // the angle of its place is known
+    };
+    std::optional<Task> task;
+    // The same for a teaching raid, which knows its place only in the picture. It counts when there is no `task`.
+    std::string goalOf, goal;            // its name, and the line; empty: none
+    bool mark = false, markAhead = true; // it has a place; no: that is behind you, and markAt says only on which side
+    vec2 markAt{0.0f};                   // of the screen, 0 to 1 from the top left; may lie outside it
+    float markDistance = 0.0f;
+    std::optional<float> markAngle;      // radians clockwise from ahead, for the compass; none: it is not on it
+    std::string place; // where you stand
     struct Exit {
         std::string name, status;
         ExitKind kind = ExitKind::Gate;
@@ -25,26 +49,43 @@ struct RaidHudState {
         bool now = false; // on its way or here
         bool open = false;
         double opens = 0.0; // seconds from now; kNever: it will not
+        double closes = kNever; // the same
+        Spot spot;
     };
     std::vector<Exit> exits;
-    bool all = false;     // while its key is held: every way out, the water's numbers and the clock
+    bool all = false;     // while its key is held: every way out, and the hazard's numbers
     std::string allKey = "V";
     // What happens now or soon
     struct News {
         std::string head, line, when; // "Convoy", "Break its second machine", "in 0:45"
-        bool on = false, danger = false;
+        std::string sign = "clock";   // of those in assets/ui/signs
+        bool on = false, danger = false, hostile = false; // danger: keep away; hostile: because it hunts you
         float distance = -1.0f, angle = 0.0f; // to where it is; less than 0: nowhere in particular
     };
     std::vector<News> news;
+    std::optional<Spot> course; // where you said on the map that you mean to go
     // The lost pack
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
+    Spot packSpot;
     bool packOpen = false; // its page covers the ways out
-    std::string prompt;
-    bool canUse = false; // the use key does what the prompt says
+    // What the marks in the world stay out of
+    float aim = 0.0f; // 0 to 1: you look along the gun
+    float body = -1.0f;      // points of health and vest together; below 0: not told. When it drops there is a fight
+    bool healthLow = false;  // the pale plate is there: none up here beside it
+    struct Busy { vec2 from{0.0f}, to{0.0f}; }; // pixels
+    std::vector<Busy> busy;
+    Busy figure;             // the box your figure is in, as in HudState
+    std::string hint;    // one short sentence with its keys in [ ]: "[Ctrl] to crouch. Low, you are harder to notice."
     std::string error;   // shown as long as it is there
     std::string ending;  // "You went down"; everything else is hidden then
 };
+
+// Where the rest of the display has something in the middle of the picture: the use key's card, those who watch you.
+std::vector<RaidHudState::Busy> busyWith(const HudState& s);
+void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, healthLow, busy
+
+std::string wayName(const std::string& name); // as it is shown in a raid: "Skip, lightship" is "Skip at the lightship"
 
 // Those worth showing when only two are, by their places in the list: first what is on its way or here, then what is
 // open, the nearest first. With nothing open: what opens next. `before` is what the last call said; one of those
@@ -78,6 +119,7 @@ public:
     void update(const RaidHudState& s, float dt);
     void setVisible(bool visible);
     size_t waysShown() const; // how many ways out are listed now
+    const RaidHudState& state() const; // as it was told last; for the self-tests
 
 private:
     struct Impl;
@@ -126,10 +168,11 @@ struct RaidEndInfo {
     std::vector<Thing> lost;
     std::string coins = "chits";
     std::string pack;                   // where your pack waits for you; empty: it does not
+    std::string guns;                   // the raised ones that are gone for good; empty: none
     std::vector<std::string> contracts; // that can be delivered now
     std::vector<std::string> notes;
     struct Skill { // of the three: how far it is now, and what this raid brought it
-        std::string name, sign, line, got; // "Legs", "legs", "Step 3: Quick over" or "34 of 48 to step 3", "+18 points"
+        std::string name, sign, line, got; // "Mobility", "mobility", "Step 3: Quick over" or "34 of 48 to step 3", "+18 points"
         float share = 0.0f, was = 0.0f; // of the way to the next step
         bool up = false;
         std::string does; // a step it brought: "Climb faster"

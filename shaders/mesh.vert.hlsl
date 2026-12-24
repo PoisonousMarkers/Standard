@@ -11,10 +11,10 @@ struct Instance {
     float4 surface;   // metallic, roughness, normalScale, occlusionStrength
     float4 flags;     // has normal / metal-rough / occlusion / emissive map
     float4 variation; // anti-tiling, macro variation, detail scale, detail strength
-    float4 wet;       // wetness, puddles, puddle scale
+    float4 wet;       // wetness, puddles, puddle scale, local probe and volumes
     float4 paint;     // paint loss, flakes per metre, seed, grid (paint.hlsli)
     float4 under;     // linear colour under the paint, its roughness
-    float4 seam;      // linear glow along the flake edges
+    float4 seam;      // linear glow along the flake edges, 1 = the mesh moves
 };
 
 StructuredBuffer<Instance> Instances : register(t0, space0);

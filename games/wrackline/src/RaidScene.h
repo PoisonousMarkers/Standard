@@ -22,7 +22,7 @@ struct RaidOptions {
     bool panel = false; // of the yard, for the way back there
     std::string robots = {}; // "skua,mantlet": these stand on the posts of the raid (Roster.h)
     std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
-    std::string skills = {}; // to try them: "8,8,8" are the steps of legs, hands and ears
+    std::string skills = {}; // to try them: "8,8,8" are the steps of Mobility, Tech and Combat
     bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
     std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like
     std::string view = {}; // "x y z x y z fov minute, ...": such pictures from anywhere on the Flats, called view_1 and so on
@@ -61,6 +61,9 @@ public:
     bool paused() const { return m_page == Page::Pause; }
     bool reporting() const { return m_page == Page::End; }
     const std::optional<RaidResult>& result() const { return m_result; }
+    // What a teaching raid, or a contract, asks of you now, in a corner of the display until the next call; `at`: where
+    // it is, for the compass and a mark over it. Nothing sets one yet.
+    void setTask(std::optional<RaidHudState::Task> task, std::optional<vec3> at = {}) { m_task = std::move(task), m_taskAt = at; }
     bool starting() const { return m_page == Page::Start; }
     bool searching() const { return m_screen.visible(); } // the pack is open, or a case
     ChartPage& chart() { return m_chart; }
@@ -91,6 +94,8 @@ private:
     bool useTaken() const override { return !m_game->prompt().empty() || m_game->loot().target().type != Loot::Target::Type::None; }
     void draw(float alpha, float dt) override;
     void updateHud(float dt) override;
+    void fillHud(HudState& s) override;
+    const TownData& prices() override { return real() ? m_campaign->data.market : PackScene::prices(); }
     void updateEars(float dt);
 
     // Pages and what their buttons do
@@ -116,8 +121,9 @@ private:
     void save(bool playing = false); // playing: without waiting for the disk; every page that opens saves again and says what is wrong
     void finish(); // the raid has just ended
     void takeEvents();
-    float angleTo(const vec3& p) const; // radians clockwise from straight ahead
+    RaidHudState::Spot spot(const vec3& p) const; // for the compass and the mark over it
     void stage();                       // --raid-shot
+    void stageFlats();                  // 150 to 164: on the real Flats, with all that is on the screen
     void stageChart();                  // 60 and up: the map
     void stageNews();                   // 70 and up: what happens in a raid (NewsShots.cpp)
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
@@ -159,6 +165,10 @@ private:
     RaidSounds m_raidSounds;
     RaidHud m_raidHud;
     RaidPages m_pages;
+    std::optional<RaidHudState::Task> m_task;
+    std::optional<vec3> m_taskAt;
+    std::shared_ptr<HudHazard> m_hazard;             // the map's own, on the display of this raid
+    std::vector<RaidHudState::Danger> m_dangers;     // by fillHud()
     ChartPage m_chart;
     ChartNotes m_notes; // what is drawn on it
     std::vector<RaidHudState::Exit> m_exits; // as the HUD tells of them
@@ -174,7 +184,6 @@ private:
     float m_sinceSave = 0.0f, m_ending = 0.0f;
     std::optional<RaidResult> m_result;
     RaidReport m_report; // the real game's
-    std::unique_ptr<TownData> m_prices; // for the page after a raid of the test pages
     bool m_freeKit = false, m_oldPackGone = false;
     int m_oldPackRaid = 0;
 

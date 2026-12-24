@@ -292,7 +292,7 @@ private:
         bool valid = false;
         TextLayout layout;
     };
-    mutable TextCacheEntry m_textCache[2]; // measure and draw usually differ in maxWidth
+    mutable TextCacheEntry m_textCache[4]; // measure and draw usually differ in maxWidth, and a pass can measure at several
     mutable u8 m_textCacheNext = 0;
 };
 

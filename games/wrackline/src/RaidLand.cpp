@@ -1,4 +1,5 @@
 #include "RaidLand.h"
+#include "HudTide.h"
 
 namespace wl {
 
@@ -20,6 +21,7 @@ public:
         return out;
     }
     Sea sea() const override { return {RaidGround::kSeaMiddle, RaidGround::kSeaSize}; }
+    std::shared_ptr<HudHazard> hazard() const override { return std::make_shared<HudTide>(); }
 
 private:
     RaidGround m_ground;

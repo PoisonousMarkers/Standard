@@ -104,8 +104,9 @@ TEST_CASE("home: the free kit never becomes yours") {
     s.home.freeKit();
     CHECK(s.home.hasFreeKit());
     CHECK(s.home.pack.count("bodkin") == 1);
-    CHECK(s.home.pack.count("bodkin_round") == 24);
-    CHECK(s.home.pack.count("bandage") == 1);
+    CHECK(s.home.pack.count("gaff") == 1); // the simplest rifle
+    CHECK(s.home.pack.count("bodkin_round") == s.data.rules.inFreeKit("bodkin_round"));
+    CHECK(s.home.pack.count("bandage") == s.data.rules.inFreeKit("bandage"));
     CHECK(s.home.pack.count("small_pack") == 1);
     s.home.freeKit(); // again: still one
     CHECK(s.home.pack.count("bodkin") == 1);
@@ -166,17 +167,18 @@ TEST_CASE("home: your own things take the free kit's places, and those never get
     Staithe s;
     for (const char* id : {"bodkin", "bodkin_barrel_long", "small_pack", "fog_pot"}) s.home.add(id, 1);
     s.home.freeKit();
-    REQUIRE(s.kit(0).item == "bodkin");
+    REQUIRE(s.kit(0).item == "gaff");
+    REQUIRE(s.kit(1).item == "bodkin");
     // A plain one like it.
-    CHECK(s.home.move(s.in("bodkin"), {Where::Kit, 0}, 1) == 1);
-    CHECK(s.kit(0).free == 0);
+    CHECK(s.home.move(s.in("bodkin"), {Where::Kit, 1}, 1) == 1);
+    CHECK(s.kit(1).free == 0);
     CHECK(s.home.count("bodkin") == 0);
     // One with a part on it.
     s.home.freeKit();
     REQUIRE(s.home.move(s.in("bodkin_barrel_long"), s.in("bodkin"), 1) == 1);
-    CHECK(s.home.move(s.in("bodkin"), {Where::Kit, 0}, 1) == 1);
-    CHECK(s.kit(0).mods.size() == 1);
-    CHECK(s.kit(0).free == 0);
+    CHECK(s.home.move(s.in("bodkin"), {Where::Kit, 1}, 1) == 1);
+    CHECK(s.kit(1).mods.size() == 1);
+    CHECK(s.kit(1).free == 0);
     CHECK(s.slotOf("bodkin") == -1); // the free one is not in the storage
     CHECK(s.home.send(s.in("small_pack"), 1) == 1);
     CHECK(s.kit(Pack::kPack).free == 0);
@@ -188,13 +190,13 @@ TEST_CASE("home: your own things take the free kit's places, and those never get
     // A refusal leaves the free thing where it is.
     s.home.freeKit();
     s.home.add("bolts", 1);
-    CHECK(s.home.move(s.in("bolts"), {Where::Kit, 0}, 1) == 0);
-    CHECK(s.kit(0) == Stack{"bodkin", 1, 0, 1});
+    CHECK(s.home.move(s.in("bolts"), {Where::Kit, 1}, 1) == 0);
+    CHECK(s.kit(1) == Stack{"bodkin", 1, 0, 1});
     CHECK(s.home.notice == "That place is for a gun, not Bolts");
     // And handing one back says so.
-    CHECK(s.home.send({Where::Kit, 0}, 1) == 1);
+    CHECK(s.home.send({Where::Kit, 1}, 1) == 1);
     CHECK(s.home.notice == "Handed back: it is the free kit's");
-    CHECK(s.kit(0).empty());
+    CHECK(s.kit(1).empty());
     CHECK(s.slotOf("bodkin") >= 0); // your own, put away by the free kit before
     CHECK(s.owned("bodkin") == 1);
 }
@@ -263,8 +265,8 @@ TEST_CASE("home: the free kit again is free again") {
     CHECK(s.home.comeBack(s.home.raid(), {})); // all lost
     CHECK(s.home.pack.empty());
     CHECK(s.home.sameAgain() == 1); // your own bandages
-    CHECK(s.home.pack.count("bandage") == 1);
-    CHECK(s.home.pack.count("bodkin_round") == 24);
+    CHECK(s.home.pack.count("bandage") == s.data.rules.inFreeKit("bandage"));
+    CHECK(s.home.pack.count("bodkin_round") == s.data.rules.inFreeKit("bodkin_round"));
     s.home.putAway();
     CHECK(s.home.storage.empty());
 }

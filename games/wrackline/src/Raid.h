@@ -87,7 +87,8 @@ public:
     double left() const { return std::max(static_cast<double>(m_t.length) - m_seconds, 0.0); }
     Phase phase() const { return phaseAt(m_seconds); }
     Phase phaseAt(double seconds) const;
-    float water() const { return m_tide.height(m_seconds); }
+    float water() const { return waterAt(m_seconds); }
+    float waterAt(double seconds) const { return m_tide.height(seconds); }
     const RaidTide& tide() const { return m_tide; }
     double untilFlooded(float ground) const; // seconds; 0 if it is under water now, kNever if it stays dry
     const RaidTimes& times() const { return m_t; }
@@ -115,6 +116,12 @@ public:
 
     const std::optional<LostPack>& lostPack() const { return m_pack; } // still lying there
     std::string prompt(const RaidPlayer& player) const; // what the use key would do here; "" for nothing
+    // The same for a display that has its own words.
+    struct Reach {
+        bool pack = false;          // the lost pack
+        std::optional<size_t> exit; // or this way out, whether it can be used or not
+    };
+    Reach reach(const RaidPlayer& player) const;
 
     bool ended() const { return m_result.has_value(); }
     const RaidResult& result() const { return *m_result; }

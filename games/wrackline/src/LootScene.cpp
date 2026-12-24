@@ -116,7 +116,6 @@ void LootScene::update(float dt) {
     }
     if (showsContainers()) return;
     updatePack(dt);
-    lootHud();
 }
 
 void LootScene::endTrip(bool gotOut) {

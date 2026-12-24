@@ -942,6 +942,24 @@ TEST_CASE("home screen: building") {
     CHECK(b.reads("Needs a Beam emitter to learn it from"));
 }
 
+TEST_CASE("home screen: a gun that was lost says at what level it comes back") {
+    HomeBench b;
+    b.rich();
+    b.town->gunLost("scupper", 3);
+    b.open("Build");
+    b.focus(b.rowOf(0, "Bodkin pistol"));
+    CHECK_FALSE(b.reads("back at level"));
+    b.focus(b.rowOf(0, "Scupper shotgun"));
+    CHECK(b.node("Comes back at level III. It takes:"));
+    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_RIGHT);
+    CHECK(b.node("The first comes back at level III. It takes:"));
+    b.key(SDL_SCANCODE_LEFT);
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.reads("Scupper shotgun III is rebuilt, at the level it had"));
+    CHECK_FALSE(b.reads("back at level"));
+}
+
 TEST_CASE("home screen: a full storage refuses what was built") {
     HomeBench b;
     b.give("bolts", 10); // more than it takes, so its slot stays
@@ -1206,6 +1224,7 @@ TEST_CASE("home screen: everything fits at every size") {
             j["money"] = 1'000'000'000;
             REQUIRE(b.town->load(j));
         }
+        for (const Recipe& r : b.data.recipes) b.town->gunLost(r.makes.item, 4);
         // Every trader and thing, and every contract, three at a time.
         b.open("Trade");
         for (size_t t = 0; t < b.data.traders.size(); ++t) {

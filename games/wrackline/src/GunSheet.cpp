@@ -460,7 +460,8 @@ struct GunSheet::Impl {
         const float across = list->rect().size.x;
         if (across <= 0.0f) return;
         const auto part = [&](float n) { return px(std::floor((across - (n - 1.0f) * kGap) / n)); };
-        for (const Column& c : columns) c.node->setWidth(part(4.0f));
+        const auto kinds = std::count_if(columns.begin(), columns.end(), [](const Column& c) { return c.node->visible(); });
+        for (const Column& c : columns) c.node->setWidth(part(static_cast<float>(std::max<std::ptrdiff_t>(kinds, 4)))); // only the Longshore's barrels come in five kinds
         const size_t n = std::max<size_t>(catalog().slots[static_cast<size_t>(now.gun)].size(), 2);
         for (Tile* t : placeTiles) t->setWidth(part(static_cast<float>(n)));
     }

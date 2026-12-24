@@ -3,10 +3,20 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <random>
 #include <set>
 
 namespace wl {
+
+namespace {
+// Raised guns by item and level. The free kit's are never raised.
+using Raised = std::map<std::pair<std::string, int>, int>;
+void count(Raised& n, const Things& things, int each) {
+    for (const Thing& t : things)
+        if (t.stack.level > 1) n[{t.stack.item, t.stack.level}] += each * t.stack.count;
+}
+} // namespace
 
 bool Campaign::Data::load(std::string* error) {
     loadRaidRules(rules);
@@ -158,6 +168,21 @@ RaidReport Campaign::finish(const RaidGame& game) {
     report.freeKit = RaidGame::withFreeKit(data.items, profile);
     const std::optional<Things> things = game.carried().read(r.home);
     if (!things) SD_ERROR("what came home from the raid can't be read");
+
+    // Raised guns that went out or lay out there, and are neither home nor in a pack that waits: lost for good.
+    Raised gone;
+    const auto read = [&](const std::optional<LostPack>& p) { return p ? game.carried().read(p->things).value_or(Things{}) : Things{}; };
+    if (Pack out; PackCarried(out, data.items).load(profile.setOut)) count(gone, out.all(), 1);
+    count(gone, read(profile.packThen), 1);
+    count(gone, read(r.pack), -1);
+    count(gone, things.value_or(Things{}), -1);
+    for (const auto& [gun, n] : gone) {
+        if (n <= 0) continue;
+        for (int i = 0; i < n; ++i) town.gunLost(gun.first, gun.second);
+        Stack s{gun.first, n};
+        s.level = gun.second;
+        report.lostGuns.push_back(s);
+    }
 
     home.comeBack(home.raid(), things.value_or(Things{}));
     profile.finish(r);

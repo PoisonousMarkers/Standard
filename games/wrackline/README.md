@@ -115,7 +115,7 @@ Guns of a class share their parts:
 | 1 | about half | nothing | Gun bench 1 | 50 |
 | 2 | all of it | something | Gun bench 2, with a Weapon drawing | 30 |
 | 3 | as much as tier 2 | half as much as tier 2 | Gun bench 3, with that same drawing | 14 |
-| 4, special | changes what the gun is for, one each for Halyard, Scupper and Bodkin | something | Gun bench 3, learned from a Beam emitter | 6 |
+| 4, special | changes what the gun is for, one for each of the twelve guns | something | Gun bench 3, learned from a Beam emitter | 6 |
 
 No tier does more damage for being a higher tier. A part's own model shows its tier: plain grey metal, cream shell, light cream with champagne. The ids
 of tier 2 have no number at the end (`halyard_barrel_long`), because saves from before the tiers have those.
@@ -165,32 +165,38 @@ key 2 the second. `wrackline --raid --guns gaff,donkey:3` puts a Gaff and a leve
 - **Levels** I to IV belong to one single gun and are in `gun_levels.json`. Order: the gun's numbers in `weapons.json`,
   every level up to its own, its parts, the limits in `gun_mods.json`. They are raised at the upgrade table, the last
   page of `--home`, which is bought first. A raised gun can't be sold or used up, and the free kit's can't be raised.
+  One that is lost for good leaves its level behind: the next one you build of its kind has it again, once.
 - **Models**: all twelve are drawn by `tools/guns/guns_c.py`, the source of the approved weapon sheet, and made into
   `assets/models/stage-03/<item id>.glb` by `tools/guns/export_guns.py` (it needs `pip install bpy numpy scipy pillow xatlas`). A gun without a file
   borrows the nearest one's model (`GunKinds.h`). A file needs the bones `grip`, `support`, `muzzle`, `magazine`, `slide` or
   `bolt`, and `handle` where the free hand cocks it. What the hands do on each is in `Arms.cpp`. For a sound of its own add `MuzzleFlash:<number>`
   to `sounds.json`; the number is the gun's place in `WeaponId`. All twelve take gun parts (`gun_mods.json`).
 
-## Your skills: Legs, Hands, Ears
+## Your skills: Mobility, Tech, Combat
 
-**A proposal of 24 December 2026 that nobody has confirmed or played.** The design names the three and their eight steps;
-every step, number and way to earn one is in `assets/data/skills.json` and can be changed there while the game runs.
-A mistake in the file is told and the numbers before it stay.
+The three are decided. **What each of their eight steps is, its number and the ways to earn one are a proposal of
+24 December 2026 that nobody has confirmed or played.** All of it is in `assets/data/skills.json` and can be changed there
+while the game runs. A mistake in the file is told and the numbers before it stay.
 
-- **Earned** in raids by what you do (`SkillWork`): new sites, high climbs and swims with a machine about, machines shaken off;
-  containers searched, reloads and bandages finished in danger; machines heard and passed unnoticed. Each deed is bound
-  to a place, a machine or a container and only so many count in a raid, so walking in circles brings nothing.
+- **Mobility**: longer sprints, a quieter jog, faster climbs and swims. **Tech**: containers opened and searched faster, bells
+  and fog that last longer, and marks for the machines, supply containers and cores you hear. **Combat**: faster reloads, aim,
+  changes of guns and bandages, and a steadier gun. No hit does more damage.
+- **Earned** in raids by what you do (`SkillWork`). Mobility: new sites, high climbs with a machine about, swims, machines
+  shaken off or left behind unnoticed. Tech: containers searched, supply containers opened unnoticed, machines heard first,
+  gadgets used near one. Combat: machines brought down, a part broken off, reloads and bandages finished in danger. Each deed
+  is bound to a place, a machine or a container and only so many count in a raid, so walking in circles brings nothing.
 - **Kept** whatever happens: going down takes neither steps nor points. Getting out brings a quarter more. One step of
   each skill a raid is the most, and points beyond it stay for the next. About 45 good raids make all eight.
 - **Used** from the next raid on. `"gives"` is what holds from that step on, in all. Most of it is put on the numbers of
-  `movement.json` and `weapons.json` when a raid begins (`SkillEffects::on`), after the difficulty; a gun's reload is made
-  shorter after its level and its parts.
-- **Ears** never change a sound. They add marks to the ring of those who watch you (`Ears`): waves open towards a machine
+  `movement.json`, `weapons.json` and `gadgets.json` when a raid begins (`SkillEffects::on`), after the difficulty; a gun's
+  reload is made shorter after its level and its parts.
+- **The marks** (`Ears`) never change a sound. They join the ring of those who watch you: waves open towards a machine
   you hear, one for a light and three for a heavy one, later with its name, how far off it is and whether it comes or
   goes. `"sound carries"` is the end of each machine's sound in `sounds.json`; nothing is marked from beyond it.
+- A file from when the three were Legs, Hands and Ears is read: Legs go on as Mobility, Ears as Tech, Hands as Combat.
 
-The page **Skills** in High Staithe shows them (`SkillScreen`). `wrackline --raid --skills 8,5,3` tries steps of legs, hands
-and ears in a test raid; those on the test pages are not saved.
+The page **Skills** in High Staithe shows them (`SkillScreen`). `wrackline --raid --skills 8,5,3` tries steps of Mobility, Tech
+and Combat in a test raid; those on the test pages are not saved.
 
 ## Changing the numbers while you play
 
@@ -271,7 +277,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what you hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -297,6 +303,8 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step |
+| `--skills M,T,C` | with `--raid` or `--flats`: these steps of Mobility, Tech and Combat |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step; 200 and on each of the people of the town from 2 m, 230 and on from behind, 260 and on you in front of them and what they say; who comes in a later act is there too |
 | `--skills L,H,E` | with `--raid` or `--flats`: these steps of legs, hands and ears |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
@@ -498,6 +506,14 @@ stores, a board with what the town asks for, and the ramp to the Flats. In front
 place stays in view beside it. **Tab** opens the pages from anywhere, so nobody has to walk to sell a coil of cable. What
 you build is there afterwards, and with the town's morale come more people, flags and lamps.
 
+Come near somebody, or up to their stall or workshop, and they say a line, which stands over their head. It stays while you are with
+them and a little after. When you have been away and come back, or stood there for a good while, they say another. Of several, the
+one you stand close to and face speaks; then whoever works at the place that **E** would open; then the nearest. Two are always on
+their way through the hall: they stop to talk, wait when you are in their way, and go round you when you stay there.
+
+Twenty people live here when all have come. Cass Tully, the chandler's grandchild, is by the counter from the start; Mr Ames sits by
+the stove from act 3.
+
 The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
 In the test town (`--home`, or "Test town" among the test areas) **Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
 and two in three come home. Then the traders restock and new contracts come up.
@@ -551,7 +567,7 @@ is keeping them off the town, and what it costs; then you write the last sheet y
   morning: raids go on, and you can come back and write another.
 
 The words are in `assets/data/story.json` (pages, notes, endings) and `townspeople.json` (who lives in the town, and what they say as
-the story goes on; `Story::say` gives a line, nothing shows them yet). The contracts are in `market.json`: `"story"`, `"opens"`, and the
+the story goes on; `Story::say` gives a line, and the town shows it when you come near them). The contracts are in `market.json`: `"story"`, `"opens"`, and the
 needs `"act"` and `"pages"`. The game reads all three again when you save them, and says what is wrong with them.
 
 `Story` has the rules without a screen, `Sheet` draws a sheet of paper with print, type and hands on it, `LedgerScreen` is the page.
@@ -620,8 +636,11 @@ on in the yard, a raid's test and `--fit`.
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `Staithe`: the town you walk in, without a screen: what stands where, what is solid, and which page is in front of you.
   `StaitheView` shows it, with its lamps and people. `assets/town/staithe.json` and the models in `assets/models/town` are
-  written by `tools/town/staithe.py`, the pictures on them by `textures.py`; the people are made by `folk.py` from
-  MakeHuman's bodies (CC0; `HUMAN_DATA` says where its data is). A place whose page the game does not have is scenery only.
+  written by `tools/town/staithe.py`, the pictures on them by `textures.py`; the people are made by `folk.py` and checked for holes in their clothes by `folk_look.py`, from
+  MakeHuman's bodies (CC0; `HUMAN_DATA` says where its data is). `folk.py` can make a child too (`age="child"`, as Cass). New figures go at
+  the end of its `FOLK`: each face hangs on its place in that list, so nobody else changes. A place whose page the game does not have is scenery only.
+- `StaitheTalk`: who in the town has a word for you, for how long, and where on the screen it stands, without a screen. The words are
+  `Story`'s, and `HomeScene` shows them. In `staithe.json`, `"since"` is a workshop's level, `"morale 10"` or `"act 3"`.
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), containers (`<kind>`), gadgets, bandages. Without one a box

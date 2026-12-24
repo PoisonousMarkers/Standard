@@ -1,4 +1,5 @@
 // The four ways out, the ways a raid ends, and what comes home from each.
+#include "HudWords.h"
 #include "RaidGround.h"
 #include <algorithm>
 #include <doctest/doctest.h>
@@ -544,6 +545,52 @@ TEST_CASE("raid exits: a prompt says what the key will do") {
     CHECK(o.raid.prompt(o.player()) == "Ring for the boat, 45 s");
     o.alive = false;
     CHECK(o.raid.prompt(o.player()).empty());
+}
+
+TEST_CASE("raid exits: the card of the display says the same, and shows no key that does nothing") {
+    Outing o;
+    const size_t skip = o.first(ExitKind::Skip), boat = o.boatAt("Keelyard"), hatch = o.first(ExitKind::Hatch);
+    const auto card = [&](bool key = false) { return raidAhead(o.raid, o.player(), "E", key); };
+    CHECK(card().prompt.empty());
+    o.goTo(skip);
+    Ahead a = card();
+    CHECK(a.prompt.key.empty());
+    CHECK(a.prompt.verb.empty());
+    CHECK(a.prompt.thing == o.map.exits[skip].name);
+    CHECK(a.prompt.more == "Opens in 4:00");
+    CHECK(a.prompt.sign == "exit_skip");
+    CHECK(a.at.y > o.map.exits[skip].at.y + 1.0f);
+    o.to(at(4, 0));
+    a = card();
+    CHECK(a.prompt.key == "E");
+    CHECK(a.prompt.verb == "Call");
+    CHECK(a.prompt.more == "Here in 0:40");
+    o.press();
+    CHECK(card().prompt.empty()); // it is on its way
+    o.goTo(hatch);
+    CHECK(card().prompt.key.empty());
+    CHECK(card().prompt.more == "Needs a hatch key");
+    CHECK(card(true).prompt.key == "E");
+    CHECK(card(true).prompt.verb == "Open");
+    o.goTo(boat);
+    o.to(at(18, 0));
+    CHECK(card().prompt.verb == "Ring for");
+    CHECK(card().at.y > o.raid.water()); // over the buoy, which floats
+    o.alive = false;
+    CHECK(card().prompt.empty());
+}
+
+TEST_CASE("raid exits: the tide's curve for the display runs from low to high, and ends high") {
+    Outing o;
+    const std::vector<float> h = tideCurve(o.raid, 100);
+    REQUIRE(h.size() == 101);
+    CHECK(*std::min_element(h.begin(), h.end()) == 0.0f);
+    CHECK(*std::max_element(h.begin(), h.end()) == 1.0f);
+    CHECK(h.back() > 0.9f);
+    const size_t low = static_cast<size_t>(std::min_element(h.begin(), h.end()) - h.begin());
+    const double seconds = static_cast<double>(o.raid.times().length) * static_cast<double>(low) / 100.0;
+    CHECK(o.raid.waterAt(seconds) <= o.raid.waterAt(0.0));
+    CHECK(o.raid.phaseAt(seconds + 1.0) == Phase::Slack);
 }
 
 TEST_CASE("raid exits: paused, no time passes, the sea stands still and nothing happens") {

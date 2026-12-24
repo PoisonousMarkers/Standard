@@ -158,7 +158,7 @@ void LoopTest::script() {
     then("M folds it up", key(SDL_SCANCODE_M), [this, focused] { return !home()->chart().visible() && home()->goingOut() && focused("out_go"); });
     then("Enter goes out", key(SDL_SCANCODE_RETURN), playing, [this] {
         const Pack& p = raid()->game().loot().pack;
-        check(p.count("bodkin") == 1 && p.count("bodkin_round") == 24 && p.count("halyard") == 0, "with the free kit");
+        check(p.count("bodkin") == 1 && p.count("gaff") == 1 && p.count("bodkin_round") == raid()->game().loot().data().rules.inFreeKit("bodkin_round") && p.count("halyard") == 0, "with the free kit");
         check(disk()->out() && disk()->where().starts_with("In raid 1"), "and the file has the raid at once");
         tap(SDL_SCANCODE_T);
         tap(SDL_SCANCODE_K);

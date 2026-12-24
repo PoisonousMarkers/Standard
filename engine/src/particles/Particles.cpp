@@ -100,6 +100,7 @@ void ParticleEmitter::clear() {
 }
 
 // --- Random numbers: PCG-style hash of a counter, the same on every platform -----------
+// (Braces where several are asked for at once: only there is their order the same for every compiler.)
 
 u32 ParticleEmitter::nextRandom() {
     m_rng = m_rng * 747796405u + 2891336453u;
@@ -210,14 +211,14 @@ void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3&
         case EmitterShape::Sphere: {
             vec3 u;
             do {
-                u = vec3(random01(), random01(), random01()) * 2.0f - 1.0f;
+                u = vec3{random01(), random01(), random01()} * 2.0f - 1.0f;
             } while (glm::dot(u, u) > 1.0f || glm::dot(u, u) < 1e-6f);
             pos = u * radius;
             d = glm::normalize(u);
             break;
         }
         case EmitterShape::Box:
-            pos = (vec3(random01(), random01(), random01()) - 0.5f) * boxSize;
+            pos = (vec3{random01(), random01(), random01()} - 0.5f) * boxSize;
             d = coneDirection();
             break;
         case EmitterShape::Cone: {

@@ -81,6 +81,7 @@ private:
     float m_unitsToEm = 0.0f;
     float m_ascent = 0.0f, m_descent = 0.0f, m_lineGap = 0.0f; // in ems
     std::unordered_map<u32, Glyph> m_glyphs;
+    std::unordered_map<u64, float> m_kerning; // by codepoint pair, in ems: the font's tables are slow to search
     std::vector<u8> m_atlas;
     u32 m_atlasW = 1024, m_atlasH = 512;
     u32 m_atlasVersion = 1;

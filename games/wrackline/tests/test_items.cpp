@@ -73,9 +73,10 @@ TEST_CASE("items: the ones board 07 and board 03 name are there") {
     CHECK(d.kg("no_such_thing") == 0.0f);
 }
 
-TEST_CASE("items: the mods carry the ids of gun_mods.json, in three tiers and three of a kind") {
+TEST_CASE("items: the mods carry the ids of gun_mods.json, in three tiers and one of a kind for each gun") {
     const LootData d = shippedLoot();
-    const std::set<std::string> special = {"halyard_magazine_heavy", "scupper_magazine_slug", "bodkin_magazine_breaker"};
+    const std::set<std::string> special = {"halyard_magazine_heavy", "scupper_magazine_slug", "bodkin_magazine_breaker", "gaff_magazine_light", "sprat_barrel_scatter", "fid_magazine_ram",
+        "longshore_barrel_rail", "windlass_magazine_dart", "donkey_stock_brace", "keelson_sight_deep", "bollard_magazine_crowd", "kedge_barrel_far"};
     const std::set<std::string> parts = {
         "halyard_barrel_long", "halyard_barrel_muffled", "halyard_barrel_brake", "halyard_magazine_long", "halyard_sight_magnified", "halyard_sight_open",
         "scupper_barrel_choke", "scupper_barrel_short", "scupper_magazine_large", "scupper_stock_heavy", "scupper_stock_folding",

@@ -167,17 +167,21 @@ TEST_CASE("in a stop the chest carries on while the hips already hold back") {
 TEST_CASE("a shot goes through the chest and then the head") {
     Feel f;
     const auto v = film(f, 120.0f, 2.0f, [&](float t) { f.in.aim = true; f.in.fireHeld = t > 1.0f && t < 1.05f; f.in.firePressed = std::abs(t - 1.0f) < 0.005f; });
-    const auto most = [&](const char* j) { // when, and how far
+    const auto most = [&](const char* j) { // when it is halfway there, and how far it goes. The top itself is flat: rounding moves it
         const float was = mean(read(v, 0.8f, 1.0f, [&](const Look& l) { return l.forward(j); }));
         vec2 r(0.0f);
         for (const Look& l : v)
-            if (l.time > 1.0f && l.time < 1.3f && was - l.forward(j) > r.y) r = {l.time, was - l.forward(j)};
+            if (l.time > 1.0f && l.time < 1.3f) r.y = std::max(r.y, was - l.forward(j));
+        for (const Look& l : v)
+            if (r.x == 0.0f && l.time > 1.0f && was - l.forward(j) >= 0.5f * r.y) r.x = l.time;
         return r;
     };
     const vec2 chest = most("chest"), head = most("head");
     CHECK(deg(chest.y) > 0.5f); // the old one: 0.1
     CHECK(deg(head.y) > 0.2f);
-    CHECK(head.x > chest.x - 0.02f);
+    CAPTURE(chest.x);
+    CAPTURE(head.x);
+    CHECK(head.x > chest.x - 0.001f);
 }
 
 TEST_CASE("a roll goes over the shoulder and always lies on the ground") {

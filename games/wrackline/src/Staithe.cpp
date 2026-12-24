@@ -36,12 +36,26 @@ const Json& list(const Json& j, const char* name) {
 } // namespace
 
 StaitheNow staitheNow(const Town& town) {
-    return {[&town](const std::string& workshop) { return town.level(workshop); }, town.morale()};
+    return {[&town](const std::string& workshop) { return town.level(workshop); }, town.morale(), town.act()};
 }
 
 bool StaitheFile::Since::operator()(const StaitheNow& now) const {
     if (of.empty()) return true;
-    return (of == "morale" ? now.morale : now.level ? now.level(of) : 0) >= least;
+    return (of == "morale" ? now.morale : of == "act" ? now.act : now.level ? now.level(of) : 0) >= least;
+}
+
+void StaitheFile::Since::grow(Json& town, const TownData& data) const {
+    if (of.empty()) return;
+    if (of == "morale") {
+        town["morale"] = std::max(town.value("morale", 0), least);
+    } else if (of == "act") {
+        Json& done = town["done"];
+        for (const Contract& c : data.contracts)
+            if (c.opens > 1 && c.opens <= least && std::find(done.begin(), done.end(), Json(c.id)) == done.end()) done.push_back(c.id);
+    } else {
+        Json& level = town["levels"][of];
+        level = std::max(level.is_number() ? level.get<int>() : 0, least);
+    }
 }
 
 std::optional<StaitheFile> readStaithe(const std::string& text, std::string* error) {
@@ -112,6 +126,147 @@ const StaitheFile::Place* StaitheFile::reach(const vec3& feet, float yaw) const 
         if (const float cost = far - 1.5f * facing; cost < least) least = cost, best = &p;
     }
     return best;
+}
+
+bool StaitheFile::sees(const vec3& a, const vec3& b, const StaitheNow& now) const {
+    constexpr float kEyes = 1.45f;
+    const vec3 from = a + vec3(0.0f, kEyes, 0.0f), way = b - a;
+    for (const Solid& s : solids) {
+        if (!s.since(now) || from.y < s.lo.y || from.y > s.hi.y) continue;
+        float in = 0.0f, out = 1.0f;
+        for (const int k : {0, 2}) {
+            if (std::abs(way[k]) < 1.0e-5f) {
+                if (from[k] < s.lo[k] || from[k] > s.hi[k]) out = -1.0f;
+                continue;
+            }
+            const float p = (s.lo[k] - from[k]) / way[k], q = (s.hi[k] - from[k]) / way[k];
+            in = std::max(in, std::min(p, q)), out = std::min(out, std::max(p, q));
+        }
+        if (in <= out) return false;
+    }
+    return true;
+}
+
+bool StaitheFile::room(const vec3& at, float by, const StaitheNow& now) const {
+    for (const Solid& s : solids)
+        if (s.since(now) && s.hi.y > 0.3f && s.lo.y < 1.7f && at.x > s.lo.x - by && at.x < s.hi.x + by && at.z > s.lo.z - by && at.z < s.hi.z + by) return false;
+    return at.x > hall.min.x && at.x < hall.max.x && at.z > hall.min.z && at.z < hall.max.z;
+}
+
+StaitheFile::Spot StaitheFile::before(size_t person, const StaitheNow& now) const {
+    const Person& p = folk[person];
+    const auto towards = [](const vec3& from, const vec3& to) { return std::atan2(from.x - to.x, from.z - to.z); };
+    if (!p.role.empty())
+        for (const Place& q : places)
+            if (q.detail == p.role) return {q.at, towards(q.at, p.at)};
+    const auto free = [&](const vec3& at) {
+        if (!room(at, 0.45f, now)) return false;
+        for (const Person& q : folk)
+            if (&q != &p && glm::length((q.at - at) * vec3(1, 0, 1)) < 0.8f) return false;
+        return true;
+    };
+    for (const float round : {0.0f, 25.0f, -25.0f, 50.0f, -50.0f, 80.0f, -80.0f, 120.0f, -120.0f, 160.0f, -160.0f})
+        for (const float off : {1.9f, 1.5f, 2.3f}) {
+            const float a = p.yaw + math::radians(round); // they face +z
+            const vec3 at = vec3(p.at.x, 0.0f, p.at.z) + off * vec3(std::sin(a), 0.0f, std::cos(a));
+            if (free(at) && sees(at, p.at, now)) return {at, towards(at, p.at)};
+        }
+    return {p.at, p.yaw};
+}
+
+// --- People ----------------------------------------------------------------------------------
+
+bool Stroller::step(const StaitheFile& file, size_t who, const StaitheNow& now, const std::optional<vec3>& you, bool speaks, float dt) {
+    const std::vector<vec3>& route = file.folk[who].route;
+    if (route.size() < 2) return false;
+    const vec3 flat(1, 0, 1);
+    const auto towards = [&](const vec3& goal) {
+        const vec3 to = (goal - at) * flat;
+        const float far = glm::length(to);
+        return far > 0.01f ? to / far : vec3(0, 0, 1);
+    };
+    const auto turn = [&](const vec3& way) {
+        const float off = std::remainder(std::atan2(way.x, way.z) - yaw, math::kTau);
+        yaw += math::clamp(off, -2.6f * dt, 2.6f * dt);
+        return off;
+    };
+    m_stops = speaks ? m_stops - dt : kStops;
+    const bool talking = you && speaks && m_stops > 0.0f;
+    if (talking) m_waits = std::max(m_waits, 0.3f);
+
+    const vec3 way = towards(m_round.value_or(route[m_next]));
+    bool blocked = false;
+    if (you) {
+        const vec3 gap = (*you - at) * flat;
+        const float ahead = glm::dot(gap, way), beside = glm::length(gap - ahead * way);
+        // On the way round you they may brush past.
+        blocked = glm::length(gap) < kPassBy && (m_round ? ahead > 0.15f && beside < 0.3f : ahead > 0.0f && beside < kBeside);
+    }
+    if (blocked && !talking) m_held += dt;
+    else if (!blocked) m_held = std::max(m_held - dt, 0.0f);
+    if (blocked && m_held < kPatience) {
+        m_waits = std::max(m_waits, 0.5f);
+    } else if (blocked && !talking) {
+        m_held = m_waits = 0.0f;
+        m_round.reset();
+        if (glm::length((route[m_next] - *you) * flat) < 0.9f) arrived(route.size()); // you stand just where they want to go
+        else if (!goRound(file, who, now, *you, way)) turnBack(route.size());
+    }
+    m_waits -= dt;
+    if (talking) turn(towards(*you));
+    if (m_waits > 0.0f) return false;
+
+    const vec3 goal = m_round.value_or(route[m_next]);
+    const float off = turn(towards(goal));
+    at += vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * (kStroll * dt * std::max(std::cos(off), 0.15f));
+    if (glm::length((goal - at) * flat) > (m_round ? 0.12f : 0.25f)) return true;
+    if (m_round) m_round.reset();
+    else arrived(route.size());
+    return true;
+}
+
+void Stroller::arrived(size_t points) {
+    if (m_next == 0) m_back = false;
+    else if (m_next + 1 >= points) m_back = true;
+    m_next = m_back ? m_next - 1 : m_next + 1;
+    m_waits = m_next == 0 || m_next + 1 == points ? 0.0f : 3.5f;
+}
+
+void Stroller::turnBack(size_t points) {
+    m_back = m_next != 0 && (m_next + 1 >= points || !m_back);
+    m_next = m_back ? m_next - 1 : m_next + 1;
+}
+
+bool Stroller::goRound(const StaitheFile& file, size_t who, const StaitheNow& now, const vec3& you, const vec3& way) {
+    constexpr float kOff = 0.95f, kStep = 0.2f;
+    const vec3 flat(1, 0, 1), across(way.z, 0.0f, -way.x), next = file.folk[who].route[m_next];
+    const auto clear = [&](const vec3& from, const vec3& to, float by, bool people) {
+        const int steps = static_cast<int>(glm::length((to - from) * flat) / kStep) + 1;
+        for (int i = 1; i <= steps; ++i) {
+            const vec3 p = math::lerp(from, to, static_cast<float>(i) / static_cast<float>(steps));
+            if (!file.room(p, by, now)) return false;
+            for (const StaitheFile::Person& q : file.folk)
+                if (people && q.route.empty() && q.since(now) && glm::length((q.at - p) * flat) < 0.55f) return false;
+        }
+        return true;
+    };
+    // The side they are on already comes first.
+    const float side = glm::dot(at - you, across) < 0.0f ? -1.0f : 1.0f;
+    for (const float s : {side, -side}) {
+        const vec3 by = vec3(you.x, at.y, you.z) + across * (s * kOff);
+        if (!clear(at, by, 0.25f, true) || !clear(by, by + way * 0.8f, 0.25f, true) || !clear(by, next, 0.2f, false)) continue;
+        m_round = by;
+        return true;
+    }
+    return false;
+}
+
+vec3 crownOf(const Skeleton& skeleton, const AABB& bounds, const mat4& head) {
+    const int j = skeleton.find("head");
+    if (j < 0) return {0.0f, bounds.max.y, 0.0f};
+    const mat4& in = skeleton.joints[static_cast<size_t>(j)].inverseBind;
+    const vec3 rest = vec3(glm::inverse(in)[3]);
+    return vec3(head * in * vec4(rest.x, bounds.max.y, rest.z, 1.0f));
 }
 
 // --- Walking ---------------------------------------------------------------------------------

@@ -35,6 +35,7 @@ public:
     std::string siteAt(const vec3& p) const override;
     std::vector<Low> sites() const override;
     Sea sea() const override { return {vec2(0.0f), vec2(kSize)}; }
+    std::shared_ptr<HudHazard> hazard() const override;
     std::string chart() const override { return "flats"; }
     bool ownObstacles() const override { return true; }
 

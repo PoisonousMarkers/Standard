@@ -124,6 +124,12 @@ int Raid::usable(const vec3& feet) const {
     return pack ? -2 : -1;
 }
 
+Raid::Reach Raid::reach(const RaidPlayer& player) const {
+    const int at = !player.alive || ended() ? -1 : usable(player.feet);
+    if (at < 0) return {at == -2, {}};
+    return {false, static_cast<size_t>(at)};
+}
+
 std::string Raid::prompt(const RaidPlayer& player) const {
     if (!player.alive || ended()) return {};
     const int at = usable(player.feet);

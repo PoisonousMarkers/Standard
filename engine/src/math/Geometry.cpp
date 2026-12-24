@@ -5,6 +5,15 @@
 
 namespace sd::geom {
 
+AABB transformBounds(const AABB& b, const mat4& m) {
+    const vec3 c = vec3(m * vec4(b.center(), 1.0f));
+    const vec3 e = b.halfExtents();
+    vec3 r{0.0f};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) r[i] += std::abs(m[j][i]) * e[j];
+    return {c - r, c + r};
+}
+
 std::optional<Contact> contact(const Sphere& a, const Sphere& b) {
     vec3 d = a.center - b.center;
     float dist2 = glm::dot(d, d);

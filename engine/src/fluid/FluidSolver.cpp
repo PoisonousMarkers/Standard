@@ -136,6 +136,9 @@ inline void gatherNear(Near& near, const vec3* predicted, const u32* row, u32 co
     near.padded = padded;
 }
 
+// False for NaN, infinity and anything too far away to be part of a scene.
+bool usable(const vec3& v) { return std::abs(v.x) < 1e7f && std::abs(v.y) < 1e7f && std::abs(v.z) < 1e7f; }
+
 template <typename T> void permute(std::vector<T>& values, const std::vector<u32>& order, std::vector<T>& scratch) {
     scratch.resize(values.size());
     for (size_t i = 0; i < order.size(); ++i) scratch[i] = values[order[i]];
@@ -205,6 +208,7 @@ void FluidSolver::resizeScratch() {
 
 bool FluidSolver::add(const vec3& position, const vec3& velocity, size_t limit) {
     if (limit > 0 && m_position.size() >= limit) return false;
+    if (!usable(position) || !usable(velocity)) return false; // an emitter that isn't anywhere
     if (m_position.empty()) m_bounds = AABB{position, position};
     else {
         m_bounds.min = glm::min(m_bounds.min, position);
@@ -237,7 +241,7 @@ size_t FluidSolver::addBox(const AABB& box, const vec3& velocity, size_t limit, 
         for (int z = 0; z < n.z; ++z)
             for (int x = 0; x < n.x; ++x) {
                 vec3 p = start + vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * d;
-                if (jitter > 0.0f) p += vec3(random(), random(), random()) * (d * 0.5f * jitter);
+                if (jitter > 0.0f) p += vec3{random(), random(), random()} * (d * 0.5f * jitter);
                 if (!add(p, velocity, limit)) return added;
                 ++added;
             }
@@ -294,7 +298,24 @@ void FluidSolver::step(float dt, std::span<FluidCollider> colliders) {
         c.impulse = vec3(0.0f);
         c.angularImpulse = vec3(0.0f);
     }
-    if (m_position.empty() || dt <= 0.0f) return;
+    if (dt <= 0.0f) return;
+    // A broken collider can throw a particle to infinity: it would stretch the grid without end.
+    for (size_t i = 0; i < m_position.size();) {
+        if (usable(m_position[i]) && usable(m_velocity[i])) {
+            ++i;
+            continue;
+        }
+        const auto drop = [i](auto& values) {
+            values[i] = values.back();
+            values.pop_back();
+        };
+        drop(m_position);
+        drop(m_velocity);
+        drop(m_previous);
+        drop(m_age);
+        drop(m_density);
+    }
+    if (m_position.empty()) return;
     ensureConstants();
     params.radius = std::max(params.radius, 1e-3f);
     m_previous = m_position;

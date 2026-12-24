@@ -2,6 +2,7 @@
 #include "Fight.h"
 #include "LootFiles.h"
 #include "PackCues.h"
+#include "Recordings.h"
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -58,7 +59,7 @@ struct Hands : YardWorld {
 
 } // namespace
 
-TEST_CASE("pack cues: what is picked up sounds like what it is") {
+TEST_CASE("pack cues: what is picked up sounds like what it is" * needsRecordings()) {
     for (const auto& [item, sound] : {std::pair{"bolts", "item_metal"}, std::pair{"medicine", "item_soft"}}) {
         CAPTURE(item);
         Hands h;
@@ -75,7 +76,7 @@ TEST_CASE("pack cues: what is picked up sounds like what it is") {
     }
 }
 
-TEST_CASE("pack cues: a case is heard while it opens, then its lid, then each thing in it") {
+TEST_CASE("pack cues: a case is heard while it opens, then its lid, then each thing in it" * needsRecordings()) {
     Hands h;
     const int index = h.sealed();
     h.standAt(index);
@@ -105,7 +106,7 @@ TEST_CASE("pack cues: a case is heard while it opens, then its lid, then each th
     CHECK(h.heard("item_found") == things); // no core lies in a case
 }
 
-TEST_CASE("pack cues: a kind of container has its own sound as soon as there is one, and only the sealed case blips") {
+TEST_CASE("pack cues: a kind of container has its own sound as soon as there is one, and only the sealed case blips" * needsRecordings()) {
     const auto folder = std::filesystem::temp_directory_path() / "wrackline-test-sounds";
     std::filesystem::create_directories(folder);
     std::filesystem::copy_file(std::string(WL_DATA_DIR) + "/../audio/case_open_1.ogg", folder / "a.ogg", std::filesystem::copy_options::overwrite_existing);
@@ -129,7 +130,7 @@ TEST_CASE("pack cues: a kind of container has its own sound as soon as there is 
     std::filesystem::remove_all(folder);
 }
 
-TEST_CASE("pack cues: a wreck is pried open, and a core in it does not sound like the rest") {
+TEST_CASE("pack cues: a wreck is pried open, and a core in it does not sound like the rest" * needsRecordings()) {
     Hands h;
     const int wreck = h.loot.machineBroke({"drover", "drover1", vec3(0.0f)});
     REQUIRE(wreck > 0);
@@ -142,7 +143,7 @@ TEST_CASE("pack cues: a wreck is pried open, and a core in it does not sound lik
     CHECK(h.cues.played == std::vector<std::string>{"wreck_open", "core_found", "item_found"});
 }
 
-TEST_CASE("pack cues: a shut case nearby blips once for each time you come to it") {
+TEST_CASE("pack cues: a shut case nearby blips once for each time you come to it" * needsRecordings()) {
     Hands h;
     h.loot.start(1, {{"yard", vec3(0.0f), {{{{-20, 0, -35}, 0.0f}, kSealedCase, "tools", 1}}}});
     const vec3 at = h.loot.cases()[0].spot.position;
@@ -161,7 +162,7 @@ TEST_CASE("pack cues: a shut case nearby blips once for each time you come to it
     CHECK(h.heard("case_light") == 2 * near);
 }
 
-TEST_CASE("pack cues: the pack's page speaks for itself, and without recordings there is silence") {
+TEST_CASE("pack cues: the pack's page speaks for itself, and without recordings there is silence" * needsRecordings()) {
     Hands h;
     h.loot.events.push_back({LootEvent::Type::Dropped, vec3(0.0f)});
     h.cues.tell(h.audio, shipped(), h.loot, 1.0f, true);

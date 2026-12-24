@@ -849,9 +849,8 @@ TEST_CASE("raid: you go down, and in the next raid your pack lies on the wrack l
     CHECK_FALSE(a.game.raid()->lostPack());
     CHECK(a.pack().count("halyard") == 1);
     CHECK(a.pack().count("halyard_round") > 0);
-    CHECK(a.pack().count("halyard_round") <= rounds);
-    a.step();
-    CHECK(a.game.sim().guns().has(kHalyard));
+    CHECK(a.pack().count("halyard_round") <= rounds + a.game.loot().data().rules.inFreeKit("halyard_round"));
+    CHECK(a.pack().kit.slots[0].item == "gaff"); // the free rifle has its place: it waits in the pack
 }
 
 TEST_CASE("raid: down on Calm Water you keep what you set out with, on Spring Tide only the pouch") {
@@ -878,7 +877,7 @@ TEST_CASE("raid: the free kit is there every time and never piles up at home") {
     for (int i = 0; i < 3; ++i) {
         a.game.begin(p, RaidGame::Kit::Free, 20 + static_cast<u32>(i));
         CHECK(a.game.sim().guns().has(kBodkin));
-        CHECK(a.pack().count("bodkin_round") == 24);
+        CHECK(a.pack().count("bodkin_round") == a.game.loot().data().rules.inFreeKit("bodkin_round"));
         a.run(0.5f);
         leaveByGate(a);
         p.finish(a.result());
