@@ -1197,3 +1197,62 @@ TEST_CASE("home screen: a drawing that only the workshops need says so") {
     b.frame();
     CHECK(b.column(b.list(0).front(), 1) == "Nothing to learn");
 }
+
+TEST_CASE("home screen: beside the town, Esc shuts it and M leads to the main menu") {
+    HomeBench b(false);
+    int back = 0;
+    HomeScreen::Actions a;
+    a.closed = [&] { ++b.closed; };
+    a.back = [&] { ++back; };
+    b.screen.build(b.scene, *b.town, a);
+    b.open("Trade");
+    b.key(SDL_SCANCODE_ESCAPE);
+    CHECK(!b.screen.visible());
+    CHECK(back == 1);
+    CHECK(b.closed == 0);
+    b.open("Trade");
+    b.key(SDL_SCANCODE_M);
+    CHECK(b.closed == 1);
+    CHECK(back == 1);
+}
+
+TEST_CASE("home screen: beside the town, the place is seen at every size and the pages stay on the screen") {
+    for (const vec2 size : {vec2(1024, 768), vec2(1280, 720), vec2(1600, 900), vec2(1920, 1080), vec2(2560, 1080)}) {
+        CAPTURE(size.x);
+        CAPTURE(size.y);
+        HomeBench b(false);
+        b.size = size;
+        HomeScreen::Actions a;
+        a.back = [] {};
+        b.screen.build(b.scene, *b.town, a);
+        for (const char* page : {"Trade", "Contracts", "Workshops", "Build"}) {
+            CAPTURE(page);
+            b.open(page);
+            CHECK(b.screen.free() >= 0.0f);
+            CHECK(b.screen.free() < 0.6f);
+            if (size.x / size.y > 1.7f) CHECK(b.screen.free() > 0.15f);
+            const UiNode* out = b.ui().root().find("home_out");
+            REQUIRE(out);
+            CHECK(out->clipRect().size.x > 20.0f);
+        }
+    }
+}
+
+TEST_CASE("home screen: a place turns the page to its trader or workshop") {
+    HomeBench b;
+    CHECK(b.screen.has("Trade"));
+    CHECK(!b.screen.has("Looks"));
+    b.open("Trade");
+    for (const Trader& t : b.data.traders) {
+        b.screen.turnTo(t.id);
+        b.frame();
+        CHECK(b.screen.about() == t.id);
+    }
+    b.open("Workshops");
+    for (const Workshop& w : b.data.workshops) {
+        b.screen.turnTo(w.id);
+        b.frame();
+        b.frame();
+        CHECK(b.screen.about() == w.id);
+    }
+}

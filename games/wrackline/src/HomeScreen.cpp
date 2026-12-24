@@ -1510,6 +1510,7 @@ struct HomeScreen::Impl {
         }
         // With the mouse there is no step back, see back().
         if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");
+        if (actions.back && !dialog->visible()) line += pad ? "     Menu  " : "     M  "; // the button beside it
         setText(*hints, line);
     }
 
@@ -1583,6 +1584,10 @@ void HomeScreen::close() {
 
 bool HomeScreen::visible() const { return m && m->open; }
 
+bool HomeScreen::has(const std::string& page) const {
+    return m && std::any_of(m->tabs.begin(), m->tabs.end(), [&](const Impl::Tab& t) { return t.page.name == page; });
+}
+
 const std::string& HomeScreen::page() const {
     static const std::string kNone;
     return m && m->tab() ? m->tab()->page.name : kNone;
@@ -1627,13 +1632,14 @@ void HomeScreen::update(Input& in, float dt) {
     i.messageLeft -= dt;
     if (i.wait) // the press that opened the screen is not one for it
         i.wait = in.held(SDL_SCANCODE_Q) || in.held(SDL_SCANCODE_W) || in.held(SDL_SCANCODE_F) || in.held(SDL_SCANCODE_X) || in.held(SDL_SCANCODE_G) ||
-                 in.leftTrigger() > kPulled || in.rightTrigger() > kPulled || in.held(SDL_GAMEPAD_BUTTON_NORTH) || in.held(SDL_GAMEPAD_BUTTON_WEST) || in.held(SDL_GAMEPAD_BUTTON_BACK);
+                 in.leftTrigger() > kPulled || in.rightTrigger() > kPulled || in.held(SDL_GAMEPAD_BUTTON_NORTH) || in.held(SDL_GAMEPAD_BUTTON_WEST) || in.held(SDL_GAMEPAD_BUTTON_BACK) || in.held(SDL_GAMEPAD_BUTTON_START);
     const size_t n = i.tabs.size();
     // Not the shoulders and E, as one might expect: the storage needs those.
     if (i.took(in, SDL_SCANCODE_Q, i.pulled(in.leftTrigger(), i.leftWas))) i.showPage((i.current + n - 1) % n);
     if (i.took(in, SDL_SCANCODE_W, i.pulled(in.rightTrigger(), i.rightWas))) i.showPage((i.current + 1) % n);
     if (const auto f = i.tab()->page.update) f(in, dt);
     if (!i.open) return;
+    if (i.actions.back && i.took(in, SDL_SCANCODE_M, SDL_GAMEPAD_BUTTON_START)) return i.leave(); // Esc only shuts it
     if (i.took(in, SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_BACK)) i.want = i.out, i.askedOut = true, uiCue("ui_move");
     i.collect();
     if (i.tab()->refresh) i.tab()->refresh();

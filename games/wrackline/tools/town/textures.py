@@ -153,9 +153,10 @@ SIGNS = {
     "paper0": (0, 992, 256, 352), "paper1": (256, 992, 256, 352), "paper2": (512, 992, 256, 352), "paper3": (768, 992, 256, 352),
     "chart": (1024, 992, 640, 448), "tides": (1664, 992, 384, 448), "prices": (0, 1344, 384, 512),
     "dial": (384, 1344, 256, 256), "map": (1024, 1440, 640, 448), "ways_out": (1664, 1440, 384, 256), "flags": (384, 1600, 640, 256),
+    "fitting": (0, 1864, 768, 160),
 }
 WORDS = dict(breaker="Breaker's yard", gunsmith="Gunsmith", chandler="Ship's chandler", storage="Stores", gun_bench="Gun bench", net_loft="Net loft",
-             winch_room="Winch room", radio_room="Radio room", boathouse="Boathouse", notices="Wanted", staithe="HIGH STAITHE", ways_out="To the flats")
+             winch_room="Winch room", radio_room="Radio room", boathouse="Boathouse", notices="Wanted", staithe="HIGH STAITHE", ways_out="To the flats", fitting="Fitting stand")
 
 
 def signs():

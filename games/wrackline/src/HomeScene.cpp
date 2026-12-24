@@ -102,6 +102,7 @@ void HomeScene::onEnter() {
     m_upgrades.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {.goOut = [this] { real() ? openOut() : goOut(); }, .closed = [this] { leave(); }, .changed = [this] { save(); }, .leave = real() ? "Main menu" : "Close",
                                     .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr});
+    m_staithe.keep([this](const std::string& page) { return page == "Out" || m_screen.has(page) || m_homeOptions.shot >= 30; });
     m_storage.useLevels(m_market->gunLevels);
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
@@ -324,7 +325,7 @@ void HomeScene::update(float dt) {
         m_staithe.show(m_screen.page(), m_screen.about(), m_screen.free(), m_stay);
     }
     const StaitheFile::Place* near = m_staithe.near();
-    m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : walking() ? "Trade" : "", m_screen.goingOut() || m_out.visible() || (near && near->page == "Out"), m_tuning.controls.volume, dt);
+    m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : near && near->page != "Contracts" ? near->page : walking() ? "Trade" : "", m_screen.goingOut() || m_out.visible() || (near && near->page == "Out"), m_tuning.controls.volume, dt);
     if (real()) m_out.update();
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
@@ -334,6 +335,9 @@ void HomeScene::update(float dt) {
 void HomeScene::buildSigns() {
     if (!m_staithe.there()) return;
     Signs& s = m_signs;
+    s.dark = &ui().root().add<UiNode>();
+    s.dark->layout.absolute = true;
+    s.dark->setSize(percent(100), percent(100)).setVisible(false);
     s.all = &ui().root().add<UiNode>();
     s.all->layout.absolute = true;
     s.all->setSize(percent(100), percent(100));
@@ -376,6 +380,12 @@ void HomeScene::walk() {
     for (const TownNews& n : m_screen.takeNews()) tell(n.text);
 }
 
+void HomeScene::standAt(const std::string& place) {
+    if (!m_staithe.there()) return;
+    for (const StaitheFile::Place& p : m_staithe.file().places)
+        if (p.key == place) m_staithe.body().face(p);
+}
+
 void HomeScene::openAt(const StaitheFile::Place& place) {
     if (place.page == "Out") return real() ? openOut() : goOut();
     m_stay = false;
@@ -386,6 +396,9 @@ void HomeScene::openAt(const StaitheFile::Place& place) {
 void HomeScene::walkAbout(Input& in, float dt) {
     if (!m_staithe.there()) return;
     const bool walks = walking();
+    const float dark = m_staithe.dark();
+    m_signs.dark->setVisible(dark > 0.0f);
+    flat(*m_signs.dark, color::hex(0x0c1012, dark), 0.0f);
     if (walks != std::exchange(m_wasWalking, walks)) app().window().setRelativeMouse(walks && !m_options.selftest && m_homeOptions.shot == 0);
     m_signs.all->setVisible(walks);
     m_walked = walks ? m_walked + 1 : 0;
@@ -430,6 +443,10 @@ void HomeScene::fixedUpdate(float dt) { m_staithe.fixedUpdate(dt); }
 void HomeScene::render(Renderer& renderer, float alpha) {
     if (!m_staithe.there()) return Scene::render(renderer, alpha);
     m_staithe.render(renderer, alpha, math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
+    if (m_homeOptions.shot >= 20) { // what it costs, beside a picture of it
+        const RenderStats& r = renderer.stats();
+        SD_INFO("town: {} draws, {} triangles, {} skinned, {} lights with {} shadows, {} draws into shadows, {} of them for the sun, {:.0f} ms", r.drawCalls, r.triangles, r.skinnedDraws, r.lights, r.shadowedLights, r.shadowDraws, r.sunShadowDraws, app().timing().frameSeconds * 1000.0);
+    }
 }
 
 // --- Screenshots ----------------------------------------------------------------------------
@@ -518,7 +535,7 @@ void HomeScene::selftestStep() {
     const int t = m_frame++;
     const auto tap = [&](int at, Key key) {
         if (t == at) press(key, true);
-        if (t == at + 3) press(key, false);
+        if (t == at + 1) press(key, false); // before it repeats, however slow the frames are
     };
     const auto check = [&](bool ok, const char* what) {
         if (ok) SD_INFO("selftest: ok      {}", what);
@@ -551,8 +568,11 @@ void HomeScene::selftestStep() {
     }
     if (m_homeOptions.part > 1) return;
 
-    if (t == 5) {
-        check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "a new game opens on an empty storage");
+    if (t == 3 && m_staithe.there()) check(walking(), "a new game starts on foot in the town");
+    if (t == 4 && walking()) press(SDL_SCANCODE_TAB, true);
+    if (t == 7) press(SDL_SCANCODE_TAB, false);
+    if (t == 8) {
+        check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "Tab opens the menus, on an empty storage");
         for (const Amount& a : m_town->next("net_loft")->cost) m_home->add(a.item, a.count + 10);
         m_home->add("wiring", 5);
         m_home->add("bodkin", 1);
@@ -585,7 +605,7 @@ void HomeScene::selftestStep() {
     if (t == 150) check(m_report->visible() && !m_screen.visible() && m_town->raids() == 1 && saved(), "G and Enter go out, and what came of it is told");
     tap(152, SDL_SCANCODE_RETURN);
     if (t == 162) {
-        check(page("Storage") && !m_report->visible() && !m_home->out(), "Enter leads back home");
+        check((m_staithe.there() ? walking() : page("Storage")) && !m_report->visible() && !m_home->out(), "Enter leads back home");
         HomeOptions next = m_homeOptions;
         next.part = 1;
         app().setScene(std::make_unique<HomeScene>(m_options, next));

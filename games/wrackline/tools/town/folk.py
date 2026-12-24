@@ -15,7 +15,7 @@ from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
 HERE = Path(__file__).resolve(); GAME = HERE.parents[2]
-DATA = Path(os.environ.get("HUMAN_DATA", "/tmp/hd/anny/data/mpfb2"))
+DATA = Path(os.environ.get("HUMAN_DATA", str(HERE.parent / "mpfb2")))
 FPS = 12                                                   # keys a second
 # Our joint: (its parent, the body's bone it stands for). What hangs on other bones goes to the nearest of these above it.
 JOINTS = {"hips": (None, "root"), "spine": ("hips", "spine04"), "chest": ("spine", "spine02"), "neck": ("chest", "neck01"), "head": ("neck", "head")}
@@ -213,7 +213,7 @@ class Person:
         arm = lambda p: np.abs(p[:, 0]) - abs(J["arm_L"][0])
         # how far along the arm from the shoulder (0) to the wrist (1)
         way = lambda p: ((np.abs(p) * [1, 0, 0] + p * [0, 1, 1]) - J["arm_L"]) @ (J["hand_L"] - J["arm_L"]) / ((J["hand_L"] - J["arm_L"]) @ (J["hand_L"] - J["arm_L"]))
-        onarm = lambda p: (np.abs(p[:, 0]) > abs(J["arm_L"][0]) * 1.12)
+        onarm = lambda p: (np.abs(p[:, 0]) > abs(J["arm_L"][0]) * 1.12) & (p[:, 2] > hip * .5)          # and no foot set wide
         neck = J["neck"][2] + .015
 
         # Skin: the head and neck, and the hands (and arms with short sleeves). What cloth hides is left out.
@@ -229,7 +229,7 @@ class Person:
 
         # Trousers and boots
         boot = ankle[2] + L.get("boot", .20)
-        s.shell(lambda p: (p[:, 2] < waist + .05) & (p[:, 2] > boot - .05) & (np.abs(p[:, 0]) < .34) & ~onarm(p), lambda v: .010 + .016 * np.clip((hip - v[:, 2]) / hip, 0, 1), "trousers", 1500, 8, .003, ("hips", "spine", "thigh_L", "thigh_R", "shin_L", "shin_R"))
+        s.shell(lambda p: (p[:, 2] < waist + .05) & (p[:, 2] > boot - .10) & (np.abs(p[:, 0]) < .34) & ~onarm(p), lambda v: .010 + .016 * np.clip((hip - v[:, 2]) / hip, 0, 1), "trousers", 1500, 8, .003, ("hips", "spine", "thigh_L", "thigh_R", "shin_L", "shin_R"))
         s.shell(lambda p: (p[:, 2] < boot) & ~onarm(p), lambda v: np.where(v[:, 2] < .05, .012, .022), "boots", 900, 3, 0, ("shin_L", "shin_R", "foot_L", "foot_R"))
         # Above: a jumper, or a coat with a skirt to it
         thick = L.get("thick", .016); low = waist - .10

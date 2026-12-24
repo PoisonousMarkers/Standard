@@ -15,6 +15,7 @@ namespace {
 // PLACEHOLDERS, by eye.
 constexpr float kGlide = 0.65f;       // s, from behind you to a stall and back
 constexpr float kFarGlide = 5.0f;     // m: further apart than this and the view cuts, with a blink
+constexpr float kSmallCell = 0.008f;    // m: how coarse the goods on the shelves are
 constexpr float kBlink = 0.28f;       // s
 constexpr float kPageFov = 50.0f;     // degrees up and down, beside a page
 constexpr float kLampPower = 1.25f;    // times the file's
@@ -106,7 +107,7 @@ struct StaitheView::Impl {
             const StaitheFile::Model& m = file.models[i];
             if (asked[i] || !m.since(n)) continue;
             asked[i] = true;
-            if (ModelRef model = r.loadModelAsync(m.file, m.prop ? SiteMesh::prop() : SiteMesh::site(false))) coming.push_back({std::move(model), i});
+            if (ModelRef model = r.loadModelAsync(m.file, m.prop ? SiteMesh::prop(small(m) ? kSmallCell : 0.0f) : SiteMesh::town())) coming.push_back({std::move(model), i});
         }
         lamps.resize(file.lamps.size(), kNullEntity);
         for (size_t i = 0; i < file.lamps.size(); ++i) {
@@ -152,6 +153,8 @@ struct StaitheView::Impl {
             return true;
         });
     }
+    // Goods by the dozen on shelves and counters, made to be looked at from close by in a raid.
+    static bool small(const StaitheFile::Model& m) { return m.prop && m.file.find("/item_") != std::string::npos; }
     void place(const Model& model, const StaitheFile::Model& m) {
         const bool proxy = std::any_of(model.parts.begin(), model.parts.end(), [](const ModelPart& p) { return SiteMesh::materialOf(p.name) == "shadow"; });
         for (const ModelPart& part : model.parts) {
@@ -159,9 +162,10 @@ struct StaitheView::Impl {
             MeshRenderer& r = scene.world().add<MeshRenderer>(e, part.mesh, part.material);
             const std::string material = SiteMesh::materialOf(part.name);
             if (!m.prop) {
-                r.material.castShadows = SiteMesh::casts(material) && material != "bulb" && material != "day" && material != "ember" && material != "water";
+                r.material.castShadows = SiteMesh::castsInTown(material);
                 r.material.wetness = material == "silt" ? 0.5f : 0.0f;
             }
+            if (small(m)) r.material.castShadows = false; // each would be drawn into every map
             if (proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;
             scene.world().add<NoInterpolation>(e);
         }
@@ -291,6 +295,12 @@ bool StaitheView::build(Scene& scene, const Town& town, const Tuning& tuning, co
     if (SoundBank* bank = uiBank()) bank->prepare({"step_metal"});
     return true;
 }
+
+void StaitheView::keep(const std::function<bool(const std::string& page)>& open) {
+    if (m) std::erase_if(m->file.places, [&](const StaitheFile::Place& p) { return !open(p.page); });
+}
+
+float StaitheView::dark() const { return m ? smooth(m->blink / kBlink) : 0.0f; }
 
 void StaitheView::show(const std::string& page, const std::string& detail, float free, bool stay) {
     if (!m) return;

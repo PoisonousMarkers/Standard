@@ -35,7 +35,7 @@ CLOTH = {"awning": ("awning", 1, 2), "awning2": ("awning2", 1, 2), "rope": ("rop
          "sail": ("cloth", .5, .5, "#d8ccb0"), "cloth_green": ("cloth", .5, .5, "#3f6a57"), "cloth_blue": ("cloth", .5, .5, "#5d7f92"),
          "cloth_red": ("cloth", .5, .5, "#8d5a48"), "cloth_straw": ("cloth", .5, .5, "#b39c70"), "leaf": ("cloth", .5, .5, "#6f8f55")}
 FLAT = dict(black=("#1f2526", .55, 0), iron=("#3b3f40", .5, .7), brass=("#94723a", .35, .9), zinc=("#8c9390", .42, .8), soil=("#3a2d22", .95, 0),
-            white=("#d9d6cb", .5, 0), slate=("#2b3336", .6, 0), water=("#39474a", .08, 0))
+            white=("#d9d6cb", .5, 0), slate=("#2b3336", .6, 0), water=("#39474a", .08, 0), mirror=("#c4cccb", .06, 1))
 lin = lambda h: [((int(h[i:i + 2], 16) / 255 + .055) / 1.055) ** 2.4 for i in (1, 3, 5)]
 
 
@@ -43,7 +43,7 @@ class Shape(Mesh):
     """The kit's shapes with the town's materials."""
 
     def __init__(s, seed=1):
-        super().__init__(seed, chunk=16.0)
+        super().__init__(seed, chunk=8.0)
         s.grain = "y"
 
     def _put(s, pts, n, mat, base, near, half=0.0):
@@ -223,7 +223,7 @@ def ship(t):
         for z in zs:
             x = k * AISLE
             m.lathe((x, 0, z), "y", [(0, 0), (0, .17), (.03, .17), (.03, .085), (HIGH - .33, .085), (HIGH - .33, .16), (HIGH - .3, .16)], 16, "hull_green")
-            m.tube([(x + .1 * math.cos(a), 1.0 + .030 * a / math.tau, z + .1 * math.sin(a)) for a in np.linspace(0, math.tau * 11, 120)], .016, 5, "rope")   # rope round it, where cars used to scrape
+            m.lathe((x, .99, z), "y", [(i * .015, .098 if i % 2 == 0 else .116) for i in range(23)], 14, "rope")   # rope round it, where cars used to scrape
             t.solid((x - .1, 0, z - .1), (x + .1, 3, z + .1))
     for k in (-1, 1): m.box((k * (HALF + .03), -2.4, BOW), (k * (HALF + .25), HIGH + .25, STERN), .01, "hull_green")      # the ship's own thickness: it keeps the sun out
     m.box((-HALF - .25, HIGH + .03, BOW - .5), (HALF + .25, HIGH + .25, STERN + .25), .01, "hull_green"); m.box((-HALF, -2.4, STERN + .08), (HALF, HIGH, STERN + .3), .01, "hull_green")
@@ -259,6 +259,7 @@ def ship(t):
     for k in (-1, 1): m.prism([(BOW, .16), (end, SILT + .2), (end, SILT - .1), (BOW, -.35)], "x", k * 3.75, k * 3.9, "hull_green")
     for z in (BOW - 1, BOW - 3.5, BOW - 6): t.solid((-4.2, top(z - 1.3) - .5, z - 1.3), (4.2, top(z) - .02, z + 1.2))
     t.solid((-4.3, -2, BOW - 2.6), (4.3, 4, BOW - 2.4))               # as far as you go without setting out
+    for k in (-1, 1): t.solid((k * 4.0, -2, BOW - 2.6), (k * (W + .4), 4, BOW))
 
 
 def outside(t):
@@ -427,7 +428,7 @@ def net_loft(t):
     m.box((-.85, .84, 3.05), (-.15, .855, 3.6), .004, "cloth_blue"); t.prop("props/bandage_roll", -.45, .92, 3.5, 20); t.prop("props/bandage_roll", -.28, .92, 3.42, 60); t.prop("env/prop_net_heap", 1.9, .2, 1.3, 30)
     shelf(m, -.1, 2.7, 1.5, 4.02, .4); shelf(m, -.1, 2.7, 2.05, 4.02, .4)
     for i in range(9): m.lathe((.12 + (i % 5) * .5, 1.62 + .55 * (i // 5), 3.66), "z", [(0, 0), (0, .085), (.33, .085), (.33, 0)], 12, ["cloth_green", "sail", "cloth_blue", "cloth_straw", "cloth_red"][(i * 2) % 5])
-    t.prop("env/town_stool", -1.1, .035, 2.45, 0); t.lamp(-.6, 2.4, 2.9, 4.8, 6, 6.5, kind="room")
+    t.prop("env/town_stool", -1.1, .035, 2.45, 0); t.lamp(-.3, 2.5, 2.5, 4.8, 4.2, 6.5, kind="room")
     t.when("net_loft 1"); t.prop("env/hall_oilskins", 1.4, .13, 3.35, 180)
     t.when("net_loft 2"); m = t.m                                     # a tailor's dummy with a vest on it
     m.lathe((2.15, .035, 2.35), "y", [(0, 0), (0, .2), (.03, .2), (.05, .025), (.95, .025), (.95, .13), (1.1, .16), (1.35, .14), (1.55, .17), (1.62, .08), (1.72, .05), (1.72, 0)], 16, "sail"); m.lathe((2.15, 1.05, 2.35), "y", [(0, .15), (.08, .178), (.3, .165), (.46, .19), (.5, .12)], 16, "cloth_green"); t.solid((1.9, 0, 2.1), (2.4, 1.8, 2.6))
@@ -515,6 +516,29 @@ def stores(t):
     t.place("stores", "Your stores", "Storage", (0, 0, -.9), (.75, 1.72, .2), (-1.0, 1.25, 3.3), 2.6, "")
 
 
+def fitting(t):
+    """Somebody else's armour on a wooden figure, and a mirror: where you would change how you look."""
+    room(t, 5.0, "green", "fitting"); m = t.m
+    def figure(x, z, plates):
+        m.lathe((x, .035, z), "y", [(0, 0), (0, .24), (.04, .24), (.05, .03), (.86, .03)], 18, "iron")
+        m.lathe((x, .86, z), "y", [(0, 0), (.0, .13), (.10, .165), (.24, .135), (.42, .175), (.56, .185), (.64, .12), (.68, .055), (.76, .05), (.78, .075), (.86, .098), (.96, .09), (1.02, .05), (1.04, 0)], 22, "cloth_straw")
+        for k in (-1, 1): m.lathe((x + k * .20, 1.46, z), "y", [(-.05, 0), (-.03, .055), (.02, .055), (.05, 0)], 12, "wood")
+        if plates:                                                                          # plates of robot shell, strapped on
+            m.box((x - .155, 1.18, z - .225), (x + .155, 1.46, z - .165), .03, "hull_green"); m.box((x - .13, .98, z - .205), (x + .13, 1.15, z - .15), .025, "hull_green"); m.box((x - .16, 1.14, z + .15), (x + .16, 1.46, z + .215), .03, "hull_green")
+            for k in (-1, 1): m.box((x + k * .225 - .06, 1.38, z - .08), (x + k * .225 + .06, 1.52, z + .08), .05, "hull_green"); m.tube([(x + k * .10, 1.45, z - .20), (x + k * .11, 1.535, z - .05), (x + k * .11, 1.535, z + .06), (x + k * .10, 1.45, z + .19)], .012, 6, "black")
+        t.solid((x - .3, 0, z - .3), (x + .3, 1.9, z + .3))
+    figure(-1.35, 2.55, True); figure(-.45, 3.05, False)
+    # The mirror: a cabin's, in a frame of its own
+    m.plank((.75, .12, 3.52), (.84, 2.12, 3.60), "wood", "y"); m.plank((1.66, .12, 3.52), (1.75, 2.12, 3.60), "wood", "y"); m.plank((.75, 2.12, 3.50), (1.75, 2.22, 3.62), "wood", "x"); m.plank((.75, .12, 3.52), (1.75, .22, 3.60), "wood", "x")
+    m.box((.84, .22, 3.55), (1.66, 2.12, 3.575), .004, "mirror"); [m.plank((x - .05, .035, 3.2), (x + .05, .12, 3.95), "wood", "z") for x in (.80, 1.70)]; t.solid((.7, 0, 3.3), (1.8, 2.2, 3.9))
+    shelf(m, -2.3, .3, 1.95, 4.02, .32)
+    for i, mat in enumerate(("white", "cloth_green", "white", "cloth_blue")): m.lathe((-2.0 + i * .62, 1.985, 3.82), "y", [(0, 0), (0, .115), (.07, .13), (.15, .12), (.21, .08), (.235, 0)], 18, mat)
+    table(t, 2.0, 1.7, 1.2, .6, .82, 90)
+    for i, mat in enumerate(("cloth_green", "sail", "cloth_blue", "cloth_straw")): m.lathe((1.98, .82, 1.32 + i * .24), "y", [(0, 0), (0, .06), (.10, .06), (.10, .05), (.095, 0)], 14, "zinc"); m.lathe((1.98, .905, 1.32 + i * .24), "y", [(0, .05), (.006, .048), (.006, 0)], 14, mat)
+    t.lamp(-1.9, 2.5, 1.6, 4.8, 3.2, 6, kind="room"); t.lamp(1.2, 2.5, 2.0, 4.8, 3.8, 6, kind="room")
+    t.place("fitting", "Fitting stand", "Looks", (0, 0, .9), (.9, 1.72, .1), (-.9, 1.2, 2.8), 2.6, "")
+
+
 def notices(t):
     """What the town asks for, on a board in the middle of the way."""
     m = t.m
@@ -533,7 +557,7 @@ def mess(t):
     m = t.m
     m.lathe((0, 0, 1.6), "y", [(0, 0), (.04, .42), (.10, .40), (.14, .34), (.62, .36), (.66, .42), (.72, .42), (.74, .13), (.80, .10), (4.9, .10)], 22, "iron"); [m.tube([(.3 * math.cos(a), .0, 1.6 + .3 * math.sin(a)), (.36 * math.cos(a), .16, 1.6 + .36 * math.sin(a))], .03, 6, "iron") for a in (.8, 2.4, 3.9, 5.5)]
     m.box((-.14, .24, 1.215), (.14, .50, 1.25), .01, "iron"); m.box((-.10, .28, 1.205), (.10, .44, 1.22), .004, "ember"); m.box((-.75, .0, .85), (.75, .02, 2.35), .005, "slate"); t.solid((-.5, 0, 1.1), (.5, 2, 2.1)); t.prop("env/town_kettle", .05, .74, 1.42, 20)
-    t.put("lamps", dict(at=t.world((0, .40, .95)), power=2.2, radius=4.0, kind="stove"))
+    t.put("lamps", dict(at=t.world((0, .40, .95)), power=1.1, radius=3.5, kind="stove"))
     for x in (-2.1, 2.1):
         table(t, x, -.2, 2.2, .85, .76, 90)
         for k in (-1, 1): m.plank((x + k * .78 - .15, .42, -1.2), (x + k * .78 + .15, .46, .8), "wood", "z"); [m.plank((x + k * .78 - .12, 0, z - .03), (x + k * .78 + .12, .42, z + .03), "wood", "y") for z in (-1.0, .6)]
@@ -548,7 +572,7 @@ def life(t):
     m = t.m
     for z in (-19, -10.2): t.lamp(0, 3.7, z, None, 18, 13)
     t.lamp(0, 3.7, -1.5, None, 18, 13)
-    t.person("sitter", -2.88, 16.9, 90, "sit"); t.person("cook", .75, 19.0, 60, "stand"); t.person("carrier", 1.7, -18, 180, "walk", route=[(1.7, -20), (1.7, -4), (1.2, 4), (2.4, 7), (1.8, -4)])
+    t.person("sitter", -2.88, 16.9, 90, "sit"); t.person("cook", .75, 19.0, 60, "stand"); t.person("carrier", 1.7, -3, 0, "walk", route=[(1.7, -4), (1.7, -20), (1.2, 4), (2.4, 7), (1.8, -4)])
     # washing on a line over the way, tubs with herbs, flags: with morale
     def bunting(z0, z1, x0, x1, y=4.55, sag=.5, n=17):
         f = lambda a: np.array([x0 + (x1 - x0) * a, y - sag * 4 * a * (1 - a), z0 + (z1 - z0) * a]); t.m.tube([f(a) for a in np.linspace(0, 1, 14)], .008, 4, "rope")
@@ -561,8 +585,9 @@ def life(t):
             a, l = r.uniform(0, 6.28), r.uniform(.25, .6); p = np.array([x + .16 * math.cos(a) * r.random(), .36, z + .16 * math.sin(a) * r.random()]); q = p + np.array([.35 * l * math.cos(a), l, .35 * l * math.sin(a)]); w = .05
             s = np.array([-math.sin(a), 0, math.cos(a)]) * w; mid = (p + q) / 2 + np.array([0, .04, 0]); n = unit((math.cos(a) * .6, .8, math.sin(a) * .6))
             t.m.raw([p, mid + s, q, mid - s], [n] * 4, [(0, 0), (.1, .1), (0, .2), (-.1, .1)], (0, 1, 2, 0, 2, 3), "leaf"); t.m.raw([p, mid + s, q, mid - s], [n] * 4, [(0, 0), (.1, .1), (0, .2), (-.1, .1)], (0, 2, 1, 0, 3, 2), "leaf")
-    t.when("morale 5"); bunting(-20, -14, -4.6, 4.6); bunting(-14, -7, 4.6, -4.6); t.person("girl", -1.2, 3.0, 150, "talk"); t.person("oldman", -2.0, 2.2, -40, "talk")
-    t.when("morale 10"); bunting(-7, 0, -4.6, 4.6); bunting(0, 6, 4.6, -4.6); [tub(x, z) for x, z in ((-4.2, -5.9), (4.25, 7.05), (-4.25, 6.95))]; t.person("sweeper", -2.2, -8, 90, "walk", route=[(-2.0, -8), (-2.0, -20), (-1.0, -22), (-1.8, -12), (-2.2, 3.5)]); t.lamp(-2.3, 3.4, 6.6, None, 6, 8)
+    t.when("morale 5"); bunting(-20, -14, -4.6, 4.6); bunting(-14, -7, 4.6, -4.6); t.person("sweeper", -2.2, -8, 90, "walk", route=[(-2.0, -8), (-2.0, -20), (-1.0, -22), (-1.8, -12), (-2.2, 3.5)])
+    t.when(""); t.person("girl", -1.5, 1.6, 150, "talk"); t.person("oldman", -2.3, .8, -40, "talk")
+    t.when("morale 10"); bunting(-7, 0, -4.6, 4.6); bunting(0, 6, 4.6, -4.6); [tub(x, z) for x, z in ((-4.2, -5.9), (4.25, 7.05), (-4.25, 6.95))]; t.lamp(-2.3, 3.4, 6.6, None, 6, 8)
     t.when("morale 25"); bunting(12, 20, -4.6, 4.6); [tub(x, z) for x, z in ((4.25, -8.2), (-4.2, 13.2), (4.2, 13.3))]; t.person("mother", 2.88, 16.7, -90, "sit"); t.person("lad", 2.88, 15.8, -90, "sit"); t.lamp(2.3, 3.4, -14.5, None, 6, 8)
     t.when("morale 50"); t.person("singer", 1.3, 13.6, 200, "talk"); t.person("sitter2", -2.88, 16.0, 90, "sit"); [tub(x, z) for x, z in ((-3.9, 21.2), (3.9, 21.2))]
     t.when("")
@@ -579,6 +604,7 @@ def build():
     with t.at(0, 0, 10.2): notices(t)
     with t.at(0, 0, 17.0): mess(t)
     life(t)
+    with t.at(-AISLE, 0, 17.2, -90): fitting(t)
     kit.TEXTURES = "../../textures/town/"
     out = t.out; models = []
     for since, m in t.groups.items():
@@ -586,7 +612,7 @@ def build():
         name = "staithe" + ("_" + since.replace(" ", "_") if since else ""); m.write(GAME / f"assets/models/town/{name}.glb"); d = dict(model=f"models/town/{name}.glb")
         if since: d["since"] = since
         models.append(d); print(f"{name:28s} {m.triangles():7d} triangles")
-    out["models"] = models; out["start"] = dict(at=[0, 0, 13.2], yaw=0); out["back"] = dict(at=[0, 0, BOW + 3.2], yaw=180); out["hall"] = dict(lo=[-HALF, -.5, BOW], hi=[HALF, HIGH, STERN]); out["name"] = "High Staithe"
+    out["models"] = models; out["start"] = dict(at=[.35, 0, 7.0], yaw=0); out["back"] = dict(at=[0, 0, BOW + 3.2], yaw=180); out["hall"] = dict(lo=[-HALF, -.5, BOW], hi=[HALF, HIGH, STERN]); out["name"] = "High Staithe"
     del out["signs"]
     p = GAME / "assets/town/staithe.json"; p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("{\n" + ",\n".join(f'  {json.dumps(k)}: ' + ("[\n    " + ",\n    ".join(json.dumps(e) for e in v) + "\n  ]" if isinstance(v, list) else json.dumps(v)) for k, v in out.items()) + "\n}\n")

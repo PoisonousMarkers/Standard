@@ -38,6 +38,7 @@ public:
     void close();                            // does not run `closed`
     bool visible() const;
     const std::string& page() const;
+    bool has(const std::string& page) const;
     bool goingOut() const; // "Go out" is chosen, and by the player
     float free() const;    // the share of the picture, from the left, that the pages don't cover; 1 when they are shut
     // What the page is about: the trader whose goods it shows, or the workshop, by its id; "": nothing in particular.

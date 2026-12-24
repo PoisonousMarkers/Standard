@@ -42,6 +42,9 @@ public:
     bool walking() const { return m_staithe.walking() && !m_screen.visible() && !m_out.visible() && !m_report->visible(); }
     const HomeScreen& screen() const { return m_screen; }
     bool goingOut() const { return m_out.visible(); } // the page before a raid is open
+    float steps() { return m_staithe.there() ? glm::length(m_staithe.body().motor().feet() - m_staithe.file().start) : 0.0f; } // m from where you began
+    void standAt(const std::string& place); // in front of it
+    std::string offered() const { return m_staithe.near() ? m_staithe.near()->key : std::string(); } // what E would open
     Campaign* campaign() { return m_homeOptions.game.get(); }
 
 private:
@@ -92,7 +95,7 @@ private:
     StaitheView m_staithe;
     // Over the town while you walk.
     struct Signs {
-        UiNode *all = nullptr, *use = nullptr;
+        UiNode *all = nullptr, *use = nullptr, *dark = nullptr;
         UiLabel *name = nullptr, *money = nullptr, *news = nullptr, *what = nullptr;
         KeyHints *key = nullptr, *hints = nullptr;
         float newsLeft = 0.0f; // s

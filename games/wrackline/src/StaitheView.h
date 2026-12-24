@@ -9,6 +9,7 @@
 #include "PlayerModel.h"
 #include "Staithe.h"
 #include "Weather.h"
+#include <functional>
 #include <memory>
 
 namespace wl {
@@ -20,6 +21,9 @@ public:
     // `home`: you come from a raid, up the ramp. `town` must outlive it.
     bool build(Scene& scene, const Town& town, const Tuning& tuning, const GraphicsSettings& graphics, bool home);
     bool there() const { return m != nullptr; }
+
+    // Only the places whose page passes stay: call it once, when the pages are known. The rest is scenery.
+    void keep(const std::function<bool(const std::string& page)>& open);
 
     // A page is open. `free`: the share of the picture, from the left, that no page covers; the place is put there.
     // With `stay` you only look up from where you stand.
@@ -35,6 +39,8 @@ public:
     void input(vec2 move, bool fast, vec2 look);
     void fixedUpdate(float dt);
     void render(Renderer& renderer, float alpha, float dt); // in place of Scene::render
+
+    float dark() const; // 0..1: the view has jumped, so draw this much black over it
 
     void finish(Renderer& renderer); // everything there at once, for a picture
     StaitheWalk& body();
