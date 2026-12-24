@@ -22,14 +22,15 @@ float touches(const vec2& apart, const vec2& closing, float radius) {
 } // namespace
 
 vec3 keepsClear(std::span<const Mate> crew, int id, const vec3& at, float radius, float weight, const vec3& want, const vec3& now,
-                const std::function<bool(const vec3& way)>& open) {
+                const std::function<bool(const vec3& way)>& open, float eager) {
+    const float room = math::lerp(kRoom, 0.03f, math::saturate(eager)), ahead = math::lerp(kAhead, 0.7f, math::saturate(eager));
     const float top = glm::length(flat(want));
     if (top < 0.05f) return want;
     std::array<const Mate*, 12> near{};
     size_t count = 0;
     for (const Mate& m : crew) {
         if (m.id == id || m.flies || std::abs(m.at.y - at.y) > 2.5f || count == near.size()) continue;
-        const float reach = radius + m.radius + kRoom + (top + glm::length(flat(m.velocity))) * kAhead;
+        const float reach = radius + m.radius + room + (top + glm::length(flat(m.velocity))) * ahead;
         const vec2 apart = flat(m.at - at);
         if (glm::dot(apart, apart) < reach * reach) near[count++] = &m;
     }
@@ -41,11 +42,11 @@ vec3 keepsClear(std::span<const Mate> crew, int id, const vec3& at, float radius
             // It does its share of the turning out of the way, and counts on the other for the rest.
             const float share = m.dead || glm::length(flat(m.velocity)) < 0.1f ? 1.0f : math::clamp(m.weight / (weight + m.weight), 0.3f, 1.0f);
             const vec2 mine = flat(now) + (v - flat(now)) / share;
-            least = std::min(least, touches(flat(m.at - at), mine - flat(m.velocity), radius + m.radius + kRoom));
+            least = std::min(least, touches(flat(m.at - at), mine - flat(m.velocity), radius + m.radius + room));
         }
         return least;
     };
-    if (soonest(flat(want)) > kAhead) return want;
+    if (soonest(flat(want)) > ahead) return want;
     vec2 best(0.0f);
     float least = 1.0e9f;
     constexpr std::array<float, 11> kTurns{0.0f, 20.0f, -20.0f, 40.0f, -40.0f, 60.0f, -60.0f, 85.0f, -85.0f, 120.0f, -120.0f};
@@ -54,7 +55,7 @@ vec3 keepsClear(std::span<const Mate> crew, int id, const vec3& at, float radius
             const vec3 way = glm::angleAxis(math::radians(turn), math::kUp) * want * speed;
             const float meets = soonest(flat(way));
             float cost = glm::length(flat(way - want)) / top + (turn > 0.0f ? 0.06f : 0.0f); // both to their right, when it is all the same
-            if (meets < kAhead) cost += 1.2f * (1.0f / std::max(meets, 0.1f) - 1.0f / kAhead);
+            if (meets < ahead) cost += 1.2f * (1.0f / std::max(meets, 0.1f) - 1.0f / ahead);
             if (cost < least && (turn == 0.0f || !open || open(way))) least = cost, best = flat(way);
         }
     if (const float stands = 1.15f + (soonest(vec2(0.0f)) < 0.5f ? 1.5f : 0.0f); stands < least) best = vec2(0.0f);

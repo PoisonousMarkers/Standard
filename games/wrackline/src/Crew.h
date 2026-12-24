@@ -26,8 +26,9 @@ struct Mate {
 
 // How it would have to go instead of `want` (m/s, along the ground) to run into nobody within the next moments.
 // `now`: how it goes at present. `open`: may it go that far that way? The same as `want` when nobody is in the way.
+// `eager`, 0 to 1: it has waited, and squeezes past closer than it would like to.
 vec3 keepsClear(std::span<const Mate> crew, int id, const vec3& at, float radius, float weight, const vec3& want, const vec3& now,
-                const std::function<bool(const vec3& way)>& open);
+                const std::function<bool(const vec3& way)>& open, float eager = 0.0f);
 
 // The one that stands in its way, or that it is about to run into; null: none.
 const Mate* inTheWay(std::span<const Mate> crew, int id, const vec3& at, float radius, const vec3& way, float ahead);

@@ -317,7 +317,15 @@ private:
             if (!m_player.going()) m_player.crouch = true;
             else sat = m_time;
             step();
-            if (vanish) found += m_time > from + 7.0f && std::any_of(sim().robots().begin(), sim().robots().end(), [&](const auto& r) { return !r->dead() && r->mood() == Mood::Hostile; });
+            if (vanish && m_time > from + 7.0f && found == 0)
+                for (const auto& r : sim().robots())
+                    if (!r->dead() && r->mood() == Mood::Hostile && open(r->eye(), m_player.feet() + vec3(0, 1.0f, 0))) {
+                        char line[120];
+                        std::snprintf(line, sizeof(line), "found after %.1f s by %s %d from %.0f m", static_cast<double>(m_time - from), robotName(r->kind()), r->id(), static_cast<double>(flat(r->position(), m_player.feet())));
+                        m_all.notes.push_back(line);
+                        found = 1;
+                        break;
+                    }
             const bool all = std::all_of(sim().robots().begin(), sim().robots().end(), [&](const auto& r) { return r->dead() || r->mood() == Mood::Working || flat(r->position(), m_player.feet()) > 90.0f; });
             if (all) calm = m_time - from;
         }

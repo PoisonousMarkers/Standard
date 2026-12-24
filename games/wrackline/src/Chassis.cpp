@@ -109,7 +109,7 @@ vec3 Chassis::clearOf(const Navigation& nav, const vec3& position, float yaw, co
     std::vector<Mate> alive; // for a moment it pushes past the wrecks that lie in its way
     if (m_shoves > 0.0f) std::copy_if(m_crew.begin(), m_crew.end(), std::back_inserter(alive), [](const Mate& m) { return !m.dead; });
     const std::span<const Mate> crew = m_shoves > 0.0f ? std::span<const Mate>(alive) : m_crew;
-    const vec3 way = keepsClear(crew, m_id, position, m_radius, m_weight, want, now, open);
+    const vec3 way = keepsClear(crew, m_id, position, m_radius, m_weight, want, now, open, (m_held - 0.6f) / 1.5f);
     const float gets = glm::length(want) > 0.05f ? glm::dot(way, want) / glm::dot(want, want) : 1.0f;
     m_held = gets < 0.3f || (m_blocked && gets < 2.0f) ? m_held + dt : std::max(m_held - 2.0f * dt, 0.0f);
     if (m_held < kPatience) return way;
