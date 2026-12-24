@@ -22,7 +22,7 @@ hexa = lambda s: np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], float) / 255
 FIELDS = dict(straw=((0, 0), ("29251d", "544a36", "7c7052", "938566"), .22, .85), olive=((1, 0), ("24231b", "40402d", "5b5a40", "7a7152"), .20, .80), reed=((2, 0), ("3b3730", "605a4f", "77715f", "807a6a"), .20, .80), plume=((3, 0), ("463d36", "5d514a", "72665c", "877b6e"), .30, .95),
               marram=((4, 0), ("302b20", "615b45", "7c795e", "968a6c"), .20, .80), glass=((5, 0), ("39322a", "4b3a33", "573d3b", "67504a"), .24, .60), leaf=((6, 0), ("2e2f28", "494b40", "67675a", "797565"), .20, .70), lavender=((7, 0), ("4a3d2e", "6d5b48", "857365", "948078"), .26, .92),
               eel=((0, 1), ("1c1b14", "29271a", "343020", "3e3725"), .30, .38), wrack=((1, 1), ("1a1910", "2a2717", "3a341f", "4c4229"), .24, .40), litter=((2, 1), ("3a3123", "5d4f38", "7d6c4c", "8a7854"), .30, .90), twig=((3, 1), ("1f1b14", "332c21", "453c2d", "4d4433"), .30, .95),
-              shell=((4, 1), ("6b655d", "827b70", "938c80", "9a9385"), .16, .60), pebble=((5, 1), ("33322f", "403f3b", "4b4945", "54514b"), .20, .70), pale=((6, 1), ("3d3c39", "494744", "54524d", "5d5b55"), .18, .75), warm=((7, 1), ("363330", "44413c", "514e48", "5b5751"), .20, .70))
+              shell=((4, 1), ("6b655d", "827b70", "938c80", "9a9385"), .16, .60), pebble=((5, 1), ("22231f", "32332f", "41423f", "4a4b47"), .42, .74), pale=((6, 1), ("2a2a25", "3c3d38", "4e4f4a", "585952"), .40, .78), warm=((7, 1), ("25231e", "35322b", "444038", "4d4840"), .42, .74))
 CARPET = (0, 512, 512, 512)                                           # x, y, w, h: mussels side by side, 1.5 m across
 
 
@@ -42,12 +42,15 @@ def picture():
             for _ in range(60): x, y, r = g.uniform(0, FW), g.uniform(0, FH * .8), g.uniform(3, 6); d = np.hypot((xx - x), (yy - y) * .7) / r; k = np.clip(1 - d * d, 0, 1)[..., None]; c = c * (1 - k) + k * np.array((.46, .37, .17)) * (1.25 - .6 * d[..., None])
         C[j * FH:(j + 1) * FH, i * FW:(i + 1) * FW] = c; R[j * FH:(j + 1) * FH, i * FW:(i + 1) * FW] = rough
     # mussels: ellipses with a point, blue-black, a pale worn beak, over dark mud with threads and barnacles
-    x0, y0, w, h = CARPET; c = np.array((.225, .208, .178)) * (1 + .25 * noise(g, h, w, 3))[..., None]; yy, xx = np.mgrid[:h, :w]
+    x0, y0, w, h = CARPET; c = np.array((.33, .305, .26)) * (1 + .22 * noise(g, h, w, 3))[..., None]; yy, xx = np.mgrid[:h, :w]
+    bare = noise(g, h, w, 34)                                            # where the mud lies open between them
     for n in range(2600):
-        x, y, a, L = g.uniform(0, w), g.uniform(0, h), g.uniform(0, 6.28), g.uniform(8, 14); B = L * g.uniform(.42, .54); dx, dy = (xx[:28, :28] - 14), (yy[:28, :28] - 14); u, v = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
-        d = np.hypot(u / L, v / (B * np.clip(.75 + .45 * u / L, .3, 1.2))); k = np.clip((1 - d) * 5, 0, 1)[..., None]; tone = g.uniform(.7, 1.25); base = np.array((.195, .205, .245)) if g.random() < .72 else np.array((.235, .215, .19)); s = base * tone * (.55 + .75 * np.clip(1 - d, 0, 1) + .25 * np.sin(d * 14) * .3)[..., None]
-        s = s + np.clip(-u / L - .55, 0, 1)[..., None] * .8 * np.array((.42, .40, .37)); s = s * (1 - .45 * np.clip(v / B, 0, 1))[..., None]; X, Y = (np.arange(28) - 14 + int(x)) % w, (np.arange(28) - 14 + int(y)) % h; ii = np.ix_(Y, X); c[ii] = c[ii] * (1 - k) + s * k
-    for n in range(260): x, y, r = g.uniform(3, w - 4), g.uniform(3, h - 4), g.uniform(1, 2.4); m = np.hypot(xx - x, yy - y) < r; c[m] = np.array((.44, .42, .37)) * g.uniform(.7, 1.1)
+        x, y, a, L = g.uniform(0, w), g.uniform(0, h), g.uniform(0, 6.28), g.uniform(8, 14)
+        if bare[int(y), int(x)] > .95: continue
+        B = L * g.uniform(.42, .54); dx, dy = (xx[:28, :28] - 14), (yy[:28, :28] - 14); u, v = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
+        d = np.hypot(u / L, v / (B * np.clip(.75 + .45 * u / L, .3, 1.2))); k = np.clip((1 - d) * 5, 0, 1)[..., None]; tone = g.uniform(.7, 1.25); base = np.array((.30, .31, .34)) if g.random() < .66 else np.array((.38, .345, .29)); s = base * tone * (.55 + .75 * np.clip(1 - d, 0, 1) + .25 * np.sin(d * 14) * .3)[..., None]
+        s = s + np.clip(-u / L - .55, 0, 1)[..., None] * 1.1 * np.array((.46, .44, .41)); s = s * (1 - .45 * np.clip(v / B, 0, 1))[..., None]; X, Y = (np.arange(28) - 14 + int(x)) % w, (np.arange(28) - 14 + int(y)) % h; ii = np.ix_(Y, X); c[ii] = c[ii] * (1 - k) + s * k
+    for n in range(900): x, y, r = g.uniform(3, w - 4), g.uniform(3, h - 4), g.uniform(.8, 2.4); m = np.hypot(xx - x, yy - y) < r; c[m] = np.array((.56, .54, .49)) * g.uniform(.7, 1.1)
     C[y0:y0 + h, x0:x0 + w] = c; R[y0:y0 + h, x0:x0 + w] = .42
     C = np.clip(C, 0, 1); Image.fromarray((C * 255).astype(np.uint8)).save(TEX / "plant.png", optimize=True)
     Image.fromarray((np.stack([np.zeros_like(R), R, np.zeros_like(R)], -1) * 255).astype(np.uint8)[::8, ::8]).save(TEX / "plant_mr.png", optimize=True)

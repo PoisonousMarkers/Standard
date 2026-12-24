@@ -4,6 +4,8 @@ Two pieces drawn with a face in the same plane flicker. Of the two the smaller f
 that it shares with the rest of its piece go with it, so that nothing opens. One that was well behind goes back instead. What is round, or
 runs out thin like a drift, is left alone: `Mesh.heap` sees to that itself. What is left is for layers_check.py to tell.  (NumPy, SciPy)
 """
+import json, struct, sys
+from types import SimpleNamespace
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
@@ -67,3 +69,31 @@ def settle(mesh, rounds=6):
         P, N, U, I = mesh.parts[k]; N, U = N[0], U[0]; c = t[d]; flat = np.c_[c, np.round((q - p[t])[d] * 1e6).astype(np.int64)]; u, first, inv = np.unique(flat, axis=0, return_index=True, return_inverse=True); t = t.copy(); t[d] = len(p) + inv.ravel()
         mesh.parts[k] = [np.vstack([p, q[d][first]])], [np.vstack([N, N[u[:, 0]]])], [np.vstack([U, U[u[:, 0]]])], [t.reshape(-1)]; mesh.counts[k] = len(mesh.parts[k][0][0])
     return moved
+
+
+def model(path):
+    """The same for a finished model, whoever made it: python settle.py prop_pump landmark_shore_drum ... Run it again when the model is made anew."""
+    b = path.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); body = b[28 + n:]; views = [body[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]] for v in j["bufferViews"]]
+    acc = j["accessors"]; used = [a["bufferView"] for a in acc]; m = SimpleNamespace(parts={}, counts={}); prims = {}
+    if len(set(used)) != len(used) or any("byteStride" in v or "target" in v and v["target"] == 0 for v in j["bufferViews"]): raise SystemExit(f"{path.name}: its pieces share a view")
+    def read(i): a = acc[i]; return np.frombuffer(views[a["bufferView"]], L.TYPES[a["componentType"]], a["count"] * L.WIDE[a["type"]], a.get("byteOffset", 0)).reshape(a["count"], -1)
+    for o in j["nodes"]:
+        if "mesh" not in o or o.get("name", "").startswith("col_"): continue
+        if set(o) & {"rotation", "scale", "matrix"}: raise SystemExit(f"{path.name}: {o['name']} is turned")
+        for p in j["meshes"][o["mesh"]]["primitives"]:
+            a = p["attributes"]; k = (len(prims), 0, j["materials"][p["material"]]["name"], False); prims[k] = p, np.array(o.get("translation", (0, 0, 0)), float); m.parts[k] = [read(a["POSITION"]).astype(float) + prims[k][1]], [read(a["NORMAL"]).astype(float)], [read(a["TEXCOORD_0"]).astype(float)], [read(p["indices"]).ravel().astype(int)]
+    moved = settle(m)
+    if not moved: return 0
+    for k, (p, t) in prims.items():
+        P, N, U, I = (np.concatenate(v) for v in m.parts[k]); a = p["attributes"]; wide = len(P) > 65535
+        for i, v, kind in ((a["POSITION"], P - t, "<f4"), (a["NORMAL"], N, "<f4"), (a["TEXCOORD_0"], U, "<f4"), (p["indices"], I, "<u4" if wide else "<u2")):
+            v = v.astype(kind); q = acc[i]; views[q["bufferView"]] = v.tobytes(); q["count"] = len(v); q["byteOffset"] = 0; q["componentType"] = {"<f4": 5126, "<u4": 5125, "<u2": 5123}[kind]
+            if "min" in q: q["min"], q["max"] = np.atleast_2d(v.T).T.min(0).tolist(), np.atleast_2d(v.T).T.max(0).tolist()
+    out = bytearray()
+    for v, d in zip(j["bufferViews"], views): out += b"\0" * (-len(out) % 4); v["byteOffset"], v["byteLength"] = len(out), len(d); out += d
+    out += b"\0" * (-len(out) % 4); j["buffers"][0]["byteLength"] = len(out); h = json.dumps(j, separators=(",", ":")).encode(); h += b" " * (-len(h) % 4)
+    path.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(h) + len(out)) + struct.pack("<II", len(h), 0x4E4F534A) + h + struct.pack("<II", len(out), 0x004E4942) + out); return moved
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:]: print(f"{name}: {model(L.GAME / f'assets/models/env/{name}.glb')} pieces moved")

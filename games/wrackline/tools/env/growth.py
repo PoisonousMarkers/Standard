@@ -93,10 +93,13 @@ def grown(s):
         g = np.random.default_rng(700 + i); n = int(F.SIZE / gap); X, Z = np.meshgrid(np.arange(n) + .5, np.arange(n) + .5); x, z = ((X + g.uniform(-.46, .46, X.shape)) * gap).ravel(), ((Z + g.uniform(-.46, .46, X.shape)) * gap).ravel(); p = look_up(H[k], x, z)
         if k == "wrack": d = near[np.clip((z * 3).astype(int), 0, _tight() - 1), np.clip((x * 3).astype(int), 0, _tight() - 1)]; p = np.maximum(p, .60 * (d > 0) * smooth(1.5 - d, 0, 1) * (look_up(L["h"], x, z) < 2.5) * (look_up(L["away"], x, z) > 1) * look_up(L["free"], x, z))      # it gathers at the foot of whatever stands in the way
         keep = (g.uniform(size=len(p)) < p ** .8) & (p > .06); x, z, p = x[keep], z[keep], p[keep]; keep = free(x, z); x, z, p = x[keep], z[keep], p[keep]; m = len(x)
-        yaw = g.uniform(0, math.tau, m)
+        yaw = g.uniform(0, math.tau, m); big = size * (.62 + .40 * p) * g.uniform(.80, 1.22, m)
+        if k == "mussels":                                           # beds, not single clumps: they touch in the middle and break up at the rim
+            b = look_up(F.noise(241, 2.6) + .45 * F.noise(242, 1.1), x, z) + .9 * (p - .75); keep = b > .15 + g.normal(0, .10, m); rim = smooth(b, .1, .9); big = (.42 + 1.15 * rim) * g.uniform(.72, 1.25, m); keep |= g.uniform(size=m) < .05
+            x, z, p, yaw, big = x[keep], z[keep], p[keep], yaw[keep], np.where(b > .15, big, .4)[keep]; m = len(x)
         if k == "eelgrass": yaw = look_up(np.unwrap(L["ebb"]), x, z) * 0 + L["ebb"][np.clip((z / F.STEP).astype(int), 0, F.N - 1), np.clip((x / F.STEP).astype(int), 0, F.N - 1)] + g.normal(0, .22, m)
         if k == "reeds": yaw = g.normal(0, .35, m)
-        out[k] = np.stack([x, z, yaw, size * (.62 + .40 * p) * g.uniform(.80, 1.22, m), np.clip(.5 + .30 * look_up(F.noise(231 + i, 11), x, z) + g.normal(0, .16, m), 0, 1), g.integers(0, 3, m)], 1)
+        out[k] = np.stack([x, z, yaw, big, np.clip(.5 + .30 * look_up(F.noise(231 + i, 11), x, z) + g.normal(0, .16, m), 0, 1), g.integers(0, 3, m)], 1)
     for q in getattr(s, "boulders", []):                             # round the boulders: cobble in their lee, wrack and mussels at their feet
         x, z, r, big, seed = q; g = np.random.default_rng(seed); low = F.field("h", x, z)
         for k, many, r0, r1, sz in (("cobbles", 5 if big else 2, .9, 2.0, 1.0), ("wrack", 9 if big else 3, .95, 1.5, 1.1), ("mussels", 4 if big and low < -1.5 else 0, .95, 1.3, .9), ("shells", 2, 1.0, 2.0, 1.0)):
