@@ -24,7 +24,7 @@ def calm(X, Z, away, road, ships, level, lines):
         k = np.minimum(k, smooth((np.hypot(np.maximum(np.abs(u) - b / 2, 0), np.maximum(np.abs(v) - L / 2, 0)) - 6) / 10))
     from flats import dseg
     for p, r in [(q + (q[0],), 3.5) for q in WALKED] + list(lines): k = np.minimum(k, smooth((dseg(X, Z, p) - r) / 6))
-    return k * smooth((np.minimum(X, 900 - X) - 13) / 12) * smooth((Z - 6) / 14) * smooth((862 - Z) / 14)
+    return k * smooth((np.minimum(X, 900 - X) - 13) / 12) * smooth((Z - 6) / 14) * smooth((np.where((X > 322) & (X < 538), 862, 873) - Z) / 12)
 
 
 def rills(X, Z, creek, real, free, step):
@@ -75,3 +75,15 @@ def stretched(noise_seed, X, Z, along, across, turn, step):
     rng = np.random.default_rng(noise_seed); c, s = np.cos(turn), np.sin(turn); u, v = X * c + Z * s, -X * s + Z * c; q = 6; m = int(1500 * q / across) + 40; k = int(1500 * q / along) + 40
     a = gaussian_filter(rng.normal(size=(m, k)), q / 2.6, mode="wrap"); a /= a.std() * 2
     return map_coordinates(a, [(v + 700) / across * q % (m - 1), (u + 700) / along * q % (k - 1)], order=1, mode="nearest")
+
+
+def fill(X, Z, there, free, step, rough, gap=23.0):
+    """Bars of their own where nothing else is within `gap` metres: low crescents, their steep side toward the Barrage. 0..1."""
+    from scipy.ndimage import distance_transform_edt
+    rng = np.random.default_rng(88); out = np.zeros_like(X); d = distance_transform_edt(~there) * step
+    for _ in range(60):
+        i = int(np.where(free > .85, d, 0).argmax()); j = np.unravel_index(i, X.shape)
+        if d[j] < gap or free[j] < .85: break
+        x, z = X[j] + rng.uniform(-4, 4), Z[j] + rng.uniform(-4, 4); a, L, w = rng.normal(.16, .4), rng.uniform(17, 27), rng.uniform(6, 8.5); c, s = math.cos(a), math.sin(a); u, v = (X - x) * c + (Z - z) * s, -(X - x) * s + (Z - z) * c; v = v + rng.uniform(.006, .016) * u * u
+        r = np.sqrt((u / L) ** 2 + (v / np.where(v > 0, w * .75, w * 1.35)) ** 2) + rough; out = np.maximum(out, smooth((1 - r) * 1.7) * rng.uniform(.8, 1)); d = np.minimum(d, np.hypot(np.maximum(np.abs(u) - L * .8, 0), v))
+    return out

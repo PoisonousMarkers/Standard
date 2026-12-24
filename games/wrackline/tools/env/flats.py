@@ -143,6 +143,7 @@ def land():
     n2 = noise(65, 40) + .16 * noise(66, 7); mud = smooth((noise(67, 105) + .15 - .1 * bar) / .30); ledge = (.50 * smooth((n2 - .02) / .085) + .55 * smooth((n2 - .40) / .10)) * mud      # old mud, worn back in steps
     levee = .75 * np.exp(-((creek / wide - 15.5) / 4.2) ** 2) * smooth(noise(68, 38) * 1.4 + .35)
     hollow = smooth((noise(69, 25) - .34) / .34) * (1 - smooth(bar * 2)) * (1 - smooth(ledge * 2))
+    more = LF.fill(X, Z, (np.maximum(bar_h, np.maximum(ledge, levee)) * k > .55) | (cut > .6) | (c > .3), k, STEP, .34 * noise(72, 24) + .14 * noise(73, 8)) * (1 + .18 * noise(71, 11)); bar = np.maximum(bar, np.clip(more, 0, 1)); bar_h = np.maximum(bar_h, 1.3 * more)
     k = k * (1 - smooth(c * 1.5)); raised = np.maximum(np.maximum(bar_h, ledge), levee) * (1 - .92 * smooth(1 - bank_ / 3.2) * (cut < 2) * (cut > .02))
     deeper = np.maximum(cut - 1.9 * c, 0) * np.minimum(1, k + (c > .05) * smooth((away - 5) / 12) * (1 - onroad))
     h = h + k * (raised - .50 * hollow) - deeper; h = np.maximum(h, np.minimum(-9 + .04 * noise(26, 12), h + 1))
