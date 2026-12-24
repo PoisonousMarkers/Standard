@@ -8,6 +8,7 @@ import math
 import numpy as np
 import kit
 import dress as D
+import relic_kit as RK
 from kit import unit
 from pieces import ragged, spin
 
@@ -121,9 +122,9 @@ def bundle(m, u, y0, y1, n=4, r=.035, gap=.1, bend=None, clips=1.4):
     for y in np.arange(y0 + .4, y1 - n * gap - .1, clips): m.box((u - (n + .6) * gap / 2, y - .035, -.145), (u + (n + .6) * gap / 2, y + .035, 0), .01, "steel", skip="s", near=True)
 
 
-def rungs(m, u, y0, y1, w=.42, out=.14, step=.3):
+def rungs(m, u, y0, y1, w=.42, out=.14, step=.3, mat="iron"):
     """Irons let into a wall to climb by."""
-    for y in np.arange(y0 + .2, y1, step): m.tube([(u - w / 2, y, .02), (u - w / 2, y, -out), (u + w / 2, y - .008, -out), (u + w / 2, y, .02)], .0125, 5, "iron", True)
+    for y in np.arange(y0 + .2, y1, step): m.tube([(u - w / 2, y, .02), (u - w / 2, y, -out), (u + w / 2, y - .008, -out), (u + w / 2, y, .02)], .0125, 5, mat, True)
 
 
 def ring_plate(m, u, y, r=.16):
@@ -203,7 +204,7 @@ def barnacles(m, a, b, out, n, size=(.012, .035), clump=.16, near=True):
 kit.PLAIN.setdefault("lime", dict(color=(.092, .087, .073), rough=.9))        # old shells and what lime leaves
 
 
-def crust(m, spots, size=(.012, .034), near=True):
+def crust(m, spots, size=(.012, .034), near=True, hollow=.024):
     """Barnacles in clumps that one sees from across a dock: cones cut off at their mouths, big ones in the middle of a clump, small ones
     round it. spots: (point of the skin's own coordinates -> (place, normal), how far it reaches along and up, how many)."""
     r = m.rng; P, N, U, I, M = [], [], [], [], []
@@ -212,7 +213,7 @@ def crust(m, spots, size=(.012, .034), near=True):
             a, b = r.normal(0, .42, 2); f = math.exp(-3.2 * (a * a + b * b)); q = at(a * wide * .62, b * high * .62)
             if q is None: continue
             p, o = np.asarray(q[0], float), unit(q[1]); s = (size[0] + (size[1] - size[0]) * r.uniform(0, 1) ** 1.4 * (.3 + .7 * f)); h = s * r.uniform(.55, .95)
-            u = unit(np.cross((0, 1, 0) if abs(o[1]) < .9 else (1, 0, 0), o)); v = np.cross(o, u); t0 = r.uniform(0, 6.28); big = s > .024; k = 5 if big else 4; tip = p + (u * r.normal(0, .25) + v * r.normal(0, .25)) * s; i0 = len(P); c = r.uniform(.06, .44), r.uniform(.56, .94)
+            u = unit(np.cross((0, 1, 0) if abs(o[1]) < .9 else (1, 0, 0), o)); v = np.cross(o, u); t0 = r.uniform(0, 6.28); big = s > hollow; k = 5 if big else 4; tip = p + (u * r.normal(0, .25) + v * r.normal(0, .25)) * s; i0 = len(P); c = r.uniform(.06, .44), r.uniform(.56, .94)
             D_ = [u * math.cos(t0 + j * math.tau / k) + v * math.sin(t0 + j * math.tau / k) for j in range(k)]
             P += [p + d * s * r.uniform(.85, 1.1) - o * .004 for d in D_]; N += [unit(d + o * .5) for d in D_]; U += [(c[0] + s * .5 * math.cos(j * 1.2566), c[1] + s * .5 * math.sin(j * 1.2566)) for j in range(k)]
             if not big: P.append(tip + o * h); N.append(o); U.append(c); I += [(i0 + j, i0 + (j + 1) % k, i0 + k) for j in range(k)]; M += [0 if r.uniform() < .55 else 1] * k; continue
@@ -348,3 +349,124 @@ def by_the_way(m, routes, near=5.0, rest=.15, room=0, seed=9):
     m.growth = [q for q in m.growth if q[4] > 8.5 or min(far(np.asarray(q[0])[[0, 2]] * (1 - k) + np.asarray(q[1])[[0, 2]] * k) for k in (0, .25, .5, .75, 1)) < near and (np.linalg.norm(q[1] - q[0]) > 1.4 or g.random() < .5) or g.random() < rest]
     if room: m.worn = [(at, .10, box) for at, _, box in m.worn]      # the room is for the wrack, not for chips
     if room: m.limit = sum(sum(len(i) for i in v[3]) // 3 for v in m.parts.values()) + 66 * len(m.worn) + room      # counted dearer than it is: about a third of it is drawn
+
+
+# --- What the robots' yards left here: clean housings, sealed conduits, small cool lights ------------------------------------
+kit.MATERIALS.setdefault("relic", (1, 1)); kit.METAL.add("relic")
+
+
+class Lean(RK.Kit):
+    """relic_kit's tools for a whole yard of things: the same look from two metres off, for a third of the triangles."""
+    def plate(s, P, n, th=.04, c=.012, mat="shell", bolts=0, back=False, gap=0.0):
+        s.id += 1; P = np.asarray(P, float); a = sum(np.cross(P[i] - P[0], P[i + 1] - P[0]) for i in range(1, len(P) - 1))
+        if a @ np.asarray(n, float) < 0: P, a = P[::-1], -a
+        n = unit(a); P = RK.inset(P, n, gap) if gap else P; C = RK.inset(P, n, max(c, .008)) + n * th; s.poly(C, mat, n=n)
+        for i in range(len(P)): j = (i + 1) % len(P); s.poly([P[i], P[j], C[j], C[i]], "edge" if mat == "shell" else "edge2", n=np.cross(P[j] - P[i], n) + n * .01)
+
+    def box(s, lo, hi, c=.015, mat="shell", skip=""): super().box(lo, hi, c if c >= .02 and np.min(np.abs(np.subtract(hi, lo))) > .09 else 0, mat, skip)
+
+    def vent(s, c, n, up, w, h, k=5, d=.05, mat="slate"):
+        c, x, y, z = s.frame(c, n, up); at = lambda a, b, e: c + x * a + y * b + z * e; s.poly([at(-w / 2, -h / 2, .004), at(w / 2, -h / 2, .004), at(w / 2, h / 2, .004), at(-w / 2, h / 2, .004)], "black", n=z)
+        for i in range(k): b = (i + .5) / k * h - h / 2; o = h / k * .3; s.poly([at(-w / 2, b + o, .008), at(w / 2, b + o, .008), at(w / 2, b - o, d), at(-w / 2, b - o, d)], "mech", n=y + z)
+
+    def hatch(s, c, n, up, w, h, mat="slate", th=.03, cut=.06):
+        c, x, y, z = s.frame(c, n, up); a, b, q = w / 2, h / 2, min(cut, w * .25, h * .25); at = lambda i, j, e=0.0: c + x * i + y * j + z * e
+        s.plate([at(*p) for p in ((-a + q, -b), (a - q, -b), (a, -b + q), (a, b - q), (a - q, b), (-a + q, b), (-a, b - q), (-a, -b + q))], z, th, .012, mat)
+        s.poly([at(-w * .18, -h * .06, th + .003), at(w * .18, -h * .06, th + .003), at(w * .18, h * .06, th + .003), at(-w * .18, h * .06, th + .003)], "black", n=z); s.beam(at(-w * .17, 0, th + .02), at(w * .17, 0, th + .02), .018, .018, "steel", up=z)
+
+    def grip(s, p, q, n, r=.014, d=.07): p, q, n = np.asarray(p, float), np.asarray(q, float), unit(n); s.tube([p, p + n * d, q + n * d, q], r, "steel", 4)
+
+    def ram(s, p, q, r, split=.55, eyes=True): p, q = np.asarray(p, float), np.asarray(q, float); L = np.linalg.norm(q - p); s.turned(p, q - p, [(0, r), (split * L, r), (split * L, r * 1.2, "slate"), (split * L + r, r * 1.2, "steel"), (split * L + r, r * .6, "steel"), (L, r * .6)], "mech", 9)
+
+
+class Clean:
+    """`with Clean(m, seed) as k:` draws with relic_kit in the mesh's own coordinates: pale shells, graphite, one picture for all of it.
+    wet: the pale shells carry the tide's growth from y = 0 up; without it they are as clean as they are indoors."""
+    def __init__(s, m, seed=1, wet=False, near=False): s.m, s.near, s.k = m, near, Lean(seed); s.up = 0.0 if wet else 3.4
+    def __enter__(s): s.k.push((0, s.up, 0)); return s.k
+    def __exit__(s, *e):
+        if e[0]: return
+        for mat, L in s.k.out.items():
+            P, N, U, I, n = [], [], [], [], 0
+            for p, q, u in L: P.append(p); N.append(q); U.append(np.c_[u[:, 0], 1 - u[:, 1]]); I += [(n, n + i, n + i + 1) for i in range(1, len(p) - 1)]; n += len(p)
+            P = np.concatenate(P) - (0, s.up, 0); s.m.raw(P, np.concatenate(N), np.concatenate(U), I, mat, s.near)
+
+
+def _face(k, c, n, w, h, r, kind, mat="shell"):
+    """What one side of a housing shows, on a flat field w wide and h high round c."""
+    c = np.asarray(c, float); n = np.asarray(n, float); x = np.cross((0, 1, 0), n); at = lambda a, b, e=0.0: c + x * a + np.array([0, b, 0]) + n * e; up = (0, 1, 0)
+    def panel(a0, a1, b0, b1, mat): q = min(.07, (a1 - a0) * .2, (b1 - b0) * .2); k.plate([at(*p) for p in ((a0 + q, b0), (a1, b0), (a1, b1 - q), (a1 - q, b1), (a0, b1), (a0, b0 + q))], n, .03, .008, mat)
+    g = .012; a, b = w / 2, h / 2
+    if kind == "plain" or w < .5: panel(-a + g, a - g, -b + g, b - g, mat); return
+    f = -a + w * (.36 if kind in ("vent", "light") else .60) * (1 if r.uniform() < .5 else 1.05)
+    panel(-a + g, f - g / 2, -b + g, b - g, mat if kind != "vent" else "slate"); panel(f + g / 2, a - g, -b + g, b - g, "slate" if kind == "hatch" else mat)
+    if kind == "vent": k.vent(at((f - a) / 2, 0, .03), n, up, (f + a) * .62, h * .5, 5, .03)
+    if kind == "hatch": k.hatch(at((f + a) / 2, -b * .1, .03), n, up, (a - f) * .62, h * .52, "slate", .02)
+    if kind in ("light", "vent"):
+        u = (f + a) / 2; l = min(.22, (a - f) * .3); k.poly([at(u - l, b - .13, .032), at(u + l, b - .13, .032), at(u + l, b - .105, .032), at(u - l, b - .105, .032)], "lamp" if kind == "light" else "black", n=n)
+        k.grip(at(u - l, -b * .35, .03), at(u + l, -b * .35, .03), n, .011, .04)
+
+
+def housing(k, lo, hi, r, kinds=("plain", "vent", "hatch", "light"), mat="shell", feet=.06, sides="nsew", post=.07):
+    """A sealed module: graphite frame with thick corner posts, inset panels, skids under it, a ribbed lid with lifting points."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float); w, h, d = hi - lo; c = (lo + hi) / 2; t = .034
+    k.box((lo[0] + t, lo[1] + feet, lo[2] + t), (hi[0] - t, hi[1] - .02, hi[2] - t), .01, "mech", "y-")
+    for a in (0, 1):
+        for b in (0, 1): x, z = (lo[0], hi[0] - post)[a], (lo[2], hi[2] - post)[b]; k.box((x, lo[1], z), (x + post, hi[1] - .012, z + post), .014, "slate", "y-")
+    y0, y1 = lo[1] + feet + .05, hi[1] - .055
+    for s_, n, W_, at in (("n", (0, 0, -1), w, (c[0], 0, lo[2] + t)), ("s", (0, 0, 1), w, (c[0], 0, hi[2] - t)), ("w", (-1, 0, 0), d, (lo[0] + t, 0, c[2])), ("e", (1, 0, 0), d, (hi[0] - t, 0, c[2]))):
+        if s_ not in sides: continue
+        L = W_ - 2 * post; m_ = max(1, round(L / 1.5)); x = np.cross((0, 1, 0), n)
+        for i in range(m_): _face(k, np.array([at[0], (y0 + y1) / 2, at[2]]) + x * ((i + .5) / m_ - .5) * L, n, L / m_, y1 - y0, r, kinds[int(r.integers(len(kinds)))] if W_ > .8 else "plain", mat)
+    k.plate([(lo[0] + .03, hi[1] - .03, lo[2] + .03), (hi[0] - .03, hi[1] - .03, lo[2] + .03), (hi[0] - .03, hi[1] - .03, hi[2] - .03), (lo[0] + .03, hi[1] - .03, hi[2] - .03)], (0, 1, 0), .03, .012, mat)
+
+
+def stack(m, lo, hi, seed, wet=False, along=None, row=1.3, unit_=1.7, slack=.05, lit=True):
+    """A solid filled with housings: one or two courses, none quite in line with the next."""
+    r = np.random.default_rng(seed); w, h, d = np.subtract(hi, lo); ax = 0 if w >= d else 2; L = max(w, d); rows = max(1, round(h / row)); kinds = ("plain", "vent", "hatch", "light") if lit else ("plain", "vent", "hatch", "plain")
+    with Clean(m, seed, wet) as k:
+        for j in range(rows):
+            n = max(1, round(L / unit_) - (1 if j % 2 and L / unit_ > 2.4 else 0)); cut = np.linspace(0, L, n + 1); cut[1:-1] += r.uniform(-.12, .12, n - 1) * L / n
+            for i in range(n):
+                a, b = np.array(lo, float), np.array(hi, float); a[ax] = lo[ax] + cut[i] + r.uniform(.006, slack); b[ax] = lo[ax] + cut[i + 1] - r.uniform(.006, slack); o = 2 - ax; e = r.uniform(0, slack, 2); a[o] += e[0]; b[o] -= e[1]
+                a[1] = lo[1] + h * j / rows + (.012 if j else -.04); b[1] = lo[1] + h * (j + 1) / rows; housing(k, a, b, r, kinds, "shell" if r.uniform() < .72 else "slate")
+
+
+def conduit_run(m, pts, r=.05, every=1.9, seed=1, wet=False):
+    """Sealed conduit laid along a floor or a wall: a soft line, a graphite collar every couple of metres."""
+    with Clean(m, seed, wet) as k:
+        k.tube(pts, r, "rubber", 5, 2); P = np.asarray(pts, float)
+        for a, b in zip(P, P[1:]):
+            L = np.linalg.norm(b - a); t = (b - a) / max(L, 1e-6)
+            if L > .7: c = (a + b) / 2; k.drum(c - t * .07, c + t * .07, r * 1.35, "slate", .008, 7)
+
+
+def prop_ram(m, p, q, r=.085, seed=1):
+    """A shore of this age: a ram with a broad foot at either end."""
+    with Clean(m, seed) as k:
+        p, q = np.asarray(p, float), np.asarray(q, float); t = unit(q - p); k.ram(p, q, r, .6)
+        for e, s_ in ((p, 1), (q, -1)): k.drum(e - t * s_ * .02, e + t * s_ * .035, r * 1.9, "slate", .01, 10)
+
+
+def canister(k, x, y, z, r, h, axis=(0, 1, 0)):
+    """A sealed canister, stood up or lying: pale body, graphite ends."""
+    a = np.asarray(axis, float); p = np.array([x, y, z], float); k.turned(p, a, [(0, 0, "mech"), (0, r * .8, "edge2"), (.03, r * .9, "mech"), (h * .16, r * .9, "edge"), (h * .18, r, "shell"), (h * .80, r, "edge"), (h * .82, r * .9, "mech"), (h * .94, r * .9, "edge2"), (h * .97, r * .72, "slate"), (h * .97, r * .25, "mech"), (h, r * .22, "steel"), (h, 0)], "mech", 18)
+
+
+@D.look("canisters")
+def canisters(m, lo, hi, q):
+    """Two or three sealed canisters in a low tray, where barrels stood."""
+    c = (lo + hi) / 2; w, h, d = hi - lo; r = np.random.default_rng(int(abs(c[0] * 7 + c[2] * 13))); up = h > .8
+    with Clean(m, int(r.integers(99)), True) as k:
+        k.box((lo[0], lo[1] - .02, lo[2]), (hi[0], lo[1] + .12, hi[2]), .02, "mech", "y-"); n = max(1, round(max(w, d) / .62)); ax = 0 if w >= d else 2; R = min(min(w, d) / 2, max(w, d) / n / 2) * .96
+        for i in range(n):
+            p = [c[0], lo[1] + .10, c[2]]; p[ax] = lo[ax] + (hi[ax] - lo[ax]) * (i + .5) / n
+            if up: canister(k, *p, R, h - .12 - .08 * (i % 2))
+            else: o = 2 - ax; p[o] = lo[o] + .02; p[1] += min(R, (h - .1) / 2); canister(k, *p, min(R, (h - .1) / 2), hi[o] - lo[o] - .04, (0, 0, 1) if o == 2 else (1, 0, 0))
+    D.fringe(m, lo, hi, .2, 2)
+
+
+@D.look("lockers", "service_unit")
+def lockers(m, lo, hi, q):
+    """A row of sealed service units."""
+    c = (lo + hi) / 2; stack(m, lo, hi, int(abs(c[0] * 7 + c[2] * 13)) + 3, q["name"] == "service_unit", row=2.4, unit_=.95, slack=.012)

@@ -136,16 +136,17 @@ def layout():
     for name, x, z, yaw in (("hall_valve_block", 11, -26.6, 80), ("hall_tensioner", -16, -11, 0), ("hall_duct_covers", 14.4, 5, 90), ("prop_pipe_straight", -15.8, 3, 90),       # yard
                             ("prop_slab", -34, -39.4, 12), ("prop_sinker_c", 30, -30.4, -8), ("prop_bollard", -46.6, -38, 90), ("prop_pipe_bend", 36, -43, 30), ("prop_anchor", -14.6, -44.6, 35),  # north
                             ("hall_cable_coil", -2.6, 36.6, 0), ("prop_bollard", 15, 43.4, 180), ("prop_slab", -29, 42, -6), ("prop_pump", 40.6, 42, 80), ("prop_cable_end", -16.4, 45.4, 70),   # south landing
-                            ("prop_wreck_ribs", -53, -25, 80), ("prop_boiler", -53, 9, 15), ("prop_container", 51.6, -5, 84), ("prop_ship_engine", 54, 40, -20), ("prop_junction_box", -46.2, 34, -90), ("old_gantry_wheel", -55, 37, 25),
+                            ("relic_pod", -53, 9, 75), ("relic_wave", -53, -25, 86), ("prop_container", 51.6, -5, 84), ("prop_ship_engine", 54, 40, -20), ("prop_junction_box", -46.2, 34, -90), ("old_gantry_wheel", -55, 37, 25),
                             ("hall_winch", 36.2, .2, 90), ("hall_drain_pump", 22.8, 33.6, 180), ("hall_sheave", 18.2, 33.4, -90), ("old_drover_hull", 32.6, 13.9, 40), ("hall_cable_trolley", 23.6, -14.4, 82),      # Hall B
-                            ("hall_switch_cabinet_a", -34.6, 31.2, 0), ("hall_switch_cabinet_b", -33.0, 31.2, 0), ("hall_test_desk", -30.4, 31.0, 0), ("hall_oilskins", -21.0, -13.4, 90), ("hall_cable_coil", -24.6, -17.6, 0), ("hall_splice_bench", -33.2, -29.8, 180),   # Hall A
+                            ("hall_switch_cabinet_a", -34.6, 31.2, 0), ("hall_switch_cabinet_b", -33.0, 31.2, 0), ("hall_test_desk", -30.4, 31.0, 0), ("hall_cable_coil", -24.6, -17.6, 0), ("hall_splice_bench", -33.2, -29.8, 180),   # Hall A
                             ("hall_test_desk", 37.6, 34.6, 0), ("hall_tide_board", -18.9, -15.6, -90), ("trace_tool_cart", 9.4, -11.4, 25), ("trace_workbench", 15.2, 28.9, 90), ("hall_sheave", 14.6, -20, 90)):
         put(s, name, x, z, yaw)
     put(s, "hall_splice_bench", 7.2, 16.6, 90, -1.6); put(s, "trace_ladder", -9.2, 27.5, 90, -1.6, solid=False); put(s, "old_picker", -10.4, -6, 60, -1.6, solid=False)
-    for name, x, z, yaw in (("old_shells", 27.6, 11.4, 10), ("trace_lamp_stand", 13.6, 27.8, 0), ("trace_meal", 14.2, 30.2, 20), ("trace_plate_arrow", -7.9, 40.6, 200), ("trace_plate_tally", -21.0, 30.9, 0), ("trace_waders", -21.2, -16.0, 80), ("prop_chain_pile", 11.8, 38.6, 0),
-                            ("prop_net_heap", 43.6, 38.4, 30), ("prop_barrel_b", -45.8, 6, 80), ("prop_barrel_a", 14.6, -6.4, 0), ("trace_plate_water", 14.4, -31.4, 180), ("trace_stakes", -14.6, 35.4, 86)):
+    for name, x, z, yaw in (("old_shells", 27.6, 11.4, 10), ("trace_lamp_stand", 13.6, 27.8, 0), ("trace_meal", 14.2, 30.2, 20), ("trace_plate_arrow", -7.9, 40.6, 200), ("trace_plate_tally", -21.0, 30.9, 0), ("prop_chain_pile", 11.8, 38.6, 0),
+                            ("relic_scrap", 43.6, 38.4, 30), ("trace_plate_water", 14.4, -31.4, 180)):
         put(s, name, x, z, yaw, solid=name.startswith("prop_barrel"))
 
+    s.at("lockers", "thin", -20.98, -13.4, .57, 1.92, 2.0); s.at("canisters", "thin", -45.8, 6, 1.13, 1.62, .4); s.at("canisters", "thin", 14.6, -6.4, .57, .56, .82)
     # --- Loot, machines, ways out ---
     W, E, N, S = 90, -90, 0, 180                            # the way a piece looks
     s.loot("tool_drawers", -43.44, -26, yaw=E, label="copper, tools"); s.loot("crew_locker", -43.44, 14, yaw=E, label="copper, tools")
@@ -220,22 +221,26 @@ def hall_rack(m, lo, hi, q):
 
 @D.look("tensioner")
 def tensioner(m, lo, hi, q):
-    """The tensioning machine of the cable line: two short tracks that grip the cable between them, a drive at one side, on skids."""
-    c = (lo + hi) / 2; m.push(c[0], lo[1], c[2]); w, d, h = (hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2, hi[1] - lo[1]
-    for sg in (-1, 1): m.box((sg * w - sg * .16, 0, -d), (sg * w, .16, d), .02, "steel"); m.box((sg * (w - .18) - .02, .14, -d + .15), (sg * (w - .18) + .02, h - .02, d - .15), .01, "cabin", skip=""); [m.box((sg * (w - .16) - .02, .2, z - .04), (sg * (w - .16) + .04, h - .06, z + .04), 0, "steel", skip="") for z in (-.8, -.25, .3, .85)]
-    for y0, s_ in ((.42, 1), (.88, -1)):                     # the tracks: wheels at both ends, pads round them
-        P = [(-d + .42 - .17 * math.sin(t), y0 + .17 * math.cos(t)) for t in np.linspace(0, math.pi, 7)] + [(d - .42 + .17 * math.sin(t), y0 - .17 * math.cos(t)) for t in np.linspace(0, math.pi, 7)]
-        for (z0, a), (z1, b) in zip(P, P[1:] + P[:1]):
-            n = max(1, round(math.hypot(z1 - z0, b - a) / .13)); nn = unit((0, z0 - z1, b - a)) if True else 0
-            o = np.array([0, (a + b) / 2 - y0, (z0 + z1) / 2 - np.clip((z0 + z1) / 2, -d + .42, d - .42)])
-            for k in range(n):
-                e, f = (k + .06) / n, (k + .94) / n; q0, q1 = np.array([0, a + (b - a) * e, z0 + (z1 - z0) * e]), np.array([0, a + (b - a) * f, z0 + (z1 - z0) * f]); u = unit(o) * .035
-                m.face([q0 + (-.17, 0, 0) + u, q0 + (.17, 0, 0) + u, q1 + (.17, 0, 0) + u, q1 + (-.17, 0, 0) + u], o, "rubber")
-                for x in (-.17, .17): m.face([q0 + (x, 0, 0) + u, q1 + (x, 0, 0) + u, q1 + (x, 0, 0) - u, q0 + (x, 0, 0) - u], (x, 0, 0), "rubber", near=True)
-        for z in (-d + .42, d - .42): m.lathe((0, y0, z), "x", [(-.15, 0), (-.15, .14), (.15, .14), (.15, 0)], 12, "steel")
-        for z in np.linspace(-d + .8, d - .8, 5): m.lathe((0, y0, z), "x", [(-.13, 0), (-.13, .09), (.13, .09), (.13, 0)], 8, "steel", True)
-    m.box((w - .16, .5, -.45), (w + .0, 1.0, .35), .05, "steel", skip="w"); m.box((-w, h - .06, -d + .1), (w, h, -d + .26), .01, "steel", skip=""); m.box((-w, h - .06, d - .26), (w, h, d - .1), .01, "steel", skip="")
-    for z in (-.5, .5): m.lathe((0, h - .02, z), "y", [(-.2, .03), (.0, .03), (.0, .08), (.05, .08), (.05, 0)], 10, "iron")
+    """The tensioning machine of the cable line: two short tracks that grip the cable between pale flanks, a drive on one side, a lit strip."""
+    c = (lo + hi) / 2; m.push(c[0], lo[1], c[2]); w, d, h = (hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2, hi[1] - lo[1]; r = np.random.default_rng(3)
+    with W.Clean(m, 31) as k:
+        for sg in (-1, 1):
+            n = (sg, 0, 0); k.box((sg * w - sg * .16, 0, -d), (sg * w, .14, d), .03, "slate", "y-"); x = sg * (w - .15); k.box((sg * (w - .20), .12, -d + .12), (x, h - .02, d - .12), .02, "mech", "y-")
+            Z = (-d + .16, -.42, .50, d - .16)
+            for i, (a, b) in enumerate(zip(Z, Z[1:])):
+                a, b = a + .008, b - .008; e = .10; k.plate([(x, .20, a), (x, .20, b - e * (i == 2)), (x, .20 + e, b), (x, h - .08 - e, b), (x, h - .08, b - e), (x, h - .08, a + e * (i == 0)), (x, h - .08 - e * (i == 0), a)], n, .05, .016, "shell" if i != 1 else "slate")
+                X = x + sg * .05
+                if i == 1: k.vent((X, .55, (a + b) / 2), n, (0, 1, 0), .6, .42, 5, .03); k.poly([(X + sg * .003, 1.0, a + .15), (X + sg * .003, 1.0, b - .15), (X + sg * .003, 1.03, b - .15), (X + sg * .003, 1.03, a + .15)], "lamp", n=n)
+                else: k.hatch((X, .62, (a + b) / 2), n, (0, 1, 0), .42, .5, "slate" if i else "shell", .02)
+        for z0, z1 in ((-d + .1, -d + .34), (-.16, .16), (d - .34, d - .1)): k.box((-w + .05, h - .07, z0), (w - .05, h, z1), .02, "shell", "")
+        for y0 in (.42, .88):
+            for z in (-d + .42, d - .42): k.turned((-.15, y0, z), (1, 0, 0), [(0, 0, "slate"), (0, .15, "edge2"), (.02, .16, "mech"), (.28, .16, "edge2"), (.30, .15, "slate"), (.30, 0)], "mech", 12)
+            for z in np.linspace(-d + .8, d - .8, 4): k.drum((-.13, y0, z), (.13, y0, z), .09, "steel", .01, 8)
+            P = [(-d + .42 - .17 * math.sin(t), y0 + .17 * math.cos(t)) for t in np.linspace(0, math.pi, 5)] + [(d - .42 + .17 * math.sin(t), y0 - .17 * math.cos(t)) for t in np.linspace(0, math.pi, 5)]
+            for (z0, a), (z1, b) in zip(P, P[1:] + P[:1]):
+                n = max(1, round(math.hypot(z1 - z0, b - a) / .16))
+                for i in range(n): f, g = (i + .06) / n, (i + .92) / n; k.beam((0, a + (b - a) * f, z0 + (z1 - z0) * f), (0, a + (b - a) * g, z0 + (z1 - z0) * g), .34, .05, "rubber", (0, 1, 0) if abs(z1 - z0) > .05 else (0, 0, 1))
+        for z in (-.75, .75): k.drum((0, h - .10, z), (0, h + .0, z), .09, "steel", .01, 10)
     m.pop(); D.fringe(m, lo, hi, .25, 2)
 
 
@@ -250,16 +255,8 @@ def cable_ramp(m, lo, hi, q):
 
 @D.look("switch_bank")
 def switch_bank(m, lo, hi, q):
-    """A row of sealed steel cabinets."""
-    n = 5; w = (hi[0] - lo[0]) / n
-    m.box((lo[0], lo[1], lo[2]), (hi[0], lo[1] + .12, hi[2]), .02, "seal")
-    for i in range(n):
-        a = lo[0] + i * w
-        m.box((a + .01, lo[1] + .1, lo[2] + .04), (a + w - .01, hi[1], hi[2] - .04), .04, "steel", skip="")
-        for z, sg in ((lo[2] + .04, -1), (hi[2] - .04, 1)):
-            for y0, y1 in ((.25, 1.3), (1.4, 2.25)): m.box((a + .1, y0, z - .015), (a + w - .1, y1, z + .015), .012, "steel", skip="", near=True)
-            m.box((a + w - .2, 1.05, z - .05), (a + w - .16, 1.2, z + .05), .008, "seal", near=True)
-            for k in range(4): m.box((a + .2, 1.95 + k * .06, z - .022), (a + w - .2, 1.975 + k * .06, z + .022), .004, "seal", near=True)
+    """A row of sealed cabinets that still hum: pale, a lit line on some."""
+    W.stack(m, lo, hi, 44, row=3, unit_=1.0, slack=.008)
 
 
 @D.look("bridge_post")
@@ -270,7 +267,7 @@ def bridge_post(m, lo, hi, q): m.box(lo, hi, .03, "steel")
 def duct_stack(m, lo, hi, q):
     """Cast duct blocks for sea cables, 2 x 2 ways each, stacked with their mouths outward and strapped."""
     L, d, h = pieces.frame(m, lo, hi); cols, rows = max(1, round(2 * L / 1.0)), 4 if h > 2 else 2; w, H_ = 2 * L / cols, (h - .1) / rows; r = m.rng; ang = [(k + .5) * math.tau / 8 for k in range(8)]
-    for x in (-L * .7, L * .1, L * .75): m.box((x - .07, 0, -d + .06), (x + .07, .1, d - .06), .01, "timber")
+    for x in (-L * .7, L * .1, L * .75): m.box((x - .07, 0, -d + .06), (x + .07, .1, d - .06), .01, "rubber")
     for i in range(cols):
         for j in range(rows):
             x, y = -L + (i + .5) * w, .1 + j * H_; e = r.uniform(-.008, .008) if j else 0; a, b = w / 2 - .008, H_ - .006; m.box((x - a, y, -d + .05 + e), (x + a, y + b, d - .05 + e), 0, base=0, skip="ns" if j == rows - 1 else "nst")
@@ -347,7 +344,7 @@ def plinth(m, lo, hi, q):
     m.box(lo, (hi[0], lo[1] + .24, hi[2]), .07, base=lo[1]); m.box((lo[0] + .1, lo[1] + .22, lo[2] + .1), (hi[0] - .1, y, hi[2] - .1), .11, base=lo[1])
     m.box((lo[0] + .42, y - .02, lo[2] + .42), (hi[0] - .42, y + .012, hi[2] - .42), .01, "floor"); D.fringe(m, lo, hi, .5, 4)
     if q["carries"] == "saddles":                            # two saddles with lengths of sea cable, cut
-        for x in (c[0] - w * .55, c[0], c[0] + w * .55): m.box((x - .16, y, c[2] - .95), (x + .16, y + .16, c[2] + .95), .03, "timber")
+        for x in (c[0] - w * .55, c[0], c[0] + w * .55): m.box((x - .16, y, c[2] - .95), (x + .16, y + .16, c[2] + .95), .03, "rubber")
         for z, r_, a, b in ((-.62, .15, .92, .8), (-.28, .15, .7, .95), (.06, .15, .97, .9), (.42, .17, .85, .6), (-.44, .15, .5, .75), (-.10, .15, .8, .4)):
             up = y + .16 + r_ + (.265 if z in (-.44, -.10) else 0); m.tube([(c[0] - w * a, up, c[2] + z), (c[0], up + .005, c[2] + z + .01), (c[0] + w * b, up, c[2] + z)], r_, 10, "cable")
             for x, s_ in ((c[0] - w * a, -1), (c[0] + w * b, 1)): m.lathe((x, up, c[2] + z), "x", [(0, 0), (s_ * .004, r_ * .95)][::-s_], 10, "steel"); m.tube([(x, up, c[2] + z), (x + s_ * .1, up - .02, c[2] + z)], .05, 6, "iron", True)
@@ -372,37 +369,39 @@ def leaning_slab(m, lo, hi, q):
 
 @D.look("switch_row")
 def switch_row(m, lo, hi, q):
-    """Switch cabinets along a wall: some shut, some open on their bars and breakers, cables pulled out of them onto the floor."""
+    """Switch cabinets along a wall: pale doors, some open on their boards, conduits pulled out of them onto the floor."""
     f = q["looks"]; i = 2 if f == "E" else 0; r = m.rng; n = round((hi[i] - lo[i]) / .7); w = (hi[i] - lo[i]) / n; dp = hi[2 - i] - lo[2 - i]; h = hi[1]
     with W.On(m, hi[2 - i], f) as o:
-        a0 = min(o.u(lo[i]), o.u(hi[i])); m.box((a0, 0, .02), (a0 + n * w, .12, dp), .01, "seal", skip="b")
-        for k in range(n):
-            a, b = a0 + k * w + .008, a0 + (k + 1) * w - .008; opened = k in ((2, 5) if f == "E" else (3, 6)); gone = k == (4 if f == "E" else 1)
-            for x0, x1 in ((a, a + .025), (b - .025, b)): m.box((x0, .1, .03), (x1, h, dp), 0, "steel", skip="b")
-            m.box((a, h - .03, .03), (b, h, dp), 0, "steel", skip=""); m.face([(a, .1, dp - .05), (b, .1, dp - .05), (b, h, dp - .05), (a, h, dp - .05)], (0, 0, -1), "seal")
-            if not (opened or gone):
-                m.box((a + .012, .14, .0), (b - .012, h - .035, .035), .012, "steel", skip="s"); m.box((b - .11, 1.0, -.04), (b - .075, 1.18, .01), .008, "iron", near=True)
-                for j in range(5): m.box((a + .14, 1.72 + j * .05, -.012), (b - .14, 1.745 + j * .05, .01), 0, "seal", skip="s", near=True)
-                for j in (.32, 1.62): m.box((a + .0, j, -.018), (a + .03, j + .12, .01), .004, "iron", near=True)
-                if k % 3 == 0: m.box((a + .14, 1.28, -.01), (b - .2, 1.5, .01), .006, "seal", near=True)
-                continue
-            for j, y in enumerate((.42, .78, 1.14, 1.5)):   # what is in it
-                m.box((a + .05, y, dp - .24), (b - .05, y + .03, dp - .05), 0, "steel", skip="")
-                for e in range(3):
-                    if r.uniform() < .24: continue
-                    x = a + .08 + e * (w - .16) / 3; m.box((x, y + .03, dp - .32), (x + .15, y + .22, dp - .08), 0, "steel", skip="bs", near=True); m.box((x + .05, y + .1, dp - .36), (x + .1, y + .17, dp - .3), 0, "seal", skip="bs", near=True)
-            for e in range(3): m.box((a + .14 + e * .16, 1.74, dp - .14), (a + .19 + e * .16, h - .05, dp - .11), .003, "iron", skip="", near=True)
-            for e in range(5 if opened else 8):              # torn out
-                x = a + r.uniform(.12, w - .12); y = r.uniform(.5, 1.6); s_ = r.uniform(-.3, .3); far = r.uniform(.12, .75); q_ = r.uniform(.010, .022)
-                m.tube([(x, y, dp - .25), (x + s_ * .2, y + .05, .10), (x + s_ * .4, y * .6, -.06), (x + s_ * .6, .1, -.12), (x + s_, .02 + q_, -.2 - far * .5), (x + s_ * 1.6, .02 + q_, -.2 - far)], q_, 5, "cable", True)
+        a0 = min(o.u(lo[i]), o.u(hi[i]))
+        with W.Clean(m, 40 + i) as k:
+            k.box((a0, 0, .02), (a0 + n * w, .12, dp), .01, "mech", "y-")
+            for j in range(n):
+                a, b = a0 + j * w + .008, a0 + (j + 1) * w - .008; opened = j in ((2, 5) if f == "E" else (3, 6)); gone = j == (4 if f == "E" else 1); c = (a + b) / 2; N = (0, 0, -1)
+                for x0, x1 in ((a, a + .03), (b - .03, b)): k.box((x0, .1, .03), (x1, h, dp), 0, "slate", "y-")
+                k.box((a, h - .05, .03), (b, h, dp), 0, "slate", ""); k.poly([(a, .1, dp - .05), (b, .1, dp - .05), (b, h, dp - .05), (a, h, dp - .05)], "black", n=N)
+                if not (opened or gone):
+                    P = lambda y0, y1, e: [(a + .014 + e, y0, .035), (b - .014, y0, .035), (b - .014, y1 - e, .035), (b - .014 - e, y1, .035), (a + .014, y1, .035), (a + .014, y0 + e, .035)]
+                    k.plate(P(.14, 1.30, .05), N, .035, .012, "shell"); k.plate(P(1.32, h - .06, .05), N, .035, .012, "slate" if j % 2 else "shell"); k.vent((c, 1.80, 0), N, (0, 1, 0), w * .55, .22, 4, .02); k.grip((b - .09, .95, 0), (b - .09, 1.17, 0), N, .01, .03)
+                    if j % 3 != 1: k.poly([(a + .10, 1.45, -.002), (a + .10 + (.2 if j % 3 else .38), 1.45, -.002), (a + .10 + (.2 if j % 3 else .38), 1.47, -.002), (a + .10, 1.47, -.002)], "lamp", n=N)
+                    continue
+                for y in (.42, .78, 1.14, 1.5):                # boards on their rails
+                    k.box((a + .05, y, dp - .24), (b - .05, y + .03, dp - .05), 0, "mech", "")
+                    for e in range(4):
+                        if r.uniform() < .25: continue
+                        x = a + .07 + e * (w - .14) / 4; k.box((x, y + .03, dp - .32), (x + .10, y + .26, dp - .08), 0, ("slate", "shell", "slate", "mech")[int(r.integers(4))], "y-z+")
+                        if r.uniform() < .3 and opened: k.poly([(x + .02, y + .21, dp - .323), (x + .045, y + .21, dp - .323), (x + .045, y + .225, dp - .323), (x + .02, y + .225, dp - .323)], "lamp", n=N)
+                for e in range(5 if opened else 8):
+                    x = a + r.uniform(.12, w - .12); y = r.uniform(.5, 1.6); s_ = r.uniform(-.3, .3); far = r.uniform(.12, .75); q_ = r.uniform(.010, .022)
+                    m.tube([(x, y, dp - .25), (x + s_ * .2, y + .05, .10), (x + s_ * .4, y * .6, -.06), (x + s_ * .6, .1, -.12), (x + s_, .02 + q_, -.2 - far * .5), (x + s_ * 1.6, .02 + q_, -.2 - far)], q_, 5, "cable", True)
         for k in range(0, n, 2): W.bundle(m, a0 + (k + .5) * w, h - .02, 3.18, 3, .024, .075, clips=9)
     D.fringe(m, lo, hi, .2, 1)
 
 
 @D.look("switch_door")
 def switch_door(m, lo, hi, q):
-    m.box(lo, hi, .012, "steel", skip=""); m.box((lo[0] + .06, lo[1] + .1, hi[2] - .004), (hi[0] - .06, hi[1] - .1, hi[2] + .012), .008, "steel", near=True); m.box((hi[0] - .1, 1.0 - .14, lo[2] - .03), (hi[0] - .065, 1.04, lo[2]), .008, "iron", near=True)
-    for j in range(5): m.box((lo[0] + .14, 1.6 + j * .05, lo[2] - .008), (hi[0] - .14, 1.625 + j * .05, lo[2] + .01), .003, "seal", near=True)
+    with W.Clean(m, 45) as k:
+        x0, y0, z0 = lo; x1, y1, z1 = hi; e = .06; O = [(x0 + e, y0), (x1, y0), (x1, y1 - e), (x1 - e, y1), (x0, y1), (x0, y0 + e)]; k.box((x0 + .01, y0 + .01, z0 + .012), (x1 - .01, y1 - .01, z1 - .012), 0, "mech")
+        k.plate([(x, y, z0 + .012) for x, y in O], (0, 0, -1), .012, .01, "shell"); k.plate([(x, y, z1 - .012) for x, y in O], (0, 0, 1), .012, .01, "slate"); k.vent(((x0 + x1) / 2, 1.66 - .14, z0), (0, 0, -1), (0, 1, 0), .36, .22, 4, .02)
 
 
 # --- The outside of the halls ---------------------------------------------------------------------------------------------
@@ -580,23 +579,26 @@ def switch_room(m):
 
 
 def bridge(m):
-    """The covered way: cables carried along under its roof on both sides, louvred valances, wind braces, and what hangs through."""
-    r = m.rng; xs = (-18, -12, -6, 0, 6, 14)
-    for z, sg in ((-5.4, 1), (-2.6, -1)):
-        for y in (6.0, 6.32): m.box((-19.7, y, z - .03), (15.7, y + .05, z + .03), 0, "steel", skip="")
-        for x in np.arange(-19.3, 15.6, .62):
-            if int(abs(x) * 3) % 11 == 4: continue
-            m.box((x, 6.05, z - .012 - .02 * (r.uniform() < .1)), (x + .5, 6.6, z + .012), 0, "steel", skip="")
-        for k in range(4): q = (.075, .055, .055, .04)[k]; m.tube([(x, 6.36 + (.16 if k > 1 else 0) - .05 * abs(math.sin((x + 19) * .55)), z + sg * (.22 + .15 * (k % 2))) for x in np.arange(-19.7, 15.8, 1.45)], q, 7, "cable")
-        for x in np.arange(-18.5, 15.6, 2.9): m.box((x - .02, 6.24, z + sg * .1), (x + .02, 6.62, z + sg * .13), 0, "iron"); m.box((x - .02, 6.24, z + sg * .1), (x + .02, 6.27, z + sg * .5), 0, "iron", skip=""); m.box((x - .02, 6.24, z + sg * .47), (x + .02, 6.62, z + sg * .5), 0, "iron")
-        for a, b in zip(xs, xs[1:]):
-            for u, d in ((a, 1), (b, -1)): m.prism([(u, 6.0), (u + d * .75, 6.0), (u, 5.25)], "z", z - .02, z + .02, "steel")
-    for x in xs: m.box((x - .08, 6.44, -5.4), (x + .08, 6.6, -2.6), .01, "steel", skip="t")
-    for a, b in zip(xs, xs[1:]): m.tube([(a, 6.54, -5.3), (b, 6.54, -2.7)], .025, 5, "steel"); m.tube([(a, 6.5, -2.7), (b, 6.5, -5.3)], .025, 5, "steel")
+    """The covered way: a clean casing under its roof on both sides that carries the conduits, ribs between them, a line of light, one casing open."""
+    r = m.rng; xs = (-19.7, -18, -12, -6, 0, 6, 14, 15.7)
+    with W.Clean(m, 50) as k:
+        for z, sg in ((-5.4, 1), (-2.6, -1)):
+            for i, (a, b) in enumerate(zip(xs, xs[1:])):
+                for j, (u, v) in enumerate(D.segments(a, b, 3.0)):
+                    bare = (i, j, sg) in ((2, 1, 1), (4, 0, -1)); z0, z1 = sorted((z - sg * .03, z + sg * .46)); k.box((u + .012, 6.06, z0), (v - .012, 6.12, z1), 0, "slate")
+                    if not bare:
+                        k.box((u + .012, 6.12, z0), (v - .012, 6.60, z1), .035, "shell" if (i + j) % 4 else "slate", "y+y-"); k.box((u + .3, 6.24, z0 - .012), (u + .8, 6.45, z1 + .012), 0, "slate", "y-y+")
+                    else:
+                        for e in range(4): k.tube([(u, 6.2 + .1 * (e // 2), z + sg * (.12 + .15 * (e % 2))), ((u + v) / 2, 6.17 + .1 * (e // 2), z + sg * (.12 + .15 * (e % 2))), (v, 6.2 + .1 * (e // 2), z + sg * (.12 + .15 * (e % 2)))], .045, "rubber", 6)
+                    if (i + j) % 3 == 1 and not bare: c = z + sg * .30; k.poly([(u + .5, 6.056, c - .03), (v - .5, 6.056, c - .03), (v - .5, 6.056, c + .03), (u + .5, 6.056, c + .03)], "lamp", n=(0, -1, 0))
+        for x in xs[1:-1]:
+            k.box((x - .10, 6.38, -5.0), (x + .10, 6.58, -3.0), .03, "slate", "y+")
+            for z, sg in ((-5.4, 1), (-2.6, -1)): k.box((x - .12, 3.62, z - .12), (x + .12, 3.95, z + .12), .02, "slate", "y-"); k.box((x - .11, 4.0, z - .11), (x + .11, 6.06, z + .11), .035, "shell", "y-y+"); k.beam((x, 5.75, z + sg * .1), (x, 6.42, z + sg * .85), .12, .14, "slate", (1, 0, 0))
+        for u, v in D.segments(-19.6, 15.6, 3.0): k.box((u + .02, 6.545, -4.75), (v - .02, 6.59, -3.25), 0, "shell", "y+")      # a light lid over the way
     for a, b in ((-18, -12), (-6, 0), (6, 14)):              # braces under the deck, and a pipe that crosses with it
         for z in (-5.1, -2.9): m.tube([(a, 3.3, z), ((a + b) / 2, 2.72, z), (b, 3.3, z)], .04, 6, "steel")
     W.pipe(m, [(-19.7, 3.02, -4.4), (15.7, 3.02, -4.4)], .13, 4.4); W.pipe(m, [(-19.7, 3.06, -3.6), (15.7, 3.06, -3.6)], .09, 4.4)
-    for x, l in ((-9.4, 1.1), (3.2, .8), (9.8, 1.2)): m.tube([(x, 6.4, -5.5), (x + .05, 6.0, -5.62), (x + .02, 5.6 - l * .3, -5.66), (x + .1, 5.6 - l, -5.6)], .03, 6, "cable")
+    m.tube([(-7.4, 6.2, -5.2), (-7.35, 6.0, -5.6), (-7.38, 5.4, -5.66), (-7.3, 4.8, -5.6)], .03, 6, "cable")
 
 
 @D.look("footing")
@@ -610,13 +612,17 @@ def footing(m, lo, hi, q):
 
 @D.look("dolphin")
 def dolphin(m, lo, hi, q):
-    """Three raked piles tied at their heads, where the cable barge made fast: iron bands, a chain, wrack to the height of the tide."""
-    c = (lo + hi) / 2; r = np.random.default_rng(q["seed"] + 4); m.push(c[0], 0, c[2], 25 + 50 * q["seed"]); top = (6.4, 5.6)[q["seed"]]
-    for i in range(3):
-        a = i * math.tau / 3; h = top + (.5, 0, -.9)[i]; P = [(.72 * math.cos(a) * (1 - .78 * f), h * f - .3, .72 * math.sin(a) * (1 - .78 * f)) for f in (0, .25, .5, .75, 1)]; m.tube(P, .19, 10, "timber"); e = P[-1]; m.lathe((e[0], e[1] - .05, e[2]), "y", [(0, .215), (.12, .215), (.2, .05), (.2, 0)], 10, "iron")
-        W.tress(m, [((p[0] + .2 * math.cos(b), p[1] + d, p[2] + .2 * math.sin(b)), (math.cos(b), 0, math.sin(b)), k) for p, k, d in ((P[1], .8, 0), (P[1], 1, -.35), (P[1], .8, -.7), (P[1], .9, -1.0)) for b in np.arange(0, 6.2, .6)], (.3, .7), (.05, .10), 1)
-    for f in (.60, .84): R = .72 * (1 - .78 * f) + .22; y = top * f - .3; [m.box((-R * .9 if k else -R, y - .06, -.02), (R * .9 if k else R, y + .06, .02), 0, "iron", skip="") for k in (0,)]; m.lathe((0, y, 0), "y", [(-.07, R * .96), (-.07, R + .02), (.07, R + .02), (.07, R * .96)], 12, "iron")
-    m.tube([(R + .02, top * .6 - .35, 0), (R + .12, top * .6 - 1.0, .05), (R + .22, top * .6 - 1.9, .1), (R + .3, .9, .12)], .035, 5, "iron"); m.pop()
+    """Where the cable barge made fast: three raked legs with pale sleeves over graphite, a collar where they meet, wrack to the height of the tide."""
+    c = (lo + hi) / 2; m.push(c[0], 0, c[2], 25 + 50 * q["seed"]); top = (6.4, 5.6)[q["seed"]]
+    with W.Clean(m, 60 + q["seed"], True) as k:
+        A = []
+        for i in range(3):
+            a = i * math.tau / 3; P = lambda f: np.array([.72 * math.cos(a) * (1 - .78 * f), top * f - .3, .72 * math.sin(a) * (1 - .78 * f)]); A.append(P); k.beam(P(0), P(.98), .24, .24, "mech", (math.cos(a), 0, math.sin(a)), c=.05)
+            for f0, f1 in ((.10, .30), (.33, .60), (.63, .80)): k.beam(P(f0), P(f1), .36 - .05 * f0, .36 - .05 * f0, "shell", (math.cos(a), 0, math.sin(a)), c=.08)
+        k.turned((0, top * .84 - .3, 0), (0, 1, 0), [(0, 0, "mech"), (0, .42, "edge2"), (.04, .46, "slate"), (.30, .46, "edge"), (.36, .40, "shell"), (.95, .30, "edge"), (1.0, .24, "slate"), (1.0, 0)], "slate", 14)
+        k.turned((0, top * .84 + .70, 0), (0, 1, 0), [(0, .10, "slate"), (.10, .10, "lamp"), (.18, .10, "slate"), (.24, .06, "slate"), (.24, 0)], "slate", 10)
+        k.turned((0, top * .30 - .3, 0), (0, 1, 0), [(-.06, .60, "mech"), (-.06, .74, "mech"), (.06, .74, "mech"), (.06, .60)], "mech", 12)
+    W.tress(m, [((p[0] + .2 * math.cos(b), p[1] + d, p[2] + .2 * math.sin(b)), (math.cos(b), 0, math.sin(b)), k) for P in A for p, k, d in ((P(.25), .8, 0), (P(.25), 1, -.35), (P(.25), .8, -.7), (P(.25), .9, -1.0)) for b in np.arange(0, 6.2, .8)], (.3, .7), (.05, .10), 1); m.pop()
 
 
 def bend(pts, n=5):
@@ -635,6 +641,25 @@ def coil(m, x, z, R, turns, q, y=0.0, squash=.8, yaw=0.0, mat="cable"):
     m.tube(pts, q, 8, mat); return pts
 
 
+def drum_face(m):
+    """The great drum near by: twelve pale ribs from a graphite hub to its rim on both faces, plates between them, ladder, a few lights that never went out."""
+    cx, cy, cz = 2, 11.5, -40; R = lambda a, r, z: (cx + r * math.cos(a), cy + r * math.sin(a), z); g = np.random.default_rng(4)
+    with W.Clean(m, 70) as k:
+        for sg in (-1, 1):
+            z0 = cz + sg * 5.36; n = (0, 0, sg)
+            for i in range(12):
+                a = (i + .5) * math.tau / 12; k.beam(R(a, 2.3, z0 + sg * .16), R(a, 10.7, z0 + sg * .10), .62, .34, "shell" if i % 3 else "slate", n, .42, .22, .07); k.beam(R(a, 9.9, z0 + sg * .1), R(a, 11.3, z0 + sg * .1), .9, .30, "slate", n, c=.06)
+                b = a + math.tau / 24; w = math.tau / 12
+                for r0, r1, mat, gone in ((3.0, 6.0, "slate", .15), (6.12, 9.6, "slate", .30)):      # what lies between the ribs, bolted on, some lost
+                    if g.uniform() < gone: continue
+                    e0, e1 = .34 / r0 + .03, .30 / r1 + .03; q = [R(a + e0, r0, z0), R(a + w - e0, r0, z0), R(a + w - e1, r1, z0), R(b, r1 * 1.012, z0), R(a + e1, r1, z0)]; k.plate(q, n, .07, .035, mat)
+                    if r0 > 5 and i % 4 == 1: p = np.array(R(b, 7.7, z0 + sg * .07)); k.hatch(p, n, (math.cos(b), math.sin(b), 0), 1.5, 1.7, "shell", .05)
+                if i % 4 == 0: p = np.array(R(a, 8.9, z0 + sg * .285)); t = np.array([math.cos(a), math.sin(a), 0]); u = np.array([-t[1], t[0], 0]); k.poly([p - t * .35 - u * .05, p + t * .35 - u * .05, p + t * .35 + u * .05, p - t * .35 + u * .05], "lamp", n=n)
+            for i in range(24): a, b = i * math.tau / 24 + .006, (i + 1) * math.tau / 24 - .006; k.plate([R(a, 10.85, z0), R(b, 10.85, z0), R(b, 11.6, z0), R(a, 11.6, z0)], n, .10, .05, "shell")
+            k.turned((cx, cy, z0), n, [(.0, 2.7, "slate"), (.30, 2.6, "edge2"), (.36, 2.4, "slate"), (.36, 1.75, "slate")], "slate", 24)
+    m.weed((cx - 5, cz + 5.5), (cx + 5, cz + 5.5), (0, 1), 0, .4, 2)
+
+
 def drum_track(m):
     """The drum was rolled here from the water: two rails on sleepers, half under the sand, stop blocks at their ends. The tide has laid the
     sleepers bare on one side and buried them on the other."""
@@ -643,7 +668,7 @@ def drum_track(m):
         bury = lambda x: .06 * math.sin(x * .33 + z) + .05 * math.sin(x * .81 + 2 * z)
         for x in np.arange(-15.4, 25, .92):
             if -11.9 < x < -8.1 and z < -40 or -3.4 < x < 7.4 or r.uniform() < .10: continue
-            m.push(x + r.uniform(-.05, .05), bury(x) - .10 + r.uniform(-.02, .02), z + r.uniform(-.08, .08), r.uniform(-5, 5)); l = r.uniform(.62, .80); m.box((-.12, -.05, -l), (.12, .17, l), .02, "timber", skip="b"); m.pop()
+            m.push(x + r.uniform(-.05, .05), bury(x) - .10 + r.uniform(-.02, .02), z + r.uniform(-.08, .08), r.uniform(-5, 5)); l = r.uniform(.62, .80); m.box((-.12, -.05, -l), (.12, .17, l), .03, "concrete", base=-.05, skip="b"); m.pop()
         for a, b in ((-15.8, -12.2), (-7.9, -3.2), (7.2, 15.1), (15.3, 21.6)) if z < -40 else ((-15.8, -9), (-8.8, -3.2), (7.2, 13.0), (13.2, 24.8)):
             for y0, y1, w in ((.09, .115, .075), (.115, .20, .012), (.20, .24, .038)): m.box((a, y0, z - w), (b, y1, z + w), 0, "iron", skip="")
             for x in np.arange(a + .3, b, 1.84): m.box((x - .05, .10, z - .12), (x + .05, .135, z + .12), 0, "iron", near=True)
@@ -699,7 +724,7 @@ def landing(m):
     m.tube(bend([(14.75, 1.18, 43.0), (14.3, .86, 42.72), (13.9, .30, 42.5), (13.4, .06, 42.4), (12.3, .055, 42.6), (11.3, .055, 43.3), (10.9, .055, 44.2), (11.5, .055, 44.8), (12.4, .075, 44.5), (12.7, .12, 43.6), (12.1, .16, 42.9), (10.8, .07, 42.6), (9.7, .055, 43.1), (9.3, .055, 44.3), (10.2, .055, 45.5)]), .05, 8, "timber")
     with W.On(m, 36.3, "S") as o:                            # Hall B's end wall: a riser with its valve, conduits to a box, a tray over them, a ring
         W.tray(m, *sorted((o.u(18.2), o.u(22.6))), 4.9, 4, .6); W.bundle(m, o.u(19.0), .1, 4.7, 4, .034, .10); W.box(m, o.u(19.02), 1.55, .66, .9, .14); W.pipe(m, [(o.u(20.7), 0, -.13), (o.u(20.7), 6.6, -.13), (o.u(20.7), 6.6, .1)], .10, 2.1); m.lathe((o.u(20.7), 3.4, -.13), "y", [(0, .1), (0, .19), (.05, .19), (.05, .13), (.28, .13), (.28, .19), (.33, .19), (.33, .1)], 12, "iron"); W.ring_plate(m, o.u(22.0), 1.1); W.rungs(m, o.u(21.9), 2.6, 9.6, .44, .14)
-    for x, z in ((3.3, 44.3), (1.95, 40.4)): m.box((x - .5, 0, z - .1), (x + .5, .09, z + .1), .012, "timber", skip="b")
+    for x, z in ((3.3, 44.3), (1.95, 40.4)): m.box((x - .5, 0, z - .1), (x + .5, .09, z + .1), .012, "rubber", skip="b")
     mats(m, [(11, 41), (13.6, 41.2), (10.6, 46.4), (4, 47), (-5, 43.4), (13.4, 37.6), (9, 46.4), (-7, 38), (17.6, 39.6), (-15, 34), (-21, 44), (31, 45), (12.6, 31.5)])
     st = [(x + r.normal(0, .5) * k, -.01, z + r.normal(0, .16) * k, .05 + .16 * r.random() ** 3) for x, z, n, k in ((12.6, 47.0, 16, 1.6), (.4, 47.0, 14, 1.5), (8.6, 42.15, 8, .8)) for _ in range(n)]; W.cobbles(m, st)
     for x, z, a, b, h, yaw in ((12, 47.2, 5, .9, .15, 0), (6, 42.5, 4, .7, .12, 4), (-2, 47, 4, .8, .14, 0)): m.heap(x, z, a, b, h, 0, "sand", yaw, 18, 3)
