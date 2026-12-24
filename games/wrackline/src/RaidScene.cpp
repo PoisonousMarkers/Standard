@@ -643,7 +643,7 @@ void RaidScene::stage() {
     const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
 
     if (m_sites) m_sites->finish(app().renderer()); // a picture doesn't wait
-    if (m_raidShot >= 40 && m_raidShot != kSiteShot) return stageTracks();
+    if (m_raidShot >= 40 && m_raidShot < 60) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
         m_profile.difficulty = Difficulty::Fair;
@@ -702,13 +702,15 @@ void RaidScene::stage() {
         give({{"hatch_key", 1}});
         m_game->skipAhead(static_cast<float>(m_game->raid()->window(i).from) + 60.0f);
         const auto from = [&](const vec3& what, float away) {
-            const vec3 at = m_game->raid()->afloat(what + side * away), to = what - at;
-            stand(at + vec3(0, 0.3f, 0), std::atan2(-to.x, -to.z) + 0.25f, -0.06f);
+            vec3 at = what + side * away;
+            at.y = std::max({kind == ExitKind::Boat ? m_game->raid()->water() - 1.0f : what.y, m_land->height(at.x, at.z)});
+            const vec3 to = what - at;
+            stand(at + vec3(0, 0.3f, 0), std::atan2(-to.x, -to.z) - 0.12f, -0.06f);
         };
         from(place->at, 1.4f);
-        run(dt, true);
+        if (kind != ExitKind::Hatch) run(dt, true); // that takes you out at once
         if (kind == ExitKind::Skip || kind == ExitKind::Boat) m_game->skipAhead(46.0f), from(board, 7.0f);
-        else run(kind == ExitKind::Hatch ? 1.0f : 0.0f), from(board, kind == ExitKind::Gate ? 9.0f : 1.6f);
+        else from(board, kind == ExitKind::Gate ? 9.0f : 2.6f);
         break;
     }
     case 6: // the lost pack on the wrack line

@@ -216,7 +216,7 @@ def flats():
         s = r.uniform(.03, .12)
         box((s * 2, s * 1.4, s * .7), (x, y, s * .2), r.choice((0x35382A, 0x3E3B2C, 0x4A4534)), (r.uniform(-25, 25), r.uniform(-25, 25), r.uniform(0, 180)), s * .25)
     for i, x in enumerate((-9.5, -6.6, -3.7)): cyl(.10, 1.5 - i * .16, (x, 10.5 + i * 2.6, .6), DARKWOOD, turn=(3 * i - 4, 4 - 3 * i, 0))
-    real("../props/item_shell_plate", (.9, 5.4, .0), 30, 1.6, (8, -12)); real("../props/item_wheel_motor", (1.6, 5.9, -.03), 0, 1.3, (20, 8))
+    real("../props/item_ceramic_plate", (.9, 5.4, .0), 30, 1.7, (8, -12)); real("../props/item_wheel_motor", (1.6, 5.9, -.03), 0, 1.3, (20, 8))
     look((.15, .0, 1.35), (-1.5, 13, 1.9), 29, (11.5, 6))
     haze(14, 420, .88)
 
