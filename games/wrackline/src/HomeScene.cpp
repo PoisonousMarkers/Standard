@@ -2,11 +2,14 @@
 #include "PretendRaid.h"
 #include "RaidSea.h"
 #include "RaidScene.h"
+#include "SettingsPage.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -18,6 +21,8 @@ constexpr const char* kFile = "home-test"; // not the file of the real game, see
 // A build that had opened a raid before wrote 2 here, else it is 0.
 constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
+constexpr int kTownShots = 20;             // and from here on of the town you walk in
+constexpr float kNewsTime = 6.0f;          // s, PLACEHOLDER: a line over the town
 constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
 
 void press(Key key, bool down) {
@@ -86,6 +91,15 @@ void HomeScene::onEnter() {
         notice = testGame();
     }
 
+    {
+        GraphicsSettings graphics;
+        if (const std::string path = settingsPath(app()); !path.empty() && !m_options.selftest && m_homeOptions.shot == 0 && app().config().maxFrames <= 0)
+            if (std::ifstream file(path); file) graphics = readGraphics(std::string(std::istreambuf_iterator<char>(file), {}));
+        if (m_options.graphics) graphics = *m_options.graphics;
+        m_staithe.build(*this, *m_town, m_tuning, graphics, m_wardrobe->dress(), m_homeOptions.arrived);
+    }
+    buildSigns(); // under the pages
+
     m_screen.addPage({"Storage", [this](UiNode& parent) { m_storage.build(*this, *m_home, m_tuning, &parent, &app().renderer()); },
                       [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }});
     m_screen.addPage({"Upgrades", [this](UiNode& parent) { m_upgrades.build(*this, *m_home, *m_town, m_tuning, parent); },
@@ -96,7 +110,9 @@ void HomeScene::onEnter() {
                       [this](bool shown) { m_looks.show(shown); }, [this](Input& in, float dt) { m_looks.update(in, dt); }, true});
     m_looks.changed = [this] { save(); };
     m_looks.say = [this](const std::string& text) { m_screen.say(text); };
-    m_screen.build(*this, *m_town, {[this] { real() ? openOut() : goOut(); }, [this] { leave(); }, [this] { save(); }, real() ? "Main menu" : "Close"});
+    m_screen.build(*this, *m_town, {.goOut = [this] { real() ? openOut() : goOut(); }, .closed = [this] { leave(); }, .changed = [this] { save(); }, .leave = real() ? "Main menu" : "Close",
+                                    .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr});
+    m_staithe.keep([this](const std::string& page) { return page == "Out" || m_screen.has(page) || m_homeOptions.shot >= 30; });
     m_storage.useLevels(m_market->gunLevels);
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
@@ -123,7 +139,9 @@ void HomeScene::onEnter() {
     ceramicLook(m_reportOn->style);
     m_reportOn->onClick([this] {
         m_report->setVisible(false);
-        m_screen.open("Storage");
+        if (!m_staithe.there()) return m_screen.open("Storage");
+        m_staithe.body().put(m_staithe.file().back, m_staithe.file().backYaw);
+        walk();
     });
     m_report->setVisible(false);
 
@@ -142,7 +160,10 @@ void HomeScene::onEnter() {
         };
         a.toTown = [this] {
             m_out.close();
-            m_screen.open("Storage");
+            if (!m_staithe.there()) return m_screen.open("Storage");
+            if (!m_outFromPages) return walk();
+            m_stay = true;
+            m_screen.open(m_screen.page());
         };
         a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_homeOptions.game})); };
         a.chart = [this] { openChart(); };
@@ -155,27 +176,28 @@ void HomeScene::onEnter() {
         });
     }
 
-    m_screen.open();
-    if (!notice.empty()) m_screen.say(notice);
-    app().window().setRelativeMouse(false);
+    dress();
+    m_staithe.there() ? walk() : m_screen.open();
+    if (!notice.empty()) tell(notice);
 
     for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData items;
             TownData town;
             std::string why;
-            if (!items.load(&why) || !town.load(items, &why)) return m_screen.say(std::string(file) + " has a mistake: " + why);
+            if (!items.load(&why) || !town.load(items, &why)) return tell(std::string(file) + " has a mistake: " + why);
             *m_items = std::move(items);
             *m_market = std::move(town);
             m_home->fit();
             m_town->fit();
             m_storage.dataChanged();
-            m_screen.say(std::string(file) + " loaded");
+            tell(std::string(file) + " loaded");
         }));
     if (m_homeOptions.shot > 0) stage();
 }
 
 void HomeScene::onExit() {
+    app().window().setRelativeMouse(false);
     m_rooms.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
 }
@@ -197,11 +219,13 @@ void HomeScene::leave() {
 }
 
 void HomeScene::save() {
+    m_staithe.grown(); // it is called after everything that changes the town
+    dress();
     if (m_homeOptions.shot > 0) return;
     std::string error;
     const bool ok = real() ? m_homeOptions.game->save(&error) : m_file->save(&error);
     m_unsaved = !ok && real();
-    if (!ok) m_screen.say(real() ? error : "Not saved: " + error);
+    if (!ok) tell(real() ? error : "Not saved: " + error);
 }
 
 void HomeScene::openOut(RaidOutFocus from) {
@@ -246,6 +270,7 @@ void HomeScene::openOut(RaidOutFocus from) {
             if (e.kind == ExitKind::Boat) o.boats.push_back(e.name);
     if (!o.boats.empty() && std::find(o.boats.begin(), o.boats.end(), g.boat) == o.boats.end()) m_homeOptions.game->boat = o.boats.front();
     o.boat = g.boat;
+    if (!m_out.visible()) m_outFromPages = m_screen.visible();
     m_screen.close();
     m_out.out(o, from);
     m_tide = std::make_unique<RealTide>(rules, g.profile.difficulty);
@@ -360,8 +385,15 @@ void HomeScene::update(float dt) {
         save();
         m_screen.say("Some of everything, and 500 chits");
     }
+    const std::string before = m_screen.visible() ? m_screen.page() : "";
     m_screen.update(in, dt);
-    m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : "", m_screen.goingOut() || m_out.visible(), m_tuning.controls.volume, dt);
+    walkAbout(in, dt);
+    if (m_staithe.there() && m_screen.visible()) {
+        m_stay &= before.empty() || before == m_screen.page();
+        m_staithe.show(m_screen.page(), m_screen.about(), m_screen.free(), m_stay);
+    }
+    const StaitheFile::Place* near = m_staithe.near();
+    m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : near && near->page != "Contracts" ? near->page : walking() ? "Trade" : "", m_screen.goingOut() || m_out.visible() || (near && near->page == "Out"), m_tuning.controls.volume, dt);
     if (real() && m_chart.visible()) {
         if (in.pressed(SDL_SCANCODE_M)) m_chart.close();
         else m_chart.update(in, chartState(), dt);
@@ -372,12 +404,133 @@ void HomeScene::update(float dt) {
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
+// --- Walking in the town ---------------------------------------------------------------------
+
+void HomeScene::buildSigns() {
+    if (!m_staithe.there()) return;
+    Signs& s = m_signs;
+    s.dark = &ui().root().add<UiNode>();
+    s.dark->layout.absolute = true;
+    s.dark->setSize(percent(100), percent(100)).setVisible(false);
+    s.all = &ui().root().add<UiNode>();
+    s.all->layout.absolute = true;
+    s.all->setSize(percent(100), percent(100));
+    UiPanel& top = s.all->add<UiPanel>();
+    stripLook(top);
+    top.anchorTo(anchor::TopLeft, vec2(28.0f, 24.0f)).row().setAlign(UiAlign::Center).setGap(18.0f).setPadding(UiEdges(22.0f, 9.0f));
+    s.name = &label(top, "High Staithe", 22.0f, kCream, true);
+    s.money = &label(top, "", 19.0f, kSoft);
+    s.news = &label(*s.all, "", 21.0f, kCream, true);
+    s.news->anchorTo(anchor::Top, vec2(0.0f, 96.0f));
+    UiPanel& use = s.all->add<UiPanel>();
+    s.use = &use;
+    stripLook(use);
+    use.anchorTo(anchor::Bottom, vec2(0.0f, -110.0f)).row().setAlign(UiAlign::Center).setGap(16.0f).setPadding(UiEdges(20.0f, 11.0f));
+    s.key = &use.add<KeyHints>();
+    s.key->size = 22.0f;
+    s.what = &label(use, "", 24.0f, kCream, true);
+    s.hints = &s.all->add<KeyHints>();
+    s.hints->anchorTo(anchor::BottomRight, vec2(-28.0f, -22.0f));
+    for (UiLabel* l : {s.name, s.money, s.news, s.what}) l->wrap = false;
+}
+
+void HomeScene::tell(const std::string& text) {
+    if (!walking()) return m_screen.say(text);
+    setText(*m_signs.news, text);
+    m_signs.newsLeft = kNewsTime;
+}
+
+void HomeScene::dress() {
+    const auto& on = m_home->pack.kit.slots;
+    const std::string& bag = on[Pack::kPack].item;
+    const std::string& vest = on[Pack::kVest].item;
+    m_staithe.wear(bag == "small_pack" ? PlayerPose::Pack::Small : bag == "pack" ? PlayerPose::Pack::Standard : bag == "big_pack" ? PlayerPose::Pack::Big : PlayerPose::Pack::None,
+                   vest.empty() ? 0.0f : vest == "vest_75" ? 75.0f : 50.0f, on[Pack::kBoots].item == "quiet_boots", m_wardrobe->dress());
+}
+
+void HomeScene::walk() {
+    m_staithe.walk();
+    m_walked = 0;
+    for (const TownNews& n : m_screen.takeNews()) tell(n.text);
+}
+
+void HomeScene::standAt(const std::string& place) {
+    if (!m_staithe.there()) return;
+    for (const StaitheFile::Place& p : m_staithe.file().places)
+        if (p.key == place) m_staithe.body().face(p);
+}
+
+void HomeScene::openAt(const StaitheFile::Place& place) {
+    if (place.page == "Out") return real() ? openOut() : goOut();
+    m_stay = false;
+    m_screen.open(place.page);
+    m_screen.turnTo(place.detail);
+}
+
+void HomeScene::walkAbout(Input& in, float dt) {
+    if (!m_staithe.there()) return;
+    const bool walks = walking();
+    const float dark = m_staithe.dark();
+    m_signs.dark->setVisible(dark > 0.0f);
+    flat(*m_signs.dark, color::hex(0x0c1012, dark), 0.0f);
+    if (walks != std::exchange(m_wasWalking, walks)) app().window().setRelativeMouse(walks && !m_options.selftest && m_homeOptions.shot == 0);
+    m_signs.all->setVisible(walks);
+    m_walked = walks ? m_walked + 1 : 0;
+    if (!walks) return m_staithe.input({}, false, {});
+
+    // --- Move and look: as in a raid ---
+    const ControlSettings& c = m_tuning.controls;
+    const vec2 stick = in.leftStick();
+    vec2 move(in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D) + stick.x, in.axis(SDL_SCANCODE_S, SDL_SCANCODE_W) - stick.y);
+    if (glm::length(move) > 1.0f) move = glm::normalize(move);
+    constexpr float kDegreesPerCount = 0.05f; // as in YardScene
+    vec2 turn = m_options.selftest || m_homeOptions.shot > 0 ? vec2(0.0f) : vec2(in.mouseDelta().x, -in.mouseDelta().y) * (kDegreesPerCount * c.sensitivity);
+    const vec2 right = in.rightStick();
+    if (const float amount = glm::length(right); amount > 0.0f) turn += vec2(right.x, -right.y) * (std::min(amount, 1.0f) * c.stickSpeed * dt);
+    if (c.invertY) turn.y = -turn.y;
+    m_staithe.input(move, in.held(SDL_SCANCODE_LSHIFT) || in.held(SDL_GAMEPAD_BUTTON_LEFT_STICK), turn);
+
+    // --- What is in front of you, and the menus from anywhere ---
+    const bool pad = in.lastDevice() == InputDevice::Gamepad;
+    const StaitheFile::Place* near = m_staithe.near();
+    m_signs.use->setVisible(near != nullptr);
+    if (near) {
+        setText(*m_signs.key, pad ? "A  " : "E  ");
+        setText(*m_signs.what, near->name);
+    }
+    setText(*m_signs.hints, pad ? "View  menus from here     L3  hurry" : "Tab  menus from here     Shift  hurry");
+    setText(*m_signs.money, m_town->coins(m_town->money()) + (m_town->moraleName().empty() ? "" : "     Morale: " + m_town->moraleName()));
+    m_signs.newsLeft -= dt;
+    if (m_signs.newsLeft <= 0.0f) setText(*m_signs.news, "");
+    if (m_walked < 3) return;
+    if (near && (in.pressed(SDL_SCANCODE_E) || in.pressed(SDL_SCANCODE_RETURN) || in.pressed(SDL_GAMEPAD_BUTTON_SOUTH) || in.pressed(SDL_GAMEPAD_BUTTON_WEST))) {
+        uiCue("ui_click");
+        openAt(*near);
+    } else if (in.pressed(SDL_SCANCODE_TAB) || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_BACK) || in.pressed(SDL_GAMEPAD_BUTTON_START)) {
+        m_stay = true;
+        m_screen.open(m_screen.page()); // the one you had last
+    }
+}
+
+void HomeScene::fixedUpdate(float dt) { m_staithe.fixedUpdate(dt); }
+
+void HomeScene::render(Renderer& renderer, float alpha) {
+    if (!m_staithe.there()) return Scene::render(renderer, alpha);
+    m_staithe.render(renderer, alpha, math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
+    if (m_homeOptions.shot >= 20) { // what it costs, beside a picture of it
+        const RenderStats& r = renderer.stats();
+        SD_INFO("town: {} draws, {} triangles, {} skinned, {} lights with {} shadows, {} draws into shadows, {} of them for the sun, {:.0f} ms", r.drawCalls, r.triangles, r.skinnedDraws, r.lights, r.shadowedLights, r.shadowDraws, r.sunShadowDraws, app().timing().frameSeconds * 1000.0);
+    }
+}
+
 // --- Screenshots ----------------------------------------------------------------------------
 
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
+    if (n >= kTownShots && n != 22 && n != 23) return stageTown();
     if (n >= 2) sampleThings(300);
+    if (m_staithe.there()) m_staithe.finish(app().renderer()), m_screen.open();
     switch (n) {
     case 1: break; // a new game
     case 2: m_screen.open("Storage"); break;
@@ -447,21 +600,50 @@ void HomeScene::stage() {
         m_screen.open("Looks");
         keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT});
         break;
-    case 20: // the parts of a gun you take along
-    case 21: { // and of one with four places, in the storage, a part on its way
+    case 22: // the parts of a gun you take along
+    case 23: { // and of one with four places, in the storage, a part on its way
         m_screen.open("Storage");
-        const std::string gun = n == 20 ? "halyard" : "longshore";
+        const std::string gun = n == 22 ? "halyard" : "longshore";
         const auto& s = m_home->storage.slots;
         const auto at = std::find_if(s.begin(), s.end(), [&](const Stack& x) { return x.item == gun; });
         if (at == s.end()) break;
         Slot place{Where::Storage, static_cast<int>(at - s.begin())};
         for (const char* part : {"halyard_sight_magnified_3", "halyard_barrel_long"}) m_home->fitOn(place, m_items->find(part)->part, part);
-        if (n == 20) m_home->send(place, 1), place = {Where::Kit, Pack::kGuns};
+        if (n == 22) m_home->send(place, 1), place = {Where::Kit, Pack::kGuns};
         else keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN});
         m_storage.openParts(place);
         break;
     }
     default: break;
+    }
+}
+
+// 20 a new game; 21 with morale and workshops grown; from 30 on: in front of each place in turn; from 50 on: its page.
+void HomeScene::stageTown() {
+    if (!m_staithe.there()) return;
+    const int n = m_homeOptions.shot;
+    Campaign& g = *m_homeOptions.game;
+    if (n != 20) {
+        g.profile.raids = 11;
+        sampleThings(300);
+        for (const Workshop& w : m_market->workshops)
+            while (const WorkshopLevel* next = m_town->next(w.id)) {
+                for (const Amount& a : next->cost) m_home->add(a.item, a.count);
+                m_town->earn(next->money);
+                if (!m_town->upgrade(w.id)) break;
+            }
+        Json grown = m_town->save();
+        grown["morale"] = 60;
+        m_town->load(grown);
+        m_town->news.clear();
+    }
+    m_staithe.grown();
+    m_staithe.finish(app().renderer());
+    const auto& places = m_staithe.file().places;
+    if (n >= 30) {
+        const StaitheFile::Place& p = places[static_cast<size_t>(n - 30) % 20 % places.size()];
+        m_staithe.body().face(p);
+        if (n >= 50) openAt(p);
     }
 }
 
@@ -472,7 +654,7 @@ void HomeScene::selftestStep() {
     const int t = m_frame++;
     const auto tap = [&](int at, Key key) {
         if (t == at) press(key, true);
-        if (t == at + 3) press(key, false);
+        if (t == at + 1) press(key, false); // before it repeats, however slow the frames are
     };
     const auto check = [&](bool ok, const char* what) {
         if (ok) SD_INFO("selftest: ok      {}", what);
@@ -505,8 +687,11 @@ void HomeScene::selftestStep() {
     }
     if (m_homeOptions.part > 1) return;
 
-    if (t == 5) {
-        check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "a new game opens on an empty storage");
+    if (t == 3 && m_staithe.there()) check(walking(), "a new game starts on foot in the town");
+    if (t == 4 && walking()) press(SDL_SCANCODE_TAB, true);
+    if (t == 7) press(SDL_SCANCODE_TAB, false);
+    if (t == 8) {
+        check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "Tab opens the menus, on an empty storage");
         for (const Amount& a : m_town->next("net_loft")->cost) m_home->add(a.item, a.count + 10);
         m_home->add("wiring", 5);
         m_home->add("bodkin", 1);
@@ -539,7 +724,7 @@ void HomeScene::selftestStep() {
     if (t == 150) check(m_report->visible() && !m_screen.visible() && m_town->raids() == 1 && saved(), "G and Enter go out, and what came of it is told");
     tap(152, SDL_SCANCODE_RETURN);
     if (t == 162) {
-        check(page("Storage") && !m_report->visible() && !m_home->out(), "Enter leads back home");
+        check((m_staithe.there() ? walking() : page("Storage")) && !m_report->visible() && !m_home->out(), "Enter leads back home");
         HomeOptions next = m_homeOptions;
         next.part = 1;
         app().setScene(std::make_unique<HomeScene>(m_options, next));

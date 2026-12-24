@@ -274,7 +274,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 21; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the parts of a gun |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 23; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun; 30 and on in front of each place, 50 and on its page |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loading and memory
@@ -457,19 +457,27 @@ still the test's own, whatever you packed.
 
 ## High Staithe between raids
 
+You walk about in it: the car deck of a beached ferry, with the traders' stalls and the workshops along its sides, your
+stores, a board with what the town asks for, and the ramp to the Flats. In front of a place, **E** opens its page, and the
+place stays in view beside it. **Tab** opens the pages from anywhere, so nobody has to walk to sell a coil of cable. What
+you build is there afterwards, and with the town's morale come more people, flags and lamps.
+
 The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
 In the test town (`--home`, or "Test town" among the test areas) **Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
 and two in three come home. Then the traders restock and new contracts come up.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
+| Walk, look, hurry | W A S D, mouse, Shift | sticks, left stick pressed |
+| Open what is in front of you; the pages from anywhere | E; Tab or Esc | A; View |
 | Page to the left, to the right | Q, W, or click | LT, RT |
 | Choose, then how many | arrows, Enter, or click | stick or D-pad, A |
 | One more or less, ten | Left Right, Up Down | the same |
 | The most | F | Y |
 | Next trader | X | X |
 | To "Go out" | G | View |
-| Back, close (in the game: to the main menu) | Esc | B |
+| Back, close, and walk again | Esc | B |
+| To the main menu | M, or click | Menu |
 | Only in the test town: start over; some of everything and 500 chits | F8; F9 | |
 
 It is saved after every change; the test town in `home-test.save` in the player's folder. Prices, stock and contracts are in
@@ -540,6 +548,10 @@ on in the yard, a raid's test and `--fit`.
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
+- `Staithe`: the town you walk in, without a screen: what stands where, what is solid, and which page is in front of you.
+  `StaitheView` shows it, with its lamps and people. `assets/town/staithe.json` and the models in `assets/models/town` are
+  written by `tools/town/staithe.py`, the pictures on them by `textures.py`; the people are made by `folk.py` from
+  MakeHuman's bodies (CC0; `HUMAN_DATA` says where its data is). A place whose page the game does not have is scenery only.
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), containers (`<kind>`), gadgets, bandages. Without one a box

@@ -45,7 +45,8 @@
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..21; from 12 on of the real game, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the parts of a gun
+//   --home-shot N               a staged moment of that for screenshots, 1..19; from 12 on of the real game, 16 and 17 its map, 18 and 19 the looks,
+//                               20 walking in the town, 21 with all of it built, 22 and 23 the parts of a gun, 30 and on in front of each place, 50 and on its page
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                with it: the focus blur down the sight, which is off otherwise
