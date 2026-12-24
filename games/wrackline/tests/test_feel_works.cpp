@@ -106,6 +106,29 @@ TEST_CASE("in a slide the gun on the back stays with the back") {
     });
 }
 
+TEST_CASE("in a roll no gun goes into the ground") {
+    Feel f;
+    for (const int held : {kHalyard, kScupper}) {
+        float least = 9.0f, when = 0.0f;
+        int which = -1;
+        f.run(kOpen, kEast, 60.0f, 2.4f, [&](float t) {
+            if (once(t, 0)) give(f, kHalyard, kScupper), f.in.selectWeapon = held;
+            f.in.move = {0, 1};
+            f.in.rollPressed |= once(t, 1.2f);
+            if (t < 1.2f) return;
+            for (const int g : {kHalyard, kScupper})
+                for (const float z : {0.3f, -0.45f}) {
+                    const float high = (f.figure.gunFrame(g).body * vec4(0.0f, 0.0f, z, 1.0f)).y - f.sim->motor().feet().y;
+                    if (high < least) least = high, when = t, which = g;
+                }
+        });
+        CAPTURE(held);
+        CAPTURE(which);
+        CAPTURE(when);
+        CHECK(least > 0.0f);
+    }
+}
+
 TEST_CASE("from one shoulder to the other the gun takes a quarter of a second, aimed it is there at once") {
     Feel f;
     for (const bool aim : {false, true}) {

@@ -1568,7 +1568,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     }
     // Rolling: along the side, clear of the knees.
     Frame tucked{chest.point({0.33f * p.side, -0.10f, -0.08f}), chest.turn * ry(-0.05f * p.side) * rx(-0.45f)};
-    if (fluid) tucked = {chest.point({-0.01f * p.side, 0.09f, -0.22f}), chest.turn * ry(1.29f * p.side) * rx(-0.39f)}; // flat across the body, clear of the thighs
+    if (fluid) tucked = {chest.point({0.13f * p.side, 0.06f, -0.22f}), chest.turn * ry(1.40f * p.side) * rx(-0.85f)}; // flat before the chest, the muzzle down past the other hip
     inHands = Frame::mix(inHands, b.body != kNullEntity ? Frame::mix(lowered, tucked, smooth(2.0f * close - 1.0f)) : lowered, close);
     // Kick: straight back, muzzle a touch up.
     if (!fluid) {
@@ -1780,6 +1780,23 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             f.turn = glm::angleAxis(-std::max(out.to(turn, 20.0f, 1.0f, dt), 0.0f), right) * f.turn;
         }
 
+    // In a roll the ground pushes up whichever end comes down on it; the gun turns about its other end.
+    const auto offTheGround = [&](int g) {
+        Frame& f = j[static_cast<size_t>(kGun0 + g)];
+        const vec3 up = b.floor * math::kUp;
+        const float ahead = b.shapes[static_cast<size_t>(g)].muzzle, behind = isPistol(g) ? 0.05f : 0.32f;
+        const std::array<vec3, 2> ends{f.point({0.0f, 0.0f, -ahead}), f.point({0.0f, 0.0f, behind})};
+        const auto raised = [&](const vec3& end) { // softly
+            const float in = 0.075f - glm::dot(end - p.feet, up);
+            return end + up * (math::saturate(2.0f * tuck) * 0.5f * (in + std::sqrt(in * in + 0.0009f)));
+        };
+        const vec3 a = raised(ends[0]), z = raised(ends[1]);
+        f = {math::lerp(z, a, behind / (ahead + behind)), glm::normalize(glm::rotation(glm::normalize(ends[0] - ends[1]), glm::normalize(a - z)) * f.turn)};
+    };
+    if (fluid && tuck > 0.0f)
+        for (int g = 0; g < kWeaponCount; ++g)
+            if (g != held && p.has[static_cast<size_t>(g)]) offTheGround(g);
+
     // The hand on the trigger is the one on the shoulder's side; they trade places in a swap.
     const float left = math::saturate(0.5f - 0.5f * p.side);
 
@@ -1965,6 +1982,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                         s.moveAll(on), f = b.gunFrom(g, on);
                     }
                 }
+                if (!inHandsNow && tuck > 0.0f) offTheGround(g), s.moveAll(b.ofGun(g, f));
                 // In a slide the ground pushes a gun on the back along the back.
                 if (!inHandsNow && b.slide > 0.0f) {
                     const mat4 on = b.ofGun(g, f);
