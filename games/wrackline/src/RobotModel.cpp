@@ -117,7 +117,8 @@ std::vector<RobotModel::Ruin> ruinsOf(const RobotModel& robot, const std::vector
         else if (names[k] == "wreck_turret") r.is = RobotModel::Ruin::Is::Turret;
         else if (names[k].starts_with("scar_")) r.of = robot.partsOf(names[k].substr(5));
         for (size_t i = 0; i < parts.size(); ++i) {
-            if (r.is == RobotModel::Ruin::Is::Hull && parts[i].name == "eye_lamp") r.of.push_back(static_cast<int>(i)); // it may look elsewhere
+            // The lamp may look elsewhere, and the wreck has cold radiators of its own.
+            if (r.is == RobotModel::Ruin::Is::Hull && (parts[i].name == "eye_lamp" || parts[i].name.starts_with("weak_radiator"))) r.of.push_back(static_cast<int>(i));
             if (!parts[i].name.starts_with("body_")) continue;
             if (on[i] == damageOn[k]) r.body.push_back(static_cast<int>(i));
             if (r.is == RobotModel::Ruin::Is::Hull && !leg(parts[i].name)) r.of.push_back(static_cast<int>(i));
