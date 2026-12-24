@@ -131,6 +131,9 @@ class Mesh:
         if mat == "concrete":
             if n[1] > .72 or n[1] < -.72 or style == "clean": return s._put(pts, n, "cast", 0, near)
             lo, hi = s._cut(pts, base + LOW)
+            if len(lo) > 2 and min(p[1] for p in lo) < base - .02:      # what goes on into the ground: its picture stands still there, and must not pull on the rest
+                under, lo = s._cut(lo, base)
+                if len(under) > 2: s._put(under, n, "cast_low", base, near, .5 if style == "block" else 0)
             if len(lo) > 2: s._put(lo, n, "cast_low", base, near, .5 if style == "block" else 0)
             if len(hi) > 2: s._put(hi, n, "cast", base, near)
             return
@@ -162,6 +165,22 @@ class Mesh:
         k = len(pts)
         s._own(p, np.repeat(n[None], k, 0), uv, [i for j in range(1, k - 1) for i in (0, j, j + 1)], mat, near)
 
+    @staticmethod
+    def _split(P, N, down, T, y):
+        """Triangles cut at the height y: (points, normals, down, triangles) below and above."""
+        low, high = ([], [], [], []), ([], [], [], [])
+        def add(to, poly): o = len(to[0]); to[0].extend(q[0] for q in poly); to[1].extend(q[1] for q in poly); to[2].extend(q[2] for q in poly); to[3].extend((o, o + i, o + i + 1) for i in range(1, len(poly) - 1))
+        for t in T:
+            a, b = [], []; q = [(P[i], N[i], down[i]) for i in t]
+            for u, v in zip(q, q[1:] + q[:1]):
+                hu, hv = u[0][1] - y, v[0][1] - y
+                if hu <= 1e-6: a.append(u)
+                if hu >= -1e-6: b.append(u)
+                if (hu < -1e-6 and hv > 1e-6) or (hu > 1e-6 and hv < -1e-6): f = hu / (hu - hv); m = tuple(x + (z - x) * f for x, z in zip(u, v)); a.append(m), b.append(m)
+            if len(a) > 2: add(low, a)
+            if len(b) > 2: add(high, b)
+        return [tuple(np.array(v) for v in q[:3]) + (q[3],) for q in (low, high)]
+
     def sheet(s, P, T, n, mat="concrete", base=0.0, style="wall", near=False, N=None, uvn=None, ref=None, down=None):
         """Triangles in (nearly) one plane at once. n: roughly the way they look. N: own normals. uvn, ref: a face whose picture they
         go on with, `down` metres further along v for each point."""
@@ -175,18 +194,8 @@ class Mesh:
             y = base + LOW; half = .5 if style == "block" else 0
             if P[:, 1].max() <= y + 1e-6: put = [(P, N, down, T, "cast_low", base, half)]
             elif P[:, 1].min() < y - 1e-6:
-                low, high = ([], [], [], []), ([], [], [], [])
-                def add(to, poly): o = len(to[0]); to[0].extend(q[0] for q in poly); to[1].extend(q[1] for q in poly); to[2].extend(q[2] for q in poly); to[3].extend((o, o + i, o + i + 1) for i in range(1, len(poly) - 1))
-                for t in T:
-                    a, b = [], []; q = [(P[i], N[i], down[i]) for i in t]
-                    for u, v in zip(q, q[1:] + q[:1]):
-                        hu, hv = u[0][1] - y, v[0][1] - y
-                        if hu <= 1e-6: a.append(u)
-                        if hu >= -1e-6: b.append(u)
-                        if (hu < -1e-6 and hv > 1e-6) or (hu > 1e-6 and hv < -1e-6): f = hu / (hu - hv); m = tuple(x + (z - x) * f for x, z in zip(u, v)); a.append(m), b.append(m)
-                    if len(a) > 2: add(low, a)
-                    if len(b) > 2: add(high, b)
-                put = [(np.array(q[0]), np.array(q[1]), np.array(q[2]), q[3], m, base, h) for q, m, h in ((low, "cast_low", half), (high, "cast", 0.0)) if q[3]]
+                put = [(*q, m, base, h) for q, m, h in zip(s._split(P, N, down, T, y), ("cast_low", "cast"), (half, 0.0)) if len(q[3])]
+            if P[:, 1].min() < base - .02: put = [(*q, m, b, h) for *a, m, b, h in put for q in (s._split(*a, base) if m == "cast_low" else [a]) if len(q[3])]      # see face()
         t = None if flat else unit((uvn[2], 0, -uvn[0]))
         for p, nn, dn, tri, m, b, half in put:
             w, h = MATERIALS.get(m, (1, 1))
@@ -618,7 +627,7 @@ class Mesh:
             f = (0, .5, .8, 1)[i] if pool else i / rings
             for j in range(sides):
                 a = j * math.tau / sides; X, Z = put(a, f * shape(a, f) * (.94 if hem and i == rings else 1) * (1 + f * sum(e * math.sin(k * a + b) for k, b, e in zip((4, 7, 11, 17), q, (.07, .06, .05, .035))) if pool else 1))
-                pos.append((X, y + h * (1 - f * f) ** 1.7 * (1 + .30 * f * math.sin(3 * a + ph[1]) + .22 * f * math.sin(7 * f + 2 * a + ph[2])) + (thin if hem else -.015) * (i == rings), Z)); uv.append((X / w, -Z / k0))
+                pos.append((X, y + h * (1 - f * f) ** 1.7 * (1 + .30 * f * math.sin(3 * a + ph[1]) + .22 * f * math.sin(7 * f + 2 * a + ph[2])) + (thin if hem else -.03) * (i == rings), Z)); uv.append((X / w, -Z / k0))
         n = rings + 1
         if hem:                                                  # tongues of it, down to nothing
             M = int(np.clip(math.tau * (rx + rz) / 2 / .19, 12, 30)); q = g.uniform(0, 6.28, 5); amp = min(1.0, .5 / big) ** .5; lobes = [(k, q[i], h_) for i, (k, h_) in enumerate(((5, .075), (8, .055), (13, .040), (21, .025)))]

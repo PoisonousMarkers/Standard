@@ -356,7 +356,7 @@ def ground(m, s, step=4.0):
             y = c[0]; m.face(q(y), (0, 1, 0), "silt" if c[1] or y > -2.05 else "deep")
             if c[1]: m.face(q(-.3), (0, -1, 0))
             for (ax, sd) in ((0, -1), (0, 1), (2, -1), (2, 1)):
-                e = 1e-3; p = [cx, cz]; p[0 if ax == 0 else 1] = (x0 if sd < 0 else x1) + sd * e if ax == 0 else (z0 if sd < 0 else z1) + sd * e
+                e = 8e-3; p = [cx, cz]; p[0 if ax == 0 else 1] = (x0 if sd < 0 else x1) + sd * e if ax == 0 else (z0 if sd < 0 else z1) + sd * e
                 if not (s.x0 < p[0] < s.x1 and s.z0 < p[1] < s.z1): continue
                 o = level(*p); n = (-sd, 0, 0) if ax == 0 else (0, 0, -sd)
                 side = lambda ya, yb: m.face([(p[0], ya, z0), (p[0], ya, z1), (p[0], yb, z1), (p[0], yb, z0)] if ax == 0 else [(x0, ya, p[1]), (x1, ya, p[1]), (x1, yb, p[1]), (x0, yb, p[1])], n, base=y, style="block")

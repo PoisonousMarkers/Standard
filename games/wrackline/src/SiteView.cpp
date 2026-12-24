@@ -40,20 +40,23 @@ void soak(Material& m, const std::string& name) {
 } // namespace
 
 SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world), m_tube(renderer.createMesh(primitives::box({0.632f, 0.027f, 0.068f}))), m_growth(world, renderer, land) {
+    int set = 0; // versions of one thing have the same number
     for (const SiteFile& s : land.files()) {
         const vec3 lamps = tint(s.key, kFileWhite);
         for (const std::string& file : s.models) {
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, kSiteLittle, lamps});
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle, 1.0e9f, lamps});
+            ++set;
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, kSiteLittle, lamps, set});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle, 1.0e9f, lamps, set});
         }
         for (const SiteFile::Prop& p : s.props) {
             const Transform at{p.at.position, glm::angleAxis(p.at.yaw, math::kUp)};
             std::string far = p.model;
             if (far.ends_with(".glb")) far.insert(far.size() - 4, "_far");
             const bool two = far != p.model && std::filesystem::exists(assets::path(far));
-            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop()), at, false, 0.0f, kSome});
-            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.04f)), at, false, kSome, kLittle});
-            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.12f)), at, false, kLittle, two ? kFar : 1.0e9f});
+            ++set;
+            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop()), at, false, 0.0f, kSome, vec3(1.0f), set});
+            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.04f)), at, false, kSome, kLittle, vec3(1.0f), set});
+            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.12f)), at, false, kLittle, two ? kFar : 1.0e9f, vec3(1.0f), set});
             if (two) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop()), at, false, kFar, 1.0e9f});
         }
         hang(s);
@@ -166,6 +169,14 @@ void SiteView::place(const Loading& l) {
         for (int i = 0; i < 8; ++i) {
             const vec3 corner(at * vec4(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1.0f));
             p.lo = glm::min(p.lo, corner), p.hi = glm::max(p.hi, corner);
+        }
+        // The coarse version has its corners elsewhere, so its box is a little different. Each would go by its own, and for
+        // some centimetres of your way both were there, one in the other, or neither: they go by the box round both.
+        if (l.set > 0) {
+            std::vector<size_t>& twins = m_versions[std::to_string(l.set) + part.name];
+            for (const size_t i : twins) p.lo = glm::min(p.lo, m_parts[i].lo), p.hi = glm::max(p.hi, m_parts[i].hi);
+            for (const size_t i : twins) m_parts[i].lo = p.lo, m_parts[i].hi = p.hi;
+            twins.push_back(m_parts.size());
         }
         const float size = glm::length(p.hi - p.lo);
         if (material == "shadow" && l.site) p.seen = std::max(size / kSpeck, kNear);

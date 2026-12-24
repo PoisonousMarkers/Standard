@@ -6,7 +6,7 @@ with the size of the piece to 6 mm: at 70 m, where a site's coarse version takes
 at a near plane of 0.1 m). On level ground it is 1.5 mm, as nobody looks down on it from far: seen flat, 1 mm there is many along the
 way of the eye. Between the land and what lies on it it is 25 mm, because the land gets coarser with distance; between
 the things behind the edge of the map, some 300 m away, 60 mm and 1 m2. Overlaps are added up by place (2 m) and pair of materials; more than
-0.02 m2 is a fault. Props are looked at in their places against the site and one another, and once each by themselves.  (NumPy, SciPy)
+0.02 m2 is a fault, or 0.4 m2 where a heap of sand or silt runs out on the ground. Props are looked at in their places against the site and one another, and once each by themselves.  (NumPy, SciPy)
 """
 import argparse, json, resource, struct, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -22,6 +22,7 @@ COS = np.cos(np.radians(1.5))
 CELL = .5
 TYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+THIN, CROSS = {"sand", "silt", "drift", "deep"}, .4       # heaps that run out thin cross the ground at a flat angle: a line, near which both are close for a hand's breadth
 LOOSE = {"weed", "frond", "lamp", "cable"}                   # leaves lie on one another as they grew; glowing glass has a housing
 
 
@@ -188,6 +189,8 @@ def faults(s, apart=FAR, only=None, solids=(), least=NEAR, most=AREA):
     for g in np.unique(inv):
         m = inv == g
         if area[m].sum() <= most: continue
+        i = np.flatnonzero(m)[0]
+        if most == AREA and s.n[A[i], 1] > .9 and {s.names[s.mat[A[i]]], s.names[s.mat[B[i]]]} & THIN and s.mat[A[i]] != s.mat[B[i]] and area[m].sum() <= CROSS: continue
         i = np.flatnonzero(m)[area[m].argmax()]; name = lambda t: (s.owner[s.who[t]] + ":" if s.who[t] or len(s.owner) == 1 and not s.owner[0].startswith("site_") else "") + s.names[s.mat[t]]; out.append((float(area[m].sum()), float((gap[m] * area[m]).sum() / area[m].sum()), mid[i], tuple(sorted((name(A[i]), name(B[i])))), s.n[A[i]]))
     return sorted(out, key=lambda f: -f[0])
 
@@ -203,7 +206,7 @@ def lowered():
     for k, (cx, cz, y) in SITES.items():
         d = site(k)
         if not d.get("own_ground"): continue
-        x0, x1, z0, z1 = d["bounds"]; X, Z = g[None] - cx, g[:, None] - cz; inside = np.minimum(np.minimum(X - x0, x1 - X), np.minimum(Z - z0, z1 - Z)); h = np.where(inside >= 2, max(y - 4, -16), np.where(inside >= 0, np.minimum(h, y - .03), h))
+        x0, x1, z0, z1 = d["bounds"]; X, Z = g[None] - cx, g[:, None] - cz; inside = np.minimum(np.minimum(X - x0, x1 - X), np.minimum(Z - z0, z1 - Z)); h = np.where(inside >= 2, max(y - 4, -16), np.where(inside >= 0, np.minimum(h, y - .05), h))
     return h
 
 

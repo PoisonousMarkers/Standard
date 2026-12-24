@@ -100,7 +100,7 @@ def road(s, pts, across=2, w=3.7, l=4.3, seed=3, keep=.9, clear=()):
         a, b = np.asarray(a, float), np.asarray(b, float); L = np.linalg.norm(b - a); t = (b - a) / L; n = max(1, int(L / (l + .12))); yaw = math.degrees(math.atan2(t[0], t[1]))
         for i in range(n):
             for j in range(across):
-                p = a + t * (i + .5) * L / n + np.array([t[1], -t[0]]) * ((j - (across - 1) / 2) * (w + .1) + r.uniform(-.05, .05)); jit = r.uniform(-1.8, 1.8); up = r.uniform(.012, .05); go = r.uniform() < keep
+                p = a + t * (i + .5) * L / n + np.array([t[1], -t[0]]) * ((j - (across - 1) / 2) * (w + .1) + r.uniform(-.05, .05)); jit = r.uniform(-1.8, 1.8); up = r.uniform(.03, .055); go = r.uniform() < keep
                 if go and not any(c[0] < p[0] < c[1] and c[2] < p[1] < c[3] for c in clear): s.turn("road_slab", "ground", p[0], p[1], w, l, .16, yaw + jit, up - .16)
 
 
@@ -420,7 +420,7 @@ def layout():
     for x, z in ((-11, -9.4), (11, -9.4), (-34, -7.6), (46, -7.6)): s.at("step", "concrete", x, z, 2, 1.2, .8, -1.6)
     s.at("step", "concrete", 21.6, -4, 1.2, 2, 1.0, -2.0)
     s.box("sump_roof", "roof", 20.6, 28, -5.4, -.6, 0, .3)
-    for x0, x1 in ((-41, -36.5), (-24, -21), (31, 35.5), (47.8, 50.2)): s.box("slab", "concrete", x0, x1, -10.2, -6.8, -.3, 0)
+    for x0, x1 in ((-41, -36.5), (-24, -21), (31, 35.5), (47.8, 50.2)): s.box("slab", "concrete", x0, x1, -10.2, -6.8, -.3, .02)
     s.surface(-62.5, 62.5, -30, -10, "floor"); s.surface(-62.5, 62.5, -7, 30, "silt"); s.surface(-9, 21, -7, 12, "floor"); s.surface(-62.5, 62.5, -30, -22.4, "silt"); s.surface(-9, 9, -30, -10, "floor")
 
     # --- The sea wall and the gate ---

@@ -4,6 +4,7 @@
 #include "FlatsGrowth.h"
 #include "FlatsLand.h"
 #include "render/Model.h"
+#include <unordered_map>
 
 namespace wl {
 
@@ -32,6 +33,7 @@ private:
         bool site = false;                 // its own model, not a prop
         float from = 0.0f, to = 1.0e9f;    // m, seen between these
         vec3 tint{1.0f};                   // of a site's lamps
+        int set = 0;                       // the versions of one thing for near and far have the same one, 0: it has no other
     };
     struct Part {
         Entity entity;
@@ -53,6 +55,7 @@ private:
     std::vector<Loading> m_loading;
     size_t m_all = 0;
     std::vector<Part> m_parts;
+    std::unordered_map<std::string, std::vector<size_t>> m_versions; // of m_parts, by set and name: the same part for near and far
     struct Lamp : SiteFile::Lamp {
         bool roofed = false;
         Entity tube = kNullEntity;  // drawn round the one in the model, which glows the same for all lamps

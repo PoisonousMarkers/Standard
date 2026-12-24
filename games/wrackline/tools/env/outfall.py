@@ -8,6 +8,7 @@ import numpy as np
 from place import Site
 from kit import unit
 import dress as D
+import fittings as F
 from marigold import bar, patch, rivets
 from pieces import bars, drifts, links, ragged, shelter, stand, wall
 import works as K
@@ -431,7 +432,7 @@ def chamber(m):
     for a, b in ((-18.9, -15.6), (-14.8, -10.0), (-9.2, -3.6)):
         for u, v in ((a, b), (-b, -a)): K.band(m, (u, 37.2), (v, 37.2), (0, 1), 2.35, .5, "weed", .2, .6, beard=.8, seed=2); K.scour(m, (u, 37.2), (v, 37.2), (0, 1), (.2, .45, .7), 1, .03)
     K.grating(m, (-8.8, 38.05), (8.8, 38.05), .55, LOW + .03, .12); K.drape(m, (-18, 3.45, 42.95), (-8, 3.45, 42.95), .46, 4, (.3, 1.0)); K.drape(m, (4, 3.45, 42.95), (17, 3.45, 42.95), .46, 4, (.3, .9)); K.staff(m, -8.4, LOW + .1, 37.22, 180, 3.6, .22)
-    K.jam(m, -6.2, LOW, 39.38, 0, 2.2, .8, 3, 3); K.log(m, -12.4, -.42, 42.9, 3.4, .12, 6, -9, 3); K.leak(m, -12.4, 4.6, 37.22, 180, .8, 2.6); K.leak(m, 5.4, 4.6, 37.22, 180, .7, 2.4)
+    K.jam(m, -6.2, LOW, 39.38, 0, 2.2, .8, 3, 3); K.log(m, -12.4, -.42, 42.9, 3.4, .12, 6, -9, 3); F.leak(m, -12.4, 4.6, 37.22, 180, 2.6, .8); F.leak(m, 5.4, 4.6, 37.22, 180, 2.4, .7)
     m.heap(-8.6, 43, 2.2, .9, .24, LOW, "silt"); m.heap(8.6, 37.7, 2.4, .8, .22, LOW, "silt")
     # the broken cover of the middle tunnel: a ring you walk through, half its spokes gone
     y = 1.75; R = 2.95

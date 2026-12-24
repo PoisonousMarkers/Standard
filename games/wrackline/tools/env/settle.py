@@ -21,7 +21,7 @@ def together(n, keys):
 def number(a): v = np.ascontiguousarray(a).view(np.dtype((np.void, a.dtype.itemsize * a.shape[1]))).ravel(); return np.unique(v, return_inverse=True)[1].ravel()
 
 
-def settle(mesh, rounds=3):
+def settle(mesh, rounds=6):
     keys = list(mesh.parts); s = L.Scene(); s.owner.append("site"); parts = []
     for i, k in enumerate(keys):
         P, N, U, I = mesh.parts[k]; p, u, t = np.vstack(P), np.vstack(U), np.concatenate(I).reshape(-1, 3); mesh.parts[k] = [p], [np.vstack(N)], [u], [t.reshape(-1)]; parts.append((p, t))
@@ -45,7 +45,7 @@ def settle(mesh, rounds=3):
         s.d = (s.n * s.P[:, 0]).sum(1); A, B, area, gap, mid = L.covered(s, pr, limit * 1.02); k = area > 2e-4
         if not k.any(): break
         A, B, mid, lim = A[k], B[k], mid[k], limit[k]; area = area[k]
-        a, b = patch[A], patch[B]; first = (size[a] < size[b]) | ((size[a] == size[b]) & (a < b)); out, base, t, u = np.where(first, a, b), np.where(first, b, a), np.where(first, A, B), np.where(first, B, A)
+        a, b = patch[A], patch[B]; first = np.where(bent[a] != bent[b], bent[b], (size[a] < size[b]) | ((size[a] == size[b]) & (a < b))); out, base, t, u = np.where(first, a, b), np.where(first, b, a), np.where(first, A, B), np.where(first, B, A)
         # places of one pair of patches: only those that add up to something
         pair = out.astype(np.int64) * (patch.max() + 1) + base; _, g = np.unique(pair, return_inverse=True); ok = (np.bincount(g, area)[g] > .004) & ~bent[out]
         if not ok.any(): break
