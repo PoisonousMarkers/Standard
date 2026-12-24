@@ -203,7 +203,7 @@ void Renderer::createPipelines() {
     // Skinned meshes: the same shader with joint indices / weights from a second vertex
     // buffer and the frame's skin matrices in a second storage buffer.
     SDL_GPUShader* skinVS = m_device.loadShader({"mesh_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
-    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 15, 2, 0, 0});
+    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 16, 2, 0, 0});
     SDL_GPUShader* prepassFS = m_device.loadShader({"prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* shadowFS = m_device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
     SDL_GPUShader* probeFS = m_device.loadShader({"probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 10, 1, 0, 0});
@@ -294,7 +294,7 @@ void Renderer::createPipelines() {
     if (RayTracer::possible(m_device)) {
         SDL_GPUShader* vs = m_device.loadShader({"gbuffer", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
         SDL_GPUShader* skinnedVs = m_device.loadShader({"gbuffer_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 4, 0});
-        SDL_GPUShader* fs = m_device.loadShader({"gbuffer", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 1, 0, 0});
+        SDL_GPUShader* fs = m_device.loadShader({"gbuffer", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 1, 0, 0});
         if (vs && skinnedVs && fs) {
             SDL_GPUColorTargetDescription targets[5]{};
             for (int i = 0; i < 5; ++i) targets[i].format = kGbufferFormats[i];
@@ -1148,7 +1148,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     } else {
         inst.paint = inst.under = inst.seam = vec4(0.0f);
     }
-    inst.seam.w = material.paintMoves ? 1.0f : 0.0f;
+    inst.seam.w = material.paintMoves ? 1.0f : -std::max(material.silts, 0.0f);
     return inst;
 }
 
