@@ -252,6 +252,71 @@ Deal Town::sell(const std::string& trader, const std::string& item, int count) {
     return d;
 }
 
+Exchange Town::quote(const std::string& trader, const Counter& on) const {
+    Exchange e;
+    if (on.empty()) return {0, 0, "There is nothing on the counter"};
+    const auto no = [&](const std::string& why) {
+        if (e.why.empty()) e.why = why;
+    };
+    const auto name = [&](const std::string& item) {
+        const ItemDef* d = m_items.find(item);
+        return d ? d->name : item;
+    };
+    for (const auto& [item, n] : on.give) {
+        if (n <= 0) continue;
+        if (payPrice(trader, item) <= 0) no(name(item) + " is not bought here");
+        else if (m_holdings.count(item) < n) no("You have no more " + name(item));
+        const int before = find(m_sold, trader, item);
+        for (int i = 0; i < n; ++i) e.worth += payFor(item, before + i);
+    }
+    for (const auto& [item, n] : on.take) {
+        if (n <= 0) continue;
+        const int price = askPrice(trader, item);
+        if (price <= 0 || stock(trader, item) < n) no("There is no more " + name(item));
+        e.price += static_cast<i64>(price) * n;
+    }
+    if (m_money + e.balance() < 0) no("You need " + coins(-(m_money + e.balance())) + " more");
+    if (m_money + e.balance() > kRichest) no("Your purse is full");
+    // One by one: that all of it fits together shows when it is made.
+    if (e.why.empty()) {
+        Bill out;
+        for (const auto& [item, n] : on.give)
+            if (n > 0) out.push_back({item, n});
+        for (const auto& [item, n] : on.take)
+            if (n > 0 && !m_holdings.swap(out, 1, item, n, false)) no("There is no room for it in your storage");
+    }
+    return e;
+}
+
+Exchange Town::exchange(const std::string& trader, const Counter& on) {
+    Exchange e = quote(trader, on);
+    if (!e) return e;
+    // Yours go first and make room. If the rest has none after that, all of it goes back.
+    std::vector<std::pair<std::string, int>> gone, came;
+    const auto back = [&](const std::string& why) {
+        for (const auto& [item, n] : came) m_holdings.take(item, n);
+        for (const auto& [item, n] : gone) m_holdings.giveBack(item, n);
+        e.why = why;
+        return e;
+    };
+    for (const auto& [item, n] : on.give) {
+        if (n <= 0) continue;
+        if (!m_holdings.take(item, n)) return back("You have no more of them");
+        gone.emplace_back(item, n);
+    }
+    for (const auto& [item, n] : on.take) {
+        if (n <= 0) continue;
+        if (m_holdings.room(item, n) < n) return back("There is no room for it in your storage");
+        const int in = m_holdings.add(item, n);
+        came.emplace_back(item, in);
+        if (in < n) return back("There is no room for it in your storage");
+    }
+    for (const auto& [item, n] : gone) m_sold[trader][item] += n;
+    for (const auto& [item, n] : came) m_stock[trader][item] -= n;
+    m_money += e.balance();
+    return e;
+}
+
 // --- Bills -------------------------------------------------------------------------------------
 
 Can Town::affords(const Bill& bill, i64 money, int times) const {

@@ -27,7 +27,7 @@ constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
 constexpr int kTalkShots = 260;            // and from here on what they say to you
 constexpr float kNewsTime = 6.0f;          // s, PLACEHOLDER: a line over the town
-constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
+constexpr int kKeyEvery = 4;               // frames from one scripted key to the next
 
 void press(Key key, bool down) {
     SDL_Event e{};
@@ -136,9 +136,12 @@ void HomeScene::onEnter() {
     m_ledger.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {.goOut = [this] { real() ? openOut() : goOut(); }, .closed = [this] { leave(); }, .changed = [this] { save(); }, .leave = real() ? "Main menu" : "Close",
                                     .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr,
-                                    .nameOf = [this](const std::string& id) { const Townsperson* p = m_tale->person(id); return p ? p->name : std::string(); }});
+                                    .nameOf = [this](const std::string& id) { const Townsperson* p = m_tale->person(id); return p ? p->name : std::string(); },
+                                    .gear = {&m_tuning, &m_market->gunLevels, &*m_home}});
     m_staithe.keep([this](const std::string& page) { return page == "Out" || m_screen.has(page) || m_homeOptions.shot >= 30; });
     m_storage.useLevels(m_market->gunLevels);
+    m_storage.worth = [this](const std::string& item) { return m_screen.worthOf(item); };
+    m_storage.wanted = [this](const std::string& item) { return m_screen.wantedFor(item); };
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
     if (!real()) label(m_storage.corner(), "\"Go out\" is a raid nobody plays: the game makes up what you find. F8 starts over. F9 gives you some of everything and 500 chits, to try things.", 16.0f, kSoft);
@@ -666,7 +669,7 @@ void HomeScene::stage() {
     switch (n) {
     case 1: break; // a new game
     case 2: m_screen.open("Storage"); break;
-    case 3: m_screen.open("Trade"); keys({SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT}); break;
+    case 3: m_screen.open("Trade"); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break; // both ways
     case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_X, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN}); break;
     case 5: m_screen.open("Contracts"); break;
     case 6: m_screen.open("Workshops"); keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break;

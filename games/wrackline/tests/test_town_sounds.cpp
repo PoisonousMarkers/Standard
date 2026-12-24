@@ -302,21 +302,16 @@ TEST_CASE("The town: opening is silent, a page turns with one click, and closing
 TEST_CASE("The town: coins for a deal, and a dull no for one that can't be") {
     TownDesk d({"ui_move", "ui_click", "ui_back", "ui_deny", "coins"});
     d.open("Trade");
-    UiNode* deal = d.ui().find("home_deal");
-    REQUIRE(deal);
-    d.key(SDL_SCANCODE_RETURN); // to how many
-    REQUIRE(d.ui().focused() == deal);
+    CHECK(d.key(SDL_SCANCODE_E) == "ui_deny"); // nothing on the table
+    d.key(SDL_SCANCODE_RETURN);
     const i64 before = d.town.money();
-    CHECK(d.key(SDL_SCANCODE_RETURN) == "ui_click coins");
+    CHECK(d.key(SDL_SCANCODE_E) == "coins");
     CHECK(d.town.money() < before);
 
     d.town.earn(-d.town.money());
     d.frames(2);
-    if (d.ui().focused() != deal) d.key(SDL_SCANCODE_RETURN);
-    REQUIRE(d.ui().focused() == deal);
-    d.heard();
-    CHECK(d.key(SDL_SCANCODE_RETURN) == "ui_deny");
-    CHECK(d.key(SDL_SCANCODE_RIGHT) == "ui_deny"); // not one more either
+    d.key(SDL_SCANCODE_RETURN);
+    CHECK(d.key(SDL_SCANCODE_E) == "ui_deny");
     CHECK(d.town.money() == 0);
 }
 

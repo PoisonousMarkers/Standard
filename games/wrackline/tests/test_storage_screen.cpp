@@ -125,9 +125,20 @@ struct Bench {
         ui().setFocusVisible(true);
         key(SDL_SCANCODE_RETURN);
     }
+    // How many there are of what the card shows.
+    std::string counts() {
+        std::string all;
+        const std::function<void(const UiNode&)> look = [&](const UiNode& n) {
+            if (!n.visible()) return;
+            if (n.children().size() == 2 && (n.children()[0]->text() == "In the storage" || n.children()[0]->text() == "With you")) all += (all.empty() ? "" : ", ") + n.children()[0]->text() + " " + n.children()[1]->text();
+            for (const auto& c : n.children()) look(*c);
+        };
+        look(scene.ui().root());
+        return all;
+    }
     bool reads(const std::string& t) {
         bool found = false;
-        walk(ui().root(), [&](UiNode& n) { found |= (dynamic_cast<UiLabel*>(&n) || std::string(n.typeName()) == "key_hints") && n.text().find(t) != std::string::npos; });
+        walk(ui().root(), [&](UiNode& n) { found |= (dynamic_cast<UiLabel*>(&n) || std::string(n.typeName()) == "key_hints" || std::string(n.typeName()) == "in_hand") && n.text().find(t) != std::string::npos; });
         return found;
     }
     Stack kit(int i) { return home.pack.kit.slots[static_cast<size_t>(i)]; }
@@ -504,25 +515,23 @@ TEST_CASE("storage screen: holds things against what you take along") {
     b.home.add("bandage", 7);
     b.open();
     CHECK(b.reads("Magazine"));
-    CHECK_FALSE(b.reads("+ better")); // nothing to compare with yet
+    CHECK_FALSE(b.reads("Beside your")); // nothing to compare with yet
     b.key(SDL_SCANCODE_E);            // the first gun
     const std::string mine = b.kit(0).item;
     b.focus(kFirst);
     b.frame();
-    CHECK(b.reads("+ better"));
-    CHECK(b.reads(mine == "halyard" ? "Halyard" : "Scupper"));
-    CHECK(b.reads("28  "));       // the Halyard's magazine, with a mark
-    CHECK(b.reads("0 in the storage, 1 with you") == false);
-    CHECK(b.reads("1 in the storage, 0 with you"));
+    CHECK(b.reads(mine == "halyard" ? "Beside your Halyard rifle" : "Beside your Scupper"));
+    CHECK(b.reads("28")); // the Halyard's magazine
+    CHECK(b.counts() == "In the storage 1, With you 0");
     b.focus(kGun); // not against itself
     b.frame();
-    CHECK_FALSE(b.reads("+ better"));
-    CHECK(b.reads("0 in the storage, 1 with you"));
+    CHECK_FALSE(b.reads("Beside your"));
+    CHECK(b.counts() == "In the storage 0, With you 1");
 
     b.key(SDL_SCANCODE_3);
     b.focus(kFirst);
     b.frame();
-    CHECK(b.reads("7 in the storage"));
+    CHECK(b.counts() == "In the storage 7, With you 0");
     CHECK(b.reads("40 health"));
 
     // A part against the one it would replace.
@@ -531,7 +540,7 @@ TEST_CASE("storage screen: holds things against what you take along") {
     for (int i = 0; i < static_cast<int>(b.shown()); ++i)
         if (b.says({Where::Storage, i}).starts_with("Magnified")) b.focus({Where::Storage, i});
     b.frame();
-    CHECK(b.reads("For the Halyard, Gaff"));
+    CHECK(b.reads("Fits the Halyard, Gaff"));
     CHECK(b.reads("On your gun now: Open sight 2. Quicker to aim"));
 }
 
@@ -666,7 +675,7 @@ TEST_CASE("storage screen: nothing is lost or made, whatever is pressed") {
                                         SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN,   SDL_SCANCODE_1, SDL_SCANCODE_2,     SDL_SCANCODE_3, SDL_SCANCODE_ESCAPE};
         for (int i = 0; i < 1500; ++i) {
             const auto slots = b.slots();
-            const auto some = [&] { return slots[static_cast<size_t>(pick(2) ? pick(static_cast<int>(slots.size())) : static_cast<int>(slots.size()) - 1 - pick(20))]; };
+            const auto some = [&] { return slots[static_cast<size_t>(pick(2) ? pick(static_cast<int>(slots.size())) : std::max(static_cast<int>(slots.size()) - 1 - pick(20), 0))]; };
             switch (pick(6)) {
             case 0:
                 b.ui().setFocus(some());
@@ -770,7 +779,7 @@ TEST_CASE("storage screen: fits inside another screen, with the longest comparis
                 CHECK(seen.max().x <= room.max().x + 0.5f);
             }
             // The facts are all in sight.
-            for (const char* fact : {"Damage", "Reload", "Parts fitted", "Weight"})
+            for (const char* fact : {"Damage", "Reload", "Magazine", "Weight"})
                 if (text == fact) {
                     ++facts;
                     CHECK(std::abs(r.size.y - seen.size.y) < 1.0f);

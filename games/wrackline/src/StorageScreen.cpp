@@ -1,5 +1,6 @@
 #include "StorageScreen.h"
 #include "Fittings.h"
+#include "ItemCard.h"
 #include "UiSounds.h"
 #include <algorithm>
 #include <array>
@@ -11,12 +12,10 @@ namespace {
 constexpr float kSide = 36.0f, kEdge = 24.0f, kInset = 20.0f, kBetween = 12.0f; // units
 // A little narrower than in the pack, so that five columns of storage fit beside the rest on every screen.
 const vec2 kPlace(112.0f, 100.0f);
-// Inside another screen there is less height. Where there is width instead, what you know of a thing goes beside
-// the kit; else the kit's slots are lower.
-constexpr float kLow = 860.0f, kWide = 2000.0f, kLowSlot = 88.0f;
-constexpr int kPackColumns = 5, kPackRows = 5, kKitColumns = 3; // a pack with more rows than that scrolls
+// Inside another screen there is less height: the card is lower then, and so are the slots of the kit.
+constexpr float kLow = 900.0f, kLowSlot = 70.0f;
+constexpr int kPackColumns = 4, kPackRows = 6, kKitColumns = 3; // a pack with more rows than that scrolls
 constexpr float kMessageTime = 4.0f; // s
-constexpr size_t kFacts = 10, kRivals = 2;
 constexpr int kNew = -1; // the free slot at the end of the list
 
 float wide(int columns) { return static_cast<float>(columns) * (kPlace.x + kGap) - kGap; }
@@ -25,28 +24,6 @@ bool under(const UiNode* n, const UiNode* parent) {
     for (; n; n = n->parent())
         if (n == parent) return true;
     return false;
-}
-// "Halyard" for the Halyard rifle, "Open sight" for the Open sight, Halyard.
-std::string nameOnly(const LootData& data, const Stack& s) { // of a part: without its gun
-    const auto* d = data.find(s.item);
-    return d ? d->name.substr(0, d->name.find(',')) : s.item;
-}
-// "Halyard, Gaff and Keelson"
-std::string gunsOf(const LootData& data, const ItemDef& part) {
-    std::string all;
-    for (size_t i = 0; i < part.guns.size(); ++i) {
-        const auto* gun = data.find(part.guns[i]);
-        all += (i == 0 ? "" : i + 1 == part.guns.size() ? " and " : ", ") + (gun ? gun->name.substr(0, gun->name.find(' ')) : part.guns[i]);
-    }
-    return all;
-}
-std::string shortName(const LootData& data, const Stack& s) {
-    const auto* d = data.find(s.item);
-    if (!d) return s.item;
-    const std::string name = d->name.substr(0, d->name.find(','));
-    if (d->kind != ItemKind::Gun && name.size() <= 11) return name;
-    return name.substr(0, name.find(' ')) + (d->family.empty() ? "" : " " + std::to_string(d->tier)) // "Long 2"
-           + (s.level > 1 ? std::string(" ") + levelName(s.level) : "");
 }
 } // namespace
 
@@ -58,7 +35,8 @@ struct StorageScreen::Impl {
         vec2 from{0.0f};
         bool dragging = false;
 
-        SlotNode(Impl& owner, Slot s) : SlotBox(kPlace), m(&owner), slot(s) {}
+        SlotNode(Impl& owner, Slot s) : SlotBox(kPlace), m(&owner), slot(s) { quiet(isRack()); }
+        bool isRack() const { return slot.where == Where::Kit && slot.index < Pack::kTool; } // a gun lies in it at its full length
         const char* typeName() const override { return "storage_slot"; }
         void activate(UiContext&) override { m->press(slot); }
         // Up and down stay in their own panel: the next thing below the pouch would be a row of the storage.
@@ -127,12 +105,11 @@ struct StorageScreen::Impl {
 
     Page* page = nullptr;
     vec2 edge{0.0f};
-    UiNode *main = nullptr, *middleRow = nullptr, *kitColumn = nullptr;
-    UiScrollView* details = nullptr;
+    UiNode* main = nullptr;
     UiNode *leftPanel = nullptr, *middlePanel = nullptr, *rightPanel = nullptr;
     List* list = nullptr;
     UiScrollView* packView = nullptr;
-    UiNode *listGrid = nullptr, *kitGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr, *table = nullptr;
+    UiNode *listGrid = nullptr, *kitGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr;
     std::vector<SlotNode*> listSlots, kitSlots, packSlots, pouchSlots;
     std::vector<UiButton*> tabs;
     std::array<bool, static_cast<size_t>(Shelf::End)> shelfOn{};
@@ -143,25 +120,16 @@ struct StorageScreen::Impl {
     Slot sheetGun;       // of this one,
     std::string sheetItem; // and what it was when it was opened
     UiLabel *stored = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
-    ItemPlate plate;
-    UiLabel *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
+    ItemCard card; // what you look at
     UiLabel *messageLine = nullptr;
     UiNode *hints = nullptr, *figure = nullptr; // you, in the room that is left under the pack
-    struct Row {
-        UiNode* line;
-        UiLabel* cells[2 + kRivals];
-    };
-    std::vector<Row> rows; // the first is the head
     Bar* bar = nullptr;
-    UiNode* hand = nullptr;
-    UiLabel* handText = nullptr;
+    InHand* hand = nullptr;
 
     // What the list was made from. With hundreds of stacks it is only made again when one of them changed.
     std::vector<Stack> seen;
     Held seenHeld;
     size_t shownSlots = 0;
-    Slot shownFrom; // what the details are of
-    std::string shownItem;
     bool stale = true;
 
     bool isLeft() const { return screen->left && screen->left(); }
@@ -401,6 +369,12 @@ struct StorageScreen::Impl {
             const bool near = r.max().y > view.pos.y - more && r.pos.y < view.max().y + more;
             listSlots[i]->setFocusable(near || listSlots[i] == ui->focused());
         }
+        const UiRect bag = packView->rect();
+        const float next = under(ui->focused(), packView) ? kPlace.y + kGap : 0.0f;
+        for (SlotNode* n : packSlots) {
+            const UiRect& r = n->rect();
+            n->setFocusable((r.max().y > bag.pos.y - next && r.pos.y < bag.max().y + next) || n == ui->focused());
+        }
     }
     void show(SlotNode& n, const std::string& use) {
         const Stack s = home->at(n.slot);
@@ -415,75 +389,56 @@ struct StorageScreen::Impl {
         const Slot from = held.count > 0 ? held.from : at ? at->slot : Slot{Where::Storage, kNew};
         Stack s = home->at(from);
         if (held.count > 0) s = s.split(held.count);
-        const auto* d = s.empty() ? nullptr : data.find(s.item);
-        if (from != shownFrom || s.item != shownItem) details->setScroll(0.0f);
-        shownFrom = from;
-        shownItem = s.item;
-        plate.box->setVisible(d != nullptr);
-        plate.show(d, d ? fullName(data, s) : "", d ? kindName(d->kind) : "");
-        setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
-        std::string what = whatItDoes(data, s);
-        if (d && d->kind == ItemKind::Mod)
-            what = "For the " + gunsOf(data, *d) + ". " + what;
-        setText(*whatLine, what);
-        setText(*haveLine, d ? std::to_string(home->storage.count(s.item)) + " in the storage, " + std::to_string(home->pack.count(s.item)) + " with you" : "");
-
-        std::vector<Stack> others = d ? rivals(data, home->pack, s) : std::vector<Stack>{};
-        // Not against itself.
-        if (from.where == Where::Kit)
-            if (const auto same = std::find(others.begin(), others.end(), home->at(from)); same != others.end()) others.erase(same);
-        others.resize(std::min(others.size(), kRivals));
-        const bool part = d && d->kind == ItemKind::Mod;
-        nowLine->setVisible(part && !others.empty());
-        if (part && !others.empty()) setText(*nowLine, "On your gun now: " + nameOnly(data, others[0]) + ". " + whatItDoes(data, others[0]));
-
-        const bool numbers = d && (d->kind == ItemKind::Gun || d->kind == ItemKind::Pack || !others.empty());
-        table->setVisible(numbers);
-        if (!numbers) return;
-        const std::vector<Fact> mine = facts(data, *tuning, s, levels, &parts);
-        std::vector<std::vector<Compared>> against;
-        for (const Stack& o : others) against.push_back(compare(mine, facts(data, *tuning, o, levels, &parts)));
-        setText(*rows[0].cells[0], others.empty() ? "" : "+ better  \u2212 worse");
-        setText(*rows[0].cells[1], shortName(data, s));
-        for (size_t c = 0; c < kRivals; ++c) setText(*rows[0].cells[2 + c], c < others.size() ? shortName(data, others[c]) : "");
-        size_t row = 1;
-        for (size_t f = 0; f < mine.size() && row < rows.size(); ++f) {
-            if (mine[f].better == 0 && mine[f].value == 0.0f && mine[f].text != "0") continue; // words: they are above
-            Row& r = rows[row++];
-            r.line->setVisible(true);
-            setText(*r.cells[0], mine[f].name);
-            setText(*r.cells[1], mine[f].text);
-            for (size_t c = 0; c < kRivals; ++c) {
-                // The mark belongs to the number before it: is that one better than what you look at?
-                const Compared* k = c < against.size() ? &against[c][f] : nullptr;
-                setText(*r.cells[2 + c], !k || k->other.empty() ? "" : k->other + (k->verdict < 0 ? "  +" : k->verdict > 0 ? "  \u2212" : ""));
-            }
+        CardFacts c;
+        c.thing = s;
+        if (const auto* d = s.empty() ? nullptr : data.find(s.item)) {
+            c.rivals = rivals(data, home->pack, s);
+            // Not against itself.
+            if (from.where == Where::Kit)
+                if (const auto same = std::find(c.rivals.begin(), c.rivals.end(), home->at(from)); same != c.rivals.end()) c.rivals.erase(same);
+            c.counts = {{"In the storage", home->storage.count(s.item), d->stack}, {"With you", home->pack.count(s.item), d->stack}};
+            if (screen->worth) c.worth = screen->worth(s.item);
+            if (screen->wanted) c.need = screen->wanted(s.item);
         }
-        for (; row < rows.size(); ++row) rows[row].line->setVisible(false);
+        card.show(c);
     }
     // By what the last frame laid out, so a change of size takes one frame to follow.
     void arrange(int packRows) {
-        const vec2 room = main->rect().size;
-        const bool low = room.y > 0.0f && room.y < kLow, beside = low && room.x >= kWide;
-        const float kit = wide(kKitColumns);
-        if (beside) middleRow->row();
-        else middleRow->column();
-        kitColumn->setWidth(px(kit));
-        details->setWidth(px(kit)).setHeight(beside ? percent(100) : fill());
-        middlePanel->setWidth(px((beside ? 2.0f * kit + kInset : kit) + 2.0f * kInset));
-        // The numbers below the plate have to be seen without scrolling.
-        plate.setPicture(low ? 52.0f : 78.0f);
-        plate.box->setPadding(low ? UiEdges(10.0f, 5.0f) : UiEdges(12.0f, 9.0f));
-        for (SlotNode* n : kitSlots) n->setHigh(low && !beside ? kLowSlot : kPlace.y);
-        // The pack scrolls when the pouch and what is under it need the room.
-        float most = high(kPackRows);
-        if (low) {
-            float rest = 2.0f * 16.0f;
-            for (const auto& c : rightPanel->children())
-                if (c.get() != packView && c.get() != figure && !c->layout.absolute && c->visible()) rest += c->rect().size.y + 10.0f + c->layout.margin.top + c->layout.margin.bottom;
-            most = std::max(std::min(most, room.y - rest), high(1));
+        const float tall = page->rect().size.y;
+        const bool low = tall > 0.0f && tall < kLow;
+        card.setHigh(low ? ItemCard::kLow : ItemCard::kHigh);
+        card.box().setVisible(!sheet.visible()); // which says all of it itself, and needs the room
+        // Slots of the storage fill the width; a gun lies in a longer one.
+        const float room = list->rect().size.x - list->layout.padding.size().x;
+        if (room > kPlace.x) {
+            const int n = static_cast<int>((room + kGap) / (kPlace.x + kGap));
+            const float place = std::floor((room - kGap * static_cast<float>(n - 1)) / static_cast<float>(n) - 0.01f);
+            const int guns = (n + 1) / 2; // no hole in a row of three
+            const float longer = std::floor((room - kGap * static_cast<float>(guns - 1)) / static_cast<float>(guns) - 0.01f);
+            for (size_t i = 0; i < shownSlots; ++i) {
+                const auto* d = home->data().find(home->at(listSlots[i]->slot).item);
+                const bool gun = d && d->kind == ItemKind::Gun && n > 1;
+                listSlots[i]->quiet(gun);
+                listSlots[i]->setWidth(px(gun ? longer : place));
+            }
         }
-        packView->setHeight(px(std::min(high(std::max(packRows, 1)), most)));
+        const float high = main->rect().size.y;
+        const auto others = [&](const UiNode& panel, const UiNode* but) {
+            float rest = 2.0f * 16.0f;
+            for (const auto& c : panel.children())
+                if (c.get() != but && c.get() != figure && !c->layout.absolute && c->visible()) rest += c->rect().size.y + 10.0f + c->layout.margin.top + c->layout.margin.bottom;
+            return rest;
+        };
+        // The kit: two racks for guns, and the rest in rows under them.
+        const int rows = Pack::kTool + (static_cast<int>(kitSlots.size()) - Pack::kTool + kKitColumns - 1) / kKitColumns;
+        const float each = high > 0.0f ? std::floor((high - others(*middlePanel, kitGrid) + kGap) / static_cast<float>(rows)) - kGap : kPlace.y;
+        for (SlotNode* n : kitSlots) {
+            n->setHigh(std::clamp(each, kLowSlot, n->isRack() ? 128.0f : kPlace.y));
+            n->setWidth(px(n->isRack() ? wide(kKitColumns) : kPlace.x));
+        }
+        // The pack scrolls when the pouch and what is under it need the room.
+        const float most = high > 0.0f ? std::clamp(high - others(*rightPanel, packView), wl::high(1), wl::high(kPackRows)) : wl::high(kPackRows);
+        packView->setHeight(px(std::min(wl::high(std::max(packRows, 1)), most)));
         figure->opacity = figure->rect().size.y > 170.0f ? 1.0f : 0.0f;
     }
     void refresh() {
@@ -514,7 +469,7 @@ struct StorageScreen::Impl {
         if (orderButton->text() != sorted) orderButton->setText(sorted);
         againButton->setEnabled(home->canSameAgain());
 
-        setText(*pouchLine, "Small things, up to " + number("%.0f kg", data.rules.pouchSlotKg) + " in a slot. It stays yours if you go down.");
+        setText(*pouchLine, "Up to " + number("%.0f kg", data.rules.pouchSlotKg) + " in a slot. It stays yours if you go down.");
         pouchGrid->setWidth(px(wide(std::max(static_cast<int>(pack.pouch.slots.size()), 1))));
         setText(*kitKg, kilos(pack.kit.weight(data)));
         const float kg = pack.bag.weight(data);
@@ -525,7 +480,6 @@ struct StorageScreen::Impl {
         setText(*loadLine, kilos(load) + " in all. " + (load > 45.0f ? "You can only walk." : load > 30.0f ? "Slower, and no slide." : load > 15.0f ? "A little slower." : "It does not slow you."));
         showItem();
         setText(*messageLine, messageLeft > 0.0f ? message : "");
-        const std::string more = details->maxScroll() < 1.0f ? "" : pad ? "Right stick  more     " : "PgDn  more     ";
         // Without `closed` Esc is the surrounding screen's, which says so itself.
         const std::string end = !screen->closed ? "" : pad ? "     B  close" : "     Esc  close";
         const SlotNode* over = current();
@@ -537,20 +491,20 @@ struct StorageScreen::Impl {
             setText(*hints, pad ? "A  put here     X  half     RB  to its place     B  put back"
                                 : "Enter or click  put here     F or right click  half     E  to its place     Esc  put back");
         else
-            setText(*hints, more + (pad ? "A  take     " + half + "     RB  to its place or back     Y  parts off     LB  next shelf"
+            setText(*hints, (pad ? "A  take     " + half + "     RB  to its place or back     Y  parts off     LB  next shelf"
                                         : "Enter or click  take     " + half + "     E  to its place or back     R  parts off     1 to 6  shelves") + end);
     }
     void showHand(vec2 mouse) {
         hand->setVisible(held.count > 0);
         if (held.count <= 0) return;
-        setText(*handText, nameOf(home->data(), {held.item, held.count}));
+        hand->show(home->data(), {.item = held.item, .count = held.count});
         const vec2 origin = page->rect().pos + edge;
-        vec2 at = mouse / ui->scale() + vec2(18.0f, 14.0f);
+        vec2 at = page->rect().pos + (mouse - page->screenRect().pos) / std::max(page->screenScale(), 1.0e-3f) - vec2(50.0f, 46.0f); // under the cursor
         if (ui->focusVisible() && ui->focused()) {
             const UiRect& r = ui->focused()->rect();
-            at = r.pos + vec2(12.0f, r.size.y - 14.0f);
+            at = r.pos + vec2(16.0f, -14.0f); // lifted a little out of it
         }
-        const vec2 room = ui->size() - vec2(320.0f, 60.0f); // its size is only known after the layout
+        const vec2 room = ui->size() - vec2(120.0f, 100.0f);
         // Absolute nodes are placed inside the padding.
         hand->anchorTo(anchor::TopLeft, glm::clamp(at, vec2(8.0f), glm::max(room, vec2(8.0f))) - origin);
     }
@@ -619,38 +573,12 @@ struct StorageScreen::Impl {
 
         middlePanel = &panel(px(wide(kKitColumns) + 2.0f * kInset));
         head(*middlePanel, "On you", "kit", kitKg);
-        middleRow = &middlePanel->add<UiNode>();
-        middleRow->setGap(10.0f).setHeight(fill());
-        kitColumn = &middleRow->add<UiNode>();
-        kitColumn->setGap(10.0f);
-        kitGrid = grid(*kitColumn);
-        UiNode& ready = *grid(*kitColumn);
+        kitGrid = grid(*middlePanel);
+        UiNode& ready = *grid(*middlePanel);
+        ready.setGap(6.0f);
         press(ready, "Free kit", "storage_free_kit", [this] { all([this] { home->freeKit(); }); });
         againButton = press(ready, "Same again", "storage_same_again", [this] { all([this] { home->sameAgain(); }); });
         press(ready, "Put all away", "storage_put_away", [this] { all([this] { home->putAway(); }); });
-        details = &middleRow->add<UiScrollView>();
-        flat(*details, vec4(0.0f), 0.0f);
-        details->setPadding(UiEdges(3.0f, 0.0f, 12.0f, 0.0f)).setGap(6.0f); // so that the edge cuts no letter
-        plate.build(*details, 78.0f, 22.0f, 18.0f);
-        plate.box->setGap(12.0f).setPadding(UiEdges(12.0f, 12.0f));
-        UiNode& item = details->add<UiNode>();
-        item.setGap(2.0f);
-        itemLine = &label(item, "", 17.0f, kSoft);
-        whatLine = &label(item, "", 17.0f, kCream);
-        haveLine = &label(item, "", 17.0f, kSoft);
-        nowLine = &label(item, "", 17.0f, kSoft);
-        table = &details->add<UiNode>();
-        table->setGap(0.0f);
-        for (size_t i = 0; i <= kFacts; ++i) {
-            Row r{&table->add<UiNode>(), {}};
-            r.line->row().setGap(6.0f);
-            for (size_t c = 0; c < std::size(r.cells); ++c) {
-                r.cells[c] = &label(*r.line, "", i == 0 ? 14.0f : 17.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
-                r.cells[c]->wrap = false;
-                r.cells[c]->setWidth(px(c == 0 ? 134.0f : 76.0f));
-            }
-            rows.push_back(r);
-        }
 
         rightPanel = &panel(px(wide(kPackColumns) + 2.0f * kInset));
         head(*rightPanel, "Pack", "pack", packKg);
@@ -684,7 +612,10 @@ struct StorageScreen::Impl {
                      .close = [this] { closeParts(); },
                      .given = [this] { held = {}; },
                      .where = "here"});
-        sheet.panel().setWidth(px(wide(kPackColumns) + 2.0f * kInset));
+        sheet.panel().setWidth(px(wide(5) + 2.0f * kInset));
+
+        card.build(*page, ItemCard::Shape::Strip, home->data(), tuning);
+        card.useParts(&parts, levels);
 
         UiNode& foot = page->add<UiPanel>();
         foot.row().setPadding(UiEdges(kInset, 8.0f)).setGap(24.0f).setAlign(UiAlign::Center).setHeight(px(40.0f));
@@ -694,12 +625,7 @@ struct StorageScreen::Impl {
         messageLine->wrap = false;
         hints = &foot.add<KeyHints>();
 
-        hand = &page->add<UiNode>();
-        hand->setPadding(UiEdges(10.0f, 5.0f));
-        hand->anchorTo(anchor::TopLeft);
-        plateLook(*hand, false);
-        handText = &label(*hand, "", 19.0f, kInk, true);
-        handText->wrap = false;
+        hand = &page->add<InHand>();
         hand->setVisible(false);
     }
 };
@@ -742,7 +668,7 @@ bool StorageScreen::visible() const { return m && m->open; }
 void StorageScreen::dataChanged() {
     if (m) m->stale = true;
 }
-void StorageScreen::useLevels(const GunLevels& levels) { m->levels = &levels; }
+void StorageScreen::useLevels(const GunLevels& levels) { m->levels = &levels, m->card.useParts(&m->parts, m->levels); }
 UiNode& StorageScreen::corner() { return *m->corner; }
 
 void StorageScreen::update(Input& in, float dt) {
@@ -801,12 +727,7 @@ void StorageScreen::update(Input& in, float dt) {
     if (in.rawPressed(MouseButton::Right) && !m->sheet.offRight(m->ui->hovered()))
         if (const auto* under = dynamic_cast<Impl::SlotNode*>(m->ui->hovered()); under && under->m == m.get()) m->half(under->slot);
     if (!visible()) return; // `changed` may close it
-    // The details are nothing to select, so they have keys of their own.
-    const float page = 0.8f * m->details->rect().size.y;
-    float by = in.rightStick().y * 900.0f * dt;
-    if (in.pressed(SDL_SCANCODE_PAGEDOWN)) by += page;
-    if (in.pressed(SDL_SCANCODE_PAGEUP)) by -= page;
-    if (by != 0.0f) m->details->setScroll(m->details->scroll() + by);
+    m->card.update(dt, cardTurn(in, dt));
 
     m->sheet.hold(m->held.count > 0 ? m->held.item : std::string());
     m->sheet.update({}, 1.0f, dt);

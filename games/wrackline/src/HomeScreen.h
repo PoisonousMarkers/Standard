@@ -3,6 +3,7 @@
 // The rules are in Town; this shows them and passes on what you choose. Mouse, keyboard and gamepad each do
 // everything alone.
 #include "Town.h"
+#include "TradePage.h"
 #include <functional>
 #include <memory>
 
@@ -19,6 +20,7 @@ public:
         // shuts them, which this hears. The button `leave` still leaves.
         std::function<void()> back = {};
         std::function<std::string(const std::string& id)> nameOf = {}; // of who asks for a contract; without it nobody is named
+        TradeGear gear = {}; // for the traders' page: what things can do, beside what you carry
     };
     // A page that somebody else fills, such as the storage. `parent` is a column as large as the page.
     // Q, W, LT and RT change the page and are not for `update`; it is asked before G and View (the way to
@@ -49,6 +51,10 @@ public:
 
     void update(Input& input, float dt); // each frame, after the UI had its turn
     void say(const std::string& text);   // a line that stays a few seconds
+
+    // Of a thing: who still asks for it, and what the traders pay, a line each.
+    std::string wantedFor(const std::string& item) const;
+    std::vector<std::string> worthOf(const std::string& item) const;
 
     // What happened in the town since the last call. The screen takes it out of Town::news to show it.
     std::vector<TownNews> takeNews();
