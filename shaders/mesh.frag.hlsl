@@ -25,6 +25,15 @@ SD_TEXTURE2D(MetalRoughMap, 2);
 SD_TEXTURE2D(OcclusionMap, 3);
 SD_TEXTURE2D(EmissiveMap, 4);
 #endif
+// What stands on a terrain takes on its sand: the ground's height, in the passes that draw the picture.
+#if !defined(TERRAIN) && !defined(FOLIAGE) && !defined(PROBE) && (!defined(PREPASS) || defined(GBUFFER))
+#define SILTS 1
+#ifdef PREPASS
+SD_TEXTURE2D(StandHeight, 5);
+#else
+SD_TEXTURE2D(StandHeight, 15);
+#endif
+#endif
 #if defined(PROBE)
 // Reflection probe capture (probe.frag.hlsl): no screen-space inputs.
 SD_TEXTURECUBEARRAY(ShadowMaps, 5);
@@ -137,6 +146,46 @@ struct TileSample {
     float w;
 };
 
+#ifdef SILTS
+// Sand lies against the foot of what stands on it, in uneven tongues, and a dark band of wet over that. There is no seam then.
+// reach: how high it can get (m).
+void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
+    float2 t = (P.xz - StandOrigin.xz) * StandGrid.xy;
+    if (any(t < 0.0) || any(t > 1.0)) return;
+    float texel = StandGrid.z;
+    float2 uv = t * (1.0 - texel) + 0.5 * texel;
+    float up = P.y - (StandOrigin.y + StandHeight.SampleLevel(StandHeightSampler, uv, 0).r * StandOrigin.w);
+    if (up > 4.0 || up < -1.0) return;
+    float wide = valueNoise(float3(P.xz * 0.9, 2.3)), fine = valueNoise(P * float3(7.0, 5.0, 7.0)), grain = valueNoise(P * 41.0);
+    float upward = saturate(geomN.y);
+    float top = reach * (0.12 + 1.05 * wide * wide + 0.22 * fine) * lerp(0.75, 1.5, upward);
+    float sand = 1.0 - smoothstep(top * 0.45, top, up + (grain - 0.5) * 0.05);
+    float band = (1.0 - smoothstep(top, top + reach * (0.5 + 0.9 * fine), up)) * (1.0 - s.metallic * 0.5);
+    s.albedo *= lerp(1.0, 0.62, band * (1.0 - sand));          // soaked, and slime
+    s.roughness = lerp(s.roughness, min(s.roughness, 0.45), band * (1.0 - sand) * 0.7);
+    float3 ground = lerp(StandLow.rgb, StandHigh.rgb, saturate(wide * 1.3 - 0.1)) * (0.72 + 0.42 * fine + 0.16 * grain);
+    float foot = sand * (1.0 - smoothstep(0.0, 0.10, up));      // at the very bottom it lies nearly level
+    // What stood in the sea is still green and brown low down: weed film in runs that thin out upward, and barnacles in close patches at the foot.
+    float run = valueNoise(float3(P.x * 5.0, P.y * 0.7, P.z * 5.0)), thin = valueNoise(float3(P.x * 23.0, P.y * 2.2, P.z * 23.0));
+    float high = reach * (0.7 + 2.4 * wide + 1.3 * run);
+    float grown = (1.0 - smoothstep(high * 0.25, high, up)) * (1.0 - smoothstep(0.0, 3.0, P.y)) * (1.0 - 0.8 * upward);
+    grown = smoothstep(0.18, 0.62, grown * (0.55 + 0.75 * thin));
+    float crust = smoothstep(0.60, 0.72, valueNoise(P * 68.0)) * smoothstep(0.50, 0.68, valueNoise(P * float3(4.3, 6.0, 4.3) + 11.0)) * smoothstep(0.3, 0.8, grown);
+    float3 weed = lerp(float3(0.030, 0.032, 0.014), float3(0.018, 0.015, 0.008), saturate(run * 1.5 - 0.3)) * (0.45 + 0.6 * thin + 0.5 * grain);
+    s.albedo = lerp(s.albedo, s.albedo * float3(0.30, 0.31, 0.23) + weed * 0.75, grown);
+    s.albedo = lerp(s.albedo, float3(0.15, 0.14, 0.12) * (0.7 + 0.6 * grain), crust * 0.75);
+    s.metallic *= 1.0 - max(grown, crust);
+    s.roughness = lerp(s.roughness, lerp(0.55, 0.92, crust), grown * 0.8);
+    s.normal = normalize(s.normal + (float3(valueNoise(P * 31.0), valueNoise(P * 31.0 + 5.3), valueNoise(P * 31.0 + 8.8)) - 0.5) * 0.7 * grown);
+    s.albedo = lerp(s.albedo, ground, sand);
+    s.metallic *= 1.0 - sand;
+    s.roughness = lerp(s.roughness, 0.82, sand);
+    s.occlusion = lerp(s.occlusion, 0.85, sand);
+    float2 bump = float2(valueNoise(P * 13.0 + 3.1), valueNoise(P * 13.0 + 9.7)) - 0.5;
+    s.normal = normalize(lerp(s.normal, normalize(geomN * (1.0 - 0.6 * foot) + float3(0.0, 0.35 + 1.2 * foot, 0.0) + float3(bump.x, 0.0, bump.y) * 0.35), sand));
+}
+#endif
+
 float noise2(float2 p) { return valueNoise(float3(p, 0.37)); }
 
 TileSample makeTileSample(float2 uv, float amount) {
@@ -240,6 +289,10 @@ Surface readSurface(PSInput input) {
         s.normal = normalize(lerp(s.normal, geomN, puddle));
         s.occlusion = lerp(s.occlusion, 1.0, puddle);
     }
+
+#ifdef SILTS
+    if (input.seam.w < 0.0 && StandGrid.w > 0.0) siltUp(s, input.worldPos, normalize(input.frontFace ? input.normal : -input.normal), -input.seam.w);
+#endif
 
 #ifdef WEATHER
     {
@@ -593,7 +646,7 @@ float4 main(PSInput input) : SV_Target0 {
         float2 ab = envBRDFApprox(s.roughness, NoV);
         float3 specWeight = f0 * ab.x + ab.y;
 #if defined(TERRAIN)
-        const float shine = 1.0;  // silt keeps its film
+        const float shine = gSilt;  // silt keeps its film where water lies on it
 #else
         const float shine = gShine;
 #endif
@@ -687,7 +740,10 @@ float4 main(PSInput input) : SV_Target0 {
             reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
         }
         if (SkyLight.x > 0.0) {  // outdoors: the sky as it is now, cool from above, the ground's own colour from below
-            ambient = lerp(ambient, SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb, SkyLight.x);
+            // And what ground and walls throw to and fro: it comes from all round, so that what turns its back to the sun is not black.
+            float3 sky = SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb;
+            float3 thrown = SkyMap.SampleLevel(SkyMapSampler, skyMapUv(float3(0.0, 1.0, 0.0)), SkyMapParams.y).rgb;
+            ambient = lerp(ambient, sky + thrown * ProbeParams.y, SkyLight.x);
             bounce *= 1.0 - SkyLight.x;
             reflection = lerp(reflection, SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x, SkyLight.x);
         }
@@ -731,7 +787,11 @@ float4 main(PSInput input) : SV_Target0 {
         if (Options.y > 0.5 && s.roughness < 0.6) {
             float conf;
             // A grain that is not a mirror itself would send each pixel's ray somewhere else, and the picture sparkle.
-            float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), 0.85 * smoothstep(0.06, 0.25, s.roughness)));
+            float calm = 0.85 * smoothstep(0.06, 0.25, s.roughness);
+#ifdef WEATHER
+            calm = max(calm, 0.65 * gStream);  // nor a creek's ripples, which are smaller than a pixel towards the far bank
+#endif
+            float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), calm));
             // Each frame another ray out of the lobe of a surface this rough: what is mirrored goes soft with its
             // distance and is drawn out towards the eye, and a reflection has no edge like a stencil.
             float2 dice = fourOf(pixel, frameIndex());

@@ -73,6 +73,10 @@ struct FrameConstants {
     vec4 fogSun;
     vec4 roomGrid[Environment::kMaxDarkRooms];
     vec4 sea;
+    vec4 standOrigin; // the ground that things stand on (TerrainRenderer::Ground)
+    vec4 standGrid;
+    vec4 standHigh;
+    vec4 standLow;
     LightGPU lights[Renderer::kMaxPointLights];
 };
 static_assert(sizeof(FrameConstants) <= 4096); // copied into Renderer::m_frameData
@@ -200,6 +204,12 @@ void Renderer::updateFrameConstants() {
     }
     fc.wetParams = vec4(share(m_env.wetness), share(m_env.puddles), share(m_env.rain), std::max(m_env.puddleScale, 0.01f));
     fc.wetLine = vec4(m_env.wetLine, std::max(m_env.wetLineSoft, 0.01f), share(m_env.wetLineStrength), share(m_env.wetLinePuddles));
+    if (const TerrainRenderer::Ground g = m_terrain->ground(); g.height) {
+        fc.standOrigin = vec4(g.origin, g.heightScale);
+        fc.standGrid = vec4(1.0f / g.size, g.invResolution, 1.0f);
+        fc.standHigh = vec4(g.high, 0.0f);
+        fc.standLow = vec4(g.low, 0.0f);
+    }
     fc.sea = vec4(m_fluid ? m_fluid->seaLevel() : -1.0e6f, 0.0f, 0.0f, 0.0f);
     const int rooms = std::clamp(m_env.darkRoomCount, 0, Environment::kMaxDarkRooms);
     fc.roomParams.x = static_cast<float>(rooms);
@@ -630,6 +640,11 @@ void Renderer::prefilterProbe(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* raw, SD
     }
 }
 
+SDL_GPUTextureSamplerBinding Renderer::standHeight() const {
+    SDL_GPUTexture* heights = m_terrain->ground().height;
+    return {heights ? heights : m_white->handle(), m_linearClamp};
+}
+
 // 2. Depth + normals (+ readable depth copy).
 void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
     SD_PROFILE_SCOPE("Prepass");
@@ -676,7 +691,11 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
                                                     : MeshPipelines{m_prepassPipeline, m_skinnedPrepassPipeline};
         SDL_BindGPUGraphicsPipeline(pass, pipelines.base);
         bindMeshBuffers(pass, false, pipelines.motion);
-        if (m_gbufferOn) SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
+        if (m_gbufferOn) {
+            SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
+            const SDL_GPUTextureSamplerBinding stand = standHeight();
+            SDL_BindGPUFragmentSamplers(pass, 5, &stand, 1);
+        }
         drawBatches(pass, cmd, visible, m_viewProj, true, 0, pipelines);
     }
     SDL_EndGPURenderPass(pass);
@@ -793,6 +812,7 @@ void Renderer::passSkyMap(SDL_GPUCommandBuffer* cmd) {
     const bool sky = skyVisible() && m_skyMapPipeline && m_skyLightPipeline;
     const bool clouds = sky && m_env.cloudCover > 0.0f;
     const u32 size = clouds ? std::clamp(m_settings.skyMapSize, 256u, 2048u) : sky ? 256u : 1u;
+    const int shares = kSkyMapShares * (size > 1024u ? 4 : 1); // a finer one takes longer, not more of a frame
     const u32 mips = size > 1u ? static_cast<u32>(std::bit_width(size / kSkyLightSize)) : 1u; // down to the light on surfaces
     FrameConstants now, seen{};
     std::memcpy(&now, m_frameData, sizeof(now));
@@ -842,9 +862,9 @@ void Renderer::passSkyMap(SDL_GPUCommandBuffer* cmd) {
     std::memcpy(&fc, m_skyMapNextFrame.data(), sizeof(fc)); // the whole picture is of one moment
     fc.renderSize = vec4(vec2(static_cast<float>(size)), vec2(1.0f / static_cast<float>(size)));
     fc.skyMapParams = vec4(static_cast<float>(size), static_cast<float>(mips - 1), 0.0f, 0.0f);
-    fc.options = vec4(static_cast<float>(m_skyMapShare), all ? 1.0f : static_cast<float>(kSkyMapShares), 0.0f, 0.0f);
+    fc.options = vec4(static_cast<float>(m_skyMapShare), all ? 1.0f : static_cast<float>(shares), 0.0f, 0.0f);
     fullscreen(cmd, m_skyMapPipeline, m_skyMapNext, {m_cloudNoise.texture}, &fc, sizeof(fc), 0, m_skyMapShare > 0, {m_sampler});
-    if (all || ++m_skyMapShare >= kSkyMapShares) {
+    if (all || static_cast<int>(++m_skyMapShare) >= shares) {
         m_skyMapShare = 0;
         SDL_GenerateMipmapsForGPUTexture(cmd, m_skyMapNext.texture);
         fullscreen(cmd, m_skyLightPipeline, m_skyLight, {m_skyMapNext.texture}, &fc, sizeof(fc), 0, false, {m_trilinearClamp});
@@ -915,7 +935,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
         SDL_PushGPUFragmentUniformData(cmd, 1, m_localData, sizeof(m_localData)); // baked probes and light volume
         const auto planes = frustumPlanes(m_viewProj);
         auto bindShared = [&]() {
-            SDL_GPUTextureSamplerBinding shared[10] = {
+            SDL_GPUTextureSamplerBinding shared[11] = {
                 {m_ssaoBlur.texture, m_linearClamp},
                 {m_shadowMaps.texture, m_pointClamp},
                 {m_sceneDepth.texture, m_pointClamp},
@@ -926,8 +946,9 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
                 {m_lightVolume.texture, m_linearClamp},
                 {m_skyMap.texture, m_trilinearClamp},
                 {m_roomLight.texture, m_linearClamp},
+                standHeight(),
             };
-            SDL_BindGPUFragmentSamplers(pass, 5, shared, 10);
+            SDL_BindGPUFragmentSamplers(pass, 5, shared, 11);
         };
         std::vector<const Batch*> visible;
         if (drawOpaque && !opaque.empty()) {

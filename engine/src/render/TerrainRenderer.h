@@ -48,6 +48,15 @@ public:
     bool empty() const { return m_draws.empty(); }
     // Uploads what changed and selects the chunks; before the first render pass of the frame.
     void prepare(SDL_GPUCommandBuffer* cmd);
+    // The first terrain as the ground that things stand on: they take on its sand where they touch it (mesh.frag.hlsl).
+    struct Ground {
+        SDL_GPUTexture* height = nullptr; // null: there is none
+        vec3 origin{0.0f};
+        float heightScale = 0.0f, invResolution = 0.0f;
+        vec2 size{1.0f};
+        vec3 high{0.0f}, low{0.0f}; // linear colours of its first two layers
+    };
+    Ground ground() const;
     // World bounds of the terrains that cast shadows; false if none.
     bool casterBounds(AABB& out) const;
     // Feeds hash(const void*, size_t bytes) all that decides what a point light's shadow map shows of the terrains.

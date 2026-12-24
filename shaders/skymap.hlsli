@@ -3,7 +3,7 @@
 // of the sun's disk gets through there. An octahedral map: straight up is its middle, the horizon the diamond
 // through the middles of its sides, straight down its corners. Its smaller mips are the same sky blurred, for
 // rough surfaces and for haze; the last one is the light that falls on a surface facing that way.
-// The includer declares SD_TEXTURE2D(SkyMap, slot) and includes frame.hlsli first.
+// SKY_HAZE and skyMapSmooth are left out with SKYMAP_DIRECTIONS. The includer declares SD_TEXTURE2D(SkyMap, slot) and includes frame.hlsli first.
 #ifndef SD_SKYMAP_HLSLI
 #define SD_SKYMAP_HLSLI
 
@@ -29,7 +29,21 @@ float3 skyMapMoved(float3 dir) {
     return normalize(dir);
 }
 #define SKY_MAP(dir, lod) SkyMap.SampleLevel(SkyMapSampler, skyMapUv(skyMapMoved(dir)), lod)
+#ifndef SKYMAP_DIRECTIONS
+// Between four texels of the map a straight line shows as a staircase where a cloud ends, or as a facet in haze.
+// This goes through them in a smooth curve (a cubic B-spline out of four samples that lie between texels).
+float4 skyMapSmooth(float3 dir, float lod) {
+    float size = max(kSkyMapSize * exp2(-lod), 1.0);
+    float2 at = skyMapUv(dir) * size - 0.5;
+    float2 i = floor(at), f = at - i;
+    float2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 3.0 * f * f * (2.0 - f)) / 6.0, w3 = f * f * f / 6.0;
+    float2 w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3;
+    float2 a = (i - 0.5 + w1 / g0) / size, b = (i + 1.5 + w3 / g1) / size;
+    return (SkyMap.SampleLevel(SkyMapSampler, a, lod) * g0.x + SkyMap.SampleLevel(SkyMapSampler, float2(b.x, a.y), lod) * g1.x) * g0.y +
+           (SkyMap.SampleLevel(SkyMapSampler, float2(a.x, b.y), lod) * g0.x + SkyMap.SampleLevel(SkyMapSampler, b, lod) * g1.x) * g1.y;
+}
 // The colour that far things fade into: the sky behind them, blurred.
-#define SKY_HAZE(dir) SkyMap.SampleLevel(SkyMapSampler, skyMapUv(normalize(float3((dir).x, max((dir).y, 0.035), (dir).z))), max(SkyMapParams.y - 3.0, 0.0)).rgb
+#define SKY_HAZE(dir) skyMapSmooth(normalize(float3((dir).x, max((dir).y, 0.12), (dir).z)), max(SkyMapParams.y - 2.0, 0.0)).rgb
+#endif
 
 #endif

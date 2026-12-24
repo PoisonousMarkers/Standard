@@ -52,7 +52,8 @@ def habitats():
     out["mussels"] = smooth(.9 * L["bank"] * (1 - L["bed"] * .5) + .5 * n(218, 19) + rag * 1.4 + .25 * L["fresh"], 1.0, 1.25) * (1 - smooth(h, -3.4, -1.2)) * (1 - smooth(slope, .5, .7))
     out["cobbles"] = smooth(hump(L["bar"], .06, .18, .30, .48) * .8 + .55 * n(219, 16) + rag * 1.4 + .35 * L["bank"], .66, .92) * (1 - smooth(deep, .6, .9))
     out["shells"] = np.maximum(smooth(L["bar"] + .3 * n(220, 12) + rag, .72, .95) * .8, .5 * smooth(.05 - line, 0, .03) * smooth(n(221, 18), .1, .4))
-    return {k: v * L["free"] * (1 - .75 * smooth(L["open"], .4, .7)) for k, v in out.items()}
+    bare = dict(wrack=.35, mussels=.2, shells=.5, cobbles=.5)       # what still grows and lies in the place the map is measured by (F.STAGE): sand and water, hardly more
+    return {k: v * L["free"] * (1 - .75 * smooth(L["open"], .4, .7)) * (1 - (1 - bare.get(k, .02)) * L["stage"]) for k, v in out.items()}
 
 
 #            metres between them, the lowest share that still grows, size

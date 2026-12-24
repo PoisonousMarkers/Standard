@@ -18,7 +18,7 @@ float4 main(PSInput input) : SV_Target0 {
     float3 sky;
     if (CloudParams.x > 0.0 && SkyMapParams.x > 1.0) {
         // The ground goes on to the horizon, wet and flat, and fades into the haze there.
-        float4 seen = SKY_MAP(float3(dir.x, max(dir.y, 0.004), dir.z), 0.0);
+        float4 seen = skyMapSmooth(skyMapMoved(float3(dir.x, max(dir.y, 0.004), dir.z)), 0.0);
         sky = seen.rgb;
         viewT = seen.a;
         if (dir.y < 0.0) {

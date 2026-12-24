@@ -8,7 +8,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 
 smooth = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
 # Places in the plan with things that were set down for level ground: x, z, radius
-KEEP = [(306, 326, 13), (168, 812, 18), (236, 772, 13), (655, 338, 9), (390.6, 477.6, 3), (415, 446, 4), (711, 826, 6)]
+KEEP = [(306, 326, 13), (168, 812, 18), (236, 772, 13), (655, 338, 9), (415, 446, 4), (711, 826, 6)]
 # The ways the Pickers walk
 WALKED = [((150, 205), (143, 180), (160, 150)), ((330, 420), (362, 440), (380, 400)), ((745, 440), (720, 420), (735, 380)), ((560, 575), (540, 560), (535, 585)), ((345, 700), (322, 690), (310, 715))]
 # Smaller creeks of their own, away from the plan's three: they run down to the Barrage and end where they meet something

@@ -152,6 +152,8 @@ Surface readSurface(PSInput input) {
         s.albedo *= lerp(1.0, 0.7 + 0.6 * m, TerrainOptions.z);
     }
 #ifdef WEATHER
+    gHolds = 1.0 - smoothstep(0.17, 0.36, s.roughness);
+    gStream = 1.0 - smoothstep(0.09, 0.20, s.roughness);
     applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, 1.0, saturate(relief / total));
 #endif
 

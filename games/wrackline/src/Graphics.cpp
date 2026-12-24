@@ -44,6 +44,7 @@ RenderSettings renderSettings(const GraphicsSettings& g, const GraphicsSupport& 
     RenderSettings s = RenderSettings::forQuality(g.quality);
     s.renderScale = math::clamp(g.renderScale, kLeastScale, 1.0f); // not the engine's own for Low: the menu shows what it is
     s.crisp = true;
+    s.skyMapSize = g.quality >= Quality::High ? 2048 : 1024; // half the picture is sky, on wide screens too
     s.bloom = g.bloom;
     s.motionBlur = g.motionBlur;
     s.depthOfField = g.focusBlur; // ScreenFx says when there is any
