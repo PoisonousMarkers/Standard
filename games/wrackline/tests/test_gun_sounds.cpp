@@ -1,5 +1,6 @@
 // The player's guns: every shot and every beat of a reload is the gun's own, and the place answers it.
 #include "RaidSounds.h"
+#include "Recordings.h"
 #include "Sounds.h"
 #include <doctest/doctest.h>
 #include <algorithm>
@@ -37,7 +38,7 @@ float rise(const sd::Sound& s) {
 }
 } // namespace
 
-TEST_CASE("gun sounds: twelve shots, none lent, each hard from its first moment") {
+TEST_CASE("gun sounds: twelve shots, none lent, each hard from its first moment" * needsRecordings()) {
     std::set<const void*> first;
     for (int gun = 0; gun < static_cast<int>(kWeaponCount); ++gun) {
         CAPTURE(gun);
@@ -49,7 +50,7 @@ TEST_CASE("gun sounds: twelve shots, none lent, each hard from its first moment"
     CHECK(first.size() == kWeaponCount);
 }
 
-TEST_CASE("gun sounds: every gun has its own magazine and bolt") {
+TEST_CASE("gun sounds: every gun has its own magazine and bolt" * needsRecordings()) {
     for (const Fx beat : {Fx::MagazineFree, Fx::MagazineIn, Fx::BoltHome}) {
         std::set<const void*> first;
         for (int gun = 0; gun < static_cast<int>(kWeaponCount); ++gun) first.insert(recordings().sounds(beat, gun).variants.at(0).get());
@@ -68,7 +69,7 @@ static_assert(static_cast<int>(Space::Tunnel) - 1 == static_cast<int>(Sounds::Ta
 static_assert(static_cast<int>(Space::Hall) - 1 == static_cast<int>(Sounds::Tail::Hall));
 static_assert(static_cast<int>(Space::Hull) - 1 == static_cast<int>(Sounds::Tail::Hull));
 
-TEST_CASE("gun sounds: a shot gets another answer from another place") {
+TEST_CASE("gun sounds: a shot gets another answer from another place" * needsRecordings()) {
     using Tail = Sounds::Tail;
     std::set<const void*> answers;
     for (const Tail t : {Tail::Open, Tail::Small, Tail::Tunnel, Tail::Hall, Tail::Hull}) {

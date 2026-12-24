@@ -1,5 +1,6 @@
 // Walking in the mud: which sound a step takes, when the boot comes out again, and what else is felt at the listener.
 #include "PlayerMotor.h"
+#include "Recordings.h"
 #include "SoundBank.h"
 #include "Sim.h"
 #include "Steps.h"
@@ -66,7 +67,7 @@ TEST_CASE("steps: standing water lets go of a boot, and long walking wears on no
     CHECK(steps::worn(12.0f) < 1.0f);
 }
 
-TEST_CASE("steps: in silt you run, land, slide and roll with another sound than on concrete") {
+TEST_CASE("steps: in silt you run, land, slide and roll with another sound than on concrete" * needsRecordings()) {
     Sounds sounds;
     sounds.setSurface([](const FxEvent& e) { return e.position.x > 0.0f ? Sounds::Silt : Sounds::Concrete; });
     const vec3 mud(1, 0, 0), hard(-1, 0, 0);

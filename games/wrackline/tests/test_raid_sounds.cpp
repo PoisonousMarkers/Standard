@@ -858,7 +858,7 @@ TEST_CASE("raid sounds, weather: in a raid they come at random times, from new p
 }
 
 // The shipped recordings: beds of unrelated length whose joins can't be heard, and that leave a footstep on top.
-TEST_CASE("raid sounds, weather: the beds join without a click and leave room for a footstep") {
+TEST_CASE("raid sounds, weather: the beds join without a click and leave room for a footstep" * needsRecordings()) {
     SoundBank bank;
     REQUIRE(bank.load(std::string(WL_DATA_DIR) + "/../audio"));
     for (const char* n : kWeatherBeds) {
