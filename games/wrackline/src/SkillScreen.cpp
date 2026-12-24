@@ -128,7 +128,7 @@ struct EarSample : UiNode {
         struct Thing { HeardMark::Kind kind; RobotKind machine; float metres; int way; vec2 place; };
         using K = HeardMark::Kind;
         for (const Thing& t : {Thing{K::Machine, RobotKind::Lark, 20.0f, -1, {-0.50f, -0.62f}}, {K::Machine, RobotKind::Drover, 25.0f, 1, {0.80f, -0.62f}}, {K::Machine, RobotKind::Locker, 40.0f, 0, {-1.0f, 0.56f}},
-                               {K::Machine, RobotKind::Bulwark, 55.0f, 1, {-0.10f, 0.96f}}, {K::Case, RobotKind::Lark, 10.0f, 0, {1.0f, 0.36f}}, {K::Case, RobotKind::Lark, 18.0f, 0, {0.02f, -1.0f}}, {K::Core, RobotKind::Lark, 20.0f, 0, {0.62f, 0.98f}}}) {
+                               {K::Machine, RobotKind::Bulwark, 55.0f, 1, {-0.10f, 0.96f}}, {K::Case, RobotKind::Lark, 10.0f, 0, {1.0f, 0.78f}}, {K::Case, RobotKind::Lark, 18.0f, 0, {0.02f, -1.0f}}, {K::Core, RobotKind::Lark, 20.0f, 0, {0.62f, 0.98f}}}) {
             const bool machine = t.kind == K::Machine;
             const float hears = machine ? std::min(can.hearsMachines, soundCarries(rules, t.machine)) : t.kind == K::Case ? can.hearsCases : can.hearsCores;
             if (hears < t.metres) continue;
