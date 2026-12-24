@@ -20,17 +20,7 @@ const char* salvageOf(RobotKind k) { // as in loot.json
     case RobotKind::Locker: return "locker";
     case RobotKind::Bulwark: return "bulwark";
     case RobotKind::Gantry: return "gantry";
-    // PLACEHOLDERS: the second set leaves what one of the first of about its weight does.
-    case RobotKind::Lurcher:
-    case RobotKind::Urchin: return "picker";
-    case RobotKind::Rookery:
-    case RobotKind::Gannet: return "drover";
-    case RobotKind::Skua:
-    case RobotKind::Heron:
-    case RobotKind::Conger: return "locker";
-    case RobotKind::Mantlet:
-    case RobotKind::Bailiff: return "bulwark";
-    default: return "";
+    default: return Automaton::is(k) ? Automaton::fileOf(k) : ""; // the second set: the names of its files
     }
 }
 
@@ -417,7 +407,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     for (const auto& r : m_sim.robots())
         if (r->finished()) {
             const vec3 at = r->position();
-            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark || Automaton::airborne(r->kind())});
+            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark}); // of which nothing stays; the newer fliers lie there themselves
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);

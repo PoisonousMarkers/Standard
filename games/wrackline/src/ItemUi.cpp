@@ -314,9 +314,10 @@ std::string whatItDoes(const LootData& data, const Stack& s) {
     std::string t = d->gain;
     if (!d->cost.empty()) t += ". " + d->cost;
     if (s.worn > 0.0f) t += ", " + number("%.0f", std::ceil(d->points - s.worn)) + " left";
-    if (d->kind == ItemKind::Core)
-        for (const auto& [id, m] : data.machines)
-            if (m.core == d->id) t += (t.empty() ? "" : ". ") + std::string("Only from the wreck of a ") + m.name;
+    if (d->kind == ItemKind::Core) { // "Only from the wreck of a Drover, Gannet or Rookery"
+        const std::vector<const Machine*> from = data.holding(d->id);
+        for (size_t i = 0; i < from.size(); ++i) t += (i > 0 ? i + 1 == from.size() ? " or " : ", " : t.empty() ? "Only from the wreck of a " : ". Only from the wreck of a ") + from[i]->name;
+    }
     if (d->kind == ItemKind::Pack) t = std::to_string(d->slots) + " slots, up to " + number("%.0f kg", d->most);
     if (d->kind == ItemKind::Ammo)
         for (size_t i = 0; i < d->guns.size(); ++i) { // "For Bodkin, Sprat and Fid"

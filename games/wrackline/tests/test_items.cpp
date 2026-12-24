@@ -142,10 +142,14 @@ TEST_CASE("loot.json: every core belongs to exactly one machine, and to no case"
         if (i.kind != ItemKind::Core) continue;
         ++cores;
         INFO(i.id);
-        CHECK(std::count_if(d.machines.begin(), d.machines.end(), [&](const auto& m) { return m.second.core == i.id; }) == 1);
+        CHECK(std::count_if(d.machines.begin(), d.machines.end(), [&](const auto& m) { return m.second.core == i.id && m.second.coreOf.empty(); }) == 1);
+        const std::vector<const Machine*> from = d.holding(i.id); // its own first, then those that have it from that one
+        REQUIRE_FALSE(from.empty());
+        CHECK(from.front()->coreOf.empty());
+        CHECK(std::count_if(d.machines.begin(), d.machines.end(), [&](const auto& m) { return m.second.core == i.id; }) == static_cast<int>(from.size()));
         CHECK_FALSE(i.inCases);
     }
-    CHECK(cores == static_cast<int>(d.machines.size()));
+    CHECK(cores == std::count_if(d.machines.begin(), d.machines.end(), [](const auto& m) { return m.second.coreOf.empty(); }));
     for (const auto& [id, site] : d.sites) {
         INFO(id);
         CHECK(site.kinds.count(ItemKind::Core) == 0);
@@ -157,7 +161,7 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
     const size_t items = d.items.size(), sites = d.sites.size();
     const std::string goodItems = dataText("items.json"), goodLoot = dataText("loot.json");
     const auto unchanged = [&] {
-        return d.items.size() == items && d.sites.size() == sites && d.rules.packSlots == 20 && d.rules.packKg == 45.0f && d.kg("bolts") == 1.0f && d.machines.size() == 6;
+        return d.items.size() == items && d.sites.size() == sites && d.rules.packSlots == 20 && d.rules.packKg == 45.0f && d.kg("bolts") == 1.0f && d.machines.size() == 15;
     };
     const std::string badItems[] = {
         "", "{", "[]", R"({"items": []})", R"({"items": [{"id": "a"}]})",
@@ -201,6 +205,9 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodLoot, R"("core": "lark_core")", R"("core": "no_such_core")"),
         swapped(goodLoot, R"("core": "lark_core")", R"("core": "bolts")"),
         swapped(goodLoot, R"("core": "lark_core")", R"("core": "drover_core")"), // two machines, one core
+        swapped(goodLoot, R"("core of": "picker")", R"("core of": "nobody")"),
+        swapped(goodLoot, R"("core of": "picker")", R"("core of": "gannet")"), // which has none of its own
+        swapped(goodLoot, R"("core of": "picker")", R"("core of": "picker", "core": "picker_core")"),
         swapped(goodLoot, R"("item": "fan_motor")", R"("item": "lark_core")"),
         swapped(goodLoot, R"("core chance": 0.6)", R"("core chance": 1.2)"),
         swapped(goodLoot, R"("core chance": 0.6)", R"("core chance": -0.1)"),

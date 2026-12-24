@@ -251,7 +251,7 @@ TEST_CASE("storage screen: cores are on the salvage shelf, before power, and say
     CHECK(b.says({Where::Storage, 1}) == "Power cell");
     b.focus(kFirst);
     b.frame();
-    CHECK(b.reads("Only from the wreck of a Drover."));
+    CHECK(b.reads("Only from the wreck of a Drover, Gannet or Rookery."));
 }
 
 TEST_CASE("storage screen: keyboard, pick and put, and E both ways") {

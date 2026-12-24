@@ -70,6 +70,9 @@ std::vector<SiteFile::Shot> viewsOf(const std::string& list, std::string& why) {
 
 Dress RaidScene::looks() const { return real() ? m_campaign->wardrobe.dress() : PackScene::looks(); }
 
+// The machine of --raid-shot 80 to 88, one of the second set: Skua to Conger. A Drover for any other shot.
+RobotKind RaidScene::newerWreck() const { return m_raidShot >= 80 && m_raidShot <= 88 ? static_cast<RobotKind>(static_cast<int>(RobotKind::Skua) + m_raidShot - 80) : RobotKind::Drover; }
+
 Sim& RaidScene::makeSim(u32) {
     bool flats = m_how.flats || !m_how.siteShot.empty() || !m_how.view.empty();
     if (real()) flats = m_campaign->out() ? m_campaign->profile.ground == kFlatsLand : !m_options.selftest && m_raidShot <= 0;
@@ -90,6 +93,7 @@ Sim& RaidScene::makeSim(u32) {
         std::stable_sort(m_pictures.begin(), m_pictures.end(), [](const auto& a, const auto& b) { return a.shot->minute < b.shot->minute; });
         m_siteShot = m_pictures.front().shot;
     }
+    if (const RobotKind k = newerWreck(); Automaton::is(k)) m_how.robots = Automaton::fileOf(k);
     const std::vector<RobotKind> guests = guestsIn(m_how.robots);
     for (const RobotKind k : guests) m_art.loadMachine(app().renderer(), Automaton::fileOf(k));
     m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art, withGuests(m_land, guests));
@@ -991,9 +995,11 @@ void RaidScene::stage() {
     case 32: // and looking through those four
     case 33:
     case 34:
-    case 35: {
+    case 35:
+    case 80: case 81: case 82: case 83: case 84: case 85: case 86: case 87: case 88: { // the wrecks of the second set
         setOut(RaidGame::Kit::Own);
-        const RobotKind kind = std::array{RobotKind::Lark, RobotKind::Picker, RobotKind::Drover, RobotKind::Locker}[static_cast<size_t>(m_raidShot < 30 ? m_raidShot - 26 : m_raidShot - 32)];
+        const bool newer = m_raidShot >= 80;
+        const RobotKind kind = newer ? newerWreck() : std::array{RobotKind::Lark, RobotKind::Picker, RobotKind::Drover, RobotKind::Locker}[static_cast<size_t>(m_raidShot < 30 ? m_raidShot - 26 : m_raidShot - 32)];
         const auto& robots = m_sim->robots();
         const auto one = std::find_if(robots.begin(), robots.end(), [&](const auto& r) { return r->kind() == kind; });
         if (one == robots.end()) break;
@@ -1005,7 +1011,7 @@ void RaidScene::stage() {
         const vec3 half = m_data.machines.at(m_loot->cases().back().machine).half;
         const float yaw = s.yaw + 0.5f;
         stand(s.position - yawForward(yaw) * (std::max(half.x, half.z) + 1.4f) - yawRight(yaw) * 0.6f + vec3(0, 0.3f, 0), yaw, -0.3f);
-        if (m_raidShot >= 32) run(dt, true), run(1.9f);
+        if (m_raidShot >= 32 && !newer) run(dt, true), run(1.9f);
         break;
     }
     case 30: // in the first cable hall, looking out of it, with the light of a hall (Weather::setRooms)

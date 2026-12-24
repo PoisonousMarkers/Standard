@@ -35,7 +35,7 @@ void checkMachines(const std::vector<ItemDef>& items, const std::map<std::string
     for (const auto& [id, m] : machines) {
         if (const auto core = find(m.core); core == items.end() || core->kind != ItemKind::Core) wrong(id + " holds \"" + m.core + "\", which is not a core");
         for (const auto& [other, o] : machines)
-            if (other < id && o.core == m.core) wrong(id + " and " + other + " hold the same core");
+            if (other < id && o.core == m.core && o.coreOf.empty() && m.coreOf.empty()) wrong(id + " and " + other + " hold the same core");
         for (const Salvage& s : m.parts)
             if (const auto part = find(s.item); part == items.end() || part->kind == ItemKind::Core) wrong(id + " has \"" + s.item + "\" among its parts, which is not an ordinary item");
     }
@@ -70,6 +70,12 @@ const ItemDef* LootData::saved(const std::string& id) const {
 float LootData::kg(const std::string& id) const {
     const ItemDef* d = find(id);
     return d ? d->kg : 0.0f;
+}
+std::vector<const Machine*> LootData::holding(const std::string& core) const {
+    std::vector<const Machine*> all;
+    for (const auto& [id, m] : machines)
+        if (m.core == core) all.insert(m.coreOf.empty() ? all.begin() : all.end(), &m);
+    return all;
 }
 
 const ItemDef* LootData::ammoFor(const std::string& gun) const {
@@ -222,7 +228,9 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
         for (const auto& [id, b] : j.at("machines").items()) {
             Machine m;
             m.name = b.at("name").get<std::string>();
-            m.core = b.at("core").get<std::string>();
+            m.coreOf = b.value("core of", m.coreOf);
+            if (m.coreOf.empty()) m.core = b.at("core").get<std::string>();
+            else if (b.contains("core")) wrong(id + " has a \"core\" and is \"core of\" another");
             m.coreChance = b.value("core chance", m.coreChance);
             m.openTime = b.value("open", m.openTime);
             const Json& size = b.at("size"); // whole, like a case's: across, up and along
@@ -236,6 +244,12 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
             for (const Salvage& s : m.parts)
                 if (s.chance < 0.0f || s.chance > 1.0f) wrong(id + ": the \"chance\" of " + s.item + " lies between 0 and 1");
             broken[id] = std::move(m);
+        }
+        for (auto& [id, m] : broken) {
+            if (m.coreOf.empty()) continue;
+            const auto from = broken.find(m.coreOf);
+            if (from == broken.end() || !from->second.coreOf.empty()) wrong(id + " has the core of \"" + m.coreOf + "\", which has none of its own");
+            m.core = from->second.core;
         }
         checkMachines(items, broken);
         std::map<std::string, std::vector<std::string>> words;

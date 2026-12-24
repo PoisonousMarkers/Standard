@@ -563,7 +563,7 @@ TEST_CASE("home screen: a core says where it comes from and which levels want it
     b.open();
     b.focus(b.rowOf(1, "Drover core"));
     CHECK(b.reads("Robot core, 1.8 kg each"));
-    CHECK(b.reads("Only from the wreck of a Drover."));
+    CHECK(b.reads("Only from the wreck of a Drover, Gannet or Rookery."));
     CHECK(b.reads("Contract \"Drive the stern ramp\" needs 1"));
     CHECK(b.reads("Winch room level 3 needs 1")); // it is not even built yet
     b.levels(3);

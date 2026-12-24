@@ -118,6 +118,7 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    RobotKind newerWreck() const;
     void stageChart();                  // 60 and up: the map
     void stageNews();                   // 70 and up: what happens in a raid (NewsShots.cpp)
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)

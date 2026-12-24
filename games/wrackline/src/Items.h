@@ -82,7 +82,8 @@ struct Salvage {
 // A robot, as something to search once it is a wreck.
 struct Machine {
     std::string name;              // "Drover"
-    std::string core;              // the item only this one has
+    std::string core;              // the item only this one has, and those that have it from this one
+    std::string coreOf;            // the machine it has its core from; empty: the core is its own
     float coreChance = 1.0f;       // of finding it whole
     float openTime = 1.0f;         // s, until you are in it
     vec3 half{0.5f};               // m: how far the wreck reaches from its middle, and up
@@ -102,6 +103,7 @@ struct LootData {
     const Container* container(const std::string& id) const { return findContainer(containers, id); }
     const ItemDef* saved(const std::string& id) const; // as `find`, and by an id from an older save
     float kg(const std::string& id) const; // 0 for something unknown
+    std::vector<const Machine*> holding(const std::string& core) const; // whose wrecks can have it, the one it belongs to first
     const ItemDef* ammoFor(const std::string& gun) const; // the first there is
 
     // All leave everything as it was and say why when the text has a mistake.

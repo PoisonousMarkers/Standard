@@ -192,6 +192,38 @@ TEST_CASE("town files: every level, recipe, offer and contract can be reached") 
     }
 }
 
+// What a wreck gives on average, at the price traders ask.
+double worthOf(const TownFiles& f, const Machine& m) {
+    const auto of = [&](const std::string& item, double chance) {
+        const ItemDef& d = *f.items.find(item);
+        return chance * 0.5 * (d.foundMin + d.foundMax) * f.data.worthOf(item);
+    };
+    double sum = of(m.core, static_cast<double>(m.coreChance));
+    for (const Salvage& s : m.parts) sum += of(s.item, static_cast<double>(s.chance));
+    return sum;
+}
+
+TEST_CASE("town files: the wreck of each machine is worth about what its danger is") {
+    const TownFiles f = shippedTown();
+    const Json danger = Json::parse(dataText("deal_flats.json"), nullptr, true, true).at("danger");
+    CHECK(danger.size() == f.items.machines.size());
+    for (const auto& [name, weight] : danger.items()) {
+        INFO(name);
+        std::string id = name;
+        id[0] = static_cast<char>(std::tolower(id[0]));
+        REQUIRE(f.items.machines.count(id) == 1);
+        const Machine& m = f.items.machines.at(id);
+        CHECK(m.name == name);
+        const double each = worthOf(f, m) / weight.get<double>();
+        INFO("worth ", worthOf(f, m));
+        CHECK(each > 12.0);
+        CHECK(each < 23.0);
+    }
+    // One that is more dangerous than the one it has its core from is worth more.
+    for (const auto& [id, m] : f.items.machines)
+        if (!m.coreOf.empty() && id != "gannet") CHECK_MESSAGE(worthOf(f, m) > worthOf(f, f.items.machines.at(m.coreOf)), id);
+}
+
 TEST_CASE("town files: a drawing always has something to teach, and names what it makes") {
     const TownFiles f = shippedTown();
     for (const Recipe& r : f.data.recipes) {

@@ -444,7 +444,7 @@ TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") 
     b.focus(kThere);
     b.frame();
     CHECK(b.reads("Robot core, 4.0 kg"));
-    CHECK(b.reads("Only from the wreck of a Bulwark."));
+    CHECK(b.reads("Only from the wreck of a Bulwark, Bailiff or Mantlet."));
 }
 
 TEST_CASE("pack screen: gamepad") {

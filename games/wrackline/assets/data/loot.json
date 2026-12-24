@@ -157,7 +157,7 @@
 
   // What the wreck of each robot holds: you go to it and press the use key once, as with a case.
   // "parts" is what board 03 says you take from each machine; they are ordinary things.
-  // "core" is the one thing only that robot has: no case holds it and no trader sells it. A wreck with one in it glows violet.
+  // "core" is the one thing only that robot has, and those that say "core of" it: no case holds it and no trader sells it. A wreck with one in it glows violet.
   // The cores, all chances, "open" (s) and "size" (m: across, up, along; from where you can reach it) are PLACEHOLDERS.
   "machines": {
     "lark":    {"name": "Lark",    "core": "lark_core",    "core chance": 0.25, "open": 1.0, "size": [0.6, 0.4, 0.8],
@@ -171,6 +171,28 @@
     "bulwark": {"name": "Bulwark", "core": "bulwark_core", "core chance": 1.0,  "open": 1.4, "size": [2.4, 1.8, 3.5],
                 "parts": [{"item": "gun_coil", "chance": 1.0}, {"item": "ceramic_plate", "chance": 1.0}, {"item": "power_cell", "chance": 0.7}]},
     "gantry":  {"name": "Gantry",  "core": "master_cell",  "core chance": 1.0,  "open": 2.0, "size": [4.0, 2.5, 4.0],
-                "parts": [{"item": "beam_emitter", "chance": 1.0}]}
+                "parts": [{"item": "beam_emitter", "chance": 1.0}]},
+
+    // The second set. Nobody has made cores for them: each has that of an older one of about its weight, "core of", and parts
+    // of its own that are what it is built from. All numbers are PLACEHOLDERS: a wreck is worth about what its danger is
+    // (deal_flats.json) beside the older ones. "size" is that of the wreck as it lies.
+    "lurcher": {"name": "Lurcher", "core of": "picker",  "core chance": 0.5,  "open": 1.0, "size": [1.0, 0.8, 1.6],
+                "parts": [{"item": "wheel_motor", "chance": 0.9}, {"item": "gun_barrels", "chance": 0.6}, {"item": "battery", "chance": 0.8}, {"item": "camera_glass", "chance": 0.7}]},
+    "urchin":  {"name": "Urchin",  "core of": "picker",  "core chance": 0.4,  "open": 1.0, "size": [1.2, 0.9, 1.2],
+                "parts": [{"item": "gun_barrels", "chance": 0.7}, {"item": "ceramic_plate", "chance": 0.4}, {"item": "wheel_motor", "chance": 0.6}, {"item": "shell_plate", "chance": 0.8}]},
+    "gannet":  {"name": "Gannet",  "core of": "drover",  "core chance": 0.35, "open": 1.0, "size": [3.2, 0.8, 2.8],
+                "parts": [{"item": "fan_motor", "chance": 1.0}, {"item": "rocket_motor", "chance": 0.6}, {"item": "shell_plate", "chance": 0.8}]},
+    "rookery": {"name": "Rookery", "core of": "drover",  "core chance": 0.6,  "open": 1.0, "size": [2.8, 0.9, 2.5],
+                "parts": [{"item": "fan_motor", "chance": 1.0}, {"item": "battery", "chance": 0.9}, {"item": "camera_glass", "chance": 0.7}, {"item": "wiring", "chance": 0.8}]},
+    "heron":   {"name": "Heron",   "core of": "locker",  "core chance": 0.5,  "open": 1.2, "size": [2.6, 1.2, 2.4],
+                "parts": [{"item": "gun_coil", "chance": 1.0}, {"item": "battery", "chance": 0.7}, {"item": "camera_glass", "chance": 0.5}]},
+    "skua":    {"name": "Skua",    "core of": "locker",  "core chance": 0.7,  "open": 1.2, "size": [2.8, 0.8, 2.6],
+                "parts": [{"item": "fan_motor", "chance": 1.0}, {"item": "rocket_motor", "chance": 0.7}, {"item": "gun_barrels", "chance": 0.6}, {"item": "camera_glass", "chance": 0.4}]},
+    "conger":  {"name": "Conger",  "core of": "locker",  "core chance": 0.9,  "open": 1.2, "size": [1.2, 0.8, 4.0],
+                "parts": [{"item": "wheel_motor", "chance": 1.0}, {"item": "pulse_emitter", "chance": 0.8}, {"item": "copper_cable", "chance": 0.8}, {"item": "gun_barrels", "chance": 0.5}]},
+    "mantlet": {"name": "Mantlet", "core of": "bulwark", "core chance": 1.0,  "open": 1.4, "size": [2.2, 1.8, 2.4],
+                "parts": [{"item": "ceramic_plate", "chance": 1.0}, {"item": "shell_plate", "chance": 1.0}, {"item": "gun_barrels", "chance": 0.8}, {"item": "wheel_motor", "chance": 0.8}, {"item": "power_cell", "chance": 0.7}]},
+    "bailiff": {"name": "Bailiff", "core of": "bulwark", "core chance": 1.0,  "open": 1.4, "size": [2.4, 1.6, 2.6],
+                "parts": [{"item": "ceramic_plate", "chance": 1.0}, {"item": "gun_barrels", "chance": 1.0}, {"item": "gun_coil", "chance": 0.8}, {"item": "wheel_motor", "chance": 0.8}, {"item": "power_cell", "chance": 0.8}, {"item": "capacitor_bank", "chance": 0.3}]}
   }
 }

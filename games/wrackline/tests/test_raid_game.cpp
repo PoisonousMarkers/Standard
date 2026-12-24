@@ -1,12 +1,15 @@
 // Whole raids with the real parts and no screen: the machines, the tide, the pack and its guns, supply cases,
 // quitting and going on, going down, and what comes home.
 #include "GunMods.h"
+#include "Machine.h"
 #include "RaidGame.h"
+#include "Roster.h"
 #include "save/SaveSystem.h"
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 
 using namespace wl;
@@ -47,7 +50,7 @@ struct Play {
     std::vector<RaidEvent> seen;
 
     // blind: no machine sees anybody. The raid puts the difficulty on what it was built with, so it can't change later.
-    explicit Play(bool blind = false) : tuning(blind ? blinded() : Tuning{}), game(world, physics, nav, tuning, rules, items(), art) {
+    explicit Play(bool blind = false, LandRef land = greyLand()) : tuning(blind ? blinded() : Tuning{}), game(world, physics, nav, tuning, rules, items(), art, std::move(land)) {
         std::ifstream in(std::string(WL_DATA_DIR) + "/gun_mods.json");
         std::stringstream s;
         s << in.rdbuf();
@@ -586,6 +589,46 @@ TEST_CASE("raid: every kind of machine leaves its own wreck, and each can be got
         CHECK(a.game.loot().target().index == w);
     }
     CHECK(kinds == std::map<std::string, int>{{"bulwark", 1}, {"drover", 2}, {"gantry", 1}, {"lark", 2}, {"locker", 1}, {"picker", 3}});
+}
+
+TEST_CASE("raid: each of the second set leaves a wreck of its own name and size, where it lies itself") {
+    std::set<std::string> left;
+    for (const char* names : {"skua,rookery,lurcher,mantlet", "heron,gannet,urchin,bailiff", "conger"}) {
+        const std::vector<RobotKind> guests = guestsIn(names);
+        Play a(true, withGuests(greyLand(), guests));
+        RaidProfile p = fresh();
+        a.game.begin(p, RaidGame::Kit::Own, 20);
+        const auto& robots = a.game.sim().robots();
+        std::vector<size_t> broken;
+        for (size_t i = 0; i < robots.size(); ++i)
+            if (Automaton::is(robots[i]->kind())) a.breakUp(i), broken.push_back(i);
+        REQUIRE(a.until([&] { return std::all_of(broken.begin(), broken.end(), [&](size_t i) { return robots[i]->finished(); }); }, 30.0f));
+        a.run(1.0f);
+        const std::vector<int> all = wrecks(a);
+        REQUIRE(all.size() == broken.size());
+        for (const size_t i : broken) {
+            const Robot& r = *robots[i];
+            const auto w = std::find_if(all.begin(), all.end(), [&](int n) { return glm::length(vec2(caseOf(a, n).spot.position.x - r.position().x, caseOf(a, n).spot.position.z - r.position().z)) < 0.3f; });
+            REQUIRE(w != all.end());
+            const Loot::Case& c = caseOf(a, *w);
+            INFO(c.machine);
+            left.insert(c.machine);
+            CHECK(c.machine == Automaton::fileOf(r.kind()));
+            CHECK(c.name == std::string(robotName(r.kind())) + " wreck");
+            CHECK_FALSE(c.body); // no stand-in over it: the machine lies there
+            // What still hangs together of it, as it lies.
+            vec3 lo(1.0e9f), hi(-1.0e9f);
+            for (auto [e, hit, shape] : a.world.registry().view<HitShape, CollisionShape>().each()) {
+                if (hit.robot != r.id()) continue;
+                const mat4 m = a.world.worldMatrix(e);
+                const vec3 at = glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (vec3(m * vec4(shape.offset, 1.0f)) - c.spot.position);
+                lo = glm::min(lo, at), hi = glm::max(hi, at);
+            }
+            const vec3 half = items().machines.at(c.machine).half;
+            MESSAGE(c.machine, ": middles of its shapes from ", lo.x, " ", lo.y, " ", lo.z, " to ", hi.x, " ", hi.y, " ", hi.z, ", half its size ", half.x, " ", half.y, " ", half.z);
+        }
+    }
+    CHECK(left.size() == 9);
 }
 
 TEST_CASE("raid: the Gantry can be asked for its place while it walks") {
