@@ -26,6 +26,7 @@ float chance(int step, int what) {
 }
 constexpr float kStopping = 13.0f;    // a body that lets go of the keys goes on for its speed over this, metres
 constexpr float kBrakeAhead = 0.36f;  // metres from under the body, the foot that takes it
+constexpr float kDown = 0.075f;       // s it takes from half way to the floor
 constexpr float kStays = 0.95f;       // s it stays out there; the other one comes up behind it
 } // namespace
 
@@ -332,6 +333,7 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
             // It comes down when its place in the two steps comes round, which is sooner when you speed up.
             // In a hard stop it doesn't wait for the slowing count: it is needed down there.
             if (m_going && place > 0.5f && !(brakes && f.left < (1.0f - place) * cycleTime)) f.left = math::damp(f.left, (1.0f - place) * cycleTime, 30.0f, dt);
+            if (m_going && brakes && place > 0.5f && f.u > 0.45f) f.left = std::min(f.left, kDown * (1.0f - f.u) / 0.55f + 0.015f);
             const float left = f.left;
             float after = std::max(left - dt, 0.0f);
             // Where the body will be then, and the foot from there.

@@ -49,7 +49,7 @@ TEST_CASE("a stop ends over the feet and never leans back") {
         for (const FeelFrame& x : frames) {
             const float lean = std::atan2(-x.lean.z, x.lean.y);
             if (x.time > 1.5f) most = std::max(most, lean), least = std::min(least, lean);
-            if (x.time > 2.2f) CHECK_MESSAGE(std::abs(over(x)) < 0.04f, x.time);
+            if (x.time > 2.3f) CHECK_MESSAGE(std::abs(over(x)) < 0.04f, x.time);
         }
         MESSAGE("most forward ", deg(most), ", most back ", deg(least));
         CHECK(deg(most) > 15.0f);

@@ -129,7 +129,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
 
     // Where it stands, it stands over its feet, wherever they are.
     const float halts = in.ground * smooth(1.35f - std::hypot(in.ahead, in.across) / 1.2f);
-    m_overAcross.to(halts * within(in.feet.x, 0.24f), 14.0f, 0.90f, dt), m_overAhead.to(halts * (within(in.feet.y, 0.32f) + 0.022f), 12.5f, 0.90f, dt);
+    m_overAcross.to(halts * within(in.feet.x, 0.24f), 14.0f, 0.90f, dt), m_overAhead.to(halts * (within(in.feet.y, 0.42f) + 0.022f), 12.5f, 0.90f, dt);
     o.across += m_overAcross.at, o.ahead += m_overAhead.at;
 
     // --- Breath ---
