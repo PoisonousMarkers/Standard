@@ -150,6 +150,8 @@ Renderer::Renderer(GpuDevice& device, JobSystem* jobs)
     clamp.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
     clamp.max_lod = 16.0f;
     m_trilinearClamp = SDL_CreateGPUSampler(dev, &clamp);
+    clamp.mip_lod_bias = -0.6f; // a little on the sharp side: small print has to stay readable
+    m_uiSampler = SDL_CreateGPUSampler(dev, &clamp);
 
     m_white = createTexture(Image::solid(255, 255, 255), true, false);
     m_flatNormal = createTexture(Image::solid(128, 128, 255), false, false);
@@ -175,6 +177,7 @@ Renderer::~Renderer() {
     if (m_linearClamp) SDL_ReleaseGPUSampler(dev, m_linearClamp);
     if (m_pointClamp) SDL_ReleaseGPUSampler(dev, m_pointClamp);
     if (m_trilinearClamp) SDL_ReleaseGPUSampler(dev, m_trilinearClamp);
+    if (m_uiSampler) SDL_ReleaseGPUSampler(dev, m_uiSampler);
     releasePipelines();
     releaseTargets();
     releaseTarget(m_shadowMaps);

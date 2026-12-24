@@ -10,7 +10,7 @@ namespace wl {
 
 namespace {
 constexpr float kMargin = 32.0f, kSide = 430.0f, kInset = 24.0f; // units
-constexpr float kUnfold = 0.30f;            // s
+constexpr float kUnfold = 0.24f;            // s
 constexpr double kAhead = 300.0;            // s: the hatched ground is under water by then
 constexpr float kClick = 5.0f;              // units a press may move and still be a click
 constexpr float kFind = 20.0f;              // units around a mark that count as on it
@@ -78,6 +78,12 @@ struct ChartPage::Impl {
         if (!preview || w.kind == ExitKind::Hatch || !s.tide) return w.open;
         return *preview >= w.from && *preview < w.to;
     }
+    // In a raid the words are about now; once another time is shown they are about that.
+    std::string statusThen(const ChartState::Way& w) const {
+        if (!s.raid || !preview || w.used || w.kind == ExitKind::Hatch || w.from >= kNever || !s.tide) return w.status;
+        if (*preview < w.from) return "Not open yet";
+        return *preview < w.to ? "Open then" : "Closed by then";
+    }
     UiRect pixels(const UiRect& r) const { return {r.pos * k, r.size * k}; }
     vec2 at(vec2 world) const { return view.toScreen(sheet->toSheet({world.x, 0.0f, world.y})); } // pixels
     vec2 world(vec2 pixel) const { return sheet->toWorld(view.toSheet(pixel)); }
@@ -139,8 +145,8 @@ struct ChartPage::Impl {
         if (!s.tide) return {};
         const float over = water(now()) - ground;
         if (!s.times) return over > 0.0f ? "Under " + metres(over) + " of water" : "Dry";
-        const std::string when = preview && std::abs(*preview - s.seconds) > 0.5 ? (s.raid ? *preview >= s.seconds ? "Then " : "" : "At " + clockText(*preview) + " ") : "";
-        std::string text = over > 0.05f ? metres(over) + " of water" : "dry";
+        const std::string when = preview && std::abs(*preview - s.seconds) > 0.5 ? (s.raid ? *preview >= s.seconds ? "By then " : "" : "At " + clockText(*preview) + " ") : "";
+        std::string text = over > 0.05f ? metres(over) + (when.empty() ? " of water" : " deep") : "dry";
         if (when.empty()) text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
         text = when + text;
         if (over > 0.05f) {
@@ -291,11 +297,11 @@ struct ChartPage::Impl::Canvas : UiNode {
     // The paper with the sea on it. While it unfolds its four panels stand at an angle, one towards you and one away.
     void sheet(float t) {
         const UiRect r = m->view.sheet(), window = m->pixels(m->window);
-        const float open = std::sin(ease(t) * 0.5f * math::kPi);
+        const float open = std::sin(t * 0.5f * math::kPi);
         const UiRect seen = r.intersect(window);
         const float width = seen.size.x * open;
         l->shadow({seen.center().x - 0.5f * width, seen.pos.y + 10.0f * k}, {width, seen.size.y}, {0.0f, 0.0f, 0.0f, 0.6f * alpha}, 2.0f * k, 26.0f * k);
-        l->pushClip(window.pos - (t < 1.0f ? vec2(0.0f) : vec2(0.0f)), window.size);
+        l->pushClip(window.pos, window.size);
         if (t >= 1.0f) {
             if (m->paper) l->image(m->paper.get(), r.pos, r.size, {1.0f, 1.0f, 1.0f, alpha});
             else l->rect(r.pos, r.size, fade(kPaper, alpha));
@@ -572,7 +578,7 @@ struct ChartPage::Impl::Canvas : UiNode {
             const vec4 ink = open ? kPlayer : w.used ? fade(kSoft, 0.55f) : kSoft;
             icon(wl::sign(wayIcon(w.kind)), at + vec2(11.0f, 14.0f) * k, 21.0f * k, ink);
             text(w.name, at + vec2(30.0f, 1.0f) * k, 19.0f, open || w.now ? kCream : kSoft, Left, open || w.now);
-            text(w.status, at + vec2(m->rows.size.x, 1.0f) * k, 18.0f, open || w.now ? kPlayer : kSoft, Right);
+            text(m->statusThen(w), at + vec2(m->rows.size.x, 1.0f) * k, 18.0f, open || w.now ? kPlayer : kSoft, Right);
             if (!s.times) continue;
             const float y = at.y + 28.0f * k, h = 5.0f * k;
             l->rect({at.x, y}, {m->rows.size.x * k, h}, {1.0f, 1.0f, 1.0f, 0.10f * alpha}, 2.0f * k);

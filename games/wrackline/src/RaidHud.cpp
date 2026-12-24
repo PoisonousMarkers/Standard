@@ -737,7 +737,7 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     back.onClick([self] { self->actions.toTown(); });
 
     if (m->actions.chart) {
-        UiButton& chart = button(*right, "Study the map", "The ways out, the sea and your own marks. Key M.", "course");
+        UiButton& chart = button(*right, "Study the map", "The ways out, the sea and your own marks. Key M.", "map");
         chart.setId("out_chart");
         chart.setMargin(UiEdges(0.0f, 0.0f, 0.0f, 6.0f));
         chart.onClick([self] { self->actions.chart(); });

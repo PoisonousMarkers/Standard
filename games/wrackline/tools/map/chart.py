@@ -28,7 +28,7 @@ PLAN = {"causeway": (450, 75), "marigold": (690, 215), "pumphouse": (215, 290), 
 
 # --- What is printed as words. Plan metres. The names of the water and the sands are this chart's own ----------------------------
 TITLE, UNDER = "THE LONG FLATS", "from the Causeway to the Barrage"
-NAMES = {"causeway": (450, 26, "CAUSEWAY"), "marigold": (690, 164, "MARIGOLD LIGHTSHIP"), "pumphouse": (215, 239, "PUMPHOUSE NINE"), "ponds": (520, 325, "SETTLING PONDS"),
+NAMES = {"causeway": (450, 26, "CAUSEWAY"), "marigold": (690, 164, "MARIGOLD LIGHTSHIP"), "pumphouse": (215, 239, "PUMPHOUSE NINE"), "ponds": (477, 325, "SETTLING PONDS"),
          "cable-halls": (268, 462, "CABLE HALLS"), "keelyard": (690, 530, "KEELYARD"), "outfall": (430, 838, "OUTFALL")}
 WATERS = [("West Gut", [(150, 418), (172, 480), (186, 560), (205, 612), (262, 640)]), ("Middle Gut", [(436, 440), (418, 486), (420, 540), (452, 600), (505, 672)]),
           ("Keel Deep", [(812, 352), (842, 440), (822, 520), (806, 600), (788, 668)])]
@@ -262,7 +262,7 @@ def section(sheet, land, x, y, w, h):
         c.drawLine(a - u, Y(g), a + u, Y(g), sheet.pen(9)); c.drawCircle(a, Y(g) - 26, 17, sheet.fill(PAPER)); c.drawCircle(a, Y(g) - 26, 17, sheet.pen(2)); sheet.text(str(i + 1), a, Y(g) - 16, sheet.face("bold", 27))
     c.drawRect(skia.Rect.MakeXYWH(x, y, w, h), sheet.pen(2.2))
     lv = np.full((int(h) // LEVELS, int(w) // LEVELS), HIGH + 0.0); n = lv.shape; up = hi - (np.arange(n[0]) + .5) / n[0] * (hi - lo); gr = np.interp(np.linspace(0, 1, n[1]), np.linspace(0, 1, len(mean)), mean)
-    lv[:] = np.where(up[:, None] > gr[None, :], np.minimum(up[:, None], HIGH), HIGH); lv[:, -7:] = HIGH
+    lv[:] = np.where(up[:, None] > gr[None, :], np.minimum(up[:, None], HIGH), HIGH) # it runs on under the wall, whose ink hides where it ends
     return order, lv
 
 
