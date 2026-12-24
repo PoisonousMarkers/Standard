@@ -349,7 +349,12 @@ void FlatsTest::wayOut(const std::string& name, bool first) {
         const size_t i = exit(m_way);
         m_speed = 4.0f;
         face(raid()->game().raid()->afloat(raid()->game().map().exits[i].board) + vec3(0.0f, 1.0f, 0.0f));
-        return raid()->game().raid()->exit(i).state == Raid::ExitState::Here && raid()->rideThere(i);
+        const RaidGame& g = raid()->game();
+        const bool there = g.raid()->exit(i).state == Raid::ExitState::Here && raid()->rideThere(i);
+        if (!there && m_frame % 600 == 0) // says why, should it never come
+            SD_INFO("selftest: waiting for {}: {}, {}, {:.0f} s into the raid, health {:.0f}", m_way, g.raid()->status(i),
+                    raid()->rideThere(i) ? "to be seen" : "not to be seen", g.raid()->seconds(), g.sim().health());
+        return there;
     }, [this, kind] {
         m_speed = 1.0f;
         if (!kind(ExitKind::Gate) && !kind(ExitKind::Hatch)) picture(m_way);

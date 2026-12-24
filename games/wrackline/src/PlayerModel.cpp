@@ -2570,8 +2570,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             // Plates that have taken hits look it: black where it struck, all over once they are spent.
             if (n == Impl::Vest50 || n == Impl::Vest75)
                 for (RobotModel::Look& look : gear.looks) look.scorch = p.vestMost > 0.0f ? 0.75f * (1.0f - math::saturate(p.vest / p.vestMost)) : 0.0f;
-            // It has its own straps and soles, and those of the suit stay under it.
-            const char* under = n == Impl::Vest50 || n == Impl::Vest75 ? "body_harness" : n == Impl::QuietBoots ? "body_boots" : nullptr;
+            // A vest takes the place of the plates on the chest, the soft boots that of the boots.
+            const char* under = n == Impl::Vest50 || n == Impl::Vest75 ? "body_torso" : n == Impl::QuietBoots ? "body_boots" : nullptr;
             if (under && (on || n != Impl::Vest75)) b.bare(under, on);
             place(e, p.feet, quat(1, 0, 0, 0));
         }
