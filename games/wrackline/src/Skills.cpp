@@ -219,7 +219,7 @@ std::string deedText(const SkillRules& r, Deed d) {
     case Deed::Search: return "Search a container or a wreck";
     case Deed::Reload: return "Finish a reload while a machine hunts you";
     case Deed::Bandage: return "Finish a bandage near a machine";
-    case Deed::Heard: return "Hear a machine unnoticed";
+    case Deed::Heard: return "Hear a machine before it hears you";
     case Deed::Past: return "Get past a machine unnoticed";
     case Deed::Gadget: return "Use a gadget near a machine";
     case Deed::Down: return "Bring down a machine";
