@@ -750,7 +750,7 @@ def mix(a, b, k): return np.asarray(a, float) * (1 - k) + np.asarray(b, float) *
 def greyer(h, k=.22): c = np.array(rgb(h), float); return mix(c, [c @ [.3, .6, .1]] * 3, k)
 
 
-DARK = (47, 50, 53)                                        # the graphite layer under everything
+DARK = (31, 34, 37)                                        # the graphite layer under everything
 GEAR = dict(shell=0, shell_mark=1, shell_calm=2, shell_line=3, graphite=4, graphite_line=5, gunmetal=6, tread=7, sole=7, boots=8, strap=4, glass=9, edge=10, mark=11, mug=13, button=6, pencil=6)
 
 
@@ -759,7 +759,7 @@ class Gear:
     def uv(uv, cell): u = np.clip(uv, 0, 1) if cell in (0, 1, 2, 3, 5) else np.full((len(uv), 2), .5); return (np.array([cell % 4, cell // 4]) + .06 + .88 * u) / 4
 
     def pictures(L):
-        N = 512; C = N // 4; shell = (214, 211, 202); flat = [shell] * 4 + [(43, 47, 50), (52, 56, 59), (109, 114, 118), (28, 31, 33), rgb(L.get("boots", "#3a3b3c")), (12, 17, 20), (150, 148, 142), (79, 168, 220), (63, 106, 87), (207, 202, 187), shell, shell]; im = Image.new("RGB", (N * 2, N * 2)); d = ImageDraw.Draw(im)
+        N = 512; C = N // 4; shell = (214, 211, 202); flat = [shell] * 4 + [(35, 39, 42), (42, 46, 49), (109, 114, 118), (28, 31, 33), rgb(L.get("boots", "#292a2b")), (12, 17, 20), (150, 148, 142), (79, 168, 220), (63, 106, 87), (207, 202, 187), shell, shell]; im = Image.new("RGB", (N * 2, N * 2)); d = ImageDraw.Draw(im)
         def at(c, x, y): return ((c % 4 + .06 + .88 * x) * C * 2, (c // 4 + .06 + .88 * y) * C * 2)
         def line(c, P, w=.02, col=(70, 72, 73)): d.line([at(c, *p) for p in P], fill=col, width=max(int(w * C * 1.76), 1), joint="curve")
         def box(c, x0, y0, x1, y1, col): d.rectangle([*at(c, x0, y0), *at(c, x1, y1)], fill=col)
@@ -769,7 +769,7 @@ class Gear:
         line(2, [(0, .5), (.30, .5), (.38, .42), (.62, .42), (.70, .5), (1, .5)], .012, (128, 127, 123)); line(3, [(.5, 0), (.5, 1)], .014); line(3, [(0, .62), (1, .62)], .014); [line(3, [(.12, .74 + .06 * k), (.34, .74 + .06 * k)], .022, (48, 50, 52)) for k in range(3)]; box(3, .62, .16, .84, .22, (63, 106, 87))
         line(5, [(0, .34), (1, .34)], .03, (24, 27, 29)); box(5, .42, .26, .58, .46, (109, 114, 118))
         a = np.asarray(im.resize((N, N), Image.LANCZOS), float); r = np.random.default_rng(3); n = gaussian_filter(r.standard_normal((N, N)), 9, mode="wrap"); a = a * (1 + .018 * n / n.std())[..., None]
-        rough = [.5] * 4 + [.6, .6, .38, .85, .6, .10, .55, .5, .55, .4, .5, .5]; metal = [0] * 4 + [.2, .2, .85, 0, 0, 0, 0, 0, 0, 0, 0, 0]; mr = np.zeros((4, 4, 3)); mr[..., 0] = 255; mr[..., 1] = np.array(rough).reshape(4, 4) * 255; mr[..., 2] = np.array(metal).reshape(4, 4) * 255
+        rough = [.5] * 4 + [.6, .6, .38, .85, .78, .10, .55, .5, .55, .4, .5, .5]; metal = [0] * 4 + [.2, .2, .85, 0, 0, 0, 0, 0, 0, 0, 0, 0]; mr = np.zeros((4, 4, 3)); mr[..., 0] = 255; mr[..., 1] = np.array(rough).reshape(4, 4) * 255; mr[..., 2] = np.array(metal).reshape(4, 4) * 255
         return Image.fromarray(np.clip(a, 0, 255).astype("u1")), Image.fromarray(np.kron(mr, np.ones((32, 32, 1))).astype("u1"))
 
 
@@ -924,15 +924,15 @@ FOLK = dict(
     operator=dict(sex=F, height=1.66, weight=.42, muscle=.4, skin="#d6ab90", hair="#7a4c2b", hair_style="long", top="#b39c70", trousers="#3f5358", kit="headset slate", cut="split", clips=["sit_work"]),
     boatman=dict(sex=M, age="old", old=1, height=1.76, weight=.4, muscle=.55, skin="#b78364", hair="#d6d2c8", beard=.030, hair_style="full", hat="beanie", hat_colour="#b7a35e", top="#c8bb98", trousers="#4a5a5a", thick=.02, coat=.10, kit="knees", hood=1, clips=["sand"]),
     sitter=dict(sex=M, height=1.74, weight=.5, muscle=.5, skin="#c08f70", hair="#2c211b", hair_style="full", top="#46646e", trousers="#5b5240", coat=.12, kit="shoulderR", cut="split", pouches=(-80,), clips=["sit"]),
-    sitter2=dict(sex=M, height=1.77, weight=.5, muscle=.55, skin="#9a6b4e", hair="#231a16", beard=.014, hair_style="full", top="#b0765c", trousers="#3d4a4c", scarf="#d8ccb0", kit="tag knees", clips=["sit"]),
+    sitter2=dict(sex=M, height=1.77, weight=.5, muscle=.55, skin="#9a6b4e", hair="#231a16", beard=.014, hair_style="full", top="#8c4630", trousers="#3d4a4c", scarf="#d8ccb0", kit="tag knees", clips=["sit"]),
     mother=dict(sex=F, height=1.65, weight=.55, muscle=.45, skin="#d3a68a", hair="#8a5a33", hair_style="bun", top="#6f8f55", trousers="#4b4338", vest="#d2c8b0", kit="", vest_cut="pad", hood=1, clips=["sit"]),
-    lad=dict(sex=M, height=1.70, weight=.3, muscle=.4, skin="#d9b096", hair="#a57a45", hair_style="full", top="#8d5a48", trousers="#46545a", kit="shoulderL", cut="split", hood=1, clips=["sit"]),
+    lad=dict(sex=M, height=1.70, weight=.3, muscle=.4, skin="#d9b096", hair="#a57a45", hair_style="full", top="#7a4034", trousers="#46545a", kit="shoulderL", cut="split", hood=1, clips=["sit"]),
     cook=dict(sex=F, height=1.64, weight=.75, muscle=.5, skin="#8c5e44", hair="#201a17", hair_style="bun", hat="scarf", hat_colour="#d8ccb0", top="#5d7f92", trousers="#4a4338", apron="#d2c8b0", sleeve=.62, out=.155, kit="tag", clips=["stand"]),
     carrier=dict(sex=M, height=1.80, weight=.5, muscle=.7, skin="#a87859", hair="#2a1f1a", hair_style="short", stubble=1, top="#7a6a4c", trousers="#374543", hat="cap", hat_colour="#5b5240", vest="#3f6a57", vest_cut="work", kit="back shoulderL knees", pouches=(100, -100), clips=["walk", "stand"]),
     sweeper=dict(sex=M, height=1.74, weight=.4, muscle=.5, skin="#c79678", hair="#4a3020", hair_style="full", stubble=1, top="#d8ccb0", trousers="#46646e", hat="beanie", hat_colour="#8d5a48", vest="#4d6a6e", kit="knees foreL", pouches=(110,), clips=["walk", "stand"]),
     girl=dict(sex=F, height=1.72, weight=.4, muscle=.5, skin="#79523d", hair="#191514", hair_style="full", top="#b39c70", trousers="#33413f", coat=.16, scarf="#8d5a48", out=.135, kit="slate shoulderL", pouches=(95,), clips=["talk"]),
     oldman=dict(sex=M, age="old", old=1, height=1.70, weight=.5, muscle=.3, skin="#d2a78d", hair="#dad6cc", hair_style="short", beard=.006, top="#54605c", trousers="#5b5240", coat=.20, hat="cap", hat_colour="#3d4a4c", out=.13, kit="", clips=["talk"]),
-    singer=dict(sex=F, height=1.67, weight=.55, muscle=.45, skin="#8f6147", hair="#1c1715", hair_style="long", top="#8d5a48", trousers="#3b4a50", vest="#d8ccb0", thick=.024, coat=.16, belt=False, plaits="L", out=.115, kit="tag", vest_cut="yoke", clips=["talk"]),
+    singer=dict(sex=F, height=1.67, weight=.55, muscle=.45, skin="#8f6147", hair="#1c1715", hair_style="long", top="#7c3d33", trousers="#3b4a50", vest="#d8ccb0", thick=.024, coat=.16, belt=False, plaits="L", out=.115, kit="tag", vest_cut="yoke", clips=["talk"]),
     # New ones go below: what they are dealt goes by their place in this list.
     cass=dict(sex=F, age="child", height=1.33, weight=.38, muscle=.45, skin="#d6ab90", hair="#8a5a33", hair_style="long", hat="beanie", hat_colour="#b7a35e", top="#5f7f6a", trousers="#54483a", scarf="#b0765c", boot=.13, thick=.013, fringe=.030, patch="#5d7f92", belt=False, plaits="LR", gaze=(20, 0), clips=["talk", "stand"],
               patches=[("shin_L", (0, -1, 0), .075, .085, "trousers", (0, 0, .0)), ("shin_R", (0, -1, 0), .07, .07, "trousers", (0, 0, -.01))]),
