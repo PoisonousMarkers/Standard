@@ -7,7 +7,7 @@
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
-//   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
+//   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 63), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --fx <folder> [--part N]    every effect by itself, with pictures of it at set times saved there (FxScene.h, tools/fx_sheet.py)
 //   --reel <folder> --openings [--side] [--every N] [--part N]  cases, wrecks and a bag opened and searched (OpeningReel.h)
@@ -24,6 +24,10 @@
 //   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all.
 //                               Several in one run: "cable-halls:yard,flats:giant", "cable-halls" (all of that site's) or
 //                               "all", with --screenshot FOLDER/, where they are called cable-halls_yard.png and so on
+//   --view "X Y Z X Y Z FOV MINUTE"  such a picture from anywhere on the Flats: the eye, what it looks at, degrees, and the minute
+//                               of the raid; several with commas between. --drawn N draws the last N frames of each (2), for smooth edges
+//   --fx-at "shell, splash"     with either of those: plays these moments where the picture looks, with pictures 1, 3, 6 ... 240 frames
+//                               later, called view_1_shell_003.png: shell, rocket, shots, splash, fall, steps, fog, land
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky, 32..35 the wrecks of 26..29 searched
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
@@ -44,12 +48,15 @@
 //   --graphics-page             opens the graphics page: --shot 0 in the main menu, --shot N in the pause menu, --raid-shot 9 in a raid's
 //   --bench-graphics [file]     what a frame costs here, to a table and a JSON (GraphicsBench.h), at --quality or at all four;
 //                               --bench-frames N (200), --bench-short leaves out the single features. Esc stops it.
+//   --bench-flats [file]        the same for a raid on the real Flats: loading, memory, hitches, every site (FlatsBench.h);
+//                               --bench-stops N for only the first N places, --bench-at NAME for only that one ("Fight")
 //   --bake-ways FOLDER          writes the machines' ways over the Flats as the assets have them now, for assets/sites/ways
 //                               (ENVIRONMENTS.md); shows nothing
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
 #include "GantryScene.h"
+#include "FlatsBench.h"
 #include "FlatsTest.h"
 #include "FxScene.h"
 #include "GraphicsBench.h"
@@ -115,7 +122,9 @@ int main(int argc, char** argv) {
     std::string guns;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
-    std::string siteShot, bakeWays;
+    std::string siteShot, views, fxAt, bakeWays;
+    int drawn = 2;
+    bool film = false;
     int fit = 0, locker = 0, gantry = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
@@ -123,7 +132,10 @@ int main(int argc, char** argv) {
     wl::ReelScene::Options reelHow;
     std::optional<wl::BenchOptions> bench;
     wl::BenchOptions benchHow;
+    std::optional<wl::FlatsBenchOptions> flatsBench;
     bool sized = false;
+    int benchStops = 0;
+    std::string benchAt;
     float scale = 0.0f;
     bool focusBlur = false;
     bool openings = false;
@@ -153,6 +165,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--flats")) raid = flats = true;
         else if (!std::strcmp(a, "--set-out")) setOut = true;
         else if (!std::strcmp(a, "--site-shot") && more) raid = true, raidShot = 1, siteShot = argv[++i];
+        else if (!std::strcmp(a, "--view") && more) raid = true, raidShot = 1, views = argv[++i];
+        else if (!std::strcmp(a, "--fx-at") && more) fxAt = argv[++i];
+        else if (!std::strcmp(a, "--drawn") && more) drawn = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--capture-from")) film = true; // the engine's own; the scene stays at its first picture then
         else if (!std::strcmp(a, "--screenshot") && more) cfg.capturePath = argv[++i], cfg.maxFrames = 40, scripted = true;
         else if (!std::strcmp(a, "--bake-ways") && more) bakeWays = argv[++i];
         else if (!std::strcmp(a, "--loot")) loot.on = true;
@@ -202,7 +218,12 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--bench-graphics")) {
             bench.emplace();
             if (more && argv[i + 1][0] != '-') benchHow.file = argv[++i];
-        } else if (!std::strcmp(a, "--bench-frames") && more) benchHow.frames = std::clamp(std::atoi(argv[++i]), 1, 100000);
+        } else if (!std::strcmp(a, "--bench-flats")) {
+            flatsBench.emplace();
+            if (more && argv[i + 1][0] != '-') flatsBench->file = argv[++i];
+        } else if (!std::strcmp(a, "--bench-stops") && more) benchStops = std::max(std::atoi(argv[++i]), 0);
+        else if (!std::strcmp(a, "--bench-at") && more) benchAt = argv[++i];
+        else if (!std::strcmp(a, "--bench-frames") && more) benchHow.frames = std::clamp(std::atoi(argv[++i]), 1, 100000);
         else if (!std::strcmp(a, "--bench-short")) benchHow.features = false;
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             sized = true;
@@ -221,8 +242,20 @@ int main(int argc, char** argv) {
         cfg.vsync = false;
         cfg.maxFrames = 1 << 30;
         cfg.window.title = "WRACKLINE measures";
+        cfg.window.resizable = false; // the numbers are of the size asked for, whatever puts windows in their places here
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
         scripted = true;
+    }
+    if (flatsBench) { // a raid of its own, with its own saves, that nobody plays
+        raid = flats = setOut = scripted = true;
+        flatsBench->frames = benchHow.frames;
+        flatsBench->settle = std::min(flatsBench->settle, benchHow.frames);
+        flatsBench->stops = benchStops, flatsBench->only = benchAt;
+        cfg.vsync = false;
+        cfg.window.resizable = false;
+        cfg.maxFrames = 1 << 30;
+        if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
+        if (!opt.graphics) opt.graphics = wl::withQuality({}, sd::Quality::High);
     }
     if (!bakeWays.empty()) {
         sd::assets::setRoot(sd::assets::baseDir() + "wrackline_assets/");
@@ -244,26 +277,31 @@ int main(int argc, char** argv) {
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
     if (walk) cfg.appName = "Wrackline-flats-selftest";
+    if (flatsBench) cfg.appName = "Wrackline-bench";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench && !flatsBench)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
+    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench && !flatsBench)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
         }
     std::string picturesTo;
-    if (!siteShot.empty() && !cfg.capturePath.empty()) picturesTo = std::exchange(cfg.capturePath, {}), cfg.maxFrames = 1 << 30; // the scene takes them
+    if ((!siteShot.empty() || !views.empty()) && !cfg.capturePath.empty() && !film) picturesTo = std::exchange(cfg.capturePath, {}), cfg.maxFrames = 1 << 30; // the scene takes them
     if (walk) picturesTo = std::exchange(cfg.capturePath, {});
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
         wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
         if (loop) test = static_cast<wl::LoopTest*>(app.attachLayer(std::make_unique<wl::LoopTest>()));
+        if (flatsBench) {
+            app.saves().remove(wl::RaidStore::kSlot); // the raid of the last time
+            app.attachLayer(wl::makeFlatsBench(*flatsBench));
+        }
         wl::FlatsTest* walker = nullptr;
         if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
         tideOptions.selftest = opt.selftest;
@@ -279,7 +317,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

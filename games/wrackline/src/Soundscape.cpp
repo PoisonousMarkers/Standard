@@ -48,12 +48,14 @@ const char* warningFor(RobotKind k) {
 
 } // namespace
 
-bool Soundscape::load(const std::string& folder, std::string* error) {
+bool Soundscape::load(const std::string& folder, std::string* error, JobSystem* jobs) {
     if (!m_bank.load(folder, error)) return false;
+    m_bank.useWorkers(jobs);
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
     m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "drover_talk",
                     "lark_talk", "picker_talk", "bulwark_talk", "locker_talk", "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
                     "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "music_walk_out"});
+    if (jobs) m_bank.prepare(m_bank.wanted()); // else the first shot of every kind stops the game to read a file
     return true;
 }
 

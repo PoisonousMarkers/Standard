@@ -116,6 +116,8 @@ public:
     // Disturb the surface at (x, z) of the point: rings spread from it. `strength` is the
     // depth of the dent in metres (0.05 a footstep, 0.3 a big splash), `radius` its size.
     void splash(const vec3& point, float strength = 0.1f, float radius = 0.4f);
+    // White water that stays on the surface at (x, z) for `seconds`, spreads a little and falls apart.
+    void froth(const vec3& point, float radius, float seconds);
     // Where the interactive ripples of large volumes are kept (they follow this point).
     // World::render sets it to the camera every frame.
     void setRippleFocus(const vec3& point) { m_rippleFocus = point; }
@@ -163,10 +165,15 @@ private:
         size_t emitted = 0;
         u32 random = 1;
     };
+    struct Froth {
+        vec2 at{0.0f};
+        float radius = 1.0f, born = 0.0f, seconds = 1.0f;
+    };
     struct WaterState {
         WaterVolume settings;
         WaterWaves waves;        // world space
         RippleGrid ripples;
+        std::vector<Froth> froth; // the oldest first
     };
     struct Floater {             // a body's shape as points, for buoyancy
         std::vector<vec3> points; // local to the body (rotation and position taken out, scale left in)

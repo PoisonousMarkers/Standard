@@ -19,6 +19,9 @@ struct RaidOptions {
     std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
     bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
     std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like
+    std::string view = {}; // "x y z x y z fov minute, ...": such pictures from anywhere on the Flats, called view_1 and so on
+    std::string fxAt = {}; // with those: "shell, splash": these moments are played where each of the views looks, pictures at set times
+    int drawn = 2; // so many frames of each picture are drawn: 2 for a look, 16 for the edges as in the game
     std::string picturesTo = {}; // where they go, one after the other: a folder, or the file for one; "": the first stays on the screen
     std::optional<RaidGame::Kit> setOut = {}; // at once, with this
     bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
@@ -27,6 +30,7 @@ struct RaidOptions {
     std::optional<GraphicsSettings> graphics; // as in the yard's Options
     std::string screen;
     bool graphicsPage = false;
+    u32 seed = 0; // of the raid, its cases and its machines; 0: another one each time
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
 
@@ -85,7 +89,7 @@ private:
 
     bool real() const { return m_campaign != nullptr; }
     void leaveTo(const std::string& notice = {}); // High Staithe
-    void save();
+    void save(bool playing = false); // playing: without waiting for the disk; every page that opens saves again and says what is wrong
     void finish(); // the raid has just ended
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
@@ -94,6 +98,7 @@ private:
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them
     void takePictures();
+    void playMoments();                 // --fx-at
     void selftestStep() override;       // --selftest
 
     // The ground (RaidLand.h)
@@ -105,8 +110,11 @@ private:
     LandRef m_land;
     std::unique_ptr<SiteView> m_sites; // none on the grey ground
     std::vector<FlatsLand::Picture> m_pictures; // --site-shot
+    std::vector<SiteFile::Shot> m_views;        // --view
     size_t m_picture = 0;
     int m_pictureFrame = 0;
+    std::vector<std::string> m_moments; // --fx-at
+    size_t m_moment = 0;
     const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
     bool m_showAll = false; // screenshots: as if the key for all ways out were held

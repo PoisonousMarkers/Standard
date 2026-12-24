@@ -163,7 +163,7 @@ std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeap
             art->places[gun] = art->places[like];
             continue;
         }
-        const auto data = guns[gun] ? gltf::parseFile(assets::path(guns[gun]->name)) : std::nullopt;
+        const auto data = guns[gun] ? gltf::parseFile(assets::path(guns[gun]->name), gltf::Images::None) : std::nullopt;
         if (!data) return nullptr;
         // A new gun may come without a word in gun_pieces.json: then its bones say what the magazine is.
         const bool placed = std::any_of(art->places[gun].begin(), art->places[gun].end(), [](const GunPlace& p) { return !p.standard.empty(); });
@@ -191,7 +191,7 @@ std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeap
     if (!parseGunMods(catalog, assets::readText("data/gun_mods.json").value_or(std::string()))) return art; // the game says what is wrong
     for (const GunMod& mod : catalog.mods) {
         const std::string file = "models/gun-parts/" + mod.id + ".glb";
-        const auto data = gltf::parseFile(assets::path(file));
+        const auto data = gltf::parseFile(assets::path(file), gltf::Images::None);
         const ModelRef model = data ? r.loadModel(file) : nullptr;
         if (!model) {
             SD_WARN("The gun part '{}' has no model, so the standard part is drawn: {}", mod.id, file);

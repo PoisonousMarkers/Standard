@@ -2,7 +2,9 @@
 #include "assets/Assets.h"
 #include "core/Log.h"
 #include "platform/Window.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -54,6 +56,7 @@ GpuDevice::GpuDevice(Window& window, bool vsync, bool debug, bool allowLinearSwa
 
 GpuDevice::~GpuDevice() {
     if (m_device) {
+        flushUploads();
         SDL_WaitForGPUIdle(m_device);
         SDL_ReleaseWindowFromGPUDevice(m_device, m_window.handle());
         SDL_DestroyGPUDevice(m_device);
@@ -112,29 +115,75 @@ SDL_GPUBuffer* GpuDevice::createBuffer(SDL_GPUBufferUsageFlags usage, u32 size) 
     SDL_GPUBufferCreateInfo info{};
     info.usage = usage;
     info.size = size;
-    SDL_GPUBuffer* buffer = SDL_CreateGPUBuffer(m_device, &info);
+    SDL_GPUBuffer* buffer = createGpuBuffer(m_device, &info);
     if (!buffer) SD_ERROR("SDL_CreateGPUBuffer failed: {}", SDL_GetError());
     return buffer;
 }
 
+namespace {
+constexpr u32 kPiece = 64u << 10, kPieceMost = 4u << 20; // of shared memory: as much again as there has been, between these
+constexpr u64 kInFlight = 64ull << 20; // after so much it goes off, whatever else is to come
+} // namespace
+
+GpuDevice::Staged GpuDevice::stage(u32 size) {
+    const u32 need = (size + 511) / 512 * 512;
+    if (m_uploadTotal > 0 && m_uploadTotal + need > kInFlight) flushUploads();
+    if (m_uploadMemory.empty() || m_uploadUsed + need > m_uploadSize) {
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        info.size = m_uploads > 1 ? std::max(need, std::clamp(static_cast<u32>(m_uploadTotal), kPiece, kPieceMost)) : need;
+        SDL_GPUTransferBuffer* memory = SDL_CreateGPUTransferBuffer(m_device, &info);
+        if (!memory) {
+            SD_ERROR("SDL_CreateGPUTransferBuffer failed: {}", SDL_GetError());
+            return {};
+        }
+        m_uploadMemory.push_back(memory);
+        m_uploadUsed = 0;
+        m_uploadSize = info.size;
+    }
+    Staged s{m_uploadMemory.back(), m_uploadUsed, nullptr};
+    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, s.buffer, false));
+    if (!mapped) return {};
+    s.memory = mapped + s.offset;
+    m_uploadUsed += need;
+    m_uploadTotal += need;
+    return s;
+}
+
+SDL_GPUCopyPass* GpuDevice::stagedDone(const Staged& staged) {
+    SDL_UnmapGPUTransferBuffer(m_device, staged.buffer);
+    if (!m_uploadCommands) m_uploadCommands = SDL_AcquireGPUCommandBuffer(m_device);
+    if (!m_uploadPass) m_uploadPass = SDL_BeginGPUCopyPass(m_uploadCommands);
+    return m_uploadPass;
+}
+
+SDL_GPUCommandBuffer* GpuDevice::uploadCommands() {
+    if (m_uploadPass) SDL_EndGPUCopyPass(m_uploadPass);
+    m_uploadPass = nullptr;
+    if (!m_uploadCommands) m_uploadCommands = SDL_AcquireGPUCommandBuffer(m_device);
+    return m_uploadCommands;
+}
+
+void GpuDevice::flushUploads() {
+    if (m_uploadPass) SDL_EndGPUCopyPass(m_uploadPass);
+    if (m_uploadCommands) SDL_SubmitGPUCommandBuffer(m_uploadCommands);
+    m_uploadPass = nullptr;
+    m_uploadCommands = nullptr;
+    for (SDL_GPUTransferBuffer* memory : m_uploadMemory) SDL_ReleaseGPUTransferBuffer(m_device, memory); // once the card is done with it
+    m_uploadMemory.clear();
+    m_uploadUsed = m_uploadSize = 0;
+    m_uploadTotal = 0;
+}
+
 void GpuDevice::uploadBuffer(SDL_GPUBuffer* buffer, const void* data, u32 size, u32 offset) {
     if (!buffer || !data || size == 0) return;
-    SDL_GPUTransferBufferCreateInfo tinfo{};
-    tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tinfo.size = size;
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &tinfo);
-    void* mapped = SDL_MapGPUTransferBuffer(m_device, transfer, false);
-    std::memcpy(mapped, data, size);
-    SDL_UnmapGPUTransferBuffer(m_device, transfer);
-
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTransferBufferLocation src{transfer, 0};
+    const GpuUploads uploads(*this);
+    const Staged staged = stage(size);
+    if (!staged.memory) return;
+    std::memcpy(staged.memory, data, size);
+    SDL_GPUTransferBufferLocation src{staged.buffer, staged.offset};
     SDL_GPUBufferRegion dst{buffer, offset, size};
-    SDL_UploadToGPUBuffer(copy, &src, &dst, false);
-    SDL_EndGPUCopyPass(copy);
-    SDL_SubmitGPUCommandBuffer(cmd);
-    SDL_ReleaseGPUTransferBuffer(m_device, transfer);
+    SDL_UploadToGPUBuffer(stagedDone(staged), &src, &dst, false);
 }
 
 } // namespace sd

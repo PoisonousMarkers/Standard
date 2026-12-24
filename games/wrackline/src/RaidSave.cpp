@@ -85,13 +85,17 @@ bool loadCheckpoint(const Json& j, Raid& raid, Carried& carried, const std::vect
     return true;
 }
 
-bool RaidStore::write(const RaidProfile& p, std::string* error) {
+bool RaidStore::write(const RaidProfile& p, std::string* error, JobSystem* later) {
     const SaveVersion ours(m_saves, kVersion, kVersion);
     SaveData d;
     d.meta.gameVersion = kVersion;
     d.meta.dataOnly = true;
     d.meta.summary = p.inRaid() ? "In raid " + std::to_string(p.raids) : "At home after raid " + std::to_string(p.raids);
     d.game = p.toJson();
+    if (later) {
+        m_saves.writeLater(kSlot, std::move(d), *later);
+        return true;
+    }
     const SaveResult r = m_saves.write(kSlot, std::move(d));
     if (!r && error) *error = "Not saved: " + r.error;
     return r.ok();

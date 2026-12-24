@@ -113,7 +113,13 @@ FetchContent_Declare(recastnavigation
   GIT_SHALLOW TRUE
   SOURCE_SUBDIR no-cmake) # added by hand below, to pass EXCLUDE_FROM_ALL
 
-FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics luau recastnavigation)
+# --- bc7enc: compresses pictures for the graphics card (MIT / public domain) ------
+FetchContent_Declare(bc7enc
+  GIT_REPOSITORY https://github.com/richgel999/bc7enc_rdo.git
+  GIT_TAG b9438627eef73a1157e84201b6fa6eb2ffd6d9f0
+  SOURCE_SUBDIR no-cmake) # only one file of it is wanted, see below
+
+FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics luau recastnavigation bc7enc)
 include(${CMAKE_CURRENT_LIST_DIR}/SdlInterop.cmake)
 add_subdirectory(${luau_SOURCE_DIR} ${luau_BINARY_DIR} EXCLUDE_FROM_ALL SYSTEM)
 # Its CMakeLists still asks for CMake 3.0 policies, which CMake 4 refuses without this.
@@ -123,6 +129,9 @@ unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
+
+add_library(bc7enc STATIC ${bc7enc_SOURCE_DIR}/bc7enc.cpp ${bc7enc_SOURCE_DIR}/bc7decomp.cpp)
+target_include_directories(bc7enc SYSTEM PUBLIC ${bc7enc_SOURCE_DIR})
 
 if(SD_PROFILE)
   # --- Tracy: frame profiler client (only with SD_PROFILE=ON; zero cost otherwise) ---

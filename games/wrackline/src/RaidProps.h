@@ -18,6 +18,7 @@ public:
     bool rideThere(size_t exit) const; // the car or the boat can be seen
     bool packThere() const;
     float sea() const;
+    void setWind(float speed); // m/s over the water
 
 private:
     struct Prop {

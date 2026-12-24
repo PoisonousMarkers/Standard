@@ -54,8 +54,10 @@ float readNumber(const Json& j) {
 vec3 readVec(const Json& j) { return {readNumber(j.at(0)), readNumber(j.at(1)), readNumber(j.at(2))}; }
 quat readQuat(const Json& j) {
     const quat q(readNumber(j.at(0)), readNumber(j.at(1)), readNumber(j.at(2)), readNumber(j.at(3)));
-    if (glm::length(q) < 0.1f) throw std::runtime_error("a rotation is zero");
-    return glm::normalize(q);
+    const float length = glm::length(q);
+    if (length < 0.1f) throw std::runtime_error("a rotation is zero");
+    // One that was saved is as good as one long: dividing again would change its last digit with every load.
+    return std::abs(length - 1.0f) < 1.0e-4f ? q : glm::normalize(q);
 }
 
 } // namespace

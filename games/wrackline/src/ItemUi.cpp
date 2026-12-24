@@ -1,4 +1,5 @@
 #include "ItemUi.h"
+#include <filesystem>
 #include "GunLevels.h"
 #include "Fittings.h"
 #include <Standard.h>
@@ -17,6 +18,7 @@ using Pictures = std::map<std::string, TextureRef>;
 std::weak_ptr<Pictures> g_pictures;
 struct PictureKeeper : UiNode {
     std::shared_ptr<Pictures> pictures = std::make_shared<Pictures>();
+    std::vector<TextureRef> ahead; // read in the background, so that opening the pack doesn't have to
 };
 std::weak_ptr<Font> g_titleFont; // the titles on the screen keep it
 
@@ -50,6 +52,11 @@ void useArt(Scene& scene) {
     keeper.layout.absolute = true;
     keeper.setVisible(false);
     g_pictures = keeper.pictures;
+    for (const char* folder : {"ui/items/", "ui/signs/"}) {
+        std::error_code none;
+        for (const auto& f : std::filesystem::directory_iterator(assets::path(folder), none))
+            if (f.path().extension() == ".png") keeper.ahead.push_back(g_renderer->loadTextureAsync(folder + f.path().filename().string()));
+    }
 }
 TextureRef art(const std::string& file) {
     const std::shared_ptr<Pictures> kept = g_pictures.lock();

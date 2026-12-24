@@ -282,8 +282,14 @@ struct Sounds::Impl {
     SoundGroup past; // a rail shot going by
 };
 
-void Sounds::build() {
+void Sounds::build(JobSystem* jobs) {
     m = std::make_shared<Impl>();
+    m_making.start(jobs, [m = m] { make(*m); });
+    if (!jobs) m_making.finish();
+}
+
+void Sounds::make(Impl& all) {
+    Impl* const m = &all;
     u32 seed = 1;
     // Several takes of one sound, each from its own random numbers.
     auto takes = [&](int count, auto&& make) {
@@ -572,6 +578,7 @@ static bool ofGun(Fx fx) { return fx == Fx::MuzzleFlash || (fx >= Fx::DryClick &
 
 void Sounds::use(SoundBank& bank) {
     if (!m) build();
+    m_making.finish();
     m->recorded.clear();
     m->distant.clear();
     for (const auto& [fx, name] : kFxNames)

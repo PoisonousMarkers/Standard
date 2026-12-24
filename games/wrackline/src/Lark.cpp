@@ -1,6 +1,6 @@
 // The Lark: two ducted fans and two fixed guns. It circles out of easy reach, warns, flies one
 // straight pass along a line that walks its shots over the ground, and climbs away belly first.
-// Nodes and part names are those of models/lark.glb (art/.../model-conventions-style-c.md).
+// Nodes and part names are those of models/stage-03/lark.glb (art/.../model-conventions-style-c.md).
 #include "Robots.h"
 #include <algorithm>
 
@@ -12,7 +12,7 @@ const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
 // Metres from its middle; front is -Z.
 const vec3 kCamera{0.0f, -0.123f, -0.11f}, kTail{0.0f, 0.012f, 0.23f};
-constexpr float kDuct = 0.078f, kFan = 0.29f, kSkid = 0.138f;
+constexpr float kDuct = 0.078f, kFan = 0.292f, kSkid = 0.138f;
 const vec3 kGuns{0.09f, -0.055f, -0.585f}; // the mouth of the right one
 constexpr float kLead = 7.0f;        // how far ahead of itself it shoots the ground
 constexpr float kPairs = 1.0f;       // metres of ground from one pair of shots to the next
@@ -38,12 +38,14 @@ void Robot::buildLark(RobotContext& c) {
     m_torso = node(c, m_root, vec3(0.0f), "body");
     m_camera = node(c, m_torso, kCamera, "camera");
     m_tail = node(c, m_torso, kTail, "tail");
-    piece(c, m_torso, core, Shape::Box, {0, -0.005f, 0}, {0.34f, 0.17f, 0.66f}, kShell);
-    if (!c.art->lark || !c.world->get<RobotModel>(m_root).partsOf("body_gun").empty()) // pass 02 has no guns
-        piece(c, m_torso, core, Shape::Box, {0, 0.013f, -0.26f}, {0.248f, 0.203f, 0.65f}, kDark); // they don't come off
-    piece(c, m_tail, core, Shape::Box, {0, 0.05f, 0.06f}, {0.40f, 0.12f, 0.20f}, kShell);
-    lamp(c, m_camera, camera, Shape::Ball, {0, -0.012f, 0}, vec3(0.16f), kAmber, 5.0f);
-    m_eye = lamp(c, m_torso, -1, Shape::Box, {0, -0.02f, -0.335f}, {0.06f, 0.02f, 0.012f}, kLamp, 3.0f);
+    piece(c, m_torso, core, Shape::Box, {0, 0.003f, -0.085f}, {0.128f, 0.176f, 0.55f}, kShell);
+    if (!c.art->lark || !c.world->get<RobotModel>(m_root).partsOf("body_gun").empty()) { // pass 02 has no guns; they don't come off
+        piece(c, m_torso, core, Shape::Box, {0, -0.055f, -0.275f}, {0.226f, 0.056f, 0.21f}, kDark);
+        for (const float side : {-1.0f, 1.0f}) piece(c, m_torso, core, Shape::Box, {kGuns.x * side, kGuns.y, -0.48f}, {0.036f, 0.036f, 0.21f}, kDark);
+    }
+    piece(c, m_tail, core, Shape::Box, vec3(0, 0.045f, 0.18f) - kTail, {0.128f, 0.20f, 0.25f}, kShell);
+    lamp(c, m_camera, camera, Shape::Ball, vec3(0, -0.128f, -0.11f) - kCamera, vec3(0.164f), kAmber, 5.0f);
+    m_eye = lamp(c, m_torso, -1, Shape::Box, {0, 0.0f, -0.353f}, {0.046f, 0.012f, 0.012f}, kLamp, 3.0f);
     const char* names[] = {"part_fan_L", "part_fan_R"};
     for (int i = 0; i < 2; ++i) {
         const float side = i == 0 ? -1.0f : 1.0f;
@@ -53,7 +55,8 @@ void Robot::buildLark(RobotContext& c) {
         f.skid = node(c, m_torso, {kSkid * side, -0.042f, 0}, i == 0 ? "skid_L" : "skid_R");
         f.part = m_body.add(names[i], PartKind::Part, t.larkFan);
         // The duct counts as its fan: it is one thing to shoot at.
-        piece(c, f.duct, f.part, Shape::Disc, {(kFan + 0.005f - kDuct) * side, 0, 0}, {0.53f, 0.17f, 0.53f}, kShell);
+        piece(c, f.duct, f.part, Shape::Disc, {(kFan + 0.005f - kDuct) * side, 0, -0.008f}, {0.53f, 0.14f, 0.53f}, kShell);
+        piece(c, f.duct, f.part, Shape::Box, {(0.13f - kDuct) * side, 0, -0.025f}, {0.15f, 0.13f, 0.63f}, kShell); // its root, as long as the body
         piece(c, f.rotor, -1, Shape::Box, vec3(0.0f), {0.42f, 0.015f, 0.05f}, kDark);
         piece(c, f.skid, -1, Shape::Box, {0.02f * side, -0.11f, 0}, {0.03f, 0.20f, 0.40f}, kDark);
     }
@@ -239,9 +242,9 @@ void Robot::larkCrashes(RobotContext& c) {
         off(m_fans[i].duct, {"body_duct" + end, "part_fan" + end}, {(kFan - kDuct) * side, 0, 0}, {0.53f, 0.18f, 0.53f}, {1.3f * side, 0, 0});
         off(m_fans[i].skid, {"body_skid" + end}, {0.02f * side, -0.11f, 0}, {0.05f, 0.22f, 0.46f}, {0.6f * side, 0, 0});
     }
-    off(m_camera, {"weak_camera"}, {0, -0.012f, 0}, vec3(0.16f), {0, 0, -1.0f});
-    off(m_tail, {"body_tail"}, {0, 0.05f, 0.06f}, {0.50f, 0.18f, 0.26f}, {0, 0, 1.2f});
-    off(m_torso, {"body_core", "body_gun", "eye_lamp"}, {0, -0.005f, 0}, {0.34f, 0.17f, 0.66f}, {0, 0, 0});
+    off(m_camera, {"weak_camera", "weak_camera_ring"}, {0, -0.012f, 0}, vec3(0.16f), {0, 0, -1.0f});
+    off(m_tail, {"body_tail"}, {0, 0.033f, -0.05f}, {0.14f, 0.20f, 0.25f}, {0, 0, 1.2f});
+    off(m_torso, {"body_core", "body_gun", "eye_lamp"}, {0, 0.003f, -0.085f}, {0.20f, 0.17f, 0.60f}, {0, 0, 0});
     m_pieces.clear();
     w.destroyWithChildren(m_root);
     m_root = kNullEntity;

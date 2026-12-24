@@ -127,6 +127,9 @@ struct WaterVolume {
     float waveSpeed = 1.0f;    // 1 = as real water moves
     float windAngle = 20.0f;   // degrees around Y the waves travel toward (0 = +X, 90 = +Z)
     float detail = 1.0f;       // 0..1 strength of the small surface ripples
+    // Open water: m/s of wind over it. Short waves out of a spectrum, gusts, silt that hides the ground, foam
+    // along the shore. 0 = a pool, with the small ripples above instead.
+    float wind = 0.0f;
     // Interactive ripples from bodies, splashes and pouring liquid.
     bool ripples = true;
     float rippleCell = 0.12f;  // metres per ripple cell; the ripple area follows the camera on large water
@@ -142,6 +145,8 @@ struct WaterVolume {
     // --- Appearance ---
     bool visible = true;
     LiquidLook look;
+    // The ground under open water (not in scene files); without one it is `depth` deep everywhere.
+    std::shared_ptr<const WaterBed> bed;
 
     friend bool operator==(const WaterVolume&, const WaterVolume&) = default;
 };

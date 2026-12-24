@@ -1,6 +1,7 @@
 // The robots against their Stage 03 model files: every bone the game moves sits where the file has
 // it, and what bullets hit lies on what you see.
 #include "Fight.h"
+#include "Gantry.h"
 #include "Skeletons.h"
 
 using namespace wl;
@@ -49,7 +50,7 @@ TEST_CASE("the Stage 03 models fit the robots: bones, muzzles and hit boxes") {
     const Row rows[] = {
         {RobotKind::Drover, "drover", {"eye", "lamp", "vent", "smoke", "steer_FL", "steer_FR", "steer_RL", "steer_RR"}},
         {RobotKind::Lark, "lark", {"eye", "muzzle_L", "muzzle_R"}},
-        {RobotKind::Picker, "picker", {"gun", "battery_cell"}},
+        {RobotKind::Picker, "picker", {"battery_cell"}},
         {RobotKind::Bulwark, "bulwark", {"eye", "lamp", "vent", "smoke", "smoke_L", "smoke_R"}},
         {RobotKind::Locker, "locker", {"core_cell"}},
         {RobotKind::Gantry, "gantry", {}},
@@ -172,7 +173,7 @@ TEST_CASE("nothing of a lost gun or turret stays behind in the air") {
                     const ModelData::Part& p = f.file.parts[i];
                     const bool there = std::any_of(p.mesh.skin.begin(), p.mesh.skin.end(), [&](const auto& v) {
                         for (int j = v.joints[0]; j >= 0; j = f.file.skeleton.joints[static_cast<size_t>(j)].parent)
-                            if (f.file.skeleton.joints[static_cast<size_t>(j)].name == (whole ? "turret" : "barrel")) return true;
+                            if (f.file.skeleton.joints[static_cast<size_t>(j)].name == (whole ? "turret" : "gun")) return true;
                         return false;
                     });
                     if (there && !model.looks[i].hidden) names += p.name + " ";
@@ -207,31 +208,81 @@ TEST_CASE("shots at a Bulwark's turret from the front meet its tiles, and what i
     CHECK(at({-0.24f, 1.85f, -5}, {0, 0, 1}) == "plate_turret_L");
 }
 
-TEST_CASE("the Drover's barrels turn while it fires, and the shots still leave from their middle") {
-    for (const bool rotary : {true, false}) { // Pass 02 of the model has a square rail there, which must not turn
-        CAPTURE(rotary);
-        Fitted f(RobotKind::Drover, "drover", rotary ? std::vector<std::string>{} : std::vector<std::string>{"part_gun_barrels"});
-        const RobotModel& model = f.world.get<RobotModel>(f.root);
-        const Entity gun = model.joints[static_cast<size_t>(f.file.skeleton.find("gun"))], barrel = model.joints[static_cast<size_t>(f.file.skeleton.find("barrel"))];
-        const vec3 rest = f.world.get<Transform>(barrel).position;
-        f.me.feet = {0, 0, -14};
-        float turned = 0.0f, back = 0.0f, aside = 0.0f;
-        quat before = f.world.get<Transform>(barrel).rotation;
-        REQUIRE(f.until([&] {
-            const Transform& t = f.world.get<Transform>(barrel);
-            turned += 2.0f * std::acos(std::min(std::abs(glm::dot(before, t.rotation)), 1.0f));
-            before = t.rotation;
-            back = std::max(back, t.position.z - rest.z);
-            aside = std::max(aside, glm::length(vec2(t.position - rest)));
-            const mat4 inGun = glm::inverse(f.world.worldMatrix(gun)) * f.world.worldMatrix(barrel);
-            aside = std::max(aside, 1.0f - glm::dot(-vec3(inGun[2]), vec3(0, 0, -1)));
-            return f.shots.size() >= 10;
-        }, 30.0f) >= 0.0f);
-        MESSAGE("turned " << turned / math::kTau << " times, kicked back " << back << " m");
-        CHECK((rotary ? turned > 2.0f * math::kTau : turned < 0.01f));
-        CHECK(back > 0.03f);
-        CHECK(aside < 1.0e-4f);
+TEST_CASE("before a burst the Drover's gun draws back and its mouth lights up, and the shots still leave from its middle") {
+    Fitted f(RobotKind::Drover, "drover");
+    const RobotModel& model = f.world.get<RobotModel>(f.root);
+    const auto node = [&](const char* bone) { return model.joints[static_cast<size_t>(f.file.skeleton.find(bone))]; };
+    const Entity gun = node("gun"), muzzle = node("muzzle");
+    const vec3 rest = f.world.get<Transform>(gun).position;
+    f.me.feet = {0, 0, -14};
+    float drawn = 0.0f, charge = 0.0f, kicked = 0.0f, aside = 0.0f;
+    bool climbs = true;
+    REQUIRE(f.until([&] {
+        const Transform& t = f.world.get<Transform>(gun);
+        const vec3 off = glm::inverse(t.rotation) * (t.position - rest); // along the gun, however it points
+        aside = std::max(aside, glm::length(vec2(off)));
+        if (const float now = f.robot->gunCharge(); now > 0.0f) {
+            climbs = climbs && now >= charge;
+            charge = now;
+            drawn = std::max(drawn, off.z);
+        } else if (!f.shots.empty()) {
+            kicked = std::max(kicked, off.z);
+        }
+        return f.shots.size() >= 10;
+    }, 30.0f) >= 0.0f);
+    MESSAGE("draws back " << drawn << " m, kicks " << kicked << " m, charged to " << charge);
+    CHECK(climbs);
+    CHECK(charge > 0.9f);
+    CHECK(drawn == doctest::Approx(0.10f).epsilon(0.05));
+    CHECK(kicked > 0.03f);
+    CHECK(kicked < 0.09f);
+    CHECK(aside < 1.0e-4f);
+    const vec3 mouth = vec3(f.world.worldMatrix(muzzle)[3]);
+    CHECK(glm::length(f.shots.back().from - mouth) < 0.15f);
+}
+
+TEST_CASE("a Picker's head rises clear of its hull before it turns, and looks ahead when it fires") {
+    Fitted f(RobotKind::Picker, "picker");
+    f.robot->hit(f.ctx, kNullEntity, 1, 0.0f, 1.0f, {0, 0, 0}, {0, 0, 1});
+    const RobotModel& model = f.world.get<RobotModel>(f.root);
+    const Entity head = model.joints[static_cast<size_t>(f.file.skeleton.find("gun"))];
+    const vec3 rest = f.world.get<Transform>(head).position;
+    f.me.feet = {9, 0, 6};
+    float most = 0.0f, lowest = 1.0f, fires = 10.0f, off = 10.0f;
+    size_t shots = 0;
+    f.until([&] {
+        const float yaw = std::abs(f.robot->headYaw()), up = f.world.get<Transform>(head).position.y - rest.y;
+        if (yaw > math::radians(3.0f)) lowest = std::min(lowest, up);
+        most = std::max(most, yaw);
+        if (f.pulses.size() > shots) shots = f.pulses.size(), fires = std::min(fires, 10.0f), off = shots <= 6 ? yaw : std::max(off, yaw);
+        if (f.robot->mood() == Mood::Hostile && f.robot->headUp() >= 1.0f && !f.robot->leaving()) {
+            const vec3 to = f.me.feet - f.robot->position();
+            const vec3 looks = -vec3(f.world.worldMatrix(head)[2]);
+            fires = std::min(fires, 1.0f - glm::dot(glm::normalize(vec3(looks.x, 0, looks.z)), glm::normalize(vec3(to.x, 0, to.z))));
+        }
+        return f.pulses.size() >= 12;
+    }, 40.0f);
+    REQUIRE(f.pulses.size() >= 12);
+    MESSAGE("turns up to " << math::degrees(most) << " degrees, never lower than " << lowest * 1000.0f << " mm past 3 degrees; " << math::degrees(off) << " degrees off when it fires");
+    CHECK(most > math::radians(60.0f));
+    CHECK(lowest > 0.0299f);
+    CHECK(fires < 0.01f); // it did look at you
+    CHECK(off < math::radians(3.0f));
+}
+
+TEST_CASE("a Gantry's turret looks after you, but never as far as the arms of its bridge") {
+    Fitted f(RobotKind::Gantry, "gantry");
+    f.me.feet = {-14, 0, -14};
+    float most = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+        const float a = 0.35f * static_cast<float>(i);
+        f.me.feet = {-20.0f * std::sin(a), 0, -20.0f * std::cos(a)};
+        f.run(0.5f);
+        most = std::max(most, std::abs(f.robot->gantry()->look()));
     }
+    MESSAGE("turned up to " << math::degrees(most) << " degrees");
+    CHECK(most > math::radians(6.0f));
+    CHECK(most <= math::radians(12.01f)); // from 15 on its core would stand in them
 }
 
 TEST_CASE("a Bulwark model without tiles on the turret's front has none to shoot either") {
@@ -241,4 +292,49 @@ TEST_CASE("a Bulwark model without tiles on the turret's front has none to shoot
     CHECK(f.robot->tilesLeft() == 10); // one tile a side: it holds until the last
     f.hit(*f.robot, "plate_turret_L", 10);
     CHECK(f.robot->tilesLeft() == 9);
+}
+
+TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount shows once its piece is off, a wreck once it blew up") {
+    const auto bones = [](const ModelData& d) {
+        std::vector<int> on;
+        for (const ModelData::Part& p : d.parts) on.push_back(p.mesh.skin.empty() ? -1 : static_cast<int>(p.mesh.skin.front().joints[0]));
+        return on;
+    };
+    struct Row { RobotKind kind; std::string name, part, blows; };
+    for (const Row& row : {Row{RobotKind::Drover, "drover", "part_gun", "body_turret"}, Row{RobotKind::Lark, "lark", "part_fan_L", ""},
+                           Row{RobotKind::Picker, "picker", "part_emitter_R", "weak_battery"}, Row{RobotKind::Gantry, "gantry", "part_leg_FR", "weak_core"}}) {
+        CAPTURE(row.name);
+        Fitted f(row.kind, row.name);
+        RobotModel& model = f.world.get<RobotModel>(f.root);
+        const ModelData damage = modelFile(row.name + "_damage");
+        REQUIRE(damage.skeleton.joints.size() == f.file.skeleton.joints.size());
+        for (size_t j = 0; j < damage.skeleton.joints.size(); ++j) CHECK(damage.skeleton.joints[j].name == f.file.skeleton.joints[j].name);
+        std::vector<std::string> names;
+        for (const ModelData::Part& p : damage.parts) names.push_back(p.name);
+        model.ruins = ruinsOf(model, bones(f.file), names, bones(damage));
+        const auto shows = [&](bool thrown) {
+            std::vector<std::string> now;
+            for (const int i : model.ruined(thrown)) now.push_back(names[static_cast<size_t>(i)]);
+            return now;
+        };
+        for (size_t i = 0; i < names.size(); ++i) {
+            CAPTURE(names[i]);
+            CHECK(!model.ruins[i].body.empty()); // on something that is left
+            CHECK((model.ruins[i].is == RobotModel::Ruin::Is::Turret || !model.ruins[i].of.empty()));
+        }
+        CHECK(shows(false).empty());
+        model.hide(row.part);
+        CHECK(shows(false) == std::vector<std::string>{"scar_" + row.part});
+        CHECK(model.scarred(model.partsOf(row.part).front()));
+        if (row.blows.empty()) continue;
+        if (row.kind == RobotKind::Drover) {
+            CHECK(shows(true) == std::vector<std::string>{"wreck_turret"});
+            model.hide("part_mast"); // its wreck has one
+            CHECK(shows(true) == std::vector<std::string>{"scar_part_gun", "scar_part_mast"});
+        }
+        model.hide(row.blows);
+        const std::vector<std::string> wreck = shows(false);
+        CHECK(std::count(wreck.begin(), wreck.end(), "wreck_hull") == 1);
+        for (const std::string& name : wreck) CHECK((name == "wreck_hull" || name.starts_with("scar_part_leg") || name.starts_with("scar_part_wheel")));
+    }
 }

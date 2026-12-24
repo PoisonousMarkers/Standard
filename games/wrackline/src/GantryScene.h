@@ -11,6 +11,7 @@
 #include "GantryView.h"
 #include "PlayerModel.h"
 #include "RaidGround.h"
+#include "RobotSigns.h"
 #include "RocketView.h"
 
 namespace wl {
@@ -48,6 +49,7 @@ private:
     Effects m_effects;
     RocketView m_rocketView;
     GantryView m_gantryView;
+    RobotSigns m_signs;
     std::vector<FxEvent> m_fx;
 };
 

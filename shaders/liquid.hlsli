@@ -15,6 +15,25 @@ SD_TEXTURE2DARRAY(SunShadow, 3);
 SD_TEXTURECUBEARRAY(ShadowMaps, 4);
 SD_TEXTURE2D(PrevColor, 5);         // last frame's image, for screen-space reflections
 #include "sun.hlsli"
+#ifdef LIQUID_SKY  // the includer declares SkyMap and RoomLight: under a live sky it lights and mirrors, not the probe
+#include "skymap.hlsli"
+#include "rooms.hlsli"
+
+float3 liquidSkyLight(float3 P, float3 N) {
+    float3 light = SkyMap.SampleLevel(SkyMapSampler, skyMapUv(N), SkyMapParams.y).rgb;
+    if (RoomParams.x <= 0.0) return light;
+    RoomDay day = roomDay(P + float3(0.0, 0.5, 0.0));
+    float3 up = SkyMap.SampleLevel(SkyMapSampler, float2(0.5, 0.5), SkyMapParams.y).rgb;
+    return lerp(light, up * roomOnto(day, N), day.inside);
+}
+float3 liquidSkySeen(float3 P, float3 R, float lod) {
+    float3 seen = SKY_MAP(R, lod).rgb;
+    if (RoomParams.x <= 0.0) return seen;
+    RoomDay day = roomDay(P + float3(0.0, 0.5, 0.0));
+    float3 up = SkyMap.SampleLevel(SkyMapSampler, float2(0.5, 0.5), SkyMapParams.y).rgb;
+    return lerp(seen, up * roomSeen(day, R), day.inside);
+}
+#endif
 
 struct LiquidHit {
     float3 P;          // world position of the surface
@@ -109,6 +128,9 @@ float3 liquidLight(float3 P, float3 N, float3 V, float roughness, float noise, o
     float NoV = max(dot(N, V), 1e-3);
     float3 light = Ambient.rgb * (0.8 + 0.2 * N.y);
     if (Probe.w > 0.0) light += liquidProbe(P, N, Probe.w) * ProbeParams.y;
+#ifdef LIQUID_SKY
+    if (SkyLight.x > 0.0) light = lerp(light, liquidSkyLight(P, N), SkyLight.x);
+#endif
 
     if (SunDirection.w > 0.5) {
         float3 L = SunDirection.xyz;
@@ -199,6 +221,9 @@ float3 shadeLiquid(LiquidLook look, LiquidHit h) {
     float3 R = reflect(-V, N);
     float3 reflection = Ambient.rgb;
     if (Probe.w > 0.0) reflection = liquidProbe(h.P, R, roughness * Probe.w) * ProbeParams.x;
+#ifdef LIQUID_SKY
+    if (SkyLight.x > 0.0) reflection = lerp(reflection, liquidSkySeen(h.P, R, skyMapLod(roughness * roughness)), SkyLight.x);
+#endif
     if (Options.y > 0.5 && roughness < 0.6) {
         float confidence;
         float3 ssr = liquidSsr(h.P + N * 0.02, R, roughness, h.noise, confidence);

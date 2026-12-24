@@ -14,6 +14,7 @@
 //   --eye X Y Z --look X Y Z [--fov N]   from there instead, for a close look at one place
 //   --no-shadows                     tells a pattern in the shadows from one in the model
 //                                      60 a stim, from its start
+//                                      61 a Drover that sees you and fires bursts, 62 a Picker while you walk round it, 63 a Lark that hovers over you: awake, up to --steps N
 //   --wears BPV                      with quiet boots (1), pack 0 to 3, vest 0 to 3 (3: the light one, spent); 20 is how it starts
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
 #include "GunParts.h"
@@ -41,6 +42,7 @@ private:
     void shoot(const char* part, const vec3& at, const vec3& direction);
     vec3 m_look{0.0f, 0.82f, 0.0f};
     void takeApart();
+    bool awake() const { return m_pose >= 61 && m_pose <= 63; } // it does what it does in a raid, on the spot
     void player(float dt);
 
     int m_pose, m_until;

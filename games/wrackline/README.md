@@ -236,6 +236,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--graphics-page` | opens the graphics page, with `--shot 0`, another `--shot`, or `--raid-shot 9` |
 | `--fx <folder> [--part N]` | the effects, one by one, as pictures |
 | `--bench-graphics [file]` | what a frame costs here; `--bench-frames N`, `--bench-short` |
+| `--bench-flats [file]` | the same for a raid on the real Flats: loading time, memory, and at every site and in a fight with a Locker the frames, the slowest hundredth and every hitch with its cause; `--bench-at NAME` for one place ("Fight"), `--bench-stops N`, `--bench-frames N`; always the same raid, so two runs can be compared |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
 | `--size W H` | window size |
@@ -253,6 +254,19 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--home` | High Staithe between raids, the test town, see below |
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 15; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
+
+## Loading and memory
+
+- The build ends with `sd_cook`, which compresses every picture of the models (BC7, all sizes) into `wrackline_assets_cooked`
+  beside `wrackline_assets`. It only does the ones that changed. **Pack both folders** (about 400 MB more): without the second
+  one the game looks the same, but takes more than twice the graphics memory and some seconds more to load.
+  A graphics card that is only software doesn't use them, since it would draw ten times as slowly;
+  `SD_COOKED_PICTURES=0` or `1` in the environment decides it by hand, to compare.
+- A model, picture or sound needed in play is asked for early: `Renderer::loadModelAsync`, `loadTextureAsync` and
+  `SoundBank::prepare` read it on a worker, and whoever needs it sooner waits for just that one. Something new that is first
+  loaded at the moment it is seen or heard shows up as a hitch in `--bench-flats`.
+- The save once a minute is written by a worker (`SaveSystem::writeLater`). Every page that opens saves again and waits for it,
+  so what it says about a full disk is true.
 
 ## Loot, the pack and containers (`--loot`)
 

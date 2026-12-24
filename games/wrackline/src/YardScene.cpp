@@ -1,4 +1,5 @@
 #include "YardScene.h"
+#include "core/Profile.h"
 #include "HomeScene.h"
 #include "ItemUi.h"
 #include "RaidScene.h"
@@ -40,37 +41,6 @@ TextureRef gridTexture(Renderer& r) {
 }
 
 namespace {
-// A white puff with ragged edges: its alpha is lumpy noise that ends well inside the picture.
-TextureRef puffTexture(Renderer& r) {
-    constexpr int n = 128;
-    const auto random = [](int x, int y, int cells, u32 layer) { // the same at both ends
-        u32 h = static_cast<u32>(x % cells) * 374761393u + static_cast<u32>(y % cells) * 668265263u + layer * 2147483647u;
-        h = (h ^ (h >> 13)) * 1274126177u;
-        return static_cast<float>((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
-    };
-    const auto noise = [&](float u, float v, int cells, u32 layer) {
-        const float x = u * static_cast<float>(cells), y = v * static_cast<float>(cells);
-        const int i = static_cast<int>(x), j = static_cast<int>(y);
-        const float a = glm::smoothstep(0.0f, 1.0f, x - static_cast<float>(i)), b = glm::smoothstep(0.0f, 1.0f, y - static_cast<float>(j));
-        return math::lerp(math::lerp(random(i, j, cells, layer), random(i + 1, j, cells, layer), a), math::lerp(random(i, j + 1, cells, layer), random(i + 1, j + 1, cells, layer), a), b);
-    };
-    Image img;
-    img.width = img.height = n;
-    img.pixels.resize(static_cast<size_t>(n) * n * 4);
-    for (int y = 0; y < n; ++y) {
-        for (int x = 0; x < n; ++x) {
-            const float u = (static_cast<float>(x) + 0.5f) / n, v = (static_cast<float>(y) + 0.5f) / n;
-            const float lumps = 0.5f * noise(u, v, 4, 1) + 0.3f * noise(u, v, 8, 2) + 0.2f * noise(u, v, 16, 3); // 0..1, mostly near a half
-            const float d = 2.0f * glm::length(vec2(u - 0.5f, v - 0.5f)) + 0.9f * (0.5f - lumps);
-            const float a = (1.0f - glm::smoothstep(0.15f, 0.95f, d)) * (1.0f - glm::smoothstep(0.8f, 0.98f, 2.0f * glm::length(vec2(u - 0.5f, v - 0.5f))));
-            const size_t i = static_cast<size_t>(y * n + x) * 4;
-            img.pixels[i] = img.pixels[i + 1] = img.pixels[i + 2] = static_cast<u8>(255.0f * (0.86f + 0.14f * math::saturate(0.5f + 1.6f * (lumps - 0.5f))));
-            img.pixels[i + 3] = static_cast<u8>(255.0f * math::saturate(a) + 0.5f);
-        }
-    }
-    return r.createTexture(img, true);
-}
-
 // Through SDL, whose paths are UTF-8 on every system.
 std::string readFile(const std::string& path) {
     size_t size = 0;
@@ -89,7 +59,7 @@ constexpr float kUseHold = 0.35f; // placeholder: s that X is held on a gamepad 
 void yardLook(Scene& scene) {
     scene.app().renderer().settings().motionBlur = false;
     scene.camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
-    scene.camera.farPlane = 400.0f;
+    scene.camera.farPlane = 1800.0f;
     Environment& e = scene.environment;
     applySky(skyLook({}), e);
     // One capture of the yard is enough: following the camera would redraw it as you run.
@@ -116,8 +86,8 @@ void YardScene::onEnter() {
     loadTuning(m_tuning);
     if (!m_options.selftest) loadSettings(app(), m_tuning);
     loadGraphics();
+    m_sounds.build(&app().jobs()); // meanwhile
     yardArt(r, m_art, m_options.pass02);
-    if (m_options.gadgets) m_art.puff = puffTexture(r);
 
     m_sim = &makeSim(m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
     if (m_options.gadgets && !m_sim->gadgetsOn()) m_sim->tryGadgets();
@@ -128,6 +98,7 @@ void YardScene::onEnter() {
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art, m_player);
     m_effects.build(world(), m_art);
+    m_effects.water(fluids());
     m_effects.marks().build(world(), r);
     m_weather.build(*this, m_art);
     m_weather.hold(m_options.weather, m_options.skyAt);
@@ -138,9 +109,9 @@ void YardScene::onEnter() {
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
     m_signs.build(r);
-    m_sounds.build();
-    if (std::string error; m_soundscape.load(assets::path("audio"), &error)) m_sounds.use(m_soundscape.bank());
+    if (std::string error; m_soundscape.load(assets::path("audio"), &error, &app().jobs())) m_sounds.use(m_soundscape.bank());
     else SD_WARN("no recorded sounds: {}", error);
+    m_sounds.finish();
     m_sounds.setVolume(m_tuning.controls.volume);
     useArt(*this);
     m_soundscape.setVolume(m_tuning.controls.volume);
@@ -318,6 +289,7 @@ void YardScene::loadGraphics() {
 void YardScene::useGraphics() {
     applyGraphics(m_graphics, app().renderer());
     m_effects.setDetail(m_graphics.effects);
+    m_mist.setDetail(m_graphics.effects);
     m_weather.setDetail(m_graphics.effects, m_graphics.weather);
     m_screenFx.setGraphics(m_graphics);
 }
@@ -608,6 +580,7 @@ void YardScene::draw(float alpha, float dt) {
     }
     const PlayerMotor& motor = m_sim->motor();
     const CameraPose c = m_sim->camera(alpha);
+    m_effects.seenFrom(camera.position); // as last drawn: pictures of a place are taken from elsewhere
     camera.position = c.eye;
     camera.rotation = c.rotation();
     camera.fovY = math::radians(c.fov);
@@ -622,10 +595,14 @@ void YardScene::draw(float alpha, float dt) {
     m_effects.marks().feet(*m_sim, m_player.steps(), skyClock().water);
 
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
-    m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
+    {
+        SD_PROFILE_SCOPE("Effects");
+        m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
+    }
     m_sounds.setIndoors(m_soundscape.indoors());
     m_effects.on(*m_sim);
     for (const FxEvent& e : m_shown) {
+        SD_PROFILE_SCOPE("Effects begin");
         m_effects.play(e, muzzle);
         m_screenFx.play(e, camera.position);
         m_sounds.play(app().audio(), e, camera.position);
@@ -642,7 +619,10 @@ void YardScene::draw(float alpha, float dt) {
         m_sounds.mark(app().audio(), static_cast<int>(mark));
     }
     m_marks.clear();
-    m_effects.follow(*m_sim, skyClock().water, dt);
+    {
+        SD_PROFILE_SCOPE("Effects follow");
+        m_effects.follow(*m_sim, skyClock().water, dt);
+    }
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
@@ -658,6 +638,7 @@ void YardScene::draw(float alpha, float dt) {
 }
 
 void YardScene::updateHud(float dt) {
+    SD_PROFILE_SCOPE("HUD");
     const PlayerMotor& motor = m_sim->motor();
     const GunRack& guns = m_sim->guns();
     auto& window = app().window();
@@ -771,7 +752,10 @@ void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
     if (m_options.shot >= 40 && m_options.shot < 99) viewMarks(); // 99: a site's own picture, see RaidScene
-    m_weather.update(*this, skyClock(), dt);
+    {
+        SD_PROFILE_SCOPE("Weather");
+        m_weather.update(*this, skyClock(), dt);
+    }
     {
         ScreenState s;
         s.playing = !menuOpen();
@@ -782,7 +766,10 @@ void YardScene::render(Renderer& renderer, float alpha) {
         s.aimDistance = glm::length(m_sim->aim().point - camera.position);
         m_screenFx.update(*this, s, dt);
     }
-    m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
+    {
+        SD_PROFILE_SCOPE("Soundscape");
+        m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
+    }
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     m_signs.update(*m_sim, world(), camera, alpha, dt);
@@ -790,6 +777,8 @@ void YardScene::render(Renderer& renderer, float alpha) {
     m_signs.draw(renderer, world(), alpha);
     m_effects.marks().draw(renderer, alpha);
     m_weather.draw(renderer);
+    // Thicker in thick air; rain washes it out.
+    m_mist.draw(renderer, *m_sim, skyClock().seconds, math::clamp(0.6f + 40.0f * environment.fogDensity, 0.6f, 1.0f) * (1.0f - 0.7f * environment.rain));
     if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 

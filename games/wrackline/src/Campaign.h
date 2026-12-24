@@ -51,7 +51,7 @@ public:
     File file() const { return m_state; }
     bool startNew(std::string* error = nullptr); // and saves it. A file that was refused is kept beside it
     bool startEmpty(std::string* error = nullptr) { return m_file.startNew(error); } // without a file yet
-    bool save(std::string* error = nullptr);
+    bool save(std::string* error = nullptr, JobSystem* later = nullptr); // later: written meanwhile; the log says if it could not be
     std::string where() const; // "In raid 3, Fair Tide, 14:20 left"
 
     // --- Out and back ---

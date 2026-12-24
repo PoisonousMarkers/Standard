@@ -1,5 +1,6 @@
 #include "render/Mesh.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL_gpu.h>
 #include <algorithm>
 #include <atomic>
@@ -149,6 +150,7 @@ AABB skinnedBounds(const std::vector<AABB>& jointBounds, std::span<const mat4> s
 }
 
 Mesh::Mesh(GpuDevice& device, const MeshData& data) : m_device(device.handle()) {
+    const GpuUploads together(device);
     static std::atomic<u64> nextId{1};
     m_id = nextId++;
     m_indexCount = static_cast<u32>(data.indices.size());
@@ -169,9 +171,9 @@ Mesh::Mesh(GpuDevice& device, const MeshData& data) : m_device(device.handle()) 
 }
 
 Mesh::~Mesh() {
-    if (m_vertexBuffer) SDL_ReleaseGPUBuffer(m_device, m_vertexBuffer);
-    if (m_indexBuffer) SDL_ReleaseGPUBuffer(m_device, m_indexBuffer);
-    if (m_skinBuffer) SDL_ReleaseGPUBuffer(m_device, m_skinBuffer);
+    if (m_vertexBuffer) releaseGpuBuffer(m_device, m_vertexBuffer);
+    if (m_indexBuffer) releaseGpuBuffer(m_device, m_indexBuffer);
+    if (m_skinBuffer) releaseGpuBuffer(m_device, m_skinBuffer);
 }
 
 } // namespace sd

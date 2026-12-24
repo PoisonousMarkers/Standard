@@ -428,7 +428,7 @@ TEST_CASE("a dead Drover goes down leg by leg, comes apart and stays as a wreck"
 }
 
 TEST_CASE("drover.glb has the bones and pieces the game uses, where the game expects them") {
-    const auto file = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/drover.glb");
+    const auto file = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/stage-03/drover.glb");
     REQUIRE(file);
     Fight f;
     Robot& d = f.add(RobotKind::Dummy, vec3(0.0f), 0.0f, kOpen);
