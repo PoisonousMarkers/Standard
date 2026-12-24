@@ -166,10 +166,10 @@ TEST_CASE("cases: every seed still gives what it gave when there were only white
         r.loot->start(seed, {site});
         real += contents(*r.loot);
     }
-    // Written down again with the parts for nine more guns, which is all that had changed. They go with items.json and loot.json: other numbers there, others here.
-    CHECK(hash(yard) == 0x7aafd3546bc6498full);
-    CHECK(hash(raids) == 0x29e4e99d6630dbadull);
-    CHECK(hash(real) == 0xd13156091452ced6ull);
+    // Written down again with a special part for each of the nine newer guns, which is all that had changed. They go with items.json and loot.json: other numbers there, others here.
+    CHECK(hash(yard) == 0xf20618169c756c26ull);
+    CHECK(hash(raids) == 0x19a68ae3e25f8f02ull);
+    CHECK(hash(real) == 0x8ec14aee21fee8d9ull);
 }
 
 TEST_CASE("cases: a tier with no share never turns up, nor one with nothing in it") {

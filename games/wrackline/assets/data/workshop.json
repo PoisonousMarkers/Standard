@@ -144,6 +144,15 @@
 
     {"makes": "halyard_magazine_heavy", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"bulwark_core": 1, "shell_plate": 1, "gun_coil": 2}, "money": 70},
     {"makes": "scupper_magazine_slug", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"locker_core": 1, "shell_plate": 2, "gun_coil": 3}, "money": 70},
-    {"makes": "bodkin_magazine_breaker", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"picker_core": 2, "ceramic_plate": 1, "gun_coil": 1}, "money": 60}
+    {"makes": "bodkin_magazine_breaker", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"picker_core": 2, "ceramic_plate": 1, "gun_coil": 1}, "money": 60},
+    {"makes": "gaff_magazine_light", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"picker_core": 1, "lark_core": 1, "bolts": 4}, "money": 60},
+    {"makes": "sprat_barrel_scatter", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"picker_core": 1, "pump_valve": 3, "bolts": 4}, "money": 60},
+    {"makes": "fid_magazine_ram", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"locker_core": 1, "rocket_motor": 2, "shell_plate": 1}, "money": 65},
+    {"makes": "longshore_barrel_rail", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"bulwark_core": 1, "copper_cable": 6, "gun_coil": 2}, "money": 80},
+    {"makes": "windlass_magazine_dart", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"drover_core": 1, "rocket_motor": 2, "shell_plate": 1}, "money": 65},
+    {"makes": "donkey_stock_brace", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"drover_core": 1, "wheel_motor": 1, "pump_valve": 2}, "money": 65},
+    {"makes": "keelson_sight_deep", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"lark_core": 2, "camera_glass": 4, "bolts": 4}, "money": 70},
+    {"makes": "bollard_magazine_crowd", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"locker_core": 1, "pump_valve": 2, "shell_plate": 1}, "money": 65},
+    {"makes": "kedge_barrel_far", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"picker_core": 1, "pump_valve": 2, "fan_motor": 1}, "money": 65}
   ]
 }
