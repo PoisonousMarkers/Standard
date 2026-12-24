@@ -133,11 +133,17 @@ void HudGear::card(HudInk& ink, vec2 at) const {
 
     ink.alpha = before;
     const float body = at.y + kHead;
-    const std::string left = padded(m.ammo, m.magazine);
+    const bool reloading = m.reload < 1.0f, empty = m.ammo == 0 && !reloading;
+    const std::string left = padded(reloading ? inRow() : m.ammo, m.magazine); // while it fills, what the row of rounds says
     const float wide = ink.figuresWidth(left, 70.0f);
     const vec2 middle(at.x + 17.0f, body + 39.0f);
-    const bool reloading = m.reload < 1.0f, empty = m.ammo == 0 && !reloading;
-    ink.figures(left, middle, 70.0f, reloading ? fade(kWhite, 0.45f) : low() ? fade(kWhite, 0.35f + 0.65f * HudInk::pulses(empty ? m_emptyFor : m_lowFor)) : kWhite, HudInk::Left, HudInk::Bold, !empty);
+    // Few left: turned over, dark on pale, as the chip at the aim. Health's alarm is red and beats; this one only is there.
+    const float warns = low() && !reloading && m.magazine > 0 ? ease(m_lowFor / 0.15f) : 0.0f;
+    if (warns > 0.0f) {
+        const float pulse = empty ? HudInk::pulses(m_emptyFor) : 1.0f;
+        ink.ceramic({middle.x - 7.0f, body + 11.0f}, {wide + 13.0f, 55.0f}, vec4(1.0f, 1.0f, 1.0f, warns * (0.45f + 0.55f * pulse)));
+    }
+    ink.figures(left, middle, 70.0f, reloading ? fade(kWhite, 0.40f) : glm::mix(kWhite, kInk, warns), HudInk::Left, HudInk::Bold, !empty);
     // What you have besides.
     const float x = middle.x + wide + 13.0f;
     ink.crisp({x - 5.0f, body + 16.0f}, {1.0f, 46.0f}, kFaint);
@@ -154,12 +160,18 @@ void HudGear::card(HudInk& ink, vec2 at) const {
     ink.alpha = before;
 }
 
+// How many rounds the row shows: while a magazine goes in it fills up to what you will have.
+int HudGear::inRow() const {
+    if (m.reload >= 1.0f) return m.ammo;
+    const int most = std::max(m.magazine, 1), goal = m.reserve < 0 ? most : std::min(most, m.ammo + m.reserve); // no more than you have
+    return std::clamp(static_cast<int>(std::ceil(m.reload * static_cast<float>(goal) - 0.001f)), std::max(m.ammo, 0), std::max(goal, m.ammo));
+}
+
 void HudGear::rounds(HudInk& ink, vec2 at, vec2 extent) const {
     const bool reloading = m.reload < 1.0f;
     const int most = std::max(m.magazine, 1), marks = most <= kMostMarks ? most : kShares;
     const float each = static_cast<float>(most) / static_cast<float>(marks); // rounds a mark stands for
-    const int goal = m.reserve < 0 ? most : std::min(most, m.ammo + m.reserve); // no more than you have
-    const float full = reloading ? std::max(static_cast<float>(m.ammo), m.reload * static_cast<float>(goal)) / each : static_cast<float>(m.ammo) / each;
+    const float full = static_cast<float>(inRow()) / each;
     if (m.ammo == 0 && !reloading && m.swap >= 1.0f && m.alive) { // the way out of it, in its place
         const float held = std::exchange(ink.alpha, ink.alpha * math::saturate((m_emptyFor - 0.25f) / 0.15f));
         if (m.reserve != 0) {
@@ -259,7 +271,7 @@ void HudGear::tiles(HudInk& ink, vec2 at) const {
 // The line gun has no number to run out of: how far it is wound in again, and how many lines hang.
 void HudGear::line(HudInk& ink, vec2 at) const {
     const bool wound = m.lineReady >= 1.0f;
-    tile(ink, at, {.item = "line_gun", .key = m.keys.pad ? "R3" : "F", .hand = m.lineAimed, .ready = m.lineReady});
+    tile(ink, at, {.item = "line_gun", .key = m.keys.line, .hand = m.lineAimed, .ready = m.lineReady});
     for (int i = 0; i < std::min(m.linesUp, 5); ++i) { // a line from post to post each
         const vec2 p = at + vec2(kTile.x - 11.0f, kTile.y - (wound ? 12.0f : 17.0f) - 7.0f * static_cast<float>(i));
         ink.stroke(p - vec2(9.0f, -2.0f), p + vec2(2.0f, -2.0f), kWhite, 2.0f);

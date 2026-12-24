@@ -120,7 +120,7 @@ HudState body(int n, float t, vec2 screen) {
     if (n == 45) s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.onRobot = true, s.onWeak = std::fmod(t, 1.6f) > 0.8f, s.ammo = 28 - static_cast<int>(10.0f * t) % 28, s.aimMetres = 57.0f;
     if (n == 46) s.keys = HudKeys::of(true, 1), s.gadget = 1, s.ammo = 0, s.prompt = {.key = "Hold X", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = vec2(1240, 610) * px};
     const auto target = [&](const char* name, float metres, std::vector<float> plates, std::vector<float> parts, size_t on) {
-        HudState::Target g{.id = 1, .name = name, .metres = metres, .weak = true};
+        HudState::Target g{.id = 1, .name = name, .metres = metres, .weak = true, .core = 0.62f};
         for (const float x : plates) g.pieces.push_back({x, true, false});
         for (const float x : parts) g.pieces.push_back({x, false, false});
         if (on < g.pieces.size()) g.pieces[on].aimed = true;
@@ -132,8 +132,8 @@ HudState body(int n, float t, vec2 screen) {
         s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.ammo = std::max(28 - static_cast<int>(6.0f * t), 3), s.aimMetres = 41.0f;
         s.onRobot = std::fmod(t, 0.37f) > 0.12f && t < 5.2f; // hands shake
         const float u = std::min(t / 3.0f, 1.0f);
-        if (s.onRobot && t < 3.4f) s.target = target("Drover", 41.0f - t, {math::saturate(1.0f - 2.0f * u), 1, math::saturate(2.0f - 2.0f * u), 1, 1, 1}, {1, 1, 1, 1, u > 0.8f ? 0.0f : 1.0f, 1}, u < 0.5f ? 0 : 2);
-        else if (s.onRobot) s.target = target("Lark", 63.0f, {}, {1, 0.4f}, 1), s.target->id = 2, s.onWeak = t > 4.4f;
+        if (s.onRobot && t < 3.4f) s.target = target("Drover", 41.0f - t, {math::saturate(1.0f - 2.0f * u), 1, math::saturate(2.0f - 2.0f * u), 1, 1, 1}, {1, 1, 1, 1, u > 0.8f ? 0.0f : 1.0f, 1}, u < 0.5f ? 0 : 2), s.target->core = 1.0f - 0.8f * u; // its wheels and guns whole, its core nearly gone
+        else if (s.onRobot) s.target = target("Lark", 63.0f, {}, {1, 0.4f}, 1), s.target->id = 2, s.onWeak = t > 4.4f, s.target->core = math::saturate((5.2f - t) / 1.6f);
         else s.aimMetres = 96.0f;
     }
     if (n == 55) {

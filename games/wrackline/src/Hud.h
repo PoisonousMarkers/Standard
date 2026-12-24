@@ -33,8 +33,12 @@ struct HudKeys {
     bool pad = false;
     std::string reload = "R", bandage = "H", stim = "J", use = "E"; // stim and use can be "Hold Down", "Hold X"
     std::array<std::string, kGadgetCount> gadgets{"4", "5", "6"};   // on a pad only the chosen one has one, the others are ""
+    std::string line = "F";                                         // the line gun
     static HudKeys of(bool pad, int gadget = 0);                    // gadget: the chosen one
 };
+
+// Below this share of your health it counts as low: the number and the track turn red, the top says so.
+constexpr float kLowHealth = 0.35f;
 
 struct HudState {
     vec2 screen{1920.0f, 1080.0f};       // pixels
@@ -48,7 +52,7 @@ struct HudState {
     bool onWeak = false;                 // a shot would hit a weak point: the only time the aim is amber
     float aimMetres = -1.0f;             // to what you aim at; below 0: too far to say
     vec2 blockedAt{0.0f};                // pixels
-    // The machine you aim at: only what can be seen on it, which plates and parts it still has. How much more it can take nobody says.
+    // The machine you aim at: which plates and parts it still has, and how much its core can still take.
     struct Target {
         int id = -1;
         std::string name;                // "Drover"
@@ -59,6 +63,7 @@ struct HudState {
         };
         std::vector<Piece> pieces;       // the plates first
         bool weak = false;               // it has a weak point somewhere
+        float core = 1.0f;               // what is left of its core, 0 to 1: at 0 it is dead, whatever its parts say
     };
     std::optional<Target> target;
     // Gun
@@ -132,6 +137,8 @@ struct HudState {
 
 // The marks for those who watch you, and for where you were hurt from, lie on a ring that is wider than high.
 // Where on it one belongs, in units from its middle. It grows with the height of the screen (in units), as your figure does.
+// What the red bar on the plate of the machine you aim at says, 0 to 1: its core, never its wheels and guns.
+float conditionOf(const HudState::Target& t);
 vec2 onRing(float angle, float high = 1080.0f);
 // The angle nearest to this one at which a mark is clear of the box; the same angle if all of the ring is covered.
 float besideFigure(float angle, vec2 boxFrom, vec2 boxTo, float high = 1080.0f);

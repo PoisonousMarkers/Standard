@@ -3,9 +3,11 @@
 // screen, whatever its pixels are. One look for all: dark graphite under everything that has to be read, pale ceramic
 // for what is in your hand and for a number that is low, engraved lettering for what never changes.
 #include "ItemUi.h"
+#include <algorithm>
 #include <array>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace wl {
 
@@ -20,6 +22,10 @@ inline const vec4 kBreath = color::hex(0x9fd3c7, 1.0f);    // stamina, and what 
 inline const vec4 kDarkShell(0.34f, 0.375f, 0.395f, 1.0f); // turns ceramic into the guns' dark lower half: what is not in your hand
 inline constexpr float kSideMargin = 56.0f, kTopMargin = 40.0f; // units from the edges
 inline constexpr float kSmall = 19.0f, kText = 22.0f;      // no words are smaller than kSmall
+// On a small screen kSmall would be ten pixels, and the letters are cut from a distance field made at forty: strokes
+// thinner than a pixel fall between the samples. So nothing is drawn smaller than kLeastPixels, and under kBolderUnder
+// each line is printed twice, a little apart, which makes it a little bolder.
+inline constexpr float kLeastPixels = 13.0f, kBolderUnder = 16.0f; // the bold face is left as it is
 inline constexpr float kTurn = 6.28318531f;
 
 inline vec4 fade(vec4 c, float a) { return {c.r, c.g, c.b, c.a * a}; }
@@ -37,10 +43,14 @@ struct HudInk {
     float time = 0.0f;            // seconds, for what pulses
 
     void begin(UiContext& ctx, UiDrawList& list, const UiPaint& paint, float now);
+    // The size, units, a line asked for at `points` is really drawn and measured at: never under kLeastPixels.
+    float sized(float points) const { return std::max(points, hud::kLeastPixels / k); }
 
     enum Side { Left, Middle, Right };
     enum Face { Plain, Bold, Engraved, Narrow }; // Barlow, Barlow, Routed Gothic twice
     // `at`: the top of the line; with a side, its left end, middle or right end. All return the size, units.
+    // A line that stands where one of its face and size stood the frame before is put with its baseline and its left end
+    // on whole pixels. One that moves (a mark in the world, the compass) is left where it is, so that it doesn't hop.
     vec2 text(const std::string& t, vec2 at, float points, vec4 colour, Side side = Left, Face face = Plain, float width = 0.0f, bool shadow = false);
     vec2 measure(const std::string& t, float points, Face face = Plain, float width = 0.0f);
     // Figures that all take the same room, so a running number doesn't shake. `quiet`: leading zeros are dimmed.
@@ -106,6 +116,13 @@ private:
         bool operator()(const Asked& a, const Asked& b) const { return a.look == b.look && a.words == b.words; }
     };
     std::unordered_map<Key, Laid, Hash, Same> m_laid; // lines laid out before: most stay the same for a long time
+    struct Stood { // where lines of one face and size were put, pixels
+        std::vector<vec2> before, now;
+        unsigned frame = 0;
+    };
+    std::unordered_map<size_t, Stood> m_stood;
+    unsigned m_frame = 0;
+    bool rests(const Font* font, float points, vec2 pixels);
     std::array<FontRef, 2> m_faces;                   // Engraved, Narrow: kept, or they would be read from the file again when m_laid is emptied
     const TextLayout& laid(const std::string& t, const TextFormat& f, float width);
     TextFormat format(float points, Face face, Side side = Left);

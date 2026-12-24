@@ -24,6 +24,8 @@ float besideBoxes(float angle, const std::vector<std::pair<vec2, vec2>>& boxes, 
             if (const float a = angle + to * kStep * static_cast<float>(i); clear(a)) return a;
     return angle;
 }
+float conditionOf(const HudState::Target& t) { return math::saturate(t.core); }
+
 float besideFigure(float angle, vec2 boxFrom, vec2 boxTo, float high) { return besideBoxes(angle, {{boxFrom, boxTo}}, high); }
 
 namespace {
@@ -232,11 +234,12 @@ void HudAim::update(const HudState& s, float dt) {
     if (other && m_targetShown > 0.0f && m_targetOff < 0.15f) m_targetOff += dt; // the old one first
     else if (on && m_targetOn > 0.15f) {
         std::vector<float> was;
+        const float core = other ? s.target->core : std::max(s.target->core, m_target.core - 2.5f * dt); // it runs down, it doesn't jump
         if (other) m_targetShown = std::min(m_targetShown, 0.35f), m_weakFor = 10.0f, m_sign = 0.0f; // another plate, not the old one changed
         if (!other)
             for (const auto& p : m_target.pieces) was.push_back(p.left);
         const float far = other || std::abs(m_target.metres - s.target->metres) > 0.75f ? s.target->metres : m_target.metres;
-        m_target = *s.target, m_target.metres = far;
+        m_target = *s.target, m_target.metres = far, m_target.core = core;
         for (size_t i = 0; i < std::min(was.size(), m_target.pieces.size()); ++i) m_target.pieces[i].left = was[i] - math::clamp(was[i] - m_target.pieces[i].left, 0.0f, 2.5f * dt);
         m_targetOff = 0.0f;
     } else if (!on) m_targetOff += dt;
@@ -247,7 +250,7 @@ void HudAim::update(const HudState& s, float dt) {
     for (Hurt& h : m_hurts) h.age += dt;
     std::erase_if(m_hurts, [](const Hurt& h) { return h.age >= kHurtLife; });
     m_flash = std::max(m_flash - dt / 0.35f, 0.0f);
-    const float share = s.health / std::max(s.maxHealth, 1.0f), near = s.alive ? math::saturate((0.36f - share) / 0.22f) : 0.0f;
+    const float share = s.health / std::max(s.maxHealth, 1.0f), near = s.alive ? math::saturate((kLowHealth + 0.01f - share) / 0.22f) : 0.0f;
     m_nearAge = near > 0.0f && share <= 0.25f ? m_nearAge + dt : 0.0f;
     m_near = math::damp(m_near, near, near > m_near ? 9.0f : 4.0f, dt);
     const HudState before = std::exchange(m, s);
@@ -323,7 +326,7 @@ void HudAim::watch(float dt) {
     std::vector<Row> rows;
     for (Watched& o : m_watched) {
         if (o.seen < 0.05f) continue;
-        Row r{over(o, size), glm::mix(vec2(70.0f, 38.0f), vec2(36.0f, 18.0f), o.quiet)};
+        Row r{over(o, size, m.figureFrom / k, m.figureTo / k), glm::mix(vec2(70.0f, 38.0f), vec2(36.0f, 18.0f), o.quiet)};
         const float from = r.at.y;
         for (size_t i = 0; i < rows.size();) {
             const vec2 room = rows[i].half + r.half, d = glm::abs(rows[i].at - r.at);
@@ -336,12 +339,22 @@ void HudAim::watch(float dt) {
     }
 }
 
-vec2 HudAim::over(const Watched& o, vec2 size) {
+vec2 HudAim::over(const Watched& o, vec2 size, vec2 boxFrom, vec2 boxTo) {
     const vec2 middle = 0.5f * size, edge(kSideMargin + 70.0f, kTopMargin + 190.0f);
     vec2 at = o.at - vec2(0.0f, math::lerp(58.0f, 38.0f, o.quiet));
     const float aside = math::saturate((std::abs(at.x - middle.x) - 60.0f) / 200.0f); // clear of the aim
     at.y = std::min(at.y, middle.y - 92.0f + 900.0f * aside * aside);
-    return glm::clamp(at, edge, glm::max(size - edge, edge));
+    at = glm::clamp(at, edge, glm::max(size - edge, edge));
+    // Never on your own figure: over its head, or beside it, whichever is nearer.
+    const vec2 half = glm::mix(vec2(70.0f, 38.0f), vec2(36.0f, 18.0f), o.quiet) + vec2(6.0f);
+    if (boxTo.x > boxFrom.x && at.x + half.x > boxFrom.x && at.x - half.x < boxTo.x && at.y + half.y > boxFrom.y && at.y - half.y < boxTo.y) {
+        const float up = at.y + half.y - boxFrom.y, left = at.x + half.x - boxFrom.x, right = boxTo.x - (at.x - half.x);
+        if (up <= std::min(left, right) && at.y - up >= edge.y) at.y -= up;
+        else if (left <= right && at.x - left >= edge.x) at.x -= left;
+        else if (at.x + right <= size.x - edge.x) at.x += right;
+        else if (at.x - left >= edge.x) at.x -= left;
+    }
+    return at;
 }
 
 void HudAim::draw(HudInk& ink) const {
@@ -505,20 +518,19 @@ void HudAim::beside(HudInk& ink, vec2 at, float out) const {
     }
 }
 
-// The machine you aim at: its name and how far. The red bar is its condition: how much of its wheels, fans and guns still works.
+// The machine you aim at: its name and how far. The red bar is its condition: what its core can still take.
 // Over it lies its armour, a tile for each plate, and where one is off the slot is empty. The square at the end is its weak
 // point: quiet, and full of amber while a shot would hit it or just did.
 void HudAim::target(HudInk& ink, vec2 middle) const {
     const HudState::Target& t = m_target;
     const float in = ease(m_targetShown), before = std::exchange(ink.alpha, ink.alpha * in);
     std::vector<const HudState::Target::Piece*> plates;
-    float works = 0.0f, parts = 0.0f;
     for (const auto& p : t.pieces)
         if (p.plate) plates.push_back(&p);
-        else works += p.left, parts += 1.0f;
+    const float parts = 1.0f, works = conditionOf(t); // the bar is its core: wheels and guns can all be whole on one that is nearly dead
     constexpr float kEdge = 13.0f, kTiles = 12.0f, kBar = 8.0f;
     const float name = ink.measure(t.name, 20.0f, HudInk::Bold).x, far = farWidth(ink, t.metres, 19.0f), sign = t.weak ? 28.0f : 0.0f;
-    const vec2 e(std::max({name + far + 46.0f, 184.0f, 2.0f * kEdge + sign + 18.0f * static_cast<float>(plates.size())}), 32.0f + (plates.empty() ? 0.0f : kTiles + 3.0f) + (parts > 0.0f ? kBar + 3.0f : 0.0f) + (t.pieces.empty() ? 0.0f : 8.0f));
+    const vec2 e(std::max({name + far + 46.0f, 184.0f, 2.0f * kEdge + sign + 18.0f * static_cast<float>(plates.size())}), 32.0f + (plates.empty() ? 0.0f : kTiles + 3.0f) + kBar + 3.0f + 8.0f);
     const float gap = std::max(m_spread / ink.k + 26.0f, 52.0f);
     const vec2 at = middle + vec2(std::min(gap, 150.0f) + 8.0f * (1.0f - in), 24.0f);
     ink.sliced("hud/aim_tag.png", 40.0f, 0.42f, at, e, vec4(1.0f), kGraphite);
@@ -540,7 +552,7 @@ void HudAim::target(HudInk& ink, vec2 middle) const {
         if (works > 0.0f) ink.crisp({x, y}, {std::max(wide * works / parts, 2.0f), kBar}, kRed);
         y += kBar + 3.0f;
     }
-    if (t.weak && !t.pieces.empty()) {
+    if (t.weak) {
         const float struck = m_did.mark == Mark::Weak ? 1.0f - math::saturate((m_did.age - 0.35f) / 0.15f) : 0.0f, lit = std::max(m_sign, struck);
         const vec2 c(at.x + e.x - kEdge - 9.0f, 0.5f * (top + y - 3.0f));
         const auto square = [&](float r, vec4 colour) { ink.stroke(c - vec2(0.5f * r), c + vec2(0.5f * r), colour, 1.41421356f * r); }; // r: to its corners
@@ -689,15 +701,19 @@ void HudAim::watchers(HudInk& ink, vec2 middle) const {
         if (o.shown <= 0.0f) continue;
         const int d = danger(o.w);
         const bool hunts = d >= 3, fires = d == 4;
-        const float snap = hunts ? 1.0f - ease(o.state / 0.26f) : 0.0f, in = ease(o.shown), full = 1.0f - o.quiet;
-        const float beat = fires ? 0.5f + 0.5f * std::cos(o.state * 15.0f) : 0.0f, grown = fires ? 1.0f + 0.14f * ease(o.state / 0.10f) : 1.0f;
-        const vec4 colour = hunts ? kRed : kWhite, print = hunts ? kInk : kWhite;
+        // Three steps, told apart at one look. Noticing: dark and white, a bar that fills. Hunting: dark, with sign, edge and
+        // pointer red. About to fire: all of it red, bigger, and it jumps at you when that begins.
+        const float snap = fires ? 1.0f - ease(o.state / 0.30f) : 0.0f, came = hunts && !fires ? 1.0f - ease(o.state / 0.22f) : 0.0f;
+        const float in = ease(o.shown), full = 1.0f - o.quiet;
+        const float beat = fires ? 0.5f + 0.5f * std::cos(o.state * 15.0f) : 0.0f;
+        const float grown = fires ? 1.0f + 0.14f * ease(o.state / 0.08f) + 0.20f * std::sin(math::kPi * math::saturate(o.state / 0.20f)) : 1.0f;
+        const vec4 colour = hunts ? kRed : kWhite, print = fires ? kInk : kWhite;
 
         const std::string many = hunts && o.more > 1 ? "x" + std::to_string(o.more) : "";
         const float farWide = std::max(farWidth(ink, o.w.metres, 21.0f), 42.0f), manyWide = many.empty() ? 0.0f : ink.measure(many, 19.0f, HudInk::Bold).x + 8.0f;
         const vec2 plain(8.0f + kTagPicture.x + 7.0f + farWide + manyWide + 11.0f, kTagHigh);
         vec2 at = middle + onRing(o.place, ink.size.y) * (0.94f + 0.06f * in);
-        if (o.seen > 0.0f) at = glm::mix(at, over(o, ink.size) - vec2(0.0f, o.lift), ease(o.seen));
+        if (o.seen > 0.0f) at = glm::mix(at, over(o, ink.size, m.figureFrom / ink.k, m.figureTo / ink.k) - vec2(0.0f, o.lift), ease(o.seen));
         const vec2 e = glm::mix(kChip, plain * grown, full), c = at - 0.5f * e;
         const float way = o.angle + apart(o.angle, kHalfTurn) * ease(o.seen); // down to it, then
 
@@ -719,17 +735,19 @@ void HudAim::watchers(HudInk& ink, vec2 middle) const {
         const float scale = math::lerp(0.20f, 0.5f, full);
         const auto lay = [&](const char* part, vec4 tint, float more = 0.0f) { ink.sliced(part, 40.0f, scale, c - vec2(more), e + vec2(2.0f * more), tint, fade(kGraphite, tint.a)); };
         lay("hud/aim_tag.png", vec4(1.0f));
-        if (hunts) lay("hud/aim_tag_full.png", kRed);
-        if (fires) lay("hud/aim_tag_line.png", fade(kWhite, 0.35f + 0.65f * beat));
-        if (snap > 0.0f) lay("hud/aim_tag_line.png", fade(kRed, 1.0f - snap), 16.0f * snap), lay("hud/aim_tag_full.png", fade(kWhite, 0.75f * snap * snap));
-        ink.alpha *= full;
+        if (fires) lay("hud/aim_tag_full.png", kRed), lay("hud/aim_tag_line.png", fade(kWhite, 0.35f + 0.65f * beat));
+        else if (hunts) lay("hud/aim_tag_line.png", kRed);
+        if (came > 0.0f) lay("hud/aim_tag_line.png", fade(kRed, 1.0f - came), 10.0f * came);
+        if (snap > 0.0f) lay("hud/aim_tag_line.png", fade(kRed, 1.0f - snap), 26.0f * snap), lay("hud/aim_tag_line.png", fade(kRed, 0.6f * (1.0f - snap)), 44.0f * snap), lay("hud/aim_tag_full.png", fade(kWhite, 0.85f * snap * snap));
+        ink.alpha *= math::saturate((full - 0.72f) / 0.28f); // small print doesn't shrink as the plate does: it is gone before it would run out of it
+        if (ink.alpha <= 0.0f) continue;
         const float u = e.x / plain.x; // what is on it grows with it
         const vec2 shows = kTagPicture * u;
         const float up = 0.5f * (e.y - shows.y) - (hunts ? 0.0f : 4.0f * u); // nothing is in its foot then
-        ink.picture(sign(signOf(o.w.kind)), c + vec2(8.0f * u, up), shows, hunts ? kInk : d == 1 ? fade(kWhite, 0.75f) : kWhite);
+        ink.picture(sign(signOf(o.w.kind)), c + vec2(8.0f * u, up), shows, fires ? kInk : hunts ? kRed : d == 1 ? fade(kWhite, 0.75f) : kWhite);
         const float x = c.x + (8.0f + kTagPicture.x + 7.0f) * u, y = c.y + up + 0.5f * shows.y;
         farAway(ink, o.w.metres, {x, y}, 21.0f * u, print);
-        if (!many.empty()) ink.line(many, {x + (farWide + 8.0f) * u, y}, 19.0f * u, fade(kInk, 0.8f), HudInk::Left, HudInk::Bold);
+        if (!many.empty()) ink.line(many, {x + (farWide + 8.0f) * u, y}, 19.0f * u, fires ? fade(kInk, 0.8f) : kRed, HudInk::Left, HudInk::Bold);
         if (!hunts) { // the foot
             const float wide = e.x - 24.0f, high = 4.0f, left = at.x - 0.5f * wide, foot = c.y + e.y - 10.5f;
             ink.crisp({left, foot}, {wide, high}, fade(kWhite, 0.20f));

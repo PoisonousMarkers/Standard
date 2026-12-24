@@ -41,6 +41,21 @@ void HudInk::begin(UiContext& ctx, UiDrawList& list, const UiPaint& paint, float
     alpha = paint.opacity;
     size = paint.rect.size / k;
     time = now;
+    ++m_frame;
+    if (m_stood.size() > 400) m_stood.clear(); // sizes that glide
+}
+
+bool HudInk::rests(const Font* font, float points, vec2 pixels) {
+    Stood& s = m_stood[std::hash<const Font*>{}(font) ^ (std::hash<float>{}(points) * 0x9e3779b9u)];
+    if (s.frame != m_frame) {
+        if (s.frame + 1 == m_frame) s.before.swap(s.now);
+        else s.before.clear();
+        s.now.clear(), s.frame = m_frame;
+    }
+    if (s.now.size() < 256) s.now.push_back(pixels);
+    for (const vec2 b : s.before)
+        if (std::abs(b.x - pixels.x) < 0.02f && std::abs(b.y - pixels.y) < 0.02f) return true;
+    return false;
 }
 
 TextFormat HudInk::format(float points, Face face, Side side) {
@@ -53,7 +68,7 @@ TextFormat HudInk::format(float points, Face face, Side side) {
     }
     f.font = own ? own : face == Bold ? c->boldFont() : c->font();
     f.bold = c->boldFont();
-    f.size = points;
+    f.size = sized(points);
     f.rich = false;
     f.align = side == Middle ? TextAlign::Center : side == Right ? TextAlign::Right : TextAlign::Left;
     return f;
@@ -83,15 +98,25 @@ vec2 HudInk::measure(const std::string& t, float points, Face face, float width)
 vec2 HudInk::text(const std::string& t, vec2 at, float points, vec4 colour, Side side, Face face, float width, bool shadow) {
     TextFormat f = format(points, face, side);
     f.color = colour;
-    const vec2 e = laid(t, f, width).size;
+    const TextLayout& first = laid(t, f, width);
+    const vec2 e = first.size;
+    const float base = first.lines.empty() ? 0.0f : first.lines.front().baseline * k; // of its first line, pixels under its top
     const vec2 p{at.x - (side == Middle ? 0.5f : side == Right ? 1.0f : 0.0f) * e.x, at.y};
+    vec2 q = p * k;
+    if (rests(f.font.get(), f.size, q)) q = {std::round(q.x), std::round(q.y + base) - base};
     if (shadow) {
         f.color = vec4(0.0f, 0.0f, 0.0f, 0.60f * colour.a);
         const TextLayout& under = laid(t, f, width);
-        for (const vec2 d : {vec2(1.2f, 0.0f), vec2(-1.2f, 0.0f), vec2(0.0f, 1.2f), vec2(0.0f, -1.2f)}) l->text(under, (p + d) * k, alpha * 0.7f, static_cast<size_t>(-1), k);
+        for (const vec2 d : {vec2(1.2f, 0.0f), vec2(-1.2f, 0.0f), vec2(0.0f, 1.2f), vec2(0.0f, -1.2f)}) l->text(under, q + d * k, alpha * 0.7f, static_cast<size_t>(-1), k);
     }
     f.color = colour;
-    l->text(laid(t, f, width), glm::round(p * k), alpha, static_cast<size_t>(-1), k);
+    const TextLayout& words = laid(t, f, width);
+    if (f.size * k >= kBolderUnder || face == Bold) l->text(words, q, alpha, static_cast<size_t>(-1), k); // Bold is heavy enough
+    else { // twice, so that what is full stays as opaque as it was asked for and only the edges gain
+        const float all = math::saturate(colour.a * alpha), each = 1.0f - std::sqrt(1.0f - all);
+        const float spread = 0.30f * math::saturate((kBolderUnder - f.size * k) / 2.0f + 0.5f);
+        for (const float d : {-spread, spread}) l->text(words, q + vec2(d, 0.0f), colour.a > 1e-4f ? each / colour.a : 0.0f, static_cast<size_t>(-1), k);
+    }
     return e;
 }
 
@@ -104,7 +129,7 @@ vec2 HudInk::line(const std::string& t, vec2 middle, float points, vec4 colour, 
 float HudInk::figuresWidth(const std::string& t, float points, Face face) {
     const float wide = measure("0", points, face).x;
     float w = 0.0f;
-    for (const char ch : t) w += ch >= '0' && ch <= '9' ? wide : ch == ' ' ? 0.27f * points : measure(std::string(1, ch), points, face).x;
+    for (const char ch : t) w += ch >= '0' && ch <= '9' ? wide : ch == ' ' ? 0.27f * sized(points) : measure(std::string(1, ch), points, face).x;
     return w;
 }
 
@@ -116,7 +141,7 @@ float HudInk::figures(const std::string& t, vec2 middle, float points, vec4 colo
         const std::string one(1, t[i]);
         const bool digit = t[i] >= '0' && t[i] <= '9';
         if (t[i] != '0' || i + 1 == t.size()) leading = false;
-        const float own = t[i] == ' ' ? 0.27f * points : measure(one, points, face).x, room = digit ? wide : own;
+        const float own = t[i] == ' ' ? 0.27f * sized(points) : measure(one, points, face).x, room = digit ? wide : own;
         line(one, {x + 0.5f * (room - own), middle.y}, points, leading ? fade(colour, 0.30f) : colour, Left, face);
         x += room;
     }

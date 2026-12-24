@@ -178,7 +178,7 @@ void HudHint::draw(HudInk& ink) const {
     const float in = ease(m_shown), before = std::exchange(ink.alpha, ink.alpha * in * ease(m_there));
     const vec2 at = corner(m_place, extent, ink.size) + vec2(0.0f, 8.0f * (1.0f - in));
     ink.plate(at, extent);
-    wl::draw(ink, t, at + vec2(0.5f * extent.x + 5.0f, 10.0f), kWhite);
+    wl::draw(ink, t, at + vec2(0.5f * extent.x, 10.0f), kWhite);
     ink.alpha = before;
 }
 

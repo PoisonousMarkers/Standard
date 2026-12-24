@@ -72,7 +72,6 @@ struct RaidHudState {
     // What the marks in the world stay out of
     float aim = 0.0f; // 0 to 1: you look along the gun
     float body = -1.0f;      // points of health and vest together; below 0: not told. When it drops there is a fight
-    bool healthLow = false;  // the pale plate is there: none up here beside it
     struct Busy { vec2 from{0.0f}, to{0.0f}; }; // pixels
     std::vector<Busy> busy;
     Busy figure;             // the box your figure is in, as in HudState
@@ -83,7 +82,7 @@ struct RaidHudState {
 
 // Where the rest of the display has something in the middle of the picture: the use key's card, those who watch you.
 std::vector<RaidHudState::Busy> busyWith(const HudState& s);
-void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, healthLow, busy
+void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, busy
 
 std::string wayName(const std::string& name); // as it is shown in a raid: "Skip, lightship" is "Skip at the lightship"
 

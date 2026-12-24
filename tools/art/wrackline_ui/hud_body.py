@@ -105,12 +105,7 @@ def body_shell():
     step = np.maximum(side, (q - 70.2) * K)
     p.shade *= 1 - .10 * inside(step)
     p.z -= 1.2 * ramp(step, 1.2) * (step < 0)
-    # What is cut into them.
-    recess(p, round_box(x, y, -74.0, -14, -70.4, 14, .8) * K)
-    for i in range(4):                             # vents, as on the slides of the pistols
-        cx = 17 + i * 4.6
-        recess(p, segment(x, y, (cx - 1.8, 66.6), (cx + 1.8, 58.2), 1.9) * K, 2.0)
-    for cx, cy in ((-72.0, -24.5), (-37.0, 59.5), (51.6, -51.6), (72.0, 24.0)): fastener(p, n / 2 + cx * K, n / 2 + cy * K, 2.3 * K, cx * .1)
+    # One thing is cut into them, and no more: the cross on the chin.
     cross = np.minimum(round_box(x, y, -6, 60.0, 6, 64.4, .6), round_box(x, y, -2.2, 56.2, 2.2, 68.2, .6)) * K
     recess(p, cross, 1.6, (30, 35, 37))
     im = p.lit(.60, .08)

@@ -15,7 +15,8 @@ constexpr float kReach = 76.0f, kLane = 53.5f, kLaneWide = 8.0f;
 constexpr int kCells = 20;                   // of the track, 1 4 3 4 3 4 1 to a side: a quarter ends at a corner
 constexpr float kCell = kLane / 4.1213203f, kTile = 24.0f, kGapWide = 1.7f;
 constexpr float kBreathLane = 43.4f;
-constexpr float kLow = 0.30f, kFine = 0.35f, kCritical = 0.25f; // low: where the heart starts to be heard (Soundscape.cpp)
+constexpr float kFine = kLowHealth + 0.04f, kCritical = 0.25f; // low from kLowHealth (Hud.h) down; fine again a little over it, or it would flicker
+constexpr float kQuiet = 6.0f;              // m: standing or creeping, nothing to say
 constexpr float kLoud = 28.0f;              // m: a run, and more
 constexpr float kPlatePoints = 25.0f, kBreaks = 0.55f;
 constexpr float kSlabHigh = 27.0f, kLean = 9.0f; // a plate of the vest: its picture, and how far it leans
@@ -49,7 +50,7 @@ void HudBody::start(const HudState& s) {
     m = s;
     m_health = m_ghost = s.health;
     m_vest = m_vestGhost = s.vest;
-    m_isLow = s.health < kLow * s.maxHealth;
+    m_isLow = s.health < kLowHealth * s.maxHealth;
     m_low = m_isLow ? 1.0f : 0.0f;
     m_gone.fill(-1.0f);
     for (int i = 0; i < vestPlates(); ++i)
@@ -92,7 +93,7 @@ void HudBody::update(const HudState& s, float dt) {
     }
 
     const float share = s.health / std::max(s.maxHealth, 1.0f);
-    m_isLow = share < (m_isLow ? kFine : kLow);
+    m_isLow = share < (m_isLow ? kFine : kLowHealth);
     m_low = math::saturate(m_low + (m_isLow ? dt / 0.12f : -dt / 0.30f));
     m_critical = math::saturate(m_critical + (share < kCritical && s.alive ? dt / 0.4f : -dt / 0.4f));
     m_beat = m_critical > 0.0f ? std::fmod(m_beat + dt / kBeat, 1.0f) : 0.0f;
@@ -101,8 +102,8 @@ void HudBody::update(const HudState& s, float dt) {
     m_breath = math::saturate(m_breath + (s.stamina < s.maxStamina - 0.5f ? 8.0f : -1.8f) * dt);
     // Louder at once, quieter slowly.
     m_noise = s.noise > m_noise ? math::damp(m_noise, s.noise, 30.0f, dt) : math::damp(m_noise, s.noise, 5.0f, dt);
-    m_noiseStill = s.noise > 1.5f ? 0.0f : m_noiseStill + dt;
-    m_noiseSeen = math::saturate(m_noiseSeen + (m_noiseStill < 1.2f ? 7.0f : -2.0f) * dt);
+    m_noiseStill = s.noise > kQuiet ? 0.0f : m_noiseStill + dt; // still and quiet: it has nothing to say, and goes
+    m_noiseSeen = math::saturate(m_noiseSeen + (m_noiseStill < 1.2f ? dt / 0.30f : -dt / 0.50f));
 }
 
 void HudBody::draw(HudInk& ink) const {
@@ -316,7 +317,7 @@ void HudBody::noise(HudInk& ink, vec2 at) const {
     // Loud: a run and more, or as far as a machine that already looks for you.
     const bool loud = m_noise >= kLoud || std::any_of(m.watchers.begin(), m.watchers.end(), [&](const HudState::Watcher& w) { return w.metres > 0.0f && w.metres <= m_noise; });
     const vec4 light = loud ? kWhite : kSoft;
-    at.y += 10.0f * (1.0f - seen); // it sinks when you are still
+    at.y += 6.0f * (1.0f - seen); // it sinks when you are still
     const vec2 e(146.0f, 58.0f);
     ink.plate(at, e);
     const vec2 you = at + vec2(39.0f, 0.0f);
