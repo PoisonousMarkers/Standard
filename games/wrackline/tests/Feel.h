@@ -46,6 +46,7 @@ public:
     Art art;
     Tuning tuning;
     std::unique_ptr<Sim> sim;
+    PlayerPose::Pack bag = PlayerPose::Pack::Standard; // on the back
     PlayerModel figure;
     PlayerInput in;
     float turnRate = 0.0f; // degrees a second, clockwise
@@ -123,6 +124,7 @@ private:
         const float alpha = math::saturate(m_left / kStep);
         const CameraPose c = sim->camera(alpha);
         PlayerPose p = playerPose(*sim, alpha);
+        p.pack = bag;
         p.cameraDistance = glm::length(c.eye - c.pivot);
         figure.pose(p, dt);
         if (!keep) return;
