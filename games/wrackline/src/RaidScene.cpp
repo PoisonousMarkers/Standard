@@ -297,7 +297,7 @@ void RaidScene::setOut(RaidGame::Kit kit) {
         change(kit);
         return;
     }
-    m_game->begin(m_profile, kit, m_options.selftest || m_raidShot > 0 ? 1u : std::random_device{}());
+    m_game->begin(m_profile, kit, m_options.selftest || m_raidShot > 0 ? 1u : m_how.seed ? m_how.seed : std::random_device{}());
     started();
 }
 
