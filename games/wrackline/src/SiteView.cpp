@@ -39,7 +39,7 @@ void soak(Material& m, const std::string& name) {
 }
 } // namespace
 
-SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world), m_tube(renderer.createMesh(primitives::box({0.632f, 0.027f, 0.068f}))) {
+SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world), m_tube(renderer.createMesh(primitives::box({0.632f, 0.027f, 0.068f}))), m_growth(world, renderer, land) {
     for (const SiteFile& s : land.files()) {
         const vec3 lamps = tint(s.key, kFileWhite);
         for (const std::string& file : s.models) {
@@ -198,6 +198,7 @@ void SiteView::update(const vec3& eye, float fovY, float dt) {
         m_world.get<MeshRenderer>(p.entity).visible = far >= p.from * p.from && far < p.seen * p.seen;
     }
     light(eye);
+    m_growth.update(eye, fovY, dt);
 }
 
 // The nearest lamps, each on the same light for as long as it is one of them. They fade in with distance, or you

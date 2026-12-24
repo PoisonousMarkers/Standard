@@ -1,6 +1,7 @@
 #pragma once
 // The sites on the screen: their models (one entity for each part, so that what is out of sight costs nothing) and
 // the lamps near you. What you walk on is FlatsLand's.
+#include "FlatsGrowth.h"
 #include "FlatsLand.h"
 #include "render/Model.h"
 
@@ -61,6 +62,7 @@ private:
     };
     std::vector<Lamp> m_lamps;
     std::vector<Entity> m_lids;
+    FlatsGrowth m_growth; // plants and small stones between the sites
     std::vector<Light> m_lights;
     double m_clock = 0.0; // s, for the tubes that stutter
 };
