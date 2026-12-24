@@ -36,12 +36,12 @@ const Json& list(const Json& j, const char* name) {
 } // namespace
 
 StaitheNow staitheNow(const Town& town) {
-    return {[&town](const std::string& workshop) { return town.level(workshop); }, town.morale()};
+    return {[&town](const std::string& workshop) { return town.level(workshop); }, town.morale(), town.act()};
 }
 
 bool StaitheFile::Since::operator()(const StaitheNow& now) const {
     if (of.empty()) return true;
-    return (of == "morale" ? now.morale : now.level ? now.level(of) : 0) >= least;
+    return (of == "morale" ? now.morale : of == "act" ? now.act : now.level ? now.level(of) : 0) >= least;
 }
 
 std::optional<StaitheFile> readStaithe(const std::string& text, std::string* error) {
@@ -112,6 +112,48 @@ const StaitheFile::Place* StaitheFile::reach(const vec3& feet, float yaw) const 
         if (const float cost = far - 1.5f * facing; cost < least) least = cost, best = &p;
     }
     return best;
+}
+
+bool StaitheFile::sees(const vec3& a, const vec3& b, const StaitheNow& now) const {
+    constexpr float kEyes = 1.45f;
+    const vec3 from = a + vec3(0.0f, kEyes, 0.0f), way = b - a;
+    for (const Solid& s : solids) {
+        if (!s.since(now) || from.y < s.lo.y || from.y > s.hi.y) continue;
+        float in = 0.0f, out = 1.0f;
+        for (const int k : {0, 2}) {
+            if (std::abs(way[k]) < 1.0e-5f) {
+                if (from[k] < s.lo[k] || from[k] > s.hi[k]) out = -1.0f;
+                continue;
+            }
+            const float p = (s.lo[k] - from[k]) / way[k], q = (s.hi[k] - from[k]) / way[k];
+            in = std::max(in, std::min(p, q)), out = std::min(out, std::max(p, q));
+        }
+        if (in <= out) return false;
+    }
+    return true;
+}
+
+StaitheFile::Spot StaitheFile::before(size_t person, const StaitheNow& now) const {
+    const Person& p = folk[person];
+    const auto towards = [](const vec3& from, const vec3& to) { return std::atan2(from.x - to.x, from.z - to.z); };
+    if (!p.role.empty())
+        for (const Place& q : places)
+            if (q.detail == p.role) return {q.at, towards(q.at, p.at)};
+    const auto free = [&](const vec3& at) {
+        constexpr float kRoom = 0.45f;
+        for (const Solid& s : solids)
+            if (s.since(now) && s.hi.y > 0.3f && s.lo.y < 1.7f && at.x > s.lo.x - kRoom && at.x < s.hi.x + kRoom && at.z > s.lo.z - kRoom && at.z < s.hi.z + kRoom) return false;
+        for (const Person& q : folk)
+            if (&q != &p && glm::length((q.at - at) * vec3(1, 0, 1)) < 0.8f) return false;
+        return at.x > hall.min.x && at.x < hall.max.x && at.z > hall.min.z && at.z < hall.max.z;
+    };
+    for (const float round : {0.0f, 25.0f, -25.0f, 50.0f, -50.0f, 80.0f, -80.0f, 120.0f, -120.0f, 160.0f, -160.0f})
+        for (const float off : {1.9f, 1.5f, 2.3f}) {
+            const float a = p.yaw + math::radians(round); // they face +z
+            const vec3 at = vec3(p.at.x, 0.0f, p.at.z) + off * vec3(std::sin(a), 0.0f, std::cos(a));
+            if (free(at) && sees(at, p.at, now)) return {at, towards(at, p.at)};
+        }
+    return {p.at, p.yaw};
 }
 
 // --- Walking ---------------------------------------------------------------------------------

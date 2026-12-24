@@ -21,6 +21,7 @@ constexpr float kBlink = 0.28f;       // s
 constexpr float kPageFov = 50.0f;     // degrees up and down, beside a page
 constexpr float kLampPower = 1.25f;    // times the file's
 constexpr float kPassBy = 1.3f;       // m: somebody who walks waits for you this far off
+constexpr float kStops = 6.0f;        // s: and so long at most to talk to you
 constexpr float kStroll = 1.05f;      // m/s; the clip "walk" is made for it
 const vec3 kLampWhite{1.0f, 0.93f, 0.83f}, kFire{1.0f, 0.56f, 0.27f};
 
@@ -84,6 +85,8 @@ struct StaitheView::Impl {
     };
     std::vector<Person> folk;
     std::vector<bool> about;           // of file.folk
+    std::optional<size_t> talks;       // of file.folk: who has a word for you
+    float talksLeft = 0.0f;            // s that somebody on their way stands still for it
 
     // The view.
     std::string page;                  // "": you walk
@@ -180,6 +183,7 @@ struct StaitheView::Impl {
     // --- People ---
     void live(float dt) {
         const vec3 feet = walk->motor().feet();
+        talksLeft -= dt;
         for (Person& p : folk) {
             const StaitheFile::Person& is = file.folk[p.of];
             if (p.model->loading) continue;
@@ -198,10 +202,16 @@ struct StaitheView::Impl {
             const vec3 gap = (feet - t.position) * vec3(1, 0, 1);
             const bool blocked = glm::length(gap) < kPassBy && glm::dot(gap, way) > 0.0f && !at;
             if (blocked) p.waits = std::max(p.waits, 0.5f);
+            const bool talking = talks == p.of && talksLeft > 0.0f;
+            if (talking) p.waits = std::max(p.waits, 0.3f);
             p.waits -= dt;
             const bool goes = p.waits <= 0.0f;
             const std::string clip = goes ? is.does : "stand";
             if (clip != p.clip) scene.world().get<Animator>(p.entity).play(p.clip = clip, 0.35f);
+            if (talking) {
+                p.yaw += math::clamp(std::remainder(std::atan2(gap.x, gap.z) - p.yaw, math::kTau), -2.6f * dt, 2.6f * dt);
+                t.rotation = glm::angleAxis(p.yaw, math::kUp);
+            }
             if (!goes) continue;
             const float want = std::atan2(way.x, way.z), turn = std::remainder(want - p.yaw, math::kTau);
             p.yaw += math::clamp(turn, -2.6f * dt, 2.6f * dt);
@@ -359,6 +369,31 @@ void StaitheView::walk() {
 
 bool StaitheView::walking() const { return m && !m->at; }
 const StaitheFile::Place* StaitheView::near() const { return walking() ? m->file.reach(m->walk->motor().feet(), m->walk->yaw()) : nullptr; }
+bool StaitheView::settled() const { return walking() && m->glide >= 1.0f && m->blink <= 0.0f && !m->visited; }
+
+std::vector<Neighbour> StaitheView::neighbours() const {
+    std::vector<Neighbour> list;
+    if (!settled()) return list;
+    const StaitheNow now = staitheNow(m->town);
+    for (const Impl::Person& p : m->folk)
+        if (p.here) list.push_back(neighbour(m->file, p.of, m->scene.world().get<Transform>(p.entity).position, now, m->walk->motor().feet(), m->now.eye, m->walk->yaw()));
+    return list;
+}
+
+void StaitheView::hears(std::optional<size_t> person) {
+    if (!m || m->talks == person) return;
+    m->talks = person;
+    m->talksLeft = kStops;
+}
+
+vec3 StaitheView::overHead(size_t person) const {
+    const std::string& does = m->file.folk[person].does;
+    const float high = does == "sit" || does == "sit_work" ? 1.45f : 1.85f;
+    for (const Impl::Person& p : m->folk)
+        if (p.of == person) return m->scene.world().get<Transform>(p.entity).position + vec3(0.0f, high, 0.0f);
+    return m->file.folk[person].at + vec3(0.0f, high, 0.0f);
+}
+
 StaitheWalk& StaitheView::body() { return *m->walk; }
 const StaitheFile& StaitheView::file() const { return m->file; }
 
@@ -398,6 +433,12 @@ void StaitheView::fixedUpdate(float dt) {
 }
 
 void StaitheView::visit(size_t person, bool behind) { m->visited = {person, behind}; }
+
+void StaitheView::approach(size_t person, float back) {
+    if (!m || person >= m->file.folk.size()) return;
+    const StaitheFile::Spot s = m->file.before(person, staitheNow(m->town));
+    m->walk->put(s.feet - back * yawForward(s.yaw), s.yaw);
+}
 
 void StaitheView::finish(Renderer& renderer) {
     if (!m) return;

@@ -101,6 +101,20 @@ TEST_CASE("staithe: things that are only there from some point on") {
     CHECK(bench(grown(2, 0)));
     CHECK(!morale(grown(3, 9)));
     CHECK(morale(grown(0, 10)));
+    const StaitheFile::Since act{"act", 3};
+    StaitheNow later = grown(9, 99);
+    later.act = 2;
+    CHECK(!act(later)); // it is no workshop
+    CHECK(!act(StaitheNow{}));
+    later.act = 3;
+    CHECK(act(later));
+    later.act = 4;
+    CHECK(act(later));
+    const auto f = readStaithe(R"({"hall": {"lo": [0, 0, 0], "hi": [1, 1, 1]}, "start": {"at": [0, 0, 0]}, "back": {"at": [0, 0, 0]},
+        "folk": [{"who": "ames", "does": "stand", "at": [0, 0, 0], "since": "act 3"}]})");
+    REQUIRE(f);
+    CHECK(f->folk[0].since.of == "act");
+    CHECK(f->folk[0].since.least == 3);
 }
 
 TEST_CASE("staithe: every page finds its place") {

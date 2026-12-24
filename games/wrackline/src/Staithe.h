@@ -16,11 +16,12 @@ class Town;
 struct StaitheNow {
     std::function<int(const std::string& workshop)> level;
     int morale = 0;
+    int act = 1; // of the story
 };
 StaitheNow staitheNow(const Town& town);
 
 struct StaitheFile {
-    // "": always; "gun_bench 2": from level 2 of that workshop; "morale 10": from that much morale.
+    // "": always; "gun_bench 2": from level 2 of that workshop; "morale 10": from that much morale; "act 3": from that act of the story.
     struct Since {
         std::string of;
         int least = 0;
@@ -74,6 +75,14 @@ struct StaitheFile {
     const Place* place(const std::string& page, const std::string& detail = {}) const;
     // What you could open from here, looking that way.
     const Place* reach(const vec3& feet, float yaw) const;
+    // No wall or tall thing between two who stand there. You see over a counter.
+    bool sees(const vec3& a, const vec3& b, const StaitheNow& now) const;
+    // Where you would stand to talk to somebody: at their stall, or a step in front of them. Your feet, and which way you look.
+    struct Spot {
+        vec3 feet{0.0f};
+        float yaw = 0.0f;
+    };
+    Spot before(size_t person, const StaitheNow& now) const;
 };
 
 // Throws nothing: none, with the reason, when the file is no use.

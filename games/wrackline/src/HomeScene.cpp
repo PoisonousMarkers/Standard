@@ -24,6 +24,7 @@ constexpr int kGameShots = 12;             // staged moments from here on are of
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
+constexpr int kTalkShots = 260;            // and from here on what they say to you
 constexpr float kNewsTime = 6.0f;          // s, PLACEHOLDER: a line over the town
 constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
 
@@ -499,6 +500,15 @@ void HomeScene::buildSigns() {
     s.hints = &s.all->add<KeyHints>();
     s.hints->anchorTo(anchor::BottomRight, vec2(-28.0f, -22.0f));
     for (UiLabel* l : {s.name, s.money, s.news, s.what}) l->wrap = false;
+    s.said = &s.all->add<UiPanel>();
+    stripLook(*s.said);
+    s.said->anchorTo(anchor::TopLeft).column().setAlign(UiAlign::Start).setGap(2.0f).setPadding(UiEdges(18.0f, 10.0f)).setBlocksInput(false);
+    s.said->setVisible(false);
+    s.who = &label(*s.said, "", 17.0f, kSoft);
+    s.line = &label(*s.said, "", 21.0f, kCream);
+    s.line->layout.maxSize.x = 460.0f;
+    s.who->rich = s.line->rich = false;
+    s.who->wrap = false;
 }
 
 void HomeScene::tell(const std::string& text) {
@@ -538,6 +548,7 @@ void HomeScene::walkAbout(Input& in, float dt) {
     if (!m_staithe.there()) return;
     const bool walks = walking();
     const float dark = m_staithe.dark();
+    hear(dt);
     m_signs.dark->setVisible(dark > 0.0f);
     flat(*m_signs.dark, color::hex(0x0c1012, dark), 0.0f);
     if (walks != std::exchange(m_wasWalking, walks)) app().window().setRelativeMouse(walks && !m_options.selftest && m_homeOptions.shot == 0);
@@ -577,6 +588,40 @@ void HomeScene::walkAbout(Input& in, float dt) {
         m_stay = true;
         m_screen.open(m_screen.page()); // the one you had last
     }
+}
+
+void HomeScene::hear(float dt) {
+    Signs& s = m_signs;
+    if (!walking() || !m_staithe.settled()) { // a page is open, or the view is on its way back from one
+        m_talk.rest(dt);
+        m_staithe.hears({});
+        s.saidShare = 0.0f;
+        s.said->setVisible(false);
+        return;
+    }
+    const auto& folk = m_staithe.file().folk;
+    m_talk.step(m_staithe.neighbours(), dt, [&](size_t who) { return m_tale->person(folk[who].who) ? m_story->say(folk[who].who) : std::string(); });
+    const std::optional<size_t> who = m_talk.who();
+    m_staithe.hears(who);
+    if (who && (*who != s.of || m_talk.line() != s.line->text())) {
+        s.of = *who;
+        s.saidShare = 0.0f; // and it is measured before it is seen
+        setText(*s.who, m_tale->person(folk[*who].who)->name);
+        setText(*s.line, m_talk.line());
+    }
+    const bool fresh = s.saidShare <= 0.0f;
+    s.saidShare = math::clamp(s.saidShare + (who ? dt : -dt) / 0.2f, 0.0f, 1.0f);
+    s.said->setVisible(s.saidShare > 0.0f);
+    s.said->opacity = fresh ? 0.0f : s.saidShare;
+    if (s.saidShare <= 0.0f) return;
+
+    const vec2 size(static_cast<float>(app().window().width()), static_cast<float>(app().window().height()));
+    const vec4 c = camera.projection(size.x / std::max(size.y, 1.0f)) * camera.view() * vec4(m_staithe.overHead(s.of), 1.0f);
+    if (c.w <= 0.05f) return; // behind you by now: it stays where it was
+    const vec2 head = vec2(c.x / c.w * 0.5f + 0.5f, 0.5f - c.y / c.w * 0.5f) * ui().size();
+    const vec2 to = captionAt(head, s.said->rect().size, ui().size());
+    s.saidAt = s.saidShare < 1.0f ? to : math::lerp(s.saidAt, to, 1.0f - std::exp(-14.0f * dt)); // no hop when it changes sides
+    s.said->layout.offset = s.saidAt;
 }
 
 void HomeScene::fixedUpdate(float dt) { m_staithe.fixedUpdate(dt); }
@@ -776,6 +821,7 @@ void HomeScene::stageTown() {
     m_staithe.grown();
     m_staithe.finish(app().renderer());
     const auto& places = m_staithe.file().places;
+    if (n >= kTalkShots) return m_staithe.approach(static_cast<size_t>(n - kTalkShots));
     if (n >= kPeopleShots) return m_staithe.visit(static_cast<size_t>(n - kPeopleShots) % 30, n >= kPeopleShots + 30);
     if (n >= 30) {
         const StaitheFile::Place& p = places[static_cast<size_t>(n - 30) % 20 % places.size()];
@@ -825,9 +871,40 @@ void HomeScene::selftestStep() {
     if (m_homeOptions.part > 1) return;
 
     if (t == 3 && m_staithe.there()) check(walking(), "a new game starts on foot in the town");
+    if (t == 4 && m_staithe.there() && m_meets >= 0) { // the rest waits
+        --m_frame;
+        const auto& folk = m_staithe.file().folk;
+        const auto goal = std::find_if(folk.begin(), folk.end(), [](const StaitheFile::Person& p) { return p.who == "chandler"; });
+        if (m_meets++ == 0) {
+            m_staithe.finish(app().renderer());
+            m_staithe.approach(static_cast<size_t>(goal - folk.begin()), 3.0f);
+            return;
+        }
+        if (m_meets == 5) check(!m_staithe.neighbours().empty() && !m_talk.who() && !m_signs.said->visible(), "nobody talks to you from afar");
+        if (m_meets == 5) press(SDL_SCANCODE_W, true);
+        const bool there = m_talk.who() && m_signs.saidShare >= 1.0f;
+        if (!there && m_meets < 900) return;
+        press(SDL_SCANCODE_W, false);
+        m_meets = -1;
+        check(there, "W leads to somebody who has a word for you");
+        if (!there) return;
+        const std::string& who = folk[*m_talk.who()].who;
+        const std::vector<std::string> lines = m_story->lines(who);
+        check(!lines.empty() && m_signs.line->text() == lines.back() && m_signs.who->text() == m_tale->person(who)->name, "it is their newest line, under their name");
+        const UiRect r = m_signs.said->rect();
+        const auto apart = [&](const UiNode& n) {
+            const UiRect& q = n.rect();
+            return !n.visible() || r.pos.x + r.size.x <= q.pos.x || q.pos.x + q.size.x <= r.pos.x || r.pos.y + r.size.y <= q.pos.y || q.pos.y + q.size.y <= r.pos.y;
+        };
+        const vec2 end = r.pos + r.size, all = ui().size();
+        check(r.size.x > 50.0f && r.pos.x >= 0.0f && r.pos.y >= 0.0f && end.x <= all.x && end.y <= all.y, "all of it is on the screen");
+        check(apart(*m_signs.name) && apart(*m_signs.money) && apart(*m_signs.news) && apart(*m_signs.use) && apart(*m_signs.hints), "and it covers none of the other signs");
+        return;
+    }
     if (t == 4 && walking()) press(SDL_SCANCODE_TAB, true);
     if (t == 7) press(SDL_SCANCODE_TAB, false);
     if (t == 8) {
+        if (m_staithe.there()) check(!m_signs.said->visible(), "nobody talks over a page");
         check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "Tab opens the menus, on an empty storage");
         for (const Amount& a : m_town->next("net_loft")->cost) m_home->add(a.item, a.count + 10);
         m_home->add("wiring", 5);
