@@ -108,6 +108,7 @@ class Mesh:
 
     def _raw(s, pos, nrm, uv, idx, mat, near=False):
         """raw() for what is in the world's own coordinates and in its last shape."""
+        if mat == "concrete": mat = "cast"                        # there is no picture of plain concrete
         c = pos.mean(0)
         key = (math.floor(c[0] / s.chunk), math.floor(c[2] / s.chunk), mat, near)
         P, N, U, I = s.parts[key]
