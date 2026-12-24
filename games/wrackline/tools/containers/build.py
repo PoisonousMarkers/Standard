@@ -836,7 +836,7 @@ def bake(V, N, U, F, cls, node, size, S, samples=16):
     return dict(cov=cov, pos=pos, nor=R['nor'], ao=R['ao'], ed=R['ed'], comp=ids[:, :, 0], cl=ids[:, :, 1], ppm=ppm, S=S, lo=P.min(0), hi=P.max(0))
 
 
-def write(path, names, V, N, U, F, node, maps):
+def write(path, names, V, N, U, F, node, maps, quality=92):
     blob, views, accessors, meshes, nodes = bytearray(), [], [], [], []
 
     def view(data, target=None):
@@ -854,7 +854,7 @@ def write(path, names, V, N, U, F, node, maps):
     images = []
     for a in maps:
         f = io.BytesIO()
-        Image.fromarray(a).save(f, 'JPEG', quality=92, subsampling=0)
+        Image.fromarray(a).save(f, 'JPEG', quality=quality, subsampling=0)
         images.append(dict(mimeType='image/jpeg', bufferView=view(f.getvalue())))
     for i, name in enumerate(names):
         t = F[node == i]
