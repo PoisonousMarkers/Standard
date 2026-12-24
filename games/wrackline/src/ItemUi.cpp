@@ -493,6 +493,12 @@ void SlotBox::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
             list.rect(at, {wide, tall}, {vec3(kCeramic), 0.95f * m_seen * p.opacity}, 3.0f * p.scale);
             for (int i = 0; i < m_tier; ++i) list.rect(at + vec2(5.0f * p.scale + static_cast<float>(i) * (pip.x + gap), 4.0f * p.scale), pip, {vec3(kInk), m_seen * p.opacity}, 1.0f);
         }
+        if (wanted) { // a ring with a dot, in cream: nothing else in a slot is round
+            const float wide = 18.0f * p.scale, line = std::max(1.0f, std::round(2.5f * p.scale)), dot = 6.0f * p.scale;
+            const vec2 at = glm::round(vec2(p.rect.pos.x + 7.0f * p.scale, p.rect.max().y - (foot + 3.0f) * p.scale - wide));
+            list.rect(at, vec2(wide), {vec3(kInk), 0.85f * p.opacity}, 0.5f * wide, line, {vec3(kCream), m_seen * p.opacity});
+            list.rect(at + vec2(0.5f * (wide - dot)), vec2(dot), {vec3(kCream), m_seen * p.opacity}, 0.5f * dot);
+        }
         if (on) list.rect(p.rect.pos + vec2(edge), vec2(32.0f, 25.0f) * p.scale, {vec3(kCeramic), p.opacity}, 3.0f * p.scale);
         const float bar = std::max(1.0f, std::round(3.0f * p.scale));
         list.rect({p.rect.pos.x + 8.0f * p.scale, p.rect.max().y - bar - edge}, {p.rect.size.x - 16.0f * p.scale, bar}, {vec3(m_colour), 0.9f * m_seen * p.opacity});

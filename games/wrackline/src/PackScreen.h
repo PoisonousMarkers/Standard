@@ -3,6 +3,7 @@
 // Mouse (drag, click, right click), arrow keys with Enter, and a gamepad all work.
 #include "GunSheet.h"
 #include "Loot.h"
+#include "Uses.h"
 #include <functional>
 #include <memory>
 
@@ -23,6 +24,7 @@ public:
     };
     void useParts(Parts parts); // after build
     bool hasParts() const;
+    void usePurposes(Purposes purposes); // what things are for in the town; without it, as in the yard, nothing is said of that
     void openParts(int gun);    // the page with the parts of that gun, which has to be in one of the two places. What closes one closes both
     GunSheet* parts();          // null without useParts
 
@@ -52,6 +54,8 @@ private:
 // open, and the weight ("21 of 45 kg").
 struct LootHudState {
     std::string prompt;     // empty: none
+    std::string need;       // what that thing is for, below it
+    bool goal = false;      // your goal needs it
     float progress = 0.0f;  // 0..1 of opening a case; 0: not opening
     float kg = 0.0f, mostKg = 45.0f;
     bool visible = true;

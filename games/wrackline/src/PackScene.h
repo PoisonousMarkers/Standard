@@ -31,6 +31,8 @@ protected:
     void handsBack(); // the second half of that
     void lootEvents();         // after a step of the loot: sounds, and a case that is open
     void updatePack(float dt); // every frame
+    virtual UseLine useFor(const std::string&, size_t) const { return {}; } // what a thing is for in the town, about as long as that; none here
+    void promptNeed(LootHudState& s, const std::string& item) const;        // and that for the thing ahead of you
     void lootHud(bool other = false); // other: the use key does something else here
 
     Loot* m_loot = nullptr;

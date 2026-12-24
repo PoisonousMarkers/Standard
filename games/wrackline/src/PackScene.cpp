@@ -139,6 +139,12 @@ void PackScene::updatePack(float dt) {
     m_loot->notice.clear();
 }
 
+void PackScene::promptNeed(LootHudState& s, const std::string& item) const {
+    const UseLine use = useFor(item, kPromptLine);
+    s.need = use.text;
+    s.goal = use.goal;
+}
+
 void PackScene::lootHud(bool other) {
     LootHudState s;
     s.visible = !menuOpen() && !m_partsPage.visible() && !covered() && m_sim->alive();
@@ -153,6 +159,7 @@ void PackScene::lootHud(bool other) {
         char kg[24];
         std::snprintf(kg, sizeof(kg), "   %.1f kg", static_cast<double>(m_loot->data().kg(stack.item) * static_cast<float>(stack.count)));
         s.prompt = std::string(pad ? "Hold X   " : "E   ") + (d ? d->name : stack.item) + (stack.count > 1 ? " x" + std::to_string(stack.count) : "") + kg;
+        promptNeed(s, stack.item);
     } else if (t.type == Loot::Target::Type::Case) {
         const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
         const bool wreck = !c.machine.empty();

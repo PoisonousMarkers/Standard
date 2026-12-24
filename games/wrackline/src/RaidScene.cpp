@@ -4,6 +4,7 @@
 #include "Machine.h"
 #include "Roster.h"
 #include "SessionLog.h"
+#include "Uses.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
 #include <cmath>
@@ -171,6 +172,7 @@ void RaidScene::opened() {
     m_screen.useParts({&app().renderer(), m_art.gunArt,
                        [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); },
                        [this]() -> const PartChange& { return m_sim->partChange(); }, [this] { return m_sim->partProgress(); }});
+    if (real()) usePurposes();
     m_happeningView.build(world(), m_art, m_data);
     if (!real() && !dealtOnly()) buildProps(); // there it is known only then where the ways out are
     m_raidHud.build(*this, !real());
@@ -485,6 +487,7 @@ void RaidScene::openEnd() {
     if (m_oldPackGone) e.notes.push_back("The pack you lost in raid " + std::to_string(m_oldPackRaid) + " was not fetched. It is gone.");
     if (m_report.pages > 0) e.contracts.push_back(m_report.pages == 1 ? "A page of Morrow's register. It lies on your table at home." : std::to_string(m_report.pages) + " pages of Morrow's register. They lie on your table at home.");
     for (const std::string& c : m_report.contracts) e.contracts.push_back("You have what a contract asks for: " + c);
+    e.progress = m_report.progress;
     if (m_freeKit) e.notes.push_back("The free kit goes back. You can have it again for every raid.");
     if (m_report.skills.any)
         for (size_t i = 0; i < kSkills; ++i) {
@@ -719,6 +722,20 @@ void RaidScene::updateEars(float dt) {
     m_earsView.update(s, dt);
 }
 
+void RaidScene::usePurposes() {
+    m_screen.usePurposes({[this](const std::string& item) { return useFor(item, kPlateLine); }, [c = townSide()](const std::string& item) { return c->goals.needs(c->town, item) > 0; }});
+}
+
+// The town does not change while you are out, so it is worked out again only for another thing or another number of it.
+UseLine RaidScene::useFor(const std::string& item, size_t most) const {
+    const Campaign* c = townSide();
+    if (!c) return {};
+    const int with = mine(m_game->loot().pack, item);
+    Asked& a = m_asked[most <= kPromptLine ? 0 : 1];
+    if (item != a.item || with != a.with) a = {item, with, useLine(item, usesOf(item, c->town, with, &c->goals), c->town, most)};
+    return a.line;
+}
+
 void RaidScene::updateHud(float dt) {
     const bool bare = m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
@@ -836,6 +853,7 @@ void RaidScene::stage() {
     if (m_raidShot >= 60 && m_raidShot <= 69) return stageChart();
     if (m_raidShot >= 70 && m_raidShot <= 79) return stageNews();
     if (m_raidShot >= 50 && m_raidShot <= 53) return stageEars();
+    if (m_raidShot >= 56 && m_raidShot <= 58) return stageUses();
     if (m_raidShot >= 40 && m_raidShot < 50) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
@@ -1116,6 +1134,44 @@ void RaidScene::stageEars() {
         }
     stand(most > 0 ? best : from, m_raidShot == 53 ? 0.0f : math::kPi);
     m_props.place(m_game->raid(), true);
+    m_shown.clear();
+}
+
+// What things are for, with the first day's town behind it and the Gun bench as the goal: in the pack, on the ground, and at the end.
+void RaidScene::stageUses() {
+    m_staged = std::make_shared<Campaign>(app().saves(), Campaign::Data{m_data, {}, m_rules, {}, {}, {}});
+    std::string error;
+    if (!m_staged->data.market.load(m_staged->data.items, &error)) SD_WARN("the town's files: {}", error);
+    m_staged->town.start(1);
+    m_staged->home.add("bolts", 3);
+    m_staged->home.add("wiring", 2);
+    m_staged->goals.toggle({Goal::Kind::Level, kGunBench, m_staged->town.level(kGunBench) + 1});
+    usePurposes();
+    setOut(RaidGame::Kit::Own);
+    m_game->skipAhead(400.0f);
+    m_sim->motor().teleport({-2.0f, 5.0f, -46.0f});
+    m_sim->setLook(0.0f, -0.35f);
+    for (const Stack& s : {Stack{"bolts", 4}, Stack{"wheel_motor", 1}, Stack{"pump_valve", 2}, Stack{"drover_core", 1}, Stack{"medicine", 3}, Stack{"rocket_motor", 1}, Stack{"ledger_page", 1}}) m_loot->pack.bag.add(m_data, s.item, s.count);
+    std::vector<Stack>& slots = m_loot->pack.bag.slots;
+    std::iter_swap(slots.begin(), std::find_if(slots.begin(), slots.end(), [](const Stack& s) { return s.item == "bolts"; })); // the one the page opens on
+    if (m_raidShot == 58) {
+        m_sim->motor().teleport(m_game->map().exits[0].at);
+        const std::map<std::string, int> had{{"bolts", 3}, {"wiring", 2}};
+        for (const char* item : {"bolts", "wheel_motor", "pump_valve", "medicine"}) m_staged->home.add(item, m_loot->pack.bag.count(item));
+        m_report.progress = progress(m_staged->town, m_staged->goals, had, {"bolts", "wheel_motor", "pump_valve", "medicine"});
+        m_report.contracts = {"Fill the infirmary"};
+        const auto step = [&] { m_game->step(m_input, {}, 1.0f / 60.0f), physics().step(1.0f / 60.0f); };
+        for (int i = 0; i < 60 && m_game->running(); ++i) step();
+        if (m_game->raid()->ended()) finish();
+        return;
+    }
+    const auto run = [&](float seconds) {
+        for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) m_game->step(m_input, {}, 1.0f / 60.0f), physics().step(1.0f / 60.0f), lootEvents();
+    };
+    run(0.8f);
+    if (m_raidShot == 57) m_loot->drop({Where::Pack, 0}, 4, -1), run(0.8f);
+    else openPack(-1);
+    placeProps(true);
     m_shown.clear();
 }
 

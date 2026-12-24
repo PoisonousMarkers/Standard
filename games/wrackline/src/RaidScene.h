@@ -91,6 +91,17 @@ private:
     bool useTaken() const override { return !m_game->prompt().empty() || m_game->loot().target().type != Loot::Target::Type::None; }
     void draw(float alpha, float dt) override;
     void updateHud(float dt) override;
+    UseLine useFor(const std::string& item, size_t most) const override;
+    void usePurposes(); // the pack asks the town what things are for
+    const Campaign* townSide() const { return real() ? m_campaign.get() : m_staged.get(); }
+    std::shared_ptr<Campaign> m_staged; // for pictures: a town behind a raid that has none. Nothing of it is saved
+    void stageUses();                   // --raid-shot 56 to 58
+    struct Asked {
+        std::string item;
+        int with = -1;
+        UseLine line;
+    };
+    mutable std::array<Asked, 2> m_asked; // the last answers, for the prompt and for the pack
     void updateEars(float dt);
 
     // Pages and what their buttons do

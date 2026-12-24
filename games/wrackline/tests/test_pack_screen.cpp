@@ -780,6 +780,64 @@ TEST_CASE("loot hud: the prompt, the case's progress and the weight") {
     CHECK_FALSE(b.reads("25 of 45 kg"));
 }
 
+TEST_CASE("pack screen: says what a thing is for, and marks what the goal needs") {
+    Bench b;
+    std::string asked;
+    b.loot->pack.bag.slots[0] = {"bolts", 10};
+    b.loot->pack.bag.slots[1] = {"drover_core", 1};
+    b.loot->pack.bag.slots[2] = {"bandage", 1};
+    b.openPack();
+    b.focus(kFirst);
+    b.frame();
+    CHECK_FALSE(b.reads("Goal: ")); // the yard has no town
+    b.screen.usePurposes({[&](const std::string& item) { return asked = item, item == "bandage" ? UseLine{} : UseLine{"Goal: Gun bench level 2, 10 of 10", true, true}; },
+                          [](const std::string& item) { return item == "bolts"; }});
+    b.frame();
+    CHECK(asked == "bolts");
+    CHECK(b.reads("Goal: Gun bench level 2, 10 of 10."));
+    CHECK(dynamic_cast<SlotBox*>(b.node(kFirst))->wanted);
+    CHECK_FALSE(dynamic_cast<SlotBox*>(b.node(kSecond))->wanted);
+    CHECK_FALSE(dynamic_cast<SlotBox*>(b.node({Where::Pack, 3}))->wanted);
+    b.focus({Where::Pack, 2});
+    b.frame();
+    CHECK_FALSE(b.reads("Goal: "));
+    CHECK(b.reads("40 health")); // gear keeps its own words
+
+    // The longest there are lie inside the plate, on every window.
+    for (const vec2 size : {vec2(1280, 720), vec2(1600, 900), vec2(1920, 1080), vec2(2560, 1080)})
+        for (const auto& [slot, text] : {std::pair{kFirst, "Enough for your goal and all else that is open. 12 to spare"}, {kFirst, "Needed: 10 more for Something to listen with"}, {kSecond, "Goal: Magnified sight 3, Longshore, 0 of 1"}}) {
+            CAPTURE(size.x);
+            CAPTURE(text);
+            b.size = size;
+            const std::string line = text;
+            b.screen.usePurposes({[line](const std::string&) { return UseLine{line, false, true}; }, {}});
+            b.focus(slot);
+            b.frame();
+            b.frame();
+            UiNode* more = nullptr;
+            const std::function<void(UiNode&)> walk = [&](UiNode& n) {
+                if (n.text() == line + ".") more = &n;
+                for (const auto& c : n.children()) walk(*c);
+            };
+            walk(b.ui().root());
+            REQUIRE(more);
+            CHECK(more->screenRect().max().y <= more->parent()->parent()->screenRect().max().y + 0.5f);
+        }
+}
+
+TEST_CASE("loot hud: what a thing is for stands below its name") {
+    Bench b;
+    LootHudState s;
+    s.prompt = "E   Bolts x3   3.0 kg";
+    b.hud.update(s);
+    b.frame();
+    CHECK_FALSE(b.reads("Needed"));
+    s.need = "Needed: 3 more for Deck repairs";
+    b.hud.update(s);
+    b.frame();
+    CHECK(b.reads("Needed: 3 more for Deck repairs"));
+}
+
 TEST_CASE("pack screen: Take all during a search takes what turns up, also after something that does not fit") {
     Bench b;
     REQUIRE(b.loot->machineBroke({.kind = "bulwark", .id = "one", .at = vec3(0, 0, -3.0f)}) > 0);

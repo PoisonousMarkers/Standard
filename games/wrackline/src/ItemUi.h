@@ -144,6 +144,7 @@ struct SlotBox : UiButton {
     void showPlain(TextureRef picture, const std::string& name, int tier = 0, int count = 1);
     bool lit = false; // what is in the hand goes here
     bool on = false;  // says "On": this is the one in use
+    bool wanted = false; // your goal needs it: a mark at the lower left
     bool bare = false; // without a name: the picture gets its room
     void setHigh(float units);
     void applyTheme(const UiTheme& theme) override;

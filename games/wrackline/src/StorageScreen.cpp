@@ -114,6 +114,7 @@ struct StorageScreen::Impl {
     Home* home = nullptr;
     const Tuning* tuning = nullptr;
     const GunLevels* levels = nullptr;
+    Purposes purposes;
     GunModCatalog parts; // what they do, for the numbers of a gun
     bool open = false;
     bool wait = false; // for the key that opened the screen to come up
@@ -144,7 +145,7 @@ struct StorageScreen::Impl {
     std::string sheetItem; // and what it was when it was opened
     UiLabel *stored = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
     ItemPlate plate;
-    UiLabel *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
+    UiLabel *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *useText = nullptr, *nowLine = nullptr;
     UiLabel *messageLine = nullptr;
     UiNode *hints = nullptr, *figure = nullptr; // you, in the room that is left under the pack
     struct Row {
@@ -404,6 +405,7 @@ struct StorageScreen::Impl {
     }
     void show(SlotNode& n, const std::string& use) {
         const Stack s = home->at(n.slot);
+        n.wanted = purposes.goal && purposes.goal(s.item);
         n.show(home->data(), s, held.count > 0 && held.from == n.slot ? held.count : 0, use);
         const auto* part = held.count > 0 ? home->data().find(held.item) : nullptr;
         n.lit = part && part->kind == ItemKind::Mod && s.free == 0 && part->isFor(s.item);
@@ -426,7 +428,12 @@ struct StorageScreen::Impl {
         if (d && d->kind == ItemKind::Mod)
             what = "For the " + gunsOf(data, *d) + ". " + what;
         setText(*whatLine, what);
+        whatLine->setVisible(!what.empty() || !d); // no gap where a thing has no such words
         setText(*haveLine, d ? std::to_string(home->storage.count(s.item)) + " in the storage, " + std::to_string(home->pack.count(s.item)) + " with you" : "");
+        const UseLine use = d && purposes.line ? purposes.line(s.item) : UseLine{};
+        setText(*useText, use.text.empty() ? "" : use.text + ".");
+        useText->setVisible(!use.text.empty());
+        useText->setColor(use.wanted ? kCream : kSoft);
 
         std::vector<Stack> others = d ? rivals(data, home->pack, s) : std::vector<Stack>{};
         // Not against itself.
@@ -638,6 +645,7 @@ struct StorageScreen::Impl {
         itemLine = &label(item, "", 17.0f, kSoft);
         whatLine = &label(item, "", 17.0f, kCream);
         haveLine = &label(item, "", 17.0f, kSoft);
+        useText = &label(item, "", 17.0f, kSoft);
         nowLine = &label(item, "", 17.0f, kSoft);
         table = &details->add<UiNode>();
         table->setGap(0.0f);
@@ -741,6 +749,10 @@ void StorageScreen::close() {
 bool StorageScreen::visible() const { return m && m->open; }
 void StorageScreen::dataChanged() {
     if (m) m->stale = true;
+}
+void StorageScreen::usePurposes(Purposes purposes) {
+    m->purposes = std::move(purposes);
+    m->stale = true;
 }
 void StorageScreen::useLevels(const GunLevels& levels) { m->levels = &levels; }
 UiNode& StorageScreen::corner() { return *m->corner; }

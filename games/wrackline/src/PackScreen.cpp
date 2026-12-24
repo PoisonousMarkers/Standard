@@ -126,6 +126,7 @@ struct PackScreen::Impl {
     std::vector<SlotNode*> caseSlots, kitSlots, packSlots, pouchSlots;
     UiLabel *caseName = nullptr, *caseKg = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
     Parts parts;
+    Purposes purposes;
     GunSheet sheet;
     bool sheetOnly = false; // the page was opened for it, so they close together
     ItemPlate plate;
@@ -355,6 +356,7 @@ struct PackScreen::Impl {
                 n.age = 0.0f;
             }
         }
+        n.wanted = purposes.goal && !n.hidden && purposes.goal(loot->at(n.slot, index).item);
         n.show(loot->data(), loot->at(n.slot, index), held.count > 0 && held.from == n.slot ? held.count : 0,
                n.slot.where == Where::Kit ? takesName(loot->pack.kit.use(n.slot.index)) : "");
     }
@@ -388,7 +390,7 @@ struct PackScreen::Impl {
         Stack s = held.count > 0 ? loot->at(held.from, index) : at ? loot->at(at->slot, index) : Stack{};
         if (held.count > 0) s = s.split(held.count);
         const ItemDef* d = s.empty() ? nullptr : data.find(s.item);
-        if (d) plate.show(d, fullName(data, s), aboutItem(data, s), whatItDoes(data, s));
+        if (d) plate.show(d, fullName(data, s), aboutItem(data, s), purposes.line ? withUse(whatItDoes(data, s), *d, purposes.line(s.item)) : whatItDoes(data, s));
         plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
@@ -526,6 +528,10 @@ void PackScreen::useParts(Parts parts) {
     m->hand->setIndexInParent(m->page->children().size()); // over it
 }
 
+void PackScreen::usePurposes(Purposes purposes) {
+    if (m) m->purposes = std::move(purposes);
+}
+
 bool PackScreen::hasParts() const { return m && m->parts.fit; }
 GunSheet* PackScreen::parts() { return hasParts() ? &m->sheet : nullptr; }
 
@@ -650,7 +656,7 @@ struct LootHud::Impl {
         }
     };
     UiNode *all = nullptr, *prompt = nullptr, *promptBox = nullptr;
-    UiLabel *promptText = nullptr, *kg = nullptr;
+    UiLabel *promptText = nullptr, *needText = nullptr, *kg = nullptr;
     Bar* bar = nullptr;
     Weight* weight = nullptr;
 };
@@ -669,6 +675,8 @@ void LootHud::build(Scene& scene) {
     stripLook(*m->promptBox);
     m->promptText = &label(*m->promptBox, "", 23.0f, kCream);
     m->promptText->wrap = false;
+    m->needText = &label(*m->promptBox, "", 18.0f, kSoft);
+    m->needText->wrap = false;
     m->bar = &m->prompt->add<Bar>();
     m->bar->setSize(px(260.0f), px(12.0f));
     m->prompt->setVisible(false);
@@ -688,6 +696,9 @@ void LootHud::update(const LootHudState& s) {
     m->prompt->setVisible(opening || !s.prompt.empty());
     m->promptBox->setVisible(!s.prompt.empty());
     setText(*m->promptText, s.prompt);
+    setText(*m->needText, s.need);
+    m->needText->setVisible(!s.need.empty());
+    m->needText->setColor(s.goal ? kCream : kSoft);
     m->bar->setVisible(opening);
     m->bar->share = s.progress;
     const std::string kg = number("%.0f", s.kg) + number(" of %.0f kg", s.mostKg);

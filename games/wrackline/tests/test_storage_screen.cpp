@@ -1,5 +1,6 @@
 // The storage on the screen, driven the way the application does it: real input state goes through the
 // scene's UI first, then through the screen. Nothing is drawn on a device.
+#include "ItemUi.h"
 #include "LootFiles.h"
 #include "StorageScreen.h"
 #include <chrono>
@@ -532,6 +533,22 @@ TEST_CASE("storage screen: holds things against what you take along") {
     b.frame();
     CHECK(b.reads("For the Halyard, Gaff"));
     CHECK(b.reads("On your gun now: Open sight 2. Quicker to aim"));
+}
+
+TEST_CASE("storage screen: says what a thing is for, and marks what the goal needs") {
+    Bench b;
+    b.home.add("bolts", 10);
+    b.home.add("bandage", 2);
+    b.open();
+    CHECK_FALSE(b.reads("Goal: "));
+    b.screen.usePurposes({[](const std::string& item) { return item == "bolts" ? UseLine{"Goal: Gun bench level 2, 7 of 10", true, true} : UseLine{}; }, [](const std::string& item) { return item == "bolts"; }});
+    for (int i = 0; i < 2; ++i) {
+        b.focus({Where::Storage, i});
+        b.frame();
+        const bool bolts = b.says({Where::Storage, i}) == "Bolts";
+        CHECK(b.reads("Goal: Gun bench level 2, 7 of 10.") == bolts);
+        CHECK(dynamic_cast<SlotBox*>(b.node({Where::Storage, i}))->wanted == bolts);
+    }
 }
 
 TEST_CASE("storage screen: a stack that goes while it is in the hand") {

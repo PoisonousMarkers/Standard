@@ -5,6 +5,7 @@
 #include "Compare.h"
 #include "GunSheet.h"
 #include "Home.h"
+#include "Uses.h"
 #include <functional>
 #include <memory>
 
@@ -20,6 +21,7 @@ public:
     std::function<bool()> left;    // whether the window has just lost the focus, as for PackScreen
 
     void useLevels(const GunLevels& levels); // after build: for the numbers of raised guns; must outlive the screen
+    void usePurposes(Purposes purposes); // after build: what things are for in the town
     UiNode& corner(); // free space under the pouch, for the buttons of whoever shows this screen
 
     void open();
