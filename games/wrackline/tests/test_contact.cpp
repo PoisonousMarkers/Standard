@@ -51,6 +51,31 @@ TEST_CASE("the gun in the hands stays out of the body, whatever it does") {
         }
 }
 
+TEST_CASE("in a roll no gun goes into the ground") {
+    Touching f;
+    for (const int held : {kHalyard, kScupper}) {
+        float least = 9.0f, when = 0.0f;
+        int which = -1;
+        f.run(kOpen, kEast, 60.0f, 2.4f, [&](float t) {
+            if (t < 0.001f) f.give({kHalyard, kScupper, kBodkin}, held);
+            f.in.move = {0, 1};
+            f.in.rollPressed |= std::abs(t - 1.2f) < 0.001f;
+            if (t < 1.2f) return;
+            for (const int g : {kHalyard, kScupper, kBodkin}) {
+                const Solid gun = f.gunNow(g);
+                if (!gun.shape()) continue;
+                for (const Shape::Point& p : gun.shape()->skin)
+                    if (const float high = gun.world(p).y - f.sim->motor().feet().y; high < least) least = high, when = t, which = g;
+            }
+        });
+        f.in = {};
+        CAPTURE(held);
+        CAPTURE(which);
+        CAPTURE(when);
+        CHECK(least > -0.02f);
+    }
+}
+
 // Not a check: prints how deep every gun is in the body, in millimetres. CONTACT_GUN, CONTACT_DO: only these.
 TEST_CASE("contact table" * doctest::skip()) {
     Touching f;

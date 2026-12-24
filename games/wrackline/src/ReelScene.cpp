@@ -94,7 +94,7 @@ const Lab kLabs[] = {
     {"aim bodkin", kBodkin, 2.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}, in.aim = true; }},                         // 7
     {"slide", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.sprint = true, in.crouchPressed = at(n, 1.0f); }}, // 8
     {"slide aimed", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.sprint = n < 60, in.crouchPressed = at(n, 1.0f), in.aim = n > 66; }}, // 9
-    {"jump", kHalyard, 2.6f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.jumpPressed = in.jumpHeld = at(n, 0.8f); }}, // 10
+    {"jump", kHalyard, 2.6f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { static const float x = std::getenv("JUMP") ? (float)std::atof(std::getenv("JUMP")) : 0.8f; in.move = {0, 1}, in.jumpPressed = in.jumpHeld = at(n, x); }}, // 10
     {"crouch", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.crouchPressed = at(n, 0.1f), in.move = {0, n > 70 ? 1.0f : 0.0f}; }}, // 11
     {"bandage", kHalyard, 5.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { if (at(n, 0.1f)) s.setHealth(40.0f); in.healPressed = at(n, 0.2f); }}, // 12
     {"climb", kHalyard, 3.0f, {-45, 0, 17}, kE, [](PlayerInput& in, Sim& s, int) { const float x = s.motor().feet().x; in.move = {0, 1}, in.jumpHeld = true, in.jumpPressed = x > -42.2f && x < -41.6f && s.motor().state() == MoveState::Ground; }}, // 13

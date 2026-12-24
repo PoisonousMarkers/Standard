@@ -1788,7 +1788,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const std::array<vec3, 2> ends{f.point({0.0f, 0.0f, -ahead}), f.point({0.0f, 0.0f, behind})};
         const auto raised = [&](const vec3& end) { // softly
             const float in = 0.075f - glm::dot(end - p.feet, up);
-            return end + up * (math::saturate(2.0f * tuck) * 0.5f * (in + std::sqrt(in * in + 0.0009f)));
+            return end + up * (smooth(6.0f * tuck) * 0.5f * (in + std::sqrt(in * in + 0.0009f)));
         };
         const vec3 a = raised(ends[0]), z = raised(ends[1]);
         f = {math::lerp(z, a, behind / (ahead + behind)), glm::normalize(glm::rotation(glm::normalize(ends[0] - ends[1]), glm::normalize(a - z)) * f.turn)};
@@ -1982,7 +1982,22 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                         s.moveAll(on), f = b.gunFrom(g, on);
                     }
                 }
-                if (!inHandsNow && tuck > 0.0f) offTheGround(g), s.moveAll(b.ofGun(g, f));
+                if (fluid && tuck > 0.0f) // in a roll the ground pushes up the end that comes down on it
+                    for (int again = 0; again < 2; ++again) {
+                        const mat4 on = b.ofGun(g, f);
+                        const vec3 up = b.floor * math::kUp, ahead1 = f.point({0.0f, 0.0f, -0.45f}), behind1 = f.point({0.0f, 0.0f, 0.30f});
+                        float front = 0.0f, back = 0.0f; // how far each half is under
+                        for (const Shape::Point& q : s.shape()->skin) {
+                            const vec3 at1 = vec3(on * vec4(q.at, 1.0f));
+                            const float under = 0.01f - glm::dot(at1 - p.feet, up);
+                            float& half = glm::dot(at1 - f.at, ahead1 - behind1) > 0.0f ? front : back;
+                            half = std::max(half, under);
+                        }
+                        const float most = smooth(6.0f * tuck);
+                        const vec3 a = ahead1 + up * (front * most), z = behind1 + up * (back * most);
+                        f = {math::lerp(z, a, 0.4f), glm::normalize(glm::rotation(glm::normalize(ahead1 - behind1), glm::normalize(a - z)) * f.turn)};
+                        s.moveAll(b.ofGun(g, f));
+                    }
                 // In a slide the ground pushes a gun on the back along the back.
                 if (!inHandsNow && b.slide > 0.0f) {
                     const mat4 on = b.ofGun(g, f);
