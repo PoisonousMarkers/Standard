@@ -10,7 +10,8 @@ namespace {
 constexpr float kHalf = 0.5f * FlatsLand::kSize;
 constexpr vec2 kWind{0.8f, 0.6f};   // where it blows to (xz), as on the sea
 constexpr float kSwayed = 55.0f;    // m: beyond you would not see them move
-constexpr float kSpare = 0.30f;     // radians: how much wider than the picture, for a camera that turns
+constexpr float kSpare = 0.06f;     // radians: how much wider than the picture, and twice what the camera turned in the last frame
+constexpr float kWide = 1.6f;       // m from the middle of a plant to the end of its longest blade
 constexpr float kTall = 2.5f;       // m, the highest of them
 } // namespace
 
@@ -110,15 +111,33 @@ void FlatsGrowth::update(const vec3& eye, float fovY, float dt) {
     const Camera& last = m_renderer.camera();
     const bool same = glm::length(last.position - eye) < 3.0f;
     const vec3 ahead = same ? last.forward() : vec3(0.0f, 0.0f, -1.0f);
-    const float half = std::atan(std::tan(0.5f * fovY) * 2.2f) + kSpare; // to the corner of a wide screen
+    const float turned = same ? std::acos(std::clamp(glm::dot(ahead, m_ahead), -1.0f, 1.0f)) : 0.0f;
+    m_ahead = ahead;
+    const ivec2 frame = m_renderer.frameSize();
+    const float aspect = frame.y > 0 ? static_cast<float>(frame.x) / static_cast<float>(frame.y) : 2.4f;
+    const float spare = kSpare + 2.0f * turned;
+    const float halfWide = std::min(std::atan(std::tan(0.5f * fovY) * aspect) + spare, math::kPi), cosWide = std::cos(halfWide), sinWide = std::sin(halfWide);
+    const vec3 aside = glm::normalize(glm::cross(ahead, math::kUp) + vec3(1.0e-6f, 0.0f, 0.0f));
+    const float half = std::atan(std::tan(0.5f * fovY) * std::hypot(1.0f, aspect)) + spare; // to the corner of the screen
     const float cosHalf = std::cos(std::min(half, math::kPi)), sinHalf = std::sin(std::min(half, math::kPi));
 
+    const bool cone = same && half < 0.5f * math::kPi;
     size_t used = 0;
     const auto show = [&](const Stand& s) {
         const Kind& k = m_kinds[s.kind];
+        const vec3 to = s.at + vec3(0.0f, 0.4f, 0.0f) - eye;
+        if (cone) { // one by one: the renderer takes or leaves a whole patch of them
+            const float along = glm::dot(to, ahead), off = std::abs(glm::dot(to, aside));
+            if (off * cosWide - along * sinWide > kWide) return;
+        }
         const float away = glm::length(s.at - eye) * zoom, reach = k.reach * (0.85f + 0.15f * s.tone);
         if (away > reach) return;
-        const float shrink = std::min(1.0f, (reach - away) / (0.22f * reach)), size = s.scale * shrink;
+        const float lot = s.tone * 53.0f - std::floor(s.tone * 53.0f); // which of them go first
+        // Fewer with distance, and those that stay a little broader. Each is gone before it is left out.
+        const float thin = std::clamp((away / k.reach - 0.25f) / 0.45f, 0.0f, 1.0f) * 0.5f;
+        float shrink = std::min({1.0f, (reach - away) / (0.22f * reach), (lot - thin * 1.25f) * 8.0f + 1.0f}) * (1.0f + 0.35f * thin);
+        if (k.reach > 180.0f) shrink *= std::clamp((glm::length(vec2(to.x, to.z)) - 0.35f) / 0.8f, 0.0f, 1.0f); // reeds: who stands in them has pushed them aside
+        const float size = s.scale * shrink;
         if (size < 0.05f) return;
         const float changes = away * (0.88f + 0.24f * s.tone); // not all of them at the same distance
         const size_t level = static_cast<size_t>(std::count_if(std::begin(k.from), std::end(k.from), [&](float f) { return changes >= f; }));
@@ -163,7 +182,7 @@ void FlatsGrowth::update(const vec3& eye, float fovY, float dt) {
             const float r = around + 0.5f * (m_highest[c] - m_lowest[c] + kTall);
             const vec3 to = middle - eye;
             if (glm::length(to) - r > far) continue;
-            if (same && half < 0.5f * math::kPi) {
+            if (cone) {
                 const float along = glm::dot(to, ahead), off = std::sqrt(std::max(glm::dot(to, to) - along * along, 0.0f));
                 if (off * cosHalf - along * sinHalf > r) continue; // beside the cone
             }

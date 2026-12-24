@@ -153,7 +153,7 @@ def litter(q, r, n, field="litter", L=(.15, .40), wide=.010):
 
 
 def cordgrass(q, v, l):
-    g = q.g; n, segs, wide = ((60, 3, .0088), (22, 3, .020), (11, 2, .058), (5, 2, .125))[l]; r = (.30, .22, .36)[v]; tall = (.60, .48, .68)[v]
+    g = q.g; n, segs, wide = ((52, 3, .0092), (16, 3, .025), (9, 2, .068), (4, 2, .145))[l]; r = (.30, .22, .36)[v]; tall = (.60, .48, .68)[v]
     for i in range(n):
         a, p = spot(g, r); f = np.hypot(p[0], p[2]) / r; high = tall * g.uniform(.55, 1.08) * (1 - .30 * f) * (1, 1, .92, .85)[l]; q.blade(arc(p, a + g.normal(0, .8), .10 + .34 * f * g.uniform(.5, 1.3), high, g.uniform(.05, .38), segs + (l == 0 and i % 4 == 0)), wide * g.uniform(.65, 1.25), "olive" if g.random() < (.45, .30, .5)[v] else "straw", shape=(1, .9, .6, 0) if l < 2 else (1, 0))
     if l < 2:                                                        # last summer's heads: a stiff stalk with a narrow ear
@@ -162,22 +162,22 @@ def cordgrass(q, v, l):
 
 
 def marram(q, v, l):
-    g = q.g; n, segs, wide = ((72, 4, .0070), (28, 3, .016), (12, 3, .040), (6, 2, .110))[l]; r = (.20, .15, .26)[v]; tall = (.85, .70, .95)[v]
+    g = q.g; n, segs, wide = ((56, 4, .0078), (20, 3, .020), (13, 2, .042), (5, 2, .125))[l]; r = (.20, .15, .26)[v]; tall = (.85, .70, .95)[v]
     for i in range(n): a, p = spot(g, r); high = tall * g.uniform(.5, 1.05); q.blade(arc(p, a + g.normal(0, .5), .15, high, g.uniform(.35, .95), segs, g.uniform(.3, .8)), wide * g.uniform(.7, 1.25), "marram" if g.random() < .7 else "straw", shape=(1, .95, .7, 0) if l < 3 else (1, 0))
     if l == 0: litter(q, r * 1.9, 9)
 
 
 def reeds(q, v, l):
-    g = q.g; n = ((17, 12, 22)[v], (11, 8, 13)[v], (7, 5, 8)[v], (4, 3, 5)[v])[l]; r = (.45, .34, .55)[v]; w = (.010, .015, .030, .060)[l]
+    g = q.g; n = ((14, 10, 17)[v], (9, 6, 11)[v], (7, 5, 8)[v], (4, 3, 5)[v])[l]; r = (.45, .34, .55)[v]; w = (.010, .015, .030, .060)[l]
     for i in range(n):
         a, p = spot(g, r, .5); high = g.uniform(1.25, 2.05) * (.9, 1.0, .85)[v]; b = .5 + g.normal(0, .5); P = arc(p, b, g.uniform(.0, .12), high, g.uniform(.02, .14), (4, 3, 2, 2)[l]); broken = g.random() < .16
         if broken and l < 2: P[-1] = P[-2] + (P[-2] - P[-3]) * (1, -.55, 1) + (.15 * math.cos(b), 0, .15 * math.sin(b))
         for _ in range((2, 1, 1, 1)[l]): q.blade(P, w, "reed", shape=(1, .9, .6))
-        for k in range((4, 2, 1, 0)[l]):                             # leaves, most of them blown to one side
+        for k in range((3, 1, 1, 0)[l]):                             # leaves, most of them blown to one side
             t = g.uniform(.25, .9); o = np.array([np.interp(t, np.linspace(0, 1, len(P)), P[:, c]) for c in range(3)]); c = .5 + g.normal(0, .8); L = g.uniform(.25, .5); e = np.array([math.cos(c), 0, math.sin(c)]); path = [o, o + e * L * .45 + (0, L * .28, 0), o + e * L * .85 + (0, L * .10, 0), o + e * L + (0, -L * .18, 0)]
             q.blade(path if l == 0 else [path[0], path[1], path[3]] if l == 1 else [path[0], path[2]], (.020, .030, .05)[l], "reed", side=unit((-e[2], .3, e[0])), shape=(.5, 1, .7, 0) if l == 0 else (.6, 1, 0) if l == 1 else (1, 0), up=.6)
         if not broken and g.random() < .75:                          # the plume, nodding
-            o = P[-1]; d = np.array([math.cos(.5), 0, math.sin(.5)]); m = (9, 4, 2, 1)[l]
+            o = P[-1]; d = np.array([math.cos(.5), 0, math.sin(.5)]); m = (8, 3, 1, 1)[l]
             for k in range(m): f = (k + .5) / m; c = o - (0, .05 + .20 * (1 - f) - .10 * f, 0); L = (.17 - .07 * f) * g.uniform(.8, 1.2); e = unit(d * (.55 + .3 * g.random()) + (g.normal(0, .22), .55 + .5 * f, g.normal(0, .22))); end = c + e * L + d * L * .22 - (0, L * .16, 0); q.blade([c, c + e * L * .6, end] if l < 2 else [c - (0, .1, 0), end], (.011, .024, .06, .11)[l], "plume", shape=(.4, 1, 0) if l < 2 else (1, 0), t=(.2, 1), up=.6)
     if l == 0: litter(q, r * 1.3, 9, L=(.25, .6), wide=.014)
 
@@ -191,7 +191,7 @@ def glasswort(q, v, l):
 
 def purslane(q, v, l):
     """A sprawling bush: brown stems that lie outward and turn up at their ends, mealy grey-green leaves all along them."""
-    g = q.g; r = (.46, .36, .56)[v]; h = (.27, .22, .30)[v]; m, k, w, L0 = ((30, 11, .021, .062), (15, 6, .046, .10), (8, 3, .10, .18), (4, 2, .19, .30))[l]
+    g = q.g; r = (.46, .36, .56)[v]; h = (.27, .22, .30)[v]; m, k, w, L0 = ((30, 11, .021, .062), (13, 5, .054, .115), (8, 3, .10, .18), (4, 2, .19, .30))[l]
     for i in range(m):
         a = i * 2.4 + g.normal(0, .3); f = (i + .7) / m; e = np.array([math.cos(a), 0, math.sin(a)]); R = r * f * g.uniform(.75, 1.05); top = h * (1.05 - .62 * f * f) * g.uniform(.75, 1.1); P = np.array([e * r * .10 + (0, -.03, 0), e * R * .62 + (0, top * .42, 0), e * R + (0, top, 0)])
         if l < 2: q.blade(P, .009 * (1 + l), "twig", shape=(1, .5))

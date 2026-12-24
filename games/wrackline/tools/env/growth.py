@@ -16,7 +16,7 @@ if F is None: import flats as F
 smooth = lambda x, a=0.0, b=1.0: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 hump = lambda x, a, b, c, d: smooth(x, a, b) * (1 - smooth(x, c, d))
 #             seen to, level 1, 2 and 3 from (m), sway (rad), lies on the slope
-KINDS = dict(cordgrass=(140, 7, 21, 55, .10, 0), marram=(150, 7, 21, 55, .11, 0), reeds=(230, 10, 30, 80, .065, 0), glasswort=(65, 5, 14, 32, .03, 0), purslane=(95, 6, 17, 42, .025, 1), lavender=(60, 5, 13, 32, .08, 0),
+KINDS = dict(cordgrass=(130, 5.5, 16, 44, .10, 0), marram=(140, 5.5, 16, 42, .11, 0), reeds=(200, 5.5, 16, 45, .065, 0), glasswort=(65, 5, 14, 32, .03, 0), purslane=(95, 5, 15, 42, .025, 1), lavender=(60, 5, 13, 32, .08, 0),
              eelgrass=(85, 6, 17, 40, 0, 1), wrack=(60, 5, 14, 32, 0, 1), mussels=(80, 6, 16, 38, 0, 1), cobbles=(80, 6, 17, 40, 0, 1), shells=(30, 5, 12, 25, 0, 1))
 FRESH = [(520, 385, 70, 50), (430, 775, 80, 45), (215, 290, 45, 40)]      # the Ponds, the Outfall, the Pumphouse: x, z and half sizes in the plan
 

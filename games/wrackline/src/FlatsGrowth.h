@@ -62,6 +62,7 @@ private:
     std::vector<float> m_lowest, m_highest;
     std::vector<Slot> m_slots;
     float m_reach = 0.0f;
+    vec3 m_ahead{0.0f, 0.0f, -1.0f}; // where the camera looked in the frame before
     double m_clock = 0.0;
 };
 
