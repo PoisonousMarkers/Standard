@@ -14,7 +14,18 @@ struct Chance {
     }
 };
 
-// The bone that moves most of a part, and its box in the pose of the file.
+// A strip of sheet metal between two edges, seen from both sides.
+void sheet(MeshData& m, const vec3& a, const vec3& b, const vec3& c, const vec3& d) {
+    const vec3 n = glm::normalize(glm::cross(b - a, c - a) + vec3(1.0e-6f));
+    for (const float side : {1.0f, -1.0f}) {
+        const u32 at = static_cast<u32>(m.vertices.size());
+        for (const vec3& p : {a, b, c, d}) m.vertices.push_back({p + n * (0.012f * side), n * side, vec2(0.0f)});
+        if (side > 0.0f) for (const u32 i : {0u, 1u, 2u, 2u, 1u, 3u}) m.indices.push_back(at + i);
+        else for (const u32 i : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(at + i);
+    }
+}
+} // namespace
+
 int boneOf(const ModelPart& p, AABB& box) {
     if (!p.mesh) return -1; // a test, with nothing on a GPU
     int bone = -1;
@@ -27,18 +38,6 @@ int boneOf(const ModelPart& p, AABB& box) {
     box = p.mesh->bounds();
     return bone;
 }
-
-// A strip of sheet metal between two edges, seen from both sides.
-void sheet(MeshData& m, const vec3& a, const vec3& b, const vec3& c, const vec3& d) {
-    const vec3 n = glm::normalize(glm::cross(b - a, c - a) + vec3(1.0e-6f));
-    for (const float side : {1.0f, -1.0f}) {
-        const u32 at = static_cast<u32>(m.vertices.size());
-        for (const vec3& p : {a, b, c, d}) m.vertices.push_back({p + n * (0.012f * side), n * side, vec2(0.0f)});
-        if (side > 0.0f) for (const u32 i : {0u, 1u, 2u, 2u, 1u, 3u}) m.indices.push_back(at + i);
-        else for (const u32 i : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(at + i);
-    }
-}
-} // namespace
 
 float burntBy(float since) { return glm::smoothstep(0.05f, 1.2f, since); }
 float heatAt(float since) { return since < 0.0f ? 0.0f : math::saturate(since / 0.25f) * std::exp(-0.30f * since) * math::saturate((16.0f - since) / 4.0f); }

@@ -3,8 +3,10 @@
 #include "RobotWounds.h"
 #include "SiteMesh.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 
 namespace wl {
 
@@ -64,7 +66,97 @@ std::vector<mat4> RobotModel::pose(const World& world, Entity root, WorldMatrice
     return skin;
 }
 
+bool RobotModel::gone(const std::vector<int>& parts) const {
+    return !parts.empty() && std::all_of(parts.begin(), parts.end(), [&](int i) { return looks[static_cast<size_t>(i)].hidden; });
+}
+
+bool RobotModel::blown() const {
+    return gone(partsOf("body_turret")) || gone(partsOf("weak_battery")) || gone(partsOf("weak_core"));
+}
+
+std::vector<int> RobotModel::ruined(bool thrown) const {
+    using Is = Ruin::Is;
+    std::vector<int> show;
+    const auto has = [&](Is is) { return std::any_of(ruins.begin(), ruins.end(), [&](const Ruin& r) { return r.is == is; }); };
+    const std::vector<int> head = partsOf("body_turret");
+    const bool gutted = blown() && has(Is::Hull);
+    // The wreck of a turret has its mast on: without one the turret stays as it was, with the mounts of what it lost.
+    const bool charred = has(Is::Turret) && !gone(partsOf("part_mast"));
+    for (size_t i = 0; i < ruins.size(); ++i) {
+        const Ruin& r = ruins[i];
+        bool shows = false;
+        if (r.is == Is::Hull) shows = !thrown && gutted;
+        else if (r.is == Is::Turret) shows = thrown && charred;
+        else if (!gone(r.of)) shows = false;
+        else if (thrown) shows = !head.empty() && r.body == head && !charred;
+        else shows = !gone(r.body) && !(gutted && r.onHull); // the wreck of the hull has its own bare ribs
+        if (shows) show.push_back(static_cast<int>(i));
+    }
+    return show;
+}
+
+bool RobotModel::scarred(int part) const {
+    const std::string& name = model->parts[static_cast<size_t>(part)].name;
+    return std::any_of(ruins.begin(), ruins.end(), [&](const Ruin& r) {
+        if (r.is == Ruin::Is::Hull && blown() && (name == "body_turret" || name.starts_with("weak_") || name.starts_with("plate_"))) return true;
+        return r.is == Ruin::Is::Mount && std::find(r.of.begin(), r.of.end(), part) != r.of.end();
+    });
+}
+
+std::vector<RobotModel::Ruin> ruinsOf(const RobotModel& robot, const std::vector<int>& on, const std::vector<std::string>& names, const std::vector<int>& damageOn) {
+    const std::vector<ModelPart>& parts = robot.model->parts;
+    // Everything but its legs: those stay on a wreck.
+    const auto leg = [](const std::string& name) {
+        constexpr std::array kLegs{"body_arm", "body_shin", "body_steer", "body_strut", "body_fold"};
+        return std::any_of(kLegs.begin(), kLegs.end(), [&](const char* l) { return name.starts_with(l); });
+    };
+    std::vector<RobotModel::Ruin> ruins;
+    for (size_t k = 0; k < names.size(); ++k) {
+        RobotModel::Ruin r;
+        if (names[k] == "wreck_hull") r.is = RobotModel::Ruin::Is::Hull;
+        else if (names[k] == "wreck_turret") r.is = RobotModel::Ruin::Is::Turret;
+        else if (names[k].starts_with("scar_")) r.of = robot.partsOf(names[k].substr(5));
+        for (size_t i = 0; i < parts.size(); ++i) {
+            // The lamp may look elsewhere, and the wreck has cold radiators of its own.
+            if (r.is == RobotModel::Ruin::Is::Hull && (parts[i].name == "eye_lamp" || parts[i].name.starts_with("weak_radiator"))) r.of.push_back(static_cast<int>(i));
+            if (!parts[i].name.starts_with("body_")) continue;
+            if (on[i] == damageOn[k]) r.body.push_back(static_cast<int>(i));
+            if (r.is == RobotModel::Ruin::Is::Hull && !leg(parts[i].name)) r.of.push_back(static_cast<int>(i));
+        }
+        r.onHull = !r.body.empty() && !leg(parts[static_cast<size_t>(r.body.front())].name);
+        ruins.push_back(std::move(r));
+    }
+    return ruins;
+}
+
 namespace {
+
+constexpr float kWreckTone = 0.78f; // a wreck of its own is painted burnt already
+
+// The file with what is under its pieces, from the first hit on, and what each part of that belongs to.
+void loadDamage(const RobotModel& robot, Renderer& renderer) {
+    if (!robot.askedForDamage) {
+        if (std::none_of(robot.looks.begin(), robot.looks.end(), [](const RobotModel::Look& l) { return l.hidden || l.scorch > 0.0f; })) return;
+        robot.askedForDamage = true;
+        const std::string& name = robot.model->name;
+        const std::string file = name.substr(0, name.rfind('.')) + "_damage.glb";
+        if (std::error_code ec; std::filesystem::exists(assets::path(file), ec)) robot.damage = renderer.loadModelAsync(file);
+    }
+    if (!robot.damage || robot.damage->loading || !robot.ruins.empty()) return;
+    const std::vector<Joint>&bones = robot.model->skeleton.joints, &same = robot.damage->skeleton.joints;
+    if (!std::equal(bones.begin(), bones.end(), same.begin(), same.end(), [](const Joint& a, const Joint& b) { return a.name == b.name; })) {
+        SD_WARN("Robot model '{}' has other bones than '{}'", robot.damage->name, robot.model->name);
+        robot.damage = nullptr;
+        return;
+    }
+    AABB box;
+    std::vector<int> on, damageOn;
+    std::vector<std::string> names;
+    for (const ModelPart& p : robot.model->parts) on.push_back(boneOf(p, box));
+    for (const ModelPart& p : robot.damage->parts) damageOn.push_back(boneOf(p, box)), names.push_back(p.name);
+    robot.ruins = ruinsOf(robot, on, names, damageOn);
+}
+
 // PLACEHOLDER: m, for the eye without a sight. A machine with 40 parts is 40 draw calls, and there are 60 machines.
 constexpr float kFar = 40.0f, kFarther = 110.0f, kGone = 420.0f;
 
@@ -91,11 +183,26 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
         if (distance > kGone) continue;
         const std::vector<mat4> skin = robot.pose(world, e, now);
         const Model* shown = shownAs(robot, renderer, distance);
+        loadDamage(robot, renderer);
+        const std::vector<int> ruined = robot.ruined(false);
+        std::vector<bool> replaced(robot.looks.size());
+        for (const int i : ruined) {
+            const RobotModel::Ruin& r = robot.ruins[static_cast<size_t>(i)];
+            const bool wreck = r.is == RobotModel::Ruin::Is::Hull;
+            for (const int k : wreck ? r.of : std::vector<int>{}) replaced[static_cast<size_t>(k)] = true;
+            if (r.body.empty()) continue;
+            const ModelPart& part = robot.damage->parts[static_cast<size_t>(i)];
+            const RobotModel::Look& look = robot.looks[static_cast<size_t>(r.body.front())];
+            Material m = part.material;
+            scorched(m, look.scorch, robot.seed, wreck ? kWreckTone : look.tone);
+            m.color.a *= robot.opacity;
+            renderer.drawSkinnedMesh(*part.mesh, at, m, skin);
+        }
         for (size_t k = 0; k < shown->parts.size(); ++k) {
             const size_t i = shown == robot.model.get() ? k : static_cast<size_t>(std::atoi(shown->parts[k].name.c_str()));
             if (i >= robot.looks.size()) continue;
             const RobotModel::Look& look = robot.looks[i];
-            if (look.hidden) continue;
+            if (look.hidden || replaced[i]) continue;
             const ModelPart& part = robot.model->parts[i];
             Material m = part.material;
             if (look.glow >= 0.0f) {
@@ -118,6 +225,12 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
             if (glm::length(m.emissive) > 1.0e-3f) m.color = vec4(vec3(m.color) * 0.12f, m.color.a); // its light is out
             m.emissiveIntensity = 0.0f;
             scorched(m, piece.scorch, piece.seed, piece.tone);
+            renderer.drawSkinnedMesh(*part.mesh, at, m, piece.skin);
+        }
+        for (const int i : piece.ruins) {
+            const ModelPart& part = piece.damage->parts[static_cast<size_t>(i)];
+            Material m = part.material;
+            scorched(m, piece.scorch, piece.seed, kWreckTone);
             renderer.drawSkinnedMesh(*part.mesh, at, m, piece.skin);
         }
     }

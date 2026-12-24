@@ -15,15 +15,18 @@ struct Overlap {
 
 struct Touching : Feel {
     std::array<std::shared_ptr<const Shape>, kWeaponCount> gunShapes;
-    std::shared_ptr<const Shape> bodyShape, packShape, vestShape;
+    struct Worn { ModelRef model; std::shared_ptr<const Shape> shape; };
+    std::vector<Worn> all; // the figure, then what it can wear on the back and the breast
     enum Of { Trunk, Head, Legs, Arms, Hands, Gear, Gun, kOf };
     static const char* name(int of) { return std::array<const char*, kOf>{"trunk", "head", "legs", "arms", "hands", "gear", "gun"}[static_cast<size_t>(of)]; }
 
     Touching() {
-        art.pack = bonesOf(modelFile("pack"), "pack"), art.vest75 = bonesOf(modelFile("vest_75"), "vest_75");
-        const FigureShapes& all = *art.shapes;
-        bodyShape = all.body, packShape = all.worn[FigureShapes::StandardPack], vestShape = all.worn[FigureShapes::Vest75];
-        for (int g = 0; g < kWeaponCount; ++g) gunShapes[static_cast<size_t>(g)] = all.guns[static_cast<size_t>(g)];
+        const FigureShapes& shapes = *art.shapes;
+        all.push_back({art.player, shapes.body});
+        const auto wear = [&](ModelRef& model, const char* name, FigureShapes::Wear what) { model = bonesOf(modelFile(name), name), all.push_back({model, shapes.worn[what]}); };
+        wear(art.smallPack, "small_pack", FigureShapes::SmallPack), wear(art.pack, "pack", FigureShapes::StandardPack), wear(art.bigPack, "big_pack", FigureShapes::BigPack);
+        wear(art.vest50, "vest_50", FigureShapes::Vest50), wear(art.vest75, "vest_75", FigureShapes::Vest75);
+        for (int g = 0; g < kWeaponCount; ++g) gunShapes[static_cast<size_t>(g)] = shapes.guns[static_cast<size_t>(g)];
     }
 
     static Of partOf(const std::string& bone) {
@@ -82,12 +85,13 @@ struct Touching : Feel {
     using Row = std::array<Overlap, kOf>;
     std::array<Row, 2> now(float time, bool fingersToo = true) {
         std::array<Row, 2> r;
-        const std::array<Solid, 3> body{worn(art.player, bodyShape), worn(art.pack, packShape), worn(art.vest75, vestShape)};
+        std::vector<Solid> body;
+        for (const Worn& w : all) body.push_back(worn(w.model, w.shape));
         std::vector<std::pair<int, Solid>> guns;
         for (int g = 0; g < kWeaponCount; ++g)
             if (Solid s = gunNow(g); s.shape()) guns.push_back({g, std::move(s)});
         const int held = sim->guns().current();
-        std::array<Skin, 3> skins;
+        std::vector<Skin> skins(body.size());
         for (const auto& [g, gun] : guns) {
             Row& row = r[g == held ? 0 : 1];
             for (const Shape::Point& p : gun.shape()->skin) {

@@ -7,7 +7,7 @@
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
-//   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 63), with what bullets hit drawn over it (FitScene.h)
+//   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 68), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --fx <folder> [--part N]    every effect by itself, with pictures of it at set times saved there (FxScene.h, tools/fx_sheet.py)
 //   --reel <folder> --openings [--side] [--every N] [--part N]  cases, wrecks and a bag opened and searched (OpeningReel.h)

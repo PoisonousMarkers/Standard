@@ -4,6 +4,7 @@
 #include "Props.h"
 #include "Rig.h"
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <filesystem>
 
@@ -72,6 +73,17 @@ void Art::loadModels(Renderer& r, bool pass02) {
     std::vector<ModelRef> coming;
     for (const std::string& name : names)
         if (const std::string file = at + name + ".glb"; std::filesystem::exists(assets::path(file))) coming.push_back(r.loadModelAsync(file));
+    // The shapes that keep the gun out of the arms take seconds to work out: they start now, while the models come in.
+    std::future<std::shared_ptr<const FigureShapes>> shaped;
+    if (!pass02) shaped = std::async(std::launch::async, [at] {
+        std::vector<std::string> ownGuns;
+        for (int g = 0; g < kWeaponCount; ++g) ownGuns.push_back(weaponItem(g));
+        return FigureShapes::load([&](const std::string& name) -> std::optional<ModelData> {
+            for (const std::string& folder : {at, std::string("models/props/")})
+                if (const std::string file = assets::path(folder + name + ".glb"); std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::Shared);
+            return std::nullopt;
+        }, ownGuns);
+    });
     drover = r.loadModel(at + "drover.glb");
     lark = r.loadModel(at + "lark.glb");
     bulwark = r.loadModel(at + "bulwark.glb");
@@ -93,13 +105,7 @@ void Art::loadModels(Renderer& r, bool pass02) {
     gunArt = loadGunArt(r, guns);
     props = std::make_shared<Props>();
     props->load(r);
-    std::vector<std::string> ownGuns;
-    for (int g = 0; g < kWeaponCount; ++g) ownGuns.push_back(weaponItem(g));
-    shapes = FigureShapes::load([&](const std::string& name) -> std::optional<ModelData> {
-        for (const std::string& folder : {at, std::string("models/props/")})
-            if (const std::string file = assets::path(folder + name + ".glb"); std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::Shared);
-        return std::nullopt;
-    }, ownGuns);
+    shapes = shaped.get();
 }
 
 MeshData Art::tyre(int sides) {
