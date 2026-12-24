@@ -7,6 +7,7 @@ On a wall, x y z is the point on its face and `yaw` the way it looks (0 = -Z, 90
 import math
 import numpy as np
 import dress as D
+import kit
 from kit import unit
 from causeway import bend, flange as bolted, hollow, loft, octagon
 from marigold import bar, rivets
@@ -571,3 +572,135 @@ def flume(m, axis, at, a0, a1, y, t=.6, side=1):
         for sg in (-1, 1): B(P(a + .01, y - .55, sg * (T - .02)), P(b - .01, y + .02, sg * (T + .13)), .05, style="clean", skip="")
         B(P(a + .01, y - .02, -T), P(b - .01, y + .006, T), 0, "deep")
         for sg in (-1, 1): m.prism([(at + sg * (T - .02), y - 1.0), (at + sg * (T + .13), y - .56), (at + sg * (T - .02), y - .56)], axis, (a + b) / 2 - .14, (a + b) / 2 + .14, style="clean")
+
+
+# --- What the water did: marks on walls, wood and weed it left ---------------------------------------------------------------
+kit.MATERIALS.setdefault("timber", (2, 2))
+
+
+def band(m, a, b, out, y, h=.16, mat="weed", gaps=.25, step=.7, near=True, seed=0, slope=0.0):
+    """How high it stood: a line of algae ("weed"), crust ("shell"), dried mud ("drift") or damp ("deep") along a wall from a to b
+    (x, z), its upper edge level, its lower one ragged, with gaps. y: the height of its upper edge."""
+    a, b = np.array([a[0], a[1]], float), np.array([b[0], b[1]], float); L = np.linalg.norm(b - a); n = max(2, round(L / step)); t = (b - a) / L; o = unit((out[0], 0, out[1])); g = kit.at_random(*(m.stack[-1][0] @ np.array([a[0], y, a[1]]) + m.stack[-1][1]), L, seed + h)
+    u = np.linspace(0, L, n + 1); u[1:-1] += g.uniform(-.3, .3, n - 1) * L / n; ph = g.uniform(0, 6.28, 4); f = .55 + .30 * np.sin(u * .9 + ph[0]) + .22 * np.sin(u * 2.3 + ph[1]) + .15 * np.sin(u * 5.1 + ph[2]) + g.uniform(-.12, .12, n + 1); f = np.where(f < gaps, 0, np.clip(f, 0, 1.15))
+    P = lambda i, v, d: np.array([a[0] + t[0] * u[i], v + slope * u[i] / L, a[1] + t[1] * u[i]]) + o * d; run = []
+    for i in range(n + 1):
+        if f[i] > 0 or (i and f[i - 1] > 0) or (i < n and f[i + 1] > 0): run.append(i)
+        if run and (i == n or run[-1] != i):
+            if len(run) > 1:
+                top = [P(i_, y + g.uniform(-.012, .012) - (h * .25 if f[i_] == 0 else 0), .007) for i_ in run]; low = [P(i_, y - h * max(.27, f[i_]), .009) for i_ in run]; k = len(run); Q = np.array(top + low); T = [q for i_ in range(k - 1) for q in ((i_, i_ + 1, k + i_ + 1), (i_, k + i_ + 1, k + i_))]
+                if mat == "shell":
+                    for i_ in range(k - 1): m.bits(Q[[i_, i_ + 1, k + i_ + 1, k + i_]], [(0, 1, 2), (0, 2, 3)], o, "shell", near)
+                else:
+                    e = np.cross(Q[T[0][1]] - Q[T[0][0]], Q[T[0][2]] - Q[T[0][0]]) @ o; w, v = kit.MATERIALS.get(mat, (1, 1)); m.raw(Q, [o] * len(Q), [((q[0] * t[0] + q[2] * t[1]) / w, q[1] / v) for q in Q], [c for q in T for c in (q if e > 0 else q[::-1])], mat, near)
+            run = []
+
+
+def scour(m, a, b, out, ys, n=2, thick=.02, mat="seal", near=False):
+    """Lines that sand in the stream cut into a wall: long, thin, level, broken off here and there. ys: the heights they lie at."""
+    a, b = np.array(a, float), np.array(b, float); L = np.linalg.norm(b - a); t = (b - a) / L; o = np.array([out[0], out[1]], float); g = m.rng
+    for y in ys:
+        for i in range(n):
+            u0 = L * (i + g.uniform(0, .35)) / n; u1 = min(L, L * (i + g.uniform(.6, 1.1)) / n); h = thick * g.uniform(.6, 1.6); p, q = a + t * u0 + o * .006, a + t * u1 + o * .006; e = g.uniform(-.03, .03); c = (p + q) / 2
+            m.face([(p[0], y + e, p[1]), (c[0], y + e - h / 2, c[1]), (q[0], y + e, q[1]), (c[0], y + e + h / 2, c[1])], (o[0], 0, o[1]), mat, near=near)
+
+
+def rib(m, axis, u, f, side, y0, y1, wide=.7, out=.14, base=None, foot=.5):
+    """A flat pier on a wall's face f (it looks to `side`), its head sloped back, its foot a little wider: what gives a long wall its beat."""
+    g = f + side * out; e = f + side * .012; base = y0 if base is None else base; m.prism([(f, y0), (g, y0), (g, y1 - .3), (e, y1), (f, y1)], axis, u - wide / 2, u + wide / 2, base=base)
+    if foot: m.prism([(f, y0), (f + side * .148, y0), (f + side * .148, y0 + foot - .06), (g, y0 + foot), (f, y0 + foot)], axis, u - wide / 2 - .09, u + wide / 2 + .09, base=base, style="block")
+
+
+def log(m, x, y, z, L, r, yaw=0.0, pitch=0.0, stubs=2, sides=6, mat="timber", near=False, crook=1.0):
+    """A trunk the sea has peeled: crooked, thinner toward its top, stubs of branches, a splintered end. (x, y, z) is its thick end."""
+    from pieces import spin
+    g = m.rng; spin(m, x, y, z, yaw, 0, pitch); n = 6; u = np.linspace(0, L, n); c = np.c_[u, np.cumsum(g.normal(0, .035 * crook * L / n * 2, n)) * (u > 0), np.cumsum(g.normal(0, .05 * crook * L / n * 2, n)) * (u > 0)]; R = r * (1.12 - .62 * u / L) * g.uniform(.92, 1.08, n); P, N, U, I = [], [], [], []
+    for i in range(n):
+        for k in range(sides + 1): t = k * math.tau / sides; d = np.array([0, math.cos(t), math.sin(t)]); q = R[i] * (1 + .10 * math.sin(3 * t + i)); P.append(c[i] + d * q + (g.uniform(-.1, .12) if i in (0, n - 1) and k < sides else 0) * np.array([1, 0, 0]) * r * 4); N.append(d); U.append((u[i] / 2, k / sides * .25))
+    for i in range(n - 1):
+        for k in range(sides): a = i * (sides + 1) + k; b = a + sides + 1; I += [a, a + 1, b + 1, a, b + 1, b]
+    for i, s_ in ((0, -1), (n - 1, 1)):
+        k0 = len(P); P.append(c[i] + (s_ * r * .3, 0, 0)); N.append((s_, 0, 0)); U.append((0, .1)); o = i * (sides + 1)
+        for k in range(sides): I += [k0, o + k + 1, o + k] if s_ < 0 else [k0, o + k, o + k + 1]
+    P = np.array(P); I = np.array(I).reshape(-1, 3); e = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); mid = P[I].mean(1); w = np.c_[np.zeros(len(mid)), mid[:, 1:] - np.array([np.interp(mid[:, 0], u, c[:, 1]), np.interp(mid[:, 0], u, c[:, 2])]).T]; cap = np.abs(e[:, 0]) > np.linalg.norm(e[:, 1:], axis=1) * 2
+    bad = (e * w).sum(1) < 0; bad[cap] = False; I[bad] = I[bad][:, ::-1]; m.raw(P, N, U, I, mat, near)
+    for i in range(stubs): j = int(g.integers(1, n - 1)); t = g.uniform(0, 6.28); d = unit((.7, math.cos(t), math.sin(t))); m.tube([c[j], c[j] + d * (R[j] + L * g.uniform(.05, .16))], R[j] * .34, 4, mat, near)
+    m.pop()
+
+
+def plank(m, x, y, z, L, w=.22, t=.045, yaw=0.0, pitch=0.0, roll=0.0, near=False):
+    from pieces import spin
+    spin(m, x, y, z, yaw, roll, pitch); m.box((-L / 2, -t / 2, -w / 2), (L / 2, t / 2, w / 2), 0, "timber", skip="", near=near); m.pop()
+
+
+def jam(m, x, y, z, yaw, w, h, n=4, weed=5):
+    """What the stream pressed against something and left there: trunks across each other, a plank, torn wrack over it. The piece
+    stands behind it (+Z of its frame); w wide, h high."""
+    g = m.rng; m.push(x, y, z, yaw)
+    for i in range(n): f = (i + .5) / n; L = w * g.uniform(.6, 1.05); a = g.uniform(-14, 14); log(m, -L / 2 * math.cos(math.radians(a)) + g.uniform(-.1, .1) * w, .07 + h * .8 * f, -.12 - .16 * (1 - f), L, g.uniform(.05, .11), a * .4, g.uniform(-16, 16), 2)
+    plank(m, g.uniform(-.2, .2) * w, h * .55, -.2, w * .7, .2, .04, g.uniform(-10, 10), g.uniform(-24, 24), 70)
+    for i in range(weed): hang(m, g.uniform(-.45, .45) * w, h * g.uniform(.35, .95), -.22, (0, -1), g.uniform(.2, .5), g.uniform(.25, .6) * h)
+    m.heap(0, -.25, w * .55, .4, .07, 0, "weed", g.uniform(-8, 8), 10, 2, True); m.pop()
+
+
+def drape(m, p, q, r, n, l=(.3, .9)):
+    """Wrack that stayed over a pipe from p to q when the water fell: on both sides of it, unequally long."""
+    p, q = np.asarray(p, float), np.asarray(q, float); t = unit(q - p); o = np.array([-t[2], 0, t[0]])
+    for _ in range(n):
+        c = p + (q - p) * m.rng.uniform(.03, .97); w = m.rng.uniform(.12, .38); top = c + (0, r * .72, 0)
+        for sg in (-1, 1): hang(m, *(top + o * sg * r * .74), (o[0] * sg, o[2] * sg), w, m.rng.uniform(*l))
+        m.box(c - np.abs(t) * w / 2 - np.abs(o) * r * .75 + (0, r * .66, 0), c + np.abs(t) * w / 2 + np.abs(o) * r * .75 + (0, r + .025, 0), .01, "weed", skip="b", near=True)
+
+
+def staff(m, x, y0, z, yaw, h, w=.2):
+    """A tide staff on a wall: a pale plate, short and long marks, no figures."""
+    m.push(x, y0, z, yaw); m.box((-w / 2, 0, -.035), (w / 2, h, 0), .006, "cast", skip="s", base=-3, style="clean")
+    for i in range(1, int(h / .2)): l = w * (.78 if i % 5 == 0 else .36); m.face([(w / 2 - l, i * .2 - .014, -.037), (w / 2, i * .2 - .014, -.037), (w / 2, i * .2 + .014, -.037), (w / 2 - l, i * .2 + .014, -.037)], (0, 0, -1), "seal", near=True)
+    m.pop()
+
+
+# --- What makes a tank a settling tank ----------------------------------------------------------------------------------------
+def flights(m, x0, x1, z0, z1, y, step=2.4, w=.12, h=.19, gone=.18, head=True):
+    """A chain scraper on a tank's floor: boards across the tank on two chains and two steel strips, which pushed the mud to one end. Runs along z."""
+    g = m.rng; us = (x0 + .5, x1 - .5)
+    for u in us: m.box((u - .09, y - .02, z0), (u + .09, y + .022, z1), 0, "steel", skip="b"); m.tube([(u, y + .12, z0 + .3), (u, y + .10, (z0 + z1) / 2), (u, y + .12, z1 - .3)], .03, 4, "steel")
+    for z in np.arange(z0 + .9, z1 - .4, step):
+        k = g.uniform(); a = 0 if k > gone * 1.6 else g.uniform(-9, 9)
+        if k < gone: continue
+        m.push((x0 + x1) / 2, y + .02, z, a); L = (x1 - x0) / 2; m.box((-L, 0, -w / 2), (L * (1 if k > .3 else .55), h, w / 2), 0, "timber", skip="b"); [m.box((u - (x0 + x1) / 2 - .07, .01, w / 2), (u - (x0 + x1) / 2 + .07, h + .03, w / 2 + .08), 0, "steel", skip="b", near=True) for u in us]; m.pop()
+        if g.uniform() < .5: m.heap((x0 + x1) / 2 + g.uniform(-1, 1), z + .3, L * .7, .3, .07, y, "silt", 0, 9, 2, True)
+
+
+def furrows(m, x0, x1, z0, z1, y, n=7, along="z"):
+    """The lines a scraper drew in the mud."""
+    g = m.rng
+    for i in range(n):
+        u = x0 + (x1 - x0) * (i + .5 + g.uniform(-.2, .2)) / n; a, b = z0 + g.uniform(0, .25) * (z1 - z0), z1 - g.uniform(0, .25) * (z1 - z0); w = g.uniform(.05, .16); c = (a + b) / 2; q = [(u, y + .012, a), (u + w, y + .012, c), (u + g.uniform(-.1, .1), y + .012, b), (u - w, y + .012, c)]
+        m.face(q if along == "z" else [(p[2], p[1], p[0]) for p in q], (0, 1, 0), "deep")
+
+
+def rings(m, x, z, y, rs, mat="deep", w=.2):
+    """Stains in rings on the floor of a round tank: what was left each time the level fell."""
+    g = m.rng
+    for r in rs:
+        a0 = g.uniform(0, 6.28); n = 30; f = lambda k: r * (1 + .012 * math.sin(3 * k * math.tau / n + a0))
+        for k in range(n):
+            h = w * (.55 + .45 * math.sin(2 * k * math.tau / n + a0)) * (.6 + .4 * math.sin(5 * k * math.tau / n + r));
+            if h < .03: continue
+            a, b = k * math.tau / n, (k + 1) * math.tau / n; m.face([(x + math.cos(a) * f(k), y, z + math.sin(a) * f(k)), (x + math.cos(b) * f(k + 1), y, z + math.sin(b) * f(k + 1)), (x + math.cos(b) * (f(k + 1) + h), y, z + math.sin(b) * (f(k + 1) + h)), (x + math.cos(a) * (f(k) + h), y, z + math.sin(a) * (f(k) + h))], (0, 1, 0), mat)
+
+
+def launder(s, axis, f, side, a0, a1, y, w=.46, h=.5, spout=True):
+    """A trough along a tank's wall that the clean water ran over into, f the wall's face, y its rim. Solid; drawn by `finish`."""
+    lo, hi = sorted((f, f + side * w)); s.box("launder", "concrete", *((a0, a1, lo, hi) if axis == "x" else (lo, hi, a0, a1)), y - h, y, axis=axis, side=side, spout=spout)
+@D.look("launder")
+def launder_look(m, lo, hi, q):
+    """Cast trough on brackets, a steel lip with teeth bolted to it, weed that hangs from every tooth's wet end, a stain below."""
+    i = 0 if q["axis"] == "x" else 2; sg = q["side"]; w = hi[2 - i] - lo[2 - i]; L = hi[i] - lo[i]; h = hi[1] - lo[1]; yaw = (0 if sg < 0 else 180) if i == 0 else (90 if sg < 0 else -90); c = (lo + hi) / 2; f = lo[2 - i] if sg > 0 else hi[2 - i]      # in its frame the wall is z = 0, the tank toward -z
+    m.push(*((c[0], lo[1], f) if i == 0 else (f, lo[1], c[2])), yaw); a = L / 2; m.prism([(0, 0), (-w * .55, 0), (-w, .16), (-w, h - .10), (0, h - .10)], "x", -a, a, base=-2, style="clean"); m.box((-a, h - .16, -w), (a, h - .02, -w + .1), .0, style="clean", skip="b"); m.face([(-a, h - .09, -w + .1), (a, h - .09, -w + .1), (a, h - .09, -.01), (-a, h - .09, -.01)], (0, 1, 0), "deep")
+    n = max(3, round(L / .3)); m.box((-a, h - .20, -w - .022), (a, h - .05, -w - .006), 0, "steel", skip="b", base=-3)
+    for k in range(n): u = -a + (k + .5) * L / n; m.face([(u - L / n * .5, h - .05, -w - .016), (u, h - .05, -w - .016), (u - L / n * .25, h + .0, -w - .016)], (0, 0, -1), "steel", near=True); m.face([(u - L / n * .5, h - .05, -w - .010), (u, h - .05, -w - .010), (u - L / n * .25, h + .0, -w - .010)], (0, 0, 1), "steel", near=True)
+    for u in np.arange(-a + .7, a, 2.2): m.prism([(0, 0), (-w * .5, 0), (0, -.42)], "x", u - .09, u + .09, base=-2, style="clean")
+    for _ in range(int(L * .9)): hang(m, m.rng.uniform(-a + .1, a - .1), h - .19, -w - .02, (0, -1), m.rng.uniform(.08, .3), m.rng.uniform(.15, .75))
+    if q["spout"]: m.box((a - .02, .06, -w * .8), (a + .05, h - .05, -.06), .01, "steel", skip="w")
+    m.pop()
