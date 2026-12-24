@@ -328,8 +328,8 @@ class Person:
         thick = L.get("thick", .016); low = waist - .10
         s.shell(lambda p: ((p[:, 2] > low) & (p[:, 2] < neck + .005) & ~onarm(p)) | (onarm(p) & (way(p) < sleeve + .03)), lambda v: thick + .006 * np.clip(way(v), 0, 1) * onarm(v) * (way(v) < L.get("under", 2)) - .005 * np.clip((way(v) - L.get("under", 2)) * 20, 0, 1) * np.clip((.90 - way(v)) * 12, 0, 1), "top", 1500 if L.get("vest") else 1900, 14, .0025, [n for n in NAMES if not n.startswith("hand")])      # a sleeve stays with its cuff
         size = b.height / 1.76; open_ = not (L.get("scarf") or L.get("tidy")); s.ring(np.array([0, J["neck"][1] - .006, neck]), (.054 if open_ else .064) * size, .009 if open_ else .014, "neck", "under" if open_ else "top", 1.12, -14)
-        if not L.get("scarf") and not L.get("tidy"): s.stand_collar(neck, size, L.get("collar", .30))
-        s.lathe(np.array([0, J["neck"][1] - .006, neck]), [(size * .066, -.050), (size * .062, -.012), (size * .060, .002), (size * .050, .002)], np.linspace(0, math.tau, 25)[:-1], {"neck": .5, "chest": .5}, "under", 1.04, -14)
+        if not L.get("scarf") and not L.get("tidy"): s.stand_collar(neck, size * (1.10 if L["weight"] > .6 else 1), L.get("collar", .30))
+        if open_: s.lathe(np.array([0, J["neck"][1] - .006, neck]), [(size * .061, -.038), (size * .062, -.012), (size * .060, .002), (size * .050, .002)], np.linspace(0, math.tau, 25)[:-1], {"neck": .5, "chest": .5}, "under", 1.04, -14)
         if L.get("hood"): s.hood(neck, size)
         for k, sg in (("L", 1), ("R", -1)):                # cuffs
             up, low1, end = J[f"arm_{k}"], J[f"fore_{k}"], J[f"hand_{k}"]; share = (low1 - up) @ (end - up) / ((end - up) @ (end - up)); at = low1 + (end - low1) * ((sleeve - .015 - share) / (1 - share)); s.cuff(at, unit(J[f"hand_{k}"] - J[f"fore_{k}"]), .034 * small if sleeve > .8 else .050, f"fore_{k}")
@@ -337,7 +337,7 @@ class Person:
         if "coat" in L: s.skirt(waist + .02, hip - L["coat"], thick + .014, "top", .03)
         else: s.skirt(waist - .02, waist - .15, thick + .008, "top", .0, waves=.0015)
         if L.get("vest"): s.shell(lambda p: (p[:, 2] > waist - .035) & (p[:, 2] < neck - .02) & (np.abs(p[:, 0]) < abs(J["arm_L"][0]) * .93) & ~onarm(p), thick + .012, "vest", 900, 9, .001)
-        if L.get("skirt"): s.skirt(waist + .03, L["skirt"], .030, "vest", .035, waves=.010)
+        if L.get("skirt"): s.skirt(waist + .03, L["skirt"], .037, "vest", .035, waves=.010)
         if L.get("apron"):
             h = J["chest"][2] + .03; out = thick + (.022 if L.get("vest") else .008)   # a bib that widens to the hips, in one piece
             s.skirt(h, hip - .34, out, "apron", .035, (-1.3, 1.3), .005, narrow=lambda z: .50 + .50 * np.clip((waist + .10 - z) / .12, 0, 1), rings=10); s.band(waist, out - .004, "strap", .03)
@@ -370,7 +370,7 @@ class Person:
         if hat == "scarf":
             s.shell(lambda p: np.minimum(hairline(p, .03) - .007, p[:, 2] - eye[2] + .10), lambda v: np.full(len(v), .015), "hat", 900, 3, .002, ("head", "neck"), "body", wedge=.008); s.ball(np.array([0, hd[1] + .095, eye[2] - .075]), (.026, .02, .03), "head", "hat")
         if hat in ("cap", "souwester"):
-            s.shell(lambda p: p[:, 2] > eye[2] + .034, lambda v: .017 + .003 * np.clip((v[:, 2] - eye[2] - .06) / .03, 0, 1), "hat", 600, 8, 0, ("head",), "body"); s.brim(eye[2] + .055, .011, .005, eye, 2.8); s.peak(eye, hat)
+            s.shell(lambda p: p[:, 2] > eye[2] + .032 - .26 * np.clip(p[:, 1] - eye[1] - .05, 0, 1), lambda v: .017 + .003 * np.clip((v[:, 2] - eye[2] - .06) / .03, 0, 1), "hat", 600, 8, 0, ("head",), "body"); s.brim(eye[2] + .055, .011, .005, eye, 2.8); s.peak(eye, hat)
         if L.get("tidy"): s.collar(neck); s.buttons(neck, hip)
         s.tidy(); s.lined()
         for side in L.get("plaits", ""): s.plait(side, eye, small)
@@ -487,7 +487,7 @@ class Person:
         if "back" in has: s.plate((0, 0, z + .02), (0, 1, .05), (.200 * S, .200 * S), "shell_line", body, corner=.04, thick=.016, n=6, joint={"chest": .8, "spine": .2}); s.plate((0, 0, z - .125 * S), (0, 1, 0), (.150 * S, .060 * S), "graphite", body, corner=.018, thick=.012, joint={"chest": .5, "spine": .5}, n=4)
         if "straps" in has:                                    # two webbing straps over the shoulders, down to the belt
             for sg in (1, -1):
-                for way, y in (((0, -1, .15), -1), ((0, 1, .15), 1)): s.plate((sg * .085 * S, 0, (z + waist + .06) / 2 + .03), way, (.032, (z - waist) + .12 * S), "graphite", body, thick=.003, corner=.004, n=6, gap=.002)
+                for way, y in (((0, -1, .15), -1), ((0, 1, .15), 1)): s.plate((sg * .085 * S, 0, (neck - .035 * S + waist) / 2), way, (.032, neck - .035 * S - waist), "graphite", body, thick=.004, corner=.004, n=11, gap=.006)
                 s.plate((sg * .085 * S, 0, z + .01), (0, -1, .1), (.044, .030), "gunmetal", (*body, "graphite"), thick=.005, corner=.008, n=3)
         belt = waist - .015; on = (*body, "strap", "trousers")
         if L.get("apron") is None and L.get("belt", True): s.plate((0, 0, belt), (0, -1, 0), (.060, .044), "gunmetal", on, thick=.004, corner=.010, n=3, gap=.004)
@@ -577,11 +577,13 @@ class Person:
         s.part(v, t, material, s.cloth_uv(v), W=W)
 
     def brim(s, z, off, r, eye, flat=1.5):
-        mid, d, R = s.outline(z, off); P = np.c_[mid + d * R[:, None], z + .014 * d[:, 1] * -1 * -1]; P[:, 2] = z - .018 * d[:, 1] * 1.0; s.tube(P, r, "head", "hat", 7, None, flat)
+        mid, d, R = s.outline(z, off); P = np.c_[mid + d * R[:, None], z + .014 * d[:, 1] * -1 * -1]; P[:, 2] = z - .018 * d[:, 1] * 1.0
+        if flat > 2: e = np.c_[d, 0 * d[:, 0]]; o = np.c_[np.tile(mid, (len(d), 1)), P[:, 2]]; far, _ = s.cast(o + e * .25, -e, ("hat", "hair", "skin")); far = .25 - np.where(np.isnan(far), np.nanmedian(far), far); P[:, :2] = mid + d * (np.maximum(gaussian_filter(far, 1.5, mode="wrap"), far - .002) + .002)[:, None]      # close to the head
+        s.tube(P, r, "head", "hat", 7, None, flat)
         if flat > 2: v, t, n, uv, W, m = s.parts[-1]; s.parts[-1] = v, t, unit(n * [1, 1, .15]), uv, W, m      # a flat band: no light from above on its edge
 
     def band(s, z, off, material, tall):
-        P = s.round_waist(z, np.linspace(-math.pi, math.pi, 31), .004); s.tube(P[:-1], .010, "hips", material, 6, ("hips", "spine", "chest"), tall / .02)
+        P = s.round_waist(z, np.linspace(-math.pi, math.pi, 31), .001); s.tube(P[:-1], .006, "hips", material, 6, ("hips", "spine", "chest"), tall / .012)
 
     def cuff(s, at, way, R, joint):
         q = np.concatenate([p[0] for p in s.parts if p[5] == "top"]) - at; far = q @ way; d = np.linalg.norm(q - np.outer(far, way), axis=1); d = d[(np.abs(far) < .03) & (d < .10)]; R = max(R, np.quantile(d, .9) + .005) if len(d) else R
@@ -832,7 +834,7 @@ class Cloth:
         spine, chest, neck, waist = J["spine"][2], J["chest"][2], J["neck"][2], J["spine"][2] + .02
         def torso(m, c, cut_):
             fill, poly, sew = pen(m); lo = s.rows[m]["lo"]; second, dark = two(c, .45), mix(DARK, c, .12); fill(c); y = chest + .085
-            if cut_ == "soft": sew([(90, lo), (90, y)]); sew([(0, lo), (0, neck + .1)], False); sew([(12, y - .04), (88, y - .02)]); sew([(180, lo), (180, neck)], False); poly([(28, waist - .03), (62, waist - .03), (62, waist - .15), (28, waist - .15)], mix(c, second, .35)); poly([(-181, lo), (181, lo), (181, lo + .03), (-181, lo + .03)], second, True, False); return
+            if cut_ == "soft": sew([(90, lo), (90, y)]); sew([(0, lo), (0, neck + .1)], False); sew([(12, y - .04), (88, y - .02)]); sew([(180, lo), (180, neck)], False); L.get("skirt") or poly([(28, waist - .03), (62, waist - .03), (62, waist - .15), (28, waist - .15)], mix(c, second, .35)); poly([(-181, lo), (181, lo), (181, lo + .03), (-181, lo + .03)], second, True, False); return
             if cut_ in ("yoke", "work"): poly([(0, y + .010), (26, y + .010), (48, y - .035), (110, y - .035), (130, y - .02), (181, y - .02), (181, neck + .2), (0, neck + .2)], second if cut_ == "work" else dark)
             if cut_ == "split": poly([(0, chest + .02), (34, chest + .02), (50, chest + .06), (181, chest + .06), (181, chest - .04), (60, chest - .04), (42, chest - .07), (0, chest - .07)], second)
             poly([(66, lo), (62, waist + .02), (74, y - .06), (112, y - .06), (124, waist + .02), (118, lo)], dark if cut_ != "work" else second)
@@ -913,7 +915,7 @@ def write(path, person, which):
 # -------------------------------------------------------------------------------------------------------------- who is who
 F, M = "female", "male"
 FOLK = dict(
-    breaker=dict(sex=M, height=1.84, weight=.72, muscle=.8, skin="#b98a6c", hair="#3a2c22", beard=.020, hair_style="short", hat="cap", hat_colour="#3f6a57", top="#d2c8b0", vest="#54483a", trousers="#3d4a4c", apron="#5f584c", kit="chest visor shoulderL foreR knees", under=.58, cut="work", pouches=(120, -120), clips=["tend"]),
+    breaker=dict(sex=M, height=1.84, weight=.72, muscle=.8, skin="#b98a6c", hair="#3a2c22", beard=.020, hair_style="short", hat="beanie", hat_colour="#3f6a57", top="#d2c8b0", vest="#54483a", trousers="#3d4a4c", apron="#5f584c", kit="chest visor shoulderL foreR knees", under=.58, cut="work", pouches=(120, -120), clips=["tend"]),
     gunsmith=dict(sex=F, height=1.70, weight=.45, muscle=.55, skin="#8a5f45", hair="#1f1a18", hair_style="bun", top="#3f6a57", trousers="#4a4338", apron="#4a453f", eyes="#4a3626", kit="shoulderR tag", under=.58, pouches=(105, -100), clips=["tend"]),
     chandler=dict(sex=F, age="old", old=1, height=1.60, weight=.62, muscle=.4, skin="#d0a287", hair="#c9c4b8", hair_style="bun", hat="cap", hat_colour="#4b5a5e", top="#5d7f92", vest="#b39c70", skirt=.36, nape=.070, trousers="#54483a", cut="soft", vest_cut="soft", kit="tag", clips=["tend"]),
     smith=dict(sex=M, height=1.78, weight=.45, muscle=.65, skin="#c79a7c", hair="#5b3d27", hair_style="full", stubble=1, top="#8d8672", trousers="#33413f", apron="#4a453f", kit="visor foreL knees", under=.56, cut="work", clips=["bench"]),
