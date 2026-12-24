@@ -1854,7 +1854,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     if (loose > 0.0f && !isPistol(g)) {
                         const float high = smooth(math::saturate(std::max(b.sprint, b.air))) * loose;
                         const float under = math::clamp(-s.shape()->bounds.min.y - 0.12f, 0.0f, 0.12f);
-                        const vec3 off = chest.turn * vec3(0.0f, 0.9f, 0.0f) * under * high;
+                        const vec3 off = chest.turn * vec3(0.0f, 0.9f, 0.0f) * under * high + chest.turn * vec3(0.0f, 0.10f, -0.05f) * p.crouch * loose;
                         at = glm::translate(mat4(1.0f), off) * at;
                         s.moveAll(at);
                     }
