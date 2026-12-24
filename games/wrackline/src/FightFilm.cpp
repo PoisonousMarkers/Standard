@@ -58,7 +58,11 @@ private:
             if (company > most) foe = a.get(), most = company;
         }
         if (!foe) {
-            SD_ERROR("fight-film: no machine at {}", m_o.site);
+            std::string where;
+            for (const RaidSite& at : RaidGround::sites())
+                if (std::any_of(robots.begin(), robots.end(), [&](const auto& r) { return !r->dead() && r->kind() != RobotKind::Lark && g.ground().siteAt(r->position()) == std::string(at.name); }))
+                    where += where.empty() ? at.name : std::string(", ") + at.name;
+            SD_ERROR("fight-film: nothing on wheels at {} in this raid; there is at: {}", m_o.site, where);
             m_done = true;
             m_app->quit(1);
             return false;

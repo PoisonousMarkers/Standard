@@ -20,8 +20,8 @@ constexpr float kPairs = 1.0f;       // metres of ground from one pair of shots 
 constexpr float kMostBank = 25.0f;   // degrees
 constexpr float kCircle = 25.0f;     // middle of 20 to 30 m
 constexpr float kShortest = kLead + 7.0f; // a run needs this much room before you
-constexpr float kEdgeCircle = 9.0f; // m
-constexpr float kPastEdge = 14.0f; // m a dive may take it out of its range
+constexpr float kEdgeCircle = 9.0f;  // PLACEHOLDER: m round a place at the edge of its range, when you are farther out
+constexpr float kPastEdge = 14.0f;   // PLACEHOLDER: m a dive may take it out of its range
 constexpr float kSearchCircle = 6.0f; // PLACEHOLDER: m round a place it looks at
 constexpr float kWide = 0.75f;        // m, from its middle to the end of a duct, with some room
 constexpr float kOverSea = 2.5f;     // PLACEHOLDER: m over the water, however low its dive would take it
@@ -81,7 +81,6 @@ void Robot::buildLark(RobotContext& c) {
 
 // --- What it does with itself ---------------------------------------------------------------
 
-// Something solid over you, and it has no line to walk along.
 // Down to where its guns start, and on over the strip that they rake.
 bool Robot::diveIsClear(RobotContext& c) const {
     const RobotTuning& t = c.tuning->robots;
@@ -96,6 +95,7 @@ bool Robot::diveIsClear(RobotContext& c) const {
     return flat(edge - at) == vec3(0.0f) && clear(m_position, low) && clear(low, end); // only at someone in its range
 }
 
+// Something solid over you, and it has no line to walk along.
 bool Robot::underRoof(RobotContext& c) const {
     return static_cast<bool>(c.physics->raycast(Ray{c.player.chest(), math::kUp}, 40.0f, kLayerWorld));
 }
