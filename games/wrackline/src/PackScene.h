@@ -1,9 +1,11 @@
 #pragma once
 // The yard's scene with a pack: its page on its key, the use key for what lies about, and what you can't do with
 // your hands full. For the yard with loot (LootScene.h) and for a raid (RaidScene.h), which step the loot.
+#include "HudWords.h"
 #include "PackCues.h"
 #include "PackScreen.h"
 #include "PadUse.h"
+#include "TownData.h"
 #include "YardScene.h"
 
 namespace wl {
@@ -31,11 +33,12 @@ protected:
     void handsBack(); // the second half of that
     void lootEvents();         // after a step of the loot: sounds, and a case that is open
     void updatePack(float dt); // every frame
-    void lootHud(bool other = false); // other: the use key does something else here
+    void fillHud(HudState& s) override; // the weight, and what lies ahead
+    bool useTaken() const override { return m_loot && m_loot->target().type != Loot::Target::Type::None; }
+    virtual const TownData& prices(); // what things are worth
 
     Loot* m_loot = nullptr;
     PackScreen m_screen;
-    LootHud m_lootHud;
     PackCues m_cues;
 
     u64 m_readFrame = ~u64(0);
@@ -47,6 +50,8 @@ protected:
     bool m_padWait = false;                                  // X was down when the pack closed: it has to come up first
     PadUse m_padUse;
     bool m_stagedUse = false;
+    std::vector<Stack> m_came; // since the pack was opened: the display says it once the page is closed
+    std::unique_ptr<TownData> m_prices;
 };
 
 } // namespace wl

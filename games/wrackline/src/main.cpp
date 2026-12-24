@@ -40,6 +40,7 @@
 //                               36 a part going on a gun, 40..42 marks and tracks, 50..53 what the ears hear, 54, 55 the end of a raid (with --skills),
 //                               with --flats 37 a slide down a line and 38 aiming the line gun, 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp),
 //                               90..93 the ways out; 110..119 the first raids of a game: a hint of each at its place, 112 a report
+//                               150..164 you on the real ground, at each site, at a way out, a case, a machine, your lost pack
 //   --deal N                    --flats as raid N of a game is dealt: its own machines, loot, ways out and happenings (RaidDeal.h)
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
@@ -84,6 +85,7 @@
 #include "OpeningReel.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
+#include "HudStage.h"
 #include "SessionLog.h"
 #include "StorageScene.h"
 #include "TideScene.h"
@@ -149,6 +151,7 @@ int main(int argc, char** argv) {
     std::string reel, effects;
     wl::MachineScene::Options fight;
     wl::ReelScene::Options reelHow;
+    wl::HudStageOptions hud;
     std::optional<wl::BenchOptions> bench;
     wl::BenchOptions benchHow;
     std::optional<wl::FlatsBenchOptions> flatsBench;
@@ -209,6 +212,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--gantry") && more) gantry = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--hud") && more) hud.situation = std::max(std::atoi(argv[++i]), 1), scripted = true;
+        else if (!std::strcmp(a, "--hud-back") && more) hud.back = argv[++i];
+        else if (!std::strcmp(a, "--hud-bare")) hud.bare = true;
         else if (!std::strcmp(a, "--outlines")) outlines = true;
         else if (!std::strcmp(a, "--no-shadows")) view.shadows = false;
         else if ((!std::strcmp(a, "--eye") || !std::strcmp(a, "--look")) && i + 3 < argc) {
@@ -340,12 +346,12 @@ int main(int argc, char** argv) {
     if (flatsBench) cfg.appName = "Wrackline-bench";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench && !flatsBench && !filming)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && hud.situation == 0 && !bench && !flatsBench && !filming)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench && !flatsBench && !filming)
+    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && hud.situation == 0 && !bench && !flatsBench && !filming)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -374,7 +380,8 @@ int main(int argc, char** argv) {
         if (bench) {
             app.attachLayer(wl::makeGraphicsBench(*bench));
             app.setScene(wl::firstBenchScene(*bench));
-        } else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
+        } else if (hud.situation > 0) app.setScene(std::make_unique<wl::HudStage>(hud));
+        else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (!model.file.empty()) model.outlines = outlines, model.steps = steps, model.view = view, app.setScene(std::make_unique<wl::ModelScene>(model));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!fight.kinds.empty() && !reel.empty()) fight.every = reelHow.every > 1 ? reelHow.every : fight.every, app.setScene(std::make_unique<wl::MachineScene>(fight));

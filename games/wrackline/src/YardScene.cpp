@@ -583,6 +583,42 @@ vec2 YardScene::toScreen(const vec3& p) const {
     return {(c.x / c.w * 0.5f + 0.5f) * size.x, (0.5f - c.y / c.w * 0.5f) * size.y};
 }
 
+std::optional<vec2> YardScene::inFront(const vec3& p) const {
+    if (glm::dot(p - camera.position, camera.rotation * vec3(0, 0, -1)) < 0.15f) return {};
+    return toScreen(p);
+}
+
+// As the camera has it, so that a mark on a scale stands over the thing in the picture; but what is beside you or at your
+// back is where your body has it, or the camera behind you would call it ahead.
+float YardScene::bearing(const vec3& p) const {
+    const vec3 d = p - m_view.feet;
+    const float near = math::saturate((glm::length(vec2(d.x, d.z)) - 2.0f) / 5.0f);
+    const vec3 to = p - glm::mix(m_view.feet, m_view.eye, near * near * (3.0f - 2.0f * near));
+    return std::atan2(glm::dot(to, yawRight(m_view.yaw)), glm::dot(to, yawForward(m_view.yaw)));
+}
+
+bool YardScene::inSight(int id, const vec3& p) {
+    constexpr int kLooks = 3; // rays a frame, for those that are known; a new one is looked up at once
+    const std::optional<vec2> at = inFront(p);
+    const vec2 size(static_cast<float>(app().window().width()), static_cast<float>(app().window().height()));
+    if (!at || at->x < 0.0f || at->y < 0.0f || at->x > size.x || at->y > size.y) {
+        m_sights.erase(id);
+        return false;
+    }
+    const auto known = m_sights.find(id);
+    if (known != m_sights.end() && (id < m_lookFrom || m_looks >= kLooks)) return known->second;
+    if (known != m_sights.end() && ++m_looks == kLooks) m_lookFrom = id + 1;
+    const vec3 to = p - camera.position;
+    const float far = glm::length(to);
+    const bool clear = !physics().raycast(Ray{camera.position, to / std::max(far, 0.01f)}, far - 0.05f, kLayerWorld) && m_sim->smoke().through(camera.position, p) < 2.0f;
+    m_sights[id] = clear;
+    return clear;
+}
+
+std::string YardScene::useKey(bool tap) const {
+    return const_cast<YardScene*>(this)->app().input().lastDevice() != InputDevice::Gamepad ? "E" : tap ? "X" : "Hold X";
+}
+
 void YardScene::draw(float alpha, float dt) {
     if (m_mainMenu.visible()) {
         // A slow look round the yard behind the menu.
@@ -606,6 +642,7 @@ void YardScene::draw(float alpha, float dt) {
         camera.fovY = math::radians(45.0f);
         camera.lookAt(at);
     }
+    m_view = {motor.feet(alpha), c.eye, c.yaw, alpha};
 
     PlayerPose p = playerPose(*m_sim, alpha);
     dress(p);
@@ -630,8 +667,8 @@ void YardScene::draw(float alpha, float dt) {
         m_sounds.play(app().audio(), e, camera.position);
         if (e.type == Fx::MuzzleFlash || e.type == Fx::RobotMuzzle) m_soundscape.radio().shots();
         if (e.type == Fx::PlayerHit) {
-            const vec3 d = e.position - motor.feet();
-            m_hud.hurt(std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), e.strength, static_cast<VestTook>(e.value));
+            const vec3 d = e.position - m_view.feet;
+            m_hud.hurt(std::atan2(glm::dot(d, yawRight(m_view.yaw)), glm::dot(d, yawForward(m_view.yaw))), e.strength, static_cast<VestTook>(e.value));
         }
         if (e.type == Fx::RobotFall) m_shake = std::max(m_shake, math::saturate(1.0f - glm::length(e.position - motor.feet()) / 15.0f));
     }
@@ -669,25 +706,51 @@ void YardScene::updateHud(float dt) {
     auto& window = app().window();
     HudState s;
     s.screen = {static_cast<float>(window.width()), static_cast<float>(window.height())};
-    const Sim::Aim aim = m_sim->aim();
+    s.heading = -m_view.yaw;
+    s.keys = HudKeys::of(app().input().lastDevice() == InputDevice::Gamepad, static_cast<int>(m_sim->gadgets().chosen()));
+    s.keys.use = useKey();
+    const Sim::Aim aim = m_sim->aim(m_view.alpha);
     s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
     s.onRobot = aim.onRobot;
+    s.onWeak = aim.weak && s.showAim;
+    if (!aim.nothing) s.aimMetres = glm::length(aim.point - m_view.feet - vec3(0.0f, 1.4f, 0.0f)); // from your shoulder
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
+    for (const auto& r : m_sim->robots()) {
+        if (!s.showAim || r->id() != aim.robot || r->dead() || r->kind() == RobotKind::Board || r->kind() == RobotKind::RackPlate) continue;
+        HudState::Target t{.id = r->id(), .name = robotName(r->kind()), .metres = metresTo(r->position())};
+        const std::vector<BodyPart>& parts = r->body().parts;
+        for (const PartKind kind : {PartKind::Plate, PartKind::Part})
+            for (size_t i = 0; i < parts.size(); ++i)
+                if (parts[i].kind == kind) t.pieces.push_back({parts[i].broken ? 0.0f : math::saturate(parts[i].health / std::max(parts[i].maxHealth, 1.0f)), kind == PartKind::Plate, static_cast<int>(i) == aim.part});
+                else if (parts[i].kind == PartKind::Weak) t.weak = t.weak || !parts[i].broken;
+        s.target = std::move(t);
+    }
     s.weapon = guns.bare() ? guns.next() : guns.current(); // out of empty hands there is only the one that comes
     s.bare = guns.bare();
     s.level = m_sim->loadout().level(s.weapon);
     s.ammo = guns.ammo(s.weapon);
     s.magazine = guns.weapon(s.weapon).magazine;
     s.reserve = guns.reserve(s.weapon);
+    s.automatic = guns.weapon(s.weapon).automatic;
+    // The guns by their keys. In the yard you have all there are: the first three keys will do.
+    std::vector<int> keys;
+    for (int k = 0; k < kWeaponCount; ++k)
+        if (guns.onKey(k) >= 0) keys.push_back(k);
+    for (const int k : keys) {
+        const int g = guns.onKey(k);
+        if (g == s.weapon) s.gunKey = k + 1;
+        else if (keys.size() <= 3 || k < 3) s.others.push_back({g, m_sim->loadout().level(g), guns.ammo(g), guns.weapon(g).magazine, guns.reserve(g), k + 1});
+    }
     s.reload = guns.reloadProgress();
     s.swap = guns.swapProgress();
     s.health = m_sim->health();
     s.maxHealth = m_tuning.health.health;
     s.bandages = m_sim->bandages();
     s.bandage = m_sim->bandageProgress();
+    s.bandageGives = m_tuning.health.bandageHeals;
     s.stims = m_sim->field() || m_sim->stims() > 0 ? m_sim->stims() : -1; // the yard has none
     s.stim = m_sim->stimProgress();
     s.vest = m_sim->vest();
@@ -697,12 +760,20 @@ void YardScene::updateHud(float dt) {
     s.exhausted = motor.exhausted();
     s.alive = m_sim->alive();
     s.noise = m_sim->lastNoise();
+    s.loadFactor = motor.loadFactor();
+    bool last = true;
     for (const auto& r : m_sim->robots()) {
         if (r->dead() || r->kind() == RobotKind::Board || r->kind() == RobotKind::RackPlate || r->kind() == RobotKind::Dummy) continue;
         if (r->notice() < 0.05f && r->mood() == Mood::Working) continue;
-        const vec3 d = r->position() - motor.feet();
-        s.watchers.push_back({std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), r->notice(), r->mood(), r->warning()});
+        const vec3 eye = r->eye();
+        s.watchers.push_back({bearing(eye), r->notice(), r->mood(), r->warning(), r->kind(), metresTo(r->position()), inSight(r->id(), eye)});
+        s.watchers.back().id = r->id();
+        if (HudState::Watcher& w = s.watchers.back(); w.inView) // where it is drawn, between two steps of the game
+            w.at = inFront(vec3(0.0f, 0.7f, 0.0f) + (r->lamp() != kNullEntity && world().valid(r->lamp()) ? vec3(world().interpolatedWorldMatrix(r->lamp(), m_view.alpha)[3]) : eye));
+        if (r->id() >= m_lookFrom) last = false;
     }
+    if (last || m_looks < 3) m_lookFrom = 0; // round again
+    m_looks = 0;
     // Where the figure is on the screen, so that nothing is drawn across it.
     const vec3 side = camera.rotation * vec3(0.55f, 0.0f, 0.0f); // the gun on the back sticks out
     const mat4 toClip = camera.projection(s.screen.x / std::max(s.screen.y, 1.0f)) * camera.view();
@@ -750,7 +821,7 @@ void YardScene::updateHud(float dt) {
         if (g.aiming()) {
             s.gadgetDot = g.chosen() == Gadget::LimpetCharge;
             const bool there = !s.gadgetDot || g.spot(m_sim->hands()).found;
-            s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, R to put it away" : ": let go to throw, R to put it away");
+            s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, " : ": let go to throw, ") + (there ? "[" + s.keys.reload + "] to put it away" : "");
         }
         const LineGun& line = m_sim->line();
         s.lineGun = line.has();
@@ -761,15 +832,20 @@ void YardScene::updateHud(float dt) {
             const LineAim what = m_sim->lineAim();
             s.atDot = lineSays(what, m_tuning.lineGun.length);
             s.dotWorks = what.works();
-            s.doing = "Line gun: let go to fire, R to put it away";
+            s.doing = "Line gun: let go to fire, [" + s.keys.reload + "] to put it away";
         } else if (line.pulling()) {
             s.linePulls = line.pulled();
-            s.doing = "Pulling: stay close and keep it in sight, R to let go";
+            s.doing = "Pulling: stay close and keep it in sight, [" + s.keys.reload + "] to let go";
         } else if (const auto* ride = line.riding()) {
-            s.doing = ride->waits ? "Nothing to step onto here.   E Turn round   Space Let go" : "E Turn round   Space Let go";
+            const std::string jump = s.keys.pad ? "A" : "Space";
+            s.doing = std::string(ride->waits ? "Nothing to step onto here. " : "") + "[" + s.keys.use + "] to turn round, [" + jump + "] to let go";
         } else if (m_sim->hands().free && !g.aiming() && !useTaken()) {
-            if (const auto thing = m_sim->distractions().inReach(motor.feet(), yawForward(m_sim->yaw()))) s.doing = *thing == BreakKind::Cable ? "E   Cut the cable" : "E   Tip the crate";
-            else if (line.endInReach(m_sim->lineHands())) s.doing = "E   Along the line";
+            if (const auto thing = m_sim->distractions().ahead(motor.feet(), yawForward(m_sim->yaw()))) {
+                const bool cable = thing->kind == BreakKind::Cable;
+                s.prompt = {.key = useKey(), .verb = cable ? "Cut" : "Tip", .thing = cable ? "Cable" : "Crate", .more = "Draws machines", .sign = "tool", .at = inFront(thing->at + vec3(0.0f, 0.15f, 0.0f))};
+            } else if (line.endInReach(m_sim->lineHands())) {
+                s.prompt = {.key = useKey(), .verb = "Take hold of", .thing = "Line", .more = "Along it, hand over hand or gliding", .sign = "tool"};
+            }
         }
     }
     s.showBoard = s.area == Area::Range;
@@ -789,6 +865,9 @@ void YardScene::updateHud(float dt) {
         }
     }
     s.notice = std::exchange(m_notice, std::string());
+    s.packOpen = handsFull();
+    fillHud(s);
+    if (menuOpen() || m_partsPage.visible() || handsFull() || !s.alive) s.prompt = {}; // the key belongs to somebody else
     m_hud.update(s, dt);
 }
 
