@@ -219,8 +219,8 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
     // The knees take a landing: the body goes on down as fast as it came, softly to a stop, and up again.
     if (!g.onFeet) m_fall = std::max(-g.rise, 0.0f);
     if (landed && !m_fresh) { // from higher up deeper and slower
-        const float fall = math::clamp(m_fall, 0.0f, 9.5f), deep = 0.0185f * std::pow(fall, 1.42f) * (1.0f - 0.65f * g.crouch);
-        m_sinkQuick = 1.0f / (0.070f + 0.006f * fall), m_riseQuick = 9.5f - 0.45f * fall;
+        const float fall = math::clamp(m_fall, 0.0f, 9.5f), deep = 0.0360f * std::pow(fall, 1.14f) * (1.0f - 0.65f * g.crouch);
+        m_sinkQuick = 1.0f / (0.070f + 0.006f * fall), m_riseQuick = 10.0f - 0.45f * fall;
         m_sinkSpeed = -2.718f * deep * m_sinkQuick;
     }
     if (m_fresh || !g.onFeet) m_sinkSpeed = 0.0f;

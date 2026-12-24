@@ -945,7 +945,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     b.sit.to(st == MoveState::Slide ? 1.0f : 0.0f, 9.0f, 0.4f, dt);
     b.slid = st != MoveState::Slide ? b.slid : b.lastState == MoveState::Slide ? b.slid + dt : 0.0f; // it holds while the pose lets go
     b.flying = st != MoveState::Air ? 9.0f : b.lastState == MoveState::Air ? b.flying + dt : 0.0f;
-    if (fluid) b.lift.to(st == MoveState::Air ? math::clamp(0.02f - 0.022f * p.velocity.y, -0.07f, 0.13f) : -0.9f * b.steps.sunk(), st == MoveState::Air ? 9.0f : 17.0f, 0.55f, dt);
+    if (fluid) b.lift.to(st == MoveState::Air ? math::clamp(0.02f - 0.022f * p.velocity.y, -0.07f, 0.13f) : -0.9f * b.steps.sunk(), st == MoveState::Air ? 9.0f : 14.0f, 0.55f, dt);
     else b.lift.to(st == MoveState::Air ? math::clamp(-0.011f * p.velocity.y, -0.06f, 0.07f) : 0.0f, 11.0f, 0.55f, dt);
     if (fluid) { // the same at every frame rate, further over, and with a little more weight in it
         b.push.to(0.017f * p.motion.lean * onFeet * glm::dot(gain, lookF), 9.5f, 0.65f, dt);

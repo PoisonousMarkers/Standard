@@ -210,11 +210,11 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     o.pelvis.y += m_leapHips.at, o.chest.y += m_leapChest.at;
     o.pelvis.z += 0.35f * m_leapHips.at, o.chest.z -= 0.25f * m_leapHips.at;
     // The hips take a landing first, then the back, then the head.
-    m_land.to(-in.dip * in.ground, 21.0f, 0.60f, dt);
-    m_chestLand.to(m_land.at, 15.0f, 0.60f, dt);
+    m_land.to(-in.dip * in.ground, 26.0f, 0.60f, dt);
+    m_chestLand.to(m_land.at, 19.0f, 0.60f, dt);
     m_headLand.to(m_chestLand.at, 14.0f, 0.55f, dt);
     o.pelvis.x += 1.6f * m_land.at;
-    o.chest.x += 4.2f * m_chestLand.at;
+    o.chest.x += 4.6f * m_chestLand.at;
     o.head.x += 2.8f * m_headLand.at;
     o.ahead -= 0.35f * m_land.at;
 
