@@ -24,7 +24,7 @@ SiteFile::Solid solidFrom(const std::string& kind) {
     wrong("there is no kind \"" + kind + "\"");
 }
 RobotKind robotFrom(const std::string& kind) {
-    for (const auto& [name, k] : {std::pair<const char*, RobotKind>{"Drover", RobotKind::Drover}, {"Picker", RobotKind::Picker}, {"Lark", RobotKind::Lark}, {"Locker", RobotKind::Locker}, {"Bulwark", RobotKind::Bulwark}, {"Gantry", RobotKind::Gantry}})
+    for (const auto& [name, k] : {std::pair<const char*, RobotKind>{"Drover", RobotKind::Drover}, {"Picker", RobotKind::Picker}, {"Lark", RobotKind::Lark}, {"Locker", RobotKind::Locker}, {"Bulwark", RobotKind::Bulwark}, {"Gantry", RobotKind::Gantry}, {"Skua", RobotKind::Skua}, {"Rookery", RobotKind::Rookery}, {"Lurcher", RobotKind::Lurcher}, {"Mantlet", RobotKind::Mantlet}, {"Bailiff", RobotKind::Bailiff}, {"Heron", RobotKind::Heron}, {"Gannet", RobotKind::Gannet}, {"Urchin", RobotKind::Urchin}, {"Conger", RobotKind::Conger}})
         if (kind == name) return k;
     wrong("there is no machine \"" + kind + "\"");
 }
@@ -58,7 +58,7 @@ const SiteFile::Room* SiteFile::roomAt(const vec3& p) const {
     return nullptr;
 }
 
-std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, std::string* error, std::vector<std::string>* complaints) {
+std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, const std::vector<Container>& kinds, std::string* error, std::vector<std::string>* complaints) {
     SiteFile s;
     s.key = plan.key;
     s.at = plan.at;
@@ -151,7 +151,10 @@ std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, 
             s.machines.push_back(std::move(m));
         });
         each("loot", [&](const Json& e) {
-            s.loot.push_back({e.at("piece").get<std::string>(), e.value("label", std::string()), {place(e.at("at")), yawOf(e)}, std::clamp(e.value("tier", 1), 1, 4)});
+            const std::string piece = e.at("piece").get<std::string>();
+            const Container* kind = findContainer(kinds, piece);
+            if (!kind) wrong("there is no \"" + piece + "\" in containers.json");
+            s.loot.push_back({piece, e.value("label", std::string()), {place(e.at("at")), yawOf(e)}, std::clamp(e.value("tier", 1), 1, 4), e.value("supply", false), kind->size, kind->mount});
         });
         each("things", [&](const Json& e) { s.things.push_back({e.at("item").get<std::string>(), std::max(e.value("count", 1), 1), place(e.at("at"))}); });
         each("exits", [&](const Json& e) {
@@ -182,6 +185,8 @@ std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, 
 std::vector<SiteFile> loadSites() {
     std::vector<SiteFile> all;
     std::vector<std::string> ids;
+    std::vector<Container> kinds;
+    if (std::string error; !loadContainers(kinds, &error)) SD_ERROR("{}: the Flats have nothing to search", error);
     for (const SitePlan& plan : sitePlans()) {
         const std::string file = "sites/" + std::string(plan.key) + ".json";
         const std::optional<std::string> text = assets::readText(file);
@@ -191,7 +196,7 @@ std::vector<SiteFile> loadSites() {
         }
         std::string error;
         std::vector<std::string> complaints;
-        std::optional<SiteFile> s = readSite(plan, *text, &error, &complaints);
+        std::optional<SiteFile> s = readSite(plan, *text, kinds, &error, &complaints);
         if (!s) SD_WARN("{} can't be used: {}", file, error);
         for (const std::string& c : complaints) SD_WARN("{}: {}", file, c);
         if (!s) continue;

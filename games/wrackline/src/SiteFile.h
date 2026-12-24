@@ -2,6 +2,7 @@
 // A real place of the Flats as its file has it: assets/sites/<key>.json, written by tools/env. What the file may hold
 // is in ENVIRONMENTS.md. Reading turns its own coordinates into the world's, and angles into radians: everything in a
 // SiteFile is where it stands in the raid. Needs no screen.
+#include "Containers.h"
 #include "Raid.h"
 #include "Robots.h"
 #include "Yard.h"
@@ -55,9 +56,12 @@ struct SiteFile {
         std::vector<vec3> route; // never empty but for a Lark, which only keeps near it
     };
     struct Piece {
-        std::string piece, label; // "loot_case", "copper, tools"
+        std::string piece, label; // "crew_locker" as in containers.json, "copper, tools"
         Spot at;
         int tier = 1;
+        bool supply = false; // it is not there in every raid
+        vec3 size{0.0f};     // of its kind, and how high above `at` that hangs
+        float mount = 0.0f;
     };
     struct Thing {
         std::string item;
@@ -95,7 +99,8 @@ struct SiteFile {
 };
 
 // None, with the reason, when the file as a whole is no use. One bad entry only costs itself: `complaints` says which.
-std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, std::string* error = nullptr, std::vector<std::string>* complaints = nullptr);
+// `kinds`: those of containers.json, which its loot is made of.
+std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, const std::vector<Container>& kinds, std::string* error = nullptr, std::vector<std::string>* complaints = nullptr);
 // Those of assets/sites that are there, in the order of sitePlans(). What is wrong with them goes to the log.
 std::vector<SiteFile> loadSites();
 

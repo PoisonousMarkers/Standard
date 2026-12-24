@@ -1,5 +1,6 @@
 #include "SoundBank.h"
 #include <cmath>
+#include <set>
 
 namespace wl {
 
@@ -89,10 +90,22 @@ const SoundGroup& SoundBank::group(const std::string& name) {
     Entry& e = it->second;
     if (!e.read) {
         e.read = true; // a file that can't be read is not tried again every time
-        for (const std::string& f : e.spec.files)
-            if (SoundRef s = Audio::loadFile(m_folder + f)) e.group.variants.push_back(std::move(s));
+        if (e.reading.started()) {
+            e.reading.finish();
+            e.group.variants = std::move(*e.ahead);
+            e.ahead.reset();
+        } else {
+            e.group.variants = read(m_folder, e.spec.files);
+        }
     }
     return e.group;
+}
+
+std::vector<SoundRef> SoundBank::read(const std::string& folder, const std::vector<std::string>& files) {
+    std::vector<SoundRef> out;
+    for (const std::string& f : files)
+        if (SoundRef s = Audio::loadFile(folder + f)) out.push_back(std::move(s));
+    return out;
 }
 
 SoundRef SoundBank::first(const std::string& name) {
@@ -101,7 +114,28 @@ SoundRef SoundBank::first(const std::string& name) {
 }
 
 void SoundBank::prepare(const std::vector<std::string>& names) {
-    for (const std::string& n : names) group(n);
+    for (const std::string& n : names) {
+        if (!m_jobs) {
+            group(n);
+            continue;
+        }
+        const auto it = m_entries.find(n);
+        if (it == m_entries.end() || it->second.read || it->second.reading.started()) continue;
+        Entry& e = it->second;
+        e.ahead = std::make_shared<std::vector<SoundRef>>();
+        e.reading.start(m_jobs, [out = e.ahead, folder = m_folder, files = e.spec.files] { *out = read(folder, files); });
+    }
+}
+
+std::vector<std::string> SoundBank::wanted() const {
+    std::set<std::string> names;
+    for (const auto* table : {&m_events, &m_marks})
+        for (const auto& [what, sound] : *table) {
+            names.insert(sound);
+            if (const SoundSpec* s = find(sound)) names.insert({s->middle, s->far});
+        }
+    names.erase("");
+    return {names.begin(), names.end()};
 }
 
 std::vector<std::string> SoundBank::names() const {

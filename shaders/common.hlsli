@@ -3,6 +3,7 @@
 // SDL GPU resource binding rules (both DXIL and SPIR-V):
 //   vertex   stage: textures/storage buffers in space0 (t), uniform buffers in space1 (b)
 //   fragment stage: textures/storage buffers in space2 (t), uniform buffers in space3 (b)
+// A vertex shader that wants the SD_TEXTURE* macros defines SD_TEXTURE_SPACE as space0 first.
 // Each fragment texture tN is paired with sampler sN (SDL binds them as combined
 // texture-samplers), so declare textures with the SD_TEXTURE* macros below.
 // Vertex inputs use TEXCOORD<n>, where n is the vertex attribute location.
@@ -20,25 +21,29 @@
 #define SD_COMBINED
 #endif
 
+#ifndef SD_TEXTURE_SPACE
+#define SD_TEXTURE_SPACE space2
+#endif
+
 #define SD_TEXTURE2D(name, slot) \
-    SD_COMBINED Texture2D<float4> name : register(t##slot, space2); \
-    SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
+    SD_COMBINED Texture2D<float4> name : register(t##slot, SD_TEXTURE_SPACE); \
+    SD_COMBINED SamplerState name##Sampler : register(s##slot, SD_TEXTURE_SPACE)
 
 #define SD_TEXTURECUBEARRAY(name, slot) \
-    SD_COMBINED TextureCubeArray<float4> name : register(t##slot, space2); \
-    SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
+    SD_COMBINED TextureCubeArray<float4> name : register(t##slot, SD_TEXTURE_SPACE); \
+    SD_COMBINED SamplerState name##Sampler : register(s##slot, SD_TEXTURE_SPACE)
 
 #define SD_TEXTURE2DARRAY(name, slot) \
-    SD_COMBINED Texture2DArray<float4> name : register(t##slot, space2); \
-    SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
+    SD_COMBINED Texture2DArray<float4> name : register(t##slot, SD_TEXTURE_SPACE); \
+    SD_COMBINED SamplerState name##Sampler : register(s##slot, SD_TEXTURE_SPACE)
 
 #define SD_TEXTURE3D(name, slot) \
-    SD_COMBINED Texture3D<float4> name : register(t##slot, space2); \
-    SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
+    SD_COMBINED Texture3D<float4> name : register(t##slot, SD_TEXTURE_SPACE); \
+    SD_COMBINED SamplerState name##Sampler : register(s##slot, SD_TEXTURE_SPACE)
 
 #define SD_TEXTURECUBE(name, slot) \
-    SD_COMBINED TextureCube<float4> name : register(t##slot, space2); \
-    SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
+    SD_COMBINED TextureCube<float4> name : register(t##slot, SD_TEXTURE_SPACE); \
+    SD_COMBINED SamplerState name##Sampler : register(s##slot, SD_TEXTURE_SPACE)
 
 #define SAMPLE(name, uv) name.Sample(name##Sampler, uv)
 #define SAMPLE_LOD(name, uv, lod) name.SampleLevel(name##Sampler, uv, lod)

@@ -160,7 +160,7 @@ std::string FlatsLand::siteAt(const vec3& p) const {
 std::vector<RaidLand::Low> FlatsLand::sites() const {
     std::vector<Low> out;
     for (const SiteFile& s : m_sites)
-        if (!s.land()) out.push_back({s.name, s.at.y});
+        if (!s.land()) out.push_back({s.name, s.at.y, s.bounds});
     return out;
 }
 
@@ -212,7 +212,7 @@ std::vector<Loot::Site> FlatsLand::lootSites() const {
     for (const SiteFile& s : m_sites) {
         const auto plan = std::find_if(sitePlans().begin(), sitePlans().end(), [&](const SitePlan& p) { return p.key == s.key; });
         Loot::Site l{s.land() ? "flats" : plan->loot, s.at, {}};
-        for (const SiteFile::Piece& p : s.loot) l.places.push_back({p.at, p.piece, p.label, p.tier});
+        for (const SiteFile::Piece& p : s.loot) l.places.push_back({p.at, p.piece, p.label, p.tier, p.supply});
         if (!l.places.empty()) out.push_back(std::move(l));
     }
     return out;
@@ -263,6 +263,14 @@ Field FlatsLand::field() const {
     f.start = m_start;
     f.ground = [self](const vec3& p) { return self->height(p.x, p.z); };
     f.hard = [self](const vec3& p) { return self->hard(p.x, p.z); };
+    f.steel = [self](const vec3& p) {
+        for (const SiteFile& s : self->m_sites) {
+            if (!s.land() && !s.bounds.contains(p)) continue;
+            for (const SiteFile::Box& b : s.solids)
+                if ((b.kind == SiteFile::Solid::Hull || b.kind == SiteFile::Solid::Thin) && glm::all(glm::greaterThan(p, b.lo - 0.05f)) && glm::all(glm::lessThan(p, b.hi + 0.05f))) return true;
+        }
+        return false;
+    };
     f.place = [self](const vec3& p) {
         for (const SiteFile& s : self->m_sites)
             if (!s.land() && s.bounds.contains(p)) return s.name.c_str();
@@ -358,7 +366,7 @@ void FlatsLand::build(World& world, const Art& art) const {
 }
 
 u64 FlatsLand::fingerprint(const NavMeshSettings& s) const {
-    constexpr u32 kVersion = 1; // goes up when navigate() does something else with the same things
+    constexpr u32 kVersion = 2; // goes up when navigate() does something else with the same things
     u64 h = 14695981039346656037ull;
     const auto mix = [&h](const auto& v) {
         unsigned char bytes[sizeof v];
@@ -374,7 +382,7 @@ u64 FlatsLand::fingerprint(const NavMeshSettings& s) const {
         for (const SiteFile::Box& b : f.solids) mix(b.lo), mix(b.hi);
         for (const SiteFile::Ramp& r : f.ramps) mix(r.lo), mix(r.hi), mix(r.from), mix(r.to), mix(r.alongX);
         for (const SiteFile::Turned& t : f.turned) mix(t.at), mix(t.size), mix(t.yaw);
-        for (const SiteFile::Piece& p : f.loot) mix(p.at.position), mix(p.at.yaw), mix(Loot::pieceSize(p.piece));
+        for (const SiteFile::Piece& p : f.loot) mix(p.at.position), mix(p.at.yaw), mix(p.size), mix(p.mount);
     }
     return h;
 }
@@ -441,7 +449,8 @@ bool FlatsLand::navigate(World& world, PhysicsWorld& physics, const std::vector<
     }
     for (const SiteFile& s : m_sites)
         for (const SiteFile::Piece& p : s.loot) {
-            const vec3 half = 0.5f * Loot::pieceSize(p.piece);
+            if (p.mount > 0.0f) continue; // on a wall, which is there anyway
+            const vec3 half = 0.5f * p.size;
             const Entity e = world.create(Transform{p.at.position + vec3(0.0f, half.y, 0.0f), glm::angleAxis(p.at.yaw, math::kUp)});
             RigidBody body = RigidBody::fixed(kLayerNavOnly);
             body.collidesWith = 0;

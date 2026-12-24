@@ -37,7 +37,9 @@ void Robot::feels(RobotContext& c) {
         m_lastSeen = c.player.feet;
         setMood(c, Mood::Hostile);
         pickerDoes(Rush::Weave);
-    } else if (m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker || m_gantry) {
+    } else if (m_kind == RobotKind::Lark && !m_crippled && (m_mood == Mood::Working || m_mood == Mood::Curious)) {
+        larkStarts(c);
+    } else if (m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker || m_gantry || m_machine) {
         m_lastSeen = c.player.feet;
         setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
     }

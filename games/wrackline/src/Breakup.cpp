@@ -46,6 +46,21 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
             for (const int i : model->partsOf(name))
                 if (!model->looks[static_cast<size_t>(i)].hidden) piece.parts.push_back(i);
         if (piece.parts.empty()) return kNullEntity;
+        if (std::find(what.meshes.begin(), what.meshes.end(), "body_turret") != what.meshes.end()) {
+            piece.ruins = model->ruined(true);
+            if (!piece.ruins.empty()) piece.damage = model->damage;
+            // What the wreck of the turret stands in for: its body, and the mast and lamp that are part of it.
+            for (const int i : piece.ruins) {
+                if (model->ruins[static_cast<size_t>(i)].is != RobotModel::Ruin::Is::Turret) continue;
+                const MeshRef& wreck = model->damage->parts[static_cast<size_t>(i)].mesh;
+                std::erase_if(piece.parts, [&](int k) {
+                    const ModelPart& p = model->model->parts[static_cast<size_t>(k)];
+                    if (p.name == "body_turret") return true;
+                    if (p.name != "part_mast" && p.name != "eye_lamp") return false;
+                    return !wreck || !p.mesh || wreck->bounds().max.y > 0.5f * (p.mesh->bounds().min.y + p.mesh->bounds().max.y); // a Bulwark's has none
+                });
+            }
+        }
         piece.skin = model->pose(w, what.root, -1.0f);
         // The mesh's own box, on the bone it hangs on.
         vec3 lo(1.0e9f), hi(-1.0e9f);

@@ -13,8 +13,8 @@ const vec3 kShell = color::hex(0xd9d5c8), kPlate = color::hex(0xc4bfb0), kDark =
 
 // Front is -Z, +X is its right. Metres above the ground, all measured from the model.
 const vec3 kHull{0.0f, 1.23f, 0.0f}, kTurret{0.0f, 1.65f, -0.1f}, kGun{0.0f, 1.86f, -0.4f}, kBarrel{0.0f, 1.86f, -0.588f}, kMuzzle{0.0f, 1.86f, -2.5f},
-    kSight{0.27f, 2.18f, -0.24f}, kTubes{0.314f, 1.99f, 0.13f}, kRear{0.0f, 1.412f, 1.627f}, kRoof{0.0f, 1.635f, 0.823f};
-constexpr float kRearOpen = 105.0f, kRoofOpen = 80.0f; // degrees
+    kSight{-0.27f, 2.10f, -0.16f}, kTubes{0.45f, 1.905f, 0.65f}, kRear{0.0f, 1.468f, 1.613f}, kRoof{0.0f, 1.60f, 0.7985f};
+constexpr float kRearOpen = 105.0f, kRoofOpen = 60.0f; // degrees; from 65 on the roof's would stand in the turning turret
 constexpr float kFlight = 1.2f; // s a shell is in the air
 
 ChassisSpec spec() {
@@ -26,10 +26,10 @@ ChassisSpec spec() {
     s.foldTo = 0.80f;
     s.steering = 1.5f;
     struct End { const char* name; float hip, knee, hub; };
-    for (const End& e : {End{"F", -0.744f, -1.188f, -1.32f}, End{"M", 0.0f, 0.088f, 0.16f}, End{"R", 0.744f, 1.21f, 1.36f}})
+    for (const End& e : {End{"F", -1.02f, -1.52f, -1.32f}, End{"M", 0.02f, 0.245f, 0.155f}, End{"R", 1.06f, 1.56f, 1.36f}})
         for (const float x : {-1.0f, 1.0f}) {
             static const char* names[] = {"FL", "FR", "ML", "MR", "RL", "RR"};
-            s.wheels.push_back({names[s.wheels.size()], {0.779f * x, 1.34f, e.hip}, {1.111f * x, 1.116f, e.knee}, {1.10f * x, 0.44f, e.hub}});
+            s.wheels.push_back({names[s.wheels.size()], {0.66f * x, 1.12f, e.hip}, {0.75f * x, 1.0f, e.knee}, {1.10f * x, 0.44f, e.hub}});
         }
     return s;
 }
@@ -43,6 +43,8 @@ quat along(const vec3& d) {
     return turnY(std::atan2(-n.x, -n.z)) * turnX(std::asin(n.y));
 }
 float smooth(float x) { return x * x * (3.0f - 2.0f * x); }
+// With the gun back over it the roof's louvre has no room; `off`: the turret against the hull.
+float roofRoom(float off) { return 1.0f - glm::smoothstep(math::radians(130.0f), math::radians(150.0f), std::abs(std::remainder(off, math::kTau))); }
 } // namespace
 
 Robot::Numbers Robot::bulwarkNumbers(const RobotTuning& t) {
@@ -99,48 +101,62 @@ void Robot::buildBulwark(RobotContext& c) {
     m_flap = node(c, hull, kRear - kHull, "louvre_rear");
     m_roofFlap = node(c, hull, kRoof - kHull, "louvre_roof");
 
-    const auto box = [&](Entity parent, const vec3& origin, int part, const vec3& at, const vec3& size, const vec3& colour) {
-        return piece(c, parent, part, Shape::Box, at - origin, size, colour);
+    const auto box = [&](Entity parent, const vec3& origin, int part, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0)) {
+        return piece(c, parent, part, Shape::Box, at - origin, size, colour, turn);
     };
     // One tile of a group that shares its health. Pass 02 of the model has none on the turret's front.
     m_tilesOf.assign(m_body.parts.size(), 0);
-    const auto tile = [&](Entity parent, const vec3& origin, int part, const char* mesh, const vec3& at, const vec3& size) {
+    const auto tile = [&](Entity parent, const vec3& origin, int part, const char* mesh, const vec3& at, const vec3& size, const quat& turn = quat(1, 0, 0, 0)) {
         if (const auto* model = w.tryGet<RobotModel>(m_root); model && model->partsOf(mesh).empty()) return;
         ++m_tilesOf[static_cast<size_t>(part)];
-        m_tiles.push_back({box(parent, origin, part, at, size, kPlate), part, mesh});
+        m_tiles.push_back({box(parent, origin, part, at, size, kPlate, turn), part, mesh, {}});
     };
-    box(hull, kHull, core, {0, 1.22f, -0.10f}, {1.10f, 0.72f, 2.80f}, kShell);
-    box(hull, kHull, core, {0, 1.22f, 1.445f}, {0.86f, 0.44f, 0.31f}, kDark); // the frame round the radiators
-    box(hull, kHull, core, {0, 1.59f, 1.02f}, {0.85f, 0.06f, 0.44f}, kDark);
-    // Thinner than their louvres, so that nothing reaches them from the side while those are shut.
-    lamp(c, hull, rear, Shape::Box, vec3(0, 1.215f, 1.616f) - kHull, {0.79f, 0.38f, 0.03f}, kAmber, 0.2f);
-    lamp(c, hull, roof, Shape::Box, vec3(0, 1.628f, 1.02f) - kHull, {0.79f, 0.03f, 0.38f}, kAmber, 0.2f);
-    tile(hull, kHull, front, "plate_front_1", {-0.217f, 1.29f, -1.567f}, {0.43f, 0.36f, 0.12f});
-    tile(hull, kHull, front, "plate_front_2", {0.217f, 1.29f, -1.567f}, {0.43f, 0.36f, 0.12f});
+    box(hull, kHull, core, {0, 1.14f, -0.02f}, {1.20f, 0.36f, 3.19f}, kShell);
+    box(hull, kHull, core, {0, 0.915f, 0.03f}, {0.94f, 0.13f, 2.90f}, kDark);
+    box(hull, kHull, core, {0, 1.4375f, 0.08f}, {1.02f, 0.255f, 2.74f}, kShell);
+    box(hull, kHull, core, {0, 1.12f, -1.67f}, {0.76f, 0.34f, 0.16f}, kDark); // the nose
+    box(hull, kHull, core, {0, 1.27f, 1.42f}, {0.92f, 0.46f, 0.31f}, kDark);  // round the rear radiator
+    // Their louvres are wider, and reach as far down as the hull around them, so that nothing gets in from the side while those are shut.
+    lamp(c, hull, rear, Shape::Box, vec3(0, 1.27f, 1.574f) - kHull, {0.79f, 0.38f, 0.03f}, kAmber, 0.2f);
+    lamp(c, hull, roof, Shape::Box, vec3(0, 1.562f, 1.008f) - kHull, {0.79f, 0.03f, 0.38f}, kAmber, 0.2f);
+    // The hull's sides lean in, and its front bends twice.
+    const auto lean = [](float x) { return glm::angleAxis(math::radians(30.0f) * x, vec3(0, 0, 1)); };
+    for (const float x : {-1.0f, 1.0f}) {
+        tile(hull, kHull, front, x < 0.0f ? "plate_front_1" : "plate_front_2", {0.285f * x, 1.425f, -1.435f}, {0.55f, 0.08f, 0.52f}, turnX(math::radians(-43.0f)));
+        if (m_tiles.empty() || m_tiles.back().part != front) continue;
+        std::vector<Entity>& more = m_tiles.back().more;
+        more.push_back(box(hull, kHull, front, {0.225f * x, 1.59f, -1.03f}, {0.45f, 0.07f, 0.50f}, kPlate));
+        more.push_back(box(hull, kHull, front, {0.545f * x, 1.41f, -1.37f}, {0.07f, 0.36f, 0.30f}, kPlate, lean(x)));
+        more.push_back(box(hull, kHull, front, {0.115f * x, 0.90f, -1.41f}, {0.23f, 0.13f, 0.32f}, kPlate));
+    }
     for (const int side : {0, 1}) {
         const float x = side == 0 ? -1.0f : 1.0f;
         static const char* names[2][3] = {{"plate_side_L_1", "plate_side_L_2", "plate_side_L_3"}, {"plate_side_R_1", "plate_side_R_2", "plate_side_R_3"}};
-        for (int k = 0; k < 3; ++k) tile(hull, kHull, sides[side], names[side][k], {0.60f * x, 1.265f, 0.8f - 0.8f * static_cast<float>(k)}, {0.10f, 0.44f, 0.78f});
-        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_1" : "plate_turret_R_1", {0.345f * x, 1.83f, -0.1f}, {0.07f, 0.22f, 0.76f}); // a cheek
-        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_2" : "plate_turret_R_2", {0.24f * x, 1.85f, -0.86f}, {0.20f, 0.222f, 0.13f}); // beside the gun
+        // From the back. On the right there is a bay of tools in front of the middle one.
+        const float at[] = {0.929f, side == 0 ? 0.05f : 0.226f, -0.829f}, length[] = {0.69f, side == 0 ? 1.04f : 0.69f, 0.69f};
+        for (int k = 0; k < 3; ++k) tile(hull, kHull, sides[side], names[side][k], {0.558f * x, 1.425f, at[k]}, {0.07f, 0.36f, length[k]}, lean(x));
+        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_1" : "plate_turret_R_1", {0.374f * x, 1.956f, 0.1f}, {0.21f, 0.27f, 0.79f}); // a cheek
+        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_2" : "plate_turret_R_2", {0.296f * x, 1.86f, -0.51f}, {0.32f, 0.21f, 0.36f}); // beside the gun
         m_tubes[static_cast<size_t>(side)] = node(c, m_torso, vec3(kTubes.x * x, kTubes.y, kTubes.z) - kTurret, side == 0 ? "smoke_L" : "smoke_R");
     }
-    box(m_flap, kRear, m_flapPart, {0, 1.215f, 1.637f}, {0.84f, 0.42f, 0.074f}, kDark);
-    box(m_roofFlap, kRoof, m_roofPart, {0, 1.645f, 1.02f}, {0.84f, 0.066f, 0.42f}, kDark);
-    box(m_torso, kTurret, core, {0, 1.85f, -0.10f}, {0.66f, 0.46f, 1.48f}, kShell);
-    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(-0.1f, 2.37f, 0.355f) - kTurret, {0.084f, 0.023f, 0.021f}, kLamp, 3.0f);
-    piece(c, m_torso, -1, Shape::Box, vec3(-0.1f, 2.25f, 0.43f) - kTurret, {0.10f, 0.40f, 0.10f}, kDark);
-    box(m_camera, kSight, m_sightPart, {0.27f, 2.138f, -0.238f}, {0.21f, 0.20f, 0.23f}, kDark);
-    box(m_barrel, kBarrel, m_gunPart, {0, 1.86f, -1.50f}, {0.24f, 0.17f, 2.00f}, kDark);
+    box(m_flap, kRear, m_flapPart, {0, 1.275f, 1.612f}, {0.84f, 0.42f, 0.074f}, kDark);
+    box(m_roofFlap, kRoof, m_roofPart, {0, 1.597f, 1.004f}, {0.84f, 0.066f, 0.42f}, kDark);
+    box(m_torso, kTurret, core, {0, 1.80f, -0.05f}, {0.82f, 0.42f, 1.10f}, kShell);
+    box(m_torso, kTurret, core, {0, 1.86f, 0.62f}, {0.76f, 0.30f, 0.36f}, kShell);
+    box(m_torso, kTurret, core, {0, 1.865f, 0.66f}, {0.95f, 0.13f, 0.27f}, kDark); // the tubes for its shells
+    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0.1f, 2.375f, 0.42f) - kTurret, {0.18f, 0.02f, 0.18f}, kLamp, 3.0f);
+    piece(c, m_torso, -1, Shape::Box, vec3(0.1f, 2.25f, 0.42f) - kTurret, {0.10f, 0.40f, 0.10f}, kDark);
+    box(m_camera, kSight, m_sightPart, {-0.27f, 2.184f, -0.165f}, {0.17f, 0.17f, 0.37f}, kDark);
+    box(m_barrel, kBarrel, m_gunPart, {0, 1.86f, -1.50f}, {0.18f, 0.18f, 2.00f}, kDark);
     for (size_t i = 0; i < s.wheels.size(); ++i) {
         const ChassisSpec::Wheel& at = s.wheels[i];
         const Chassis::Leg& leg = m_chassis->legs()[i];
-        const vec3 arm = at.knee - at.hip, shin = at.hub - at.knee;
+        const vec3 arm = at.knee - at.hip, shin(0.0f, at.hub.y - at.knee.y, at.hub.z - at.knee.z); // which stands upright, inside the wheel
         const float out = at.hub.x < 0.0f ? -1.0f : 1.0f;
-        piece(c, leg.arm, core, Shape::Box, arm * 0.45f, {0.24f, 0.24f, glm::length(arm) + 0.10f}, kShell, along(arm));
-        piece(c, leg.shin, core, Shape::Box, shin * 0.42f + vec3(-0.09f * out, 0, 0), {0.18f, 0.24f, glm::length(shin) * 0.95f}, kShell, along(shin));
+        piece(c, leg.arm, core, Shape::Box, arm * 0.5f + vec3(0.03f * out, 0.01f, 0), {0.36f, 0.32f, glm::length(arm) + 0.32f}, kShell, along(arm));
+        piece(c, leg.shin, core, Shape::Box, shin * 0.40f + vec3(0.054f * out, 0, 0), {0.31f, 0.30f, glm::length(shin) * 1.15f}, kShell, along(shin));
         m_wheelParts.push_back(m_body.add(std::string("part_wheel_") + at.name, PartKind::Part, t.bulwarkWheel));
-        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.012f * out, 0, 0), {0.276f, 0.88f, 0.88f}, kDark);
+        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.003f * out, 0, 0), {0.28f, 0.88f, 0.88f}, kDark);
     }
 
     if (auto* model = w.tryGet<RobotModel>(m_root)) {
@@ -170,7 +186,7 @@ float Robot::railFreeze(const RobotTuning& t) const { return lost(m_sightPart) ?
 
 // While it charges: from the muzzle to where the shot will end.
 bool Robot::railLine(vec3& from, vec3& way, bool& frozen, const World& world) const {
-    if (m_kind != RobotKind::Bulwark || m_dead || m_disarmed || m_warn <= 0.0f) return false;
+    if ((m_kind != RobotKind::Bulwark && m_kind != RobotKind::Heron) || m_dead || m_disarmed || m_warn <= 0.0f) return false;
     frozen = m_railLocked;
     from = frozen ? m_railFrom : muzzle(world);
     way = frozen ? m_railWay : gunWay(world);
@@ -181,7 +197,7 @@ void Robot::bulwarkLobs(RobotContext& c, float dt, bool sees) {
     const RobotTuning& t = c.tuning->robots;
     m_sinceLob += dt;
     if (sees || !c.player.alive || m_unseen < t.shellsAfter || m_sinceLob < t.shellsEvery) return;
-    if (flatDistance(m_position, m_lastSeen) > t.shellReach || m_warn > 0.0f || !c.mayAttack()) return;
+    if (flatDistance(m_position, m_lastSeen) > t.shellReach || m_warn > 0.0f || !c.mayAttack(m_position)) return;
     m_sinceLob = 0.0f;
     // One where it last saw you, one to each side of it: stay and it hurts, a few steps are enough.
     const vec3 to = glm::normalize(vec3(m_lastSeen.x - m_position.x, 0, m_lastSeen.z - m_position.z) + vec3(0, 0, 1.0e-4f)), side(-to.z, 0, to.x);
@@ -227,13 +243,15 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
         return;
     }
     const bool onYou = droverAims(c, sees ? c.player.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
-    if (m_nextBurst <= 0.0f && sees && onYou && c.mayAttack()) {
+    if (m_nextBurst <= 0.0f && sees && onYou && !laneShut(c, m_position + vec3(0.0f, n.gunHeight, 0.0f), c.player.chest(), dt) && c.mayAttack(m_position)) {
         m_warn = std::max(t.railCharge, 0.01f);
         m_railLocked = false;
         emit(c, Fx::RailCharge, muzzle(*c.world));
         halt();
         return;
     }
+    if (takesCover(c, dt, sees)) return;
+    if (sees && m_moving && m_wits.hunts) seesAgain(c, n.fight);
     if (m_nextBurst <= 0.3f && sees) { // stands still for the shot
         halt();
         return;
@@ -242,7 +260,7 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
     m_moving = true;
     m_moveTime = 0.0f;
     if (!sees && m_unseen < 1.0f) return;
-    const vec3 spot = !sees ? within(c, m_lastSeen, 2.0f) : distance < n.keepFrom || distance > n.keepWithin || c.random(0, 1) < 0.6f ? fightingSpot(c) : m_position;
+    const vec3 spot = !sees ? huntingSpot(c) : distance < n.keepFrom || distance > n.keepWithin || c.random(0, 1) < 0.6f ? fightingSpot(c) : m_position;
     m_chassis->go(*c.nav, m_position, spot, droverPace(c, n.fight), true);
 }
 
@@ -280,10 +298,11 @@ void Robot::bulwarkPose(RobotContext& c, float dt) {
     m_louvreTime = std::max(m_louvreTime - dt, 0.0f);
     m_louvre = math::saturate(m_louvre + (m_louvreTime > 0.0f ? dt / 0.45f : -dt / 0.6f));
     w.get<Transform>(m_flap).rotation = turnX(-math::radians(kRearOpen) * smooth(m_louvre));
-    w.get<Transform>(m_roofFlap).rotation = turnX(-math::radians(kRoofOpen) * smooth(m_louvre));
+    const float roof = smooth(m_louvre) * (m_turretOff ? 1.0f : roofRoom(m_turretYaw - m_yaw));
+    w.get<Transform>(m_roofFlap).rotation = turnX(-math::radians(kRoofOpen) * roof);
     auto* model = w.tryGet<RobotModel>(m_root);
     for (const auto& [flap, name] : {std::pair{m_flapPart, "weak_radiator_rear"}, std::pair{m_roofPart, "weak_radiator_roof"}}) {
-        const float power = m_dead ? 0.0f : 0.15f + (lost(flap) ? 1.0f : m_louvre) * (5.5f + 1.2f * std::sin(m_clock * 5.0f));
+        const float power = m_dead ? 0.0f : 0.15f + (lost(flap) ? 1.0f : flap == m_roofPart ? roof : m_louvre) * (5.5f + 1.2f * std::sin(m_clock * 5.0f));
         if (model) model->glow(name, kAmber, power);
         const int part = m_body.find(name);
         for (const Piece& p : m_pieces)
@@ -315,14 +334,12 @@ void Robot::bulwarkSheds(RobotContext& c, int part, const vec3& point, const vec
         off.meshes = {gone.mesh};
         off.at = w.get<Transform>(gone.entity).position;
         off.size = w.get<Transform>(gone.entity).scale;
+        off.turn = w.get<Transform>(gone.entity).rotation;
         off.look = w.tryGet<MeshRenderer>(gone.entity);
         off.push = push;
         off.life = c.random(14.0f, 20.0f);
         if (const Entity e = comeLoose(c, off); e != kNullEntity) m_hanging.push_back(e);
-        std::erase_if(m_pieces, [&](const Piece& p) { return p.entity == gone.entity; });
-        w.remove<HitShape>(gone.entity);
-        w.remove<RigidBody>(gone.entity);
-        w.destroy(gone.entity);
+        takeOff(c, [&](const Piece& p) { return gone.is(p.entity); });
         emit(c, Fx::PlateBreak, point, glm::normalize(push + vec3(0, 1.0e-3f, 0)));
     }
 }

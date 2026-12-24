@@ -1,5 +1,8 @@
 #include "Effects.h"
+#include "Machine.h"
 #include "Gantry.h"
+#include "SiteFile.h"
+#include "SiteMesh.h"
 #include "ThreatFx.h"
 #include <algorithm>
 
@@ -13,9 +16,10 @@ const vec3 kAmberGlow = color::hex(0xffa326), kColdGlow = color::hex(0xcfe2ff), 
 vec4 tint(unsigned rgb, float alpha = 1.0f) { return vec4(color::toLinear(color::hex(rgb)), alpha); }
 const vec4 kWhiteHot = tint(0xfff4e4), kWhite = tint(0xffffff), kCold = tint(0xcfe2ff), kAmber = tint(0xffa01c);
 const vec4 kSearing = tint(0xff9a78); // of a Gantry's beam: hot, on the red side
-const vec3 kMuzzleLight = color::hex(0xffe8cc), kWhiteLight = color::hex(0xfff3e2);
+const vec3 kMuzzleLight = color::hex(0xffe8cc), kBlastLight = color::hex(0xffdcb4), kFireLight = color::hex(0xffa660), kWhiteLight = color::hex(0xfff3e2);
 // What is thrown up is as pale or dark as what it comes off; the scene lights it.
 const vec4 kConcrete = tint(0xb9b8b3), kDampConcrete = tint(0x6f6d68), kConcreteChip = tint(0xc2bfb6), kSilt = tint(0x5d5344), kMud = tint(0x4a4136), kShellChip = tint(0xe4e1d6);
+const vec4 kRust = tint(0x5a4030), kSplinter = tint(0x9a8262), kWoodDust = tint(0x7d6e5a);
 const vec4 kPaleSmoke = tint(0xb4b5b6), kGreySmoke = tint(0x7f8082), kDarkSmoke = tint(0x3a3a3c), kFoam = tint(0xd6dcdc), kBrass = tint(0xb8ae96);
 
 quat forwardTo(const vec3& direction) {
@@ -25,33 +29,45 @@ quat forwardTo(const vec3& direction) {
 // --- What flies about -------------------------------------------------------------------------
 // One emitter for each kind, wherever it flies: a kind is one draw, or up to four when things far apart have to sort
 // with what is between them (ParticleEmitter::splitDepth).
-enum Kind { kSparks, kChips, kJets, kDust, kSmoke, kSplash, kDrops, kRings, kFlashes, kTongues, kCases, kKindCount };
-// The most of each that are alive at full detail, 1130 in all; RocketView has 280 more. The oldest make room.
-constexpr std::array<int, kKindCount> kMost{260, 130, 60, 230, 300, 24, 36, 32, 28, 10, 20};
+enum Kind { kSparks, kChips, kSplinters, kJets, kDust, kSmoke, kBlast, kThrow, kCrown, kColumn, kDrops, kRings, kFlashes, kTongues, kCases, kKindCount };
+// The most of each that are alive at full detail, 1190 in all; RocketView has 280 more. The oldest make room.
+constexpr std::array<int, kKindCount> kMost{260, 150, 40, 50, 170, 260, 8, 28, 30, 6, 100, 30, 28, 10, 20};
+const vec3 kWind(0.55f, 0.0f, 0.22f); // m/s, as RobotMotes has it for the smoke of wrecks
 
-// Codex's pictures and those of tools/fx_make.py, in assets/fx. Smoke, dust, splash and drops are 16 frames that grow
-// and fade by themselves; the others are versions of one picture.
-// They are grey, `grey` in linear light on average: the intensity takes that out, so a tint is the colour you see.
-// Smoke and dust fill half the width of their frame and are never quite solid: sizes and alphas below make up for it.
-// They begin small; what is thrown up all at once begins at kGrown.
-constexpr int kGrown = 5;
-void sheet(ParticleEmitter& e, const char* file, float grey) {
+// Smoke, dust, mud and water were simulated (tools/fx_sim.cpp, tools/fx_gas.py): their sheets hold light and heat and
+// the game lights them, so a tint is the colour of the stuff itself. The others are versions of one picture.
+void gas(ParticleEmitter& e, const char* file, int rows) {
     e.texture = file;
-    e.intensity = 1.0f / grey;
-    e.flipbookColumns = e.flipbookRows = 4;
+    e.gas = true;
+    e.flipbookColumns = 8;
+    e.flipbookRows = rows;
     e.blendFrames = true;
+    e.mirror = true;
+}
+// A whole event in one picture, seen from the side. It stands on its ground line, `low` of its height up, and points
+// along its own very slow way: up from the ground, or out of a wall.
+void event(ParticleEmitter& e, const char* file, int rows, float low) {
+    gas(e, file, rows);
+    e.renderMode = ParticleRenderMode::Stretched;
+    e.stretch = 0.0f;
+    e.pivot = {0.0f, -1.0f + 2.0f * low};
+    e.shape = EmitterShape::Point;
+    e.angle = 0.0f;
+    e.speed = {0.004f, 0.004f};
+    e.rotation = {0.0f, 0.0f};
 }
 void versions(ParticleEmitter& e, const char* file, int across) {
     e.texture = file;
     e.flipbookColumns = e.flipbookRows = across;
     e.randomFrame = true;
 }
-ColorGradient fades(float alpha, float in, float last) { // white: the spray says which colour
-    return ColorGradient{{0.0f, vec4(1.0f, 1.0f, 1.0f, in > 0.0f ? 0.0f : alpha)}, {in, vec4(1.0f, 1.0f, 1.0f, alpha)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, last)}};
+ColorGradient fades(float alpha, float in, float hold, float last = 0.0f) { // white: the spray says which colour
+    return ColorGradient{{0.0f, vec4(1.0f, 1.0f, 1.0f, in > 0.0f ? 0.0f : alpha)}, {in, vec4(1.0f, 1.0f, 1.0f, alpha)}, {hold, vec4(1.0f, 1.0f, 1.0f, 0.75f * alpha)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, last)}};
 }
 
 // Full for the first frame, a third for the second.
 const ColorGradient kPops{{0.0f, vec4(1.0f)}, {0.35f, vec4(1.0f)}, {0.55f, vec4(1.0f, 1.0f, 1.0f, 0.28f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.0f)}};
+constexpr float kBlastSeconds = 3.0f, kThrowSeconds = 1.4f, kCrownSeconds = 0.70f, kColumnSeconds = 2.4f; // as long as they were simulated
 ParticleEmitter makeKind(Kind kind) {
     ParticleEmitter e;
     e.autoPlay = e.looping = false; // emit() only
@@ -67,120 +83,154 @@ ParticleEmitter makeKind(Kind kind) {
         versions(e, "fx/fx_sparks.png", 2);
         e.blend = ParticleBlend::Additive;
         e.renderMode = ParticleRenderMode::Stretched;
-        e.stretch = 0.035f;
+        e.stretch = 0.030f;
         e.shape = EmitterShape::Point;
         e.angle = 65.0f;
-        e.lifetime = {0.16f, 0.50f};
-        e.speed = {2.5f, 9.0f};
+        e.lifetime = {0.14f, 0.55f};
+        e.speed = {2.5f, 11.0f};
         e.gravity = 1.0f;
-        e.drag = 0.8f;
-        e.size = {0.016f, 0.034f};
+        e.drag = 1.6f;
+        e.size = {0.011f, 0.028f};
         e.sizeOverLife = FloatCurve{{0.0f, 1.0f}, {1.0f, 0.4f}};
         e.rotation = {0.0f, 0.0f};
         e.lit = 0.0f;
-        e.intensity = 5.0f;
-        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.5f, vec4(0.80f, 0.78f, 0.76f, 1.0f)}, {1.0f, vec4(0.45f, 0.42f, 0.40f, 0.0f)}};
+        e.intensity = 7.0f;
+        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.5f, vec4(0.80f, 0.76f, 0.72f, 1.0f)}, {1.0f, vec4(0.45f, 0.40f, 0.36f, 0.0f)}};
         e.collision = ParticleCollision::Ground;
         e.bounce = 0.35f;
         e.friction = 0.3f;
         break;
     case kChips: // bits of wall, shell and mud
         versions(e, "fx/fx_chips.png", 2);
-        e.intensity = 1.0f / 0.34f;
+        e.intensity = 1.0f / 0.5f;
         e.shape = EmitterShape::Point;
         e.angle = 50.0f;
         e.lifetime = {0.5f, 1.2f};
         e.speed = {1.5f, 4.5f};
         e.gravity = 1.0f;
         e.drag = 0.2f;
-        e.size = {0.02f, 0.06f};
+        e.size = {0.018f, 0.055f};
         e.angularVelocity = {-700.0f, 700.0f};
         e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.8f, vec4(1.0f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.0f)}};
         e.collision = ParticleCollision::Ground;
         e.bounce = 0.25f;
         e.friction = 0.5f;
         break;
+    case kSplinters: // long and thin, drawn out along their way
+        e.renderMode = ParticleRenderMode::Stretched;
+        e.stretch = 0.012f;
+        e.shape = EmitterShape::Point;
+        e.angle = 40.0f;
+        e.lifetime = {0.4f, 0.9f};
+        e.speed = {1.5f, 6.0f};
+        e.gravity = 1.0f;
+        e.drag = 1.4f;
+        e.size = {0.010f, 0.022f};
+        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.8f, vec4(1.0f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.0f)}};
+        e.collision = ParticleCollision::Ground;
+        e.bounce = 0.2f;
+        e.friction = 0.6f;
+        break;
     case kJets: // dust shot out along the normal, drawn out along its way
-        sheet(e, "fx/fx_dust_sheet.png", 0.47f);
+        gas(e, "fx/fx_gas_dust.png", 4);
         e.renderMode = ParticleRenderMode::Stretched;
         e.stretch = 0.10f;
         e.shape = EmitterShape::Point;
-        e.angle = 16.0f;
-        e.lifetime = {0.20f, 0.42f};
+        e.angle = 14.0f;
+        e.lifetime = {0.22f, 0.45f};
         e.speed = {2.0f, 6.0f};
         e.gravity = 0.15f;
         e.drag = 6.0f;
-        e.size = {0.22f, 0.42f};
-        e.sizeOverLife = FloatCurve{{0.0f, 0.6f}, {1.0f, 1.5f}};
-        e.colorOverLife = fades(1.0f, 0.0f, 0.8f);
-        e.softness = 0.04f;
+        e.size = {0.16f, 0.32f};
+        e.sizeOverLife = FloatCurve{{0.0f, 0.5f}, {1.0f, 1.6f}};
+        e.colorOverLife = fades(0.9f, 0.0f, 0.4f);
+        e.softness = 0.05f;
         break;
     case kDust: // hangs about for a second
-        sheet(e, "fx/fx_dust_sheet.png", 0.47f);
+        gas(e, "fx/fx_gas_dust.png", 4);
+        e.wind = 0.5f * kWind;
         e.shape = EmitterShape::Cone;
         e.radius = 0.05f;
         e.angle = 45.0f;
-        e.lifetime = {0.7f, 1.5f};
+        e.lifetime = {0.9f, 1.8f};
         e.speed = {0.2f, 0.9f};
         e.gravity = -0.004f;
         e.drag = 2.5f;
         e.size = {0.6f, 1.1f};
-        e.sizeOverLife = FloatCurve{{0.0f, 0.6f}, {0.3f, 1.0f}, {1.0f, 1.6f}};
-        e.angularVelocity = {-25.0f, 25.0f};
-        e.colorOverLife = fades(0.85f, 0.06f, 1.0f);
-        e.mirror = true;
-        e.roundness = 0.6f;
-        e.softness = 0.25f;
+        e.sizeOverLife = FloatCurve{{0.0f, 0.55f}, {0.25f, 1.1f}, {1.0f, 2.2f}};
+        e.angularVelocity = {-22.0f, 22.0f};
+        e.colorOverLife = fades(0.80f, 0.05f, 0.35f);
+        e.softness = 0.35f;
         break;
     case kSmoke:
-        sheet(e, "fx/fx_smoke_sheet.png", 0.65f);
+        gas(e, "fx/fx_gas_smoke.png", 8);
+        e.wind = kWind;
         e.shape = EmitterShape::Cone;
         e.radius = 0.08f;
         e.angle = 30.0f;
-        e.lifetime = {1.4f, 2.8f};
+        e.lifetime = {1.8f, 3.4f};
         e.speed = {0.3f, 0.9f};
         e.gravity = -0.015f;
         e.drag = 0.8f;
-        e.size = {1.2f, 2.0f};
-        e.sizeOverLife = FloatCurve{{0.0f, 0.6f}, {0.4f, 1.1f}, {1.0f, 1.9f}};
-        e.angularVelocity = {-18.0f, 18.0f};
-        e.colorOverLife = fades(1.25f, 0.06f, 1.5f);
-        e.mirror = true;
-        e.roundness = 1.0f;
-        e.softness = 0.4f;
+        e.size = {1.0f, 1.7f};
+        e.sizeOverLife = FloatCurve{{0.0f, 0.5f}, {0.3f, 1.0f}, {1.0f, 2.2f}};
+        e.angularVelocity = {-14.0f, 14.0f};
+        e.colorOverLife = fades(0.95f, 0.08f, 0.4f);
+        e.softness = 0.5f;
         break;
-    case kSplash: // one picture is a whole splash, seen from the side: it stands on the water and does not move
-        sheet(e, "fx/fx_splash_sheet.png", 0.90f);
-        e.renderMode = ParticleRenderMode::Upright;
-        e.pivot = {0.0f, -1.0f + 2.0f * 24.0f / 256.0f}; // the water line is 24 pixels above the bottom of a frame
-        e.shape = EmitterShape::Point;
-        e.lifetime = {0.55f, 0.75f};
-        e.speed = {0.0f, 0.0f};
+    case kBlast: // fire that is torn at once and dark after a sixth of a second, and the cloud it leaves
+        event(e, "fx/fx_gas_blast.png", 6, 0.08f);
+        e.flipbookEase = 0.5f; // the simulation has most of its pictures early
+        e.lifetime = {kBlastSeconds, kBlastSeconds};
+        e.size = {1.0f, 1.0f};
+        e.glow = 34.0f;
+        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.18f, vec4(1.0f)}, {0.5f, vec4(1.0f, 1.0f, 1.0f, 0.62f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.0f)}};
+        e.softness = 0.35f;
+        break;
+    case kThrow: // what is torn out of the ground and falls back
+        event(e, "fx/fx_gas_mud.png", 4, 0.10f);
+        e.flipbookEase = 0.8f;
+        e.lifetime = {kThrowSeconds, kThrowSeconds};
+        e.size = {0.9f, 1.1f};
+        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.7f, vec4(1.0f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.5f)}};
+        e.softness = 0.02f;
+        break;
+    case kCrown: // something falls into water, or steps into it
+        event(e, "fx/fx_gas_crown.png", 4, 0.10f);
+        e.flipbookEase = 0.8f;
+        e.lifetime = {kCrownSeconds, kCrownSeconds};
         e.size = {0.85f, 1.15f};
-        e.mirror = true;
-        e.colorOverLife = fades(0.9f, 0.0f, 0.8f);
+        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.6f, vec4(1.0f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.4f)}};
         break;
-    case kDrops: // one picture is a burst of some fifty drops
-        sheet(e, "fx/fx_drops.png", 0.72f);
-        e.shape = EmitterShape::Cone;
-        e.radius = 0.12f;
-        e.angle = 35.0f;
-        e.lifetime = {0.45f, 0.75f};
-        e.speed = {0.8f, 2.4f};
-        e.gravity = 0.6f;
-        e.drag = 0.2f;
-        e.size = {0.6f, 1.0f};
-        e.colorOverLife = fades(0.9f, 0.0f, 0.8f);
+    case kColumn: // a charge in water
+        event(e, "fx/fx_gas_column.png", 4, 0.10f);
+        e.flipbookEase = 0.8f;
+        e.lifetime = {kColumnSeconds, kColumnSeconds};
+        e.size = {0.95f, 1.05f};
+        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {0.6f, vec4(1.0f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.4f)}};
+        e.softness = 0.10f;
         break;
-    case kRings: // spreads on the water
-        e.texture = "fx/fx_ring.png";
+    case kDrops: // single drops, drawn out as they fall
+        e.renderMode = ParticleRenderMode::Stretched;
+        e.stretch = 0.016f;
+        e.shape = EmitterShape::Point;
+        e.angle = 38.0f;
+        e.lifetime = {0.35f, 0.75f};
+        e.speed = {0.9f, 3.0f};
+        e.gravity = 1.0f;
+        e.drag = 0.5f;
+        e.size = {0.010f, 0.030f};
+        e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f, 1.0f, 1.0f, 0.75f)}, {0.7f, vec4(1.0f, 1.0f, 1.0f, 0.6f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.0f)}};
+        break;
+    case kRings: // spreads on the water, broken and never the same
+        versions(e, "fx/fx_rings.png", 2);
         e.renderMode = ParticleRenderMode::Level;
         e.shape = EmitterShape::Point;
         e.speed = {0.0f, 0.0f};
-        e.lifetime = {0.8f, 1.2f};
+        e.lifetime = {0.9f, 1.4f};
         e.size = {0.9f, 1.1f};
         e.sizeOverLife = FloatCurve{{0.0f, 0.15f}, {0.3f, 0.65f}, {1.0f, 1.3f}};
-        e.colorOverLife = fades(0.45f, 0.1f, 0.0f);
+        e.colorOverLife = fades(0.38f, 0.1f, 0.4f);
         break;
     case kFlashes: // faces you: one full picture of sixty, then an ember of it
         versions(e, "fx/fx_flashes.png", 4);
@@ -257,6 +307,7 @@ constexpr std::array<GunFlash, kWeaponCount> kGunFlashes{{
 }};
 const GunFlash& flashOf(int gun) { return kGunFlashes[static_cast<size_t>(std::clamp<int>(gun, 0, kWeaponCount - 1))]; }
 constexpr float kAimedFlash = 0.45f;       // down the sight a flash is this much smaller: it must not cover the target
+constexpr float kLightReach = 9.0f;       // m that a flash lights up; a blast three times as far
 constexpr float kFarSmoke = 75.0f;        // m from the player: nothing goes on further off than this
 constexpr float kWaterJump = 0.012f;      // rings lie this far above the water
 
@@ -269,7 +320,36 @@ float height(RobotKind k) { // where it smokes, over where it stands
     default: return 0.0f;
     }
 }
-bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker; }
+bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker || Automaton::is(k); }
+
+// What a thing that stands about is made of, by what its model is called. The rest is concrete.
+Ground madeOf(const std::string& model) {
+    static constexpr const char* kStone[] = {"slab", "sinker", "wave_breaker", "cairn", "barrier", "landmark"};
+    static constexpr const char* kWood[] = {"skiff", "post_a", "post_b", "wreck_ribs", "wreck_keel", "wreck_bow", "stakes", "splice_bench", "test_desk", "workbench", "pots", "shores", "tide_board"};
+    static constexpr const char* kSoft[] = {"net_heap", "tyres", "waders", "oilskins", "meal", "cable"};
+    const auto named = [&](const auto& names) { return std::any_of(std::begin(names), std::end(names), [&](const char* n) { return model.find(n) != std::string::npos; }); };
+    if (named(kStone) || named(kSoft)) return Ground::Concrete;
+    return named(kWood) ? Ground::Wood : Ground::Steel;
+}
+
+// Thin at the tail and thickest just behind the head, along Z with the head in front: 1 m long and wide.
+MeshData tracerMesh() {
+    MeshData m;
+    constexpr int kSides = 6;
+    constexpr std::array<vec2, 4> kRings{{{-0.5f, 0.0f}, {-0.42f, 0.5f}, {-0.1f, 0.34f}, {0.5f, 0.0f}}}; // z, half as wide
+    for (const vec2& r : kRings)
+        for (int i = 0; i < kSides; ++i) {
+            const float a = math::kTau * static_cast<float>(i) / kSides;
+            const vec3 out(std::cos(a), std::sin(a), 0.0f);
+            m.vertices.push_back({out * r.y + vec3(0, 0, r.x), out, {0, 0}});
+        }
+    for (u32 k = 0; k + 1 < kRings.size(); ++k)
+        for (u32 i = 0; i < kSides; ++i) {
+            const u32 a = k * kSides + i, b = k * kSides + (i + 1) % kSides, c = a + kSides, d = b + kSides;
+            for (const u32 v : {a, b, d, a, d, c}) m.indices.push_back(v);
+        }
+    return m;
+}
 
 } // namespace
 
@@ -305,14 +385,57 @@ struct Effects::Impl {
 
     // What follow() saw last, for the bursts of the next frame.
     PhysicsWorld* physics = nullptr;
+    std::vector<std::pair<vec3, Ground>> things; // where each that stands about has its origin
     const Sim* sim = nullptr;
+    FluidSystem* sea = nullptr; // whose surface dents
     float water = -1.0e9f, aim = 0.0f; // where the player is
     // Going on.
-    vec3 muzzle{0.0f};
+    vec3 muzzle{0.0f}, eye{0.0f};
     float heat = 0.0f, sinceShot = 10.0f; // of the gun: 1 after a dozen shots
     Marks* marks = nullptr;
     float seared = 0.0f; // s the beam has been burning
     float walked = 0.0f, wet = 0.0f;      // m waded since the last ring; s it goes on dripping
+
+    // Real rings: the surface dents here, and the waves run out from it. `dent`: metres.
+    void dent(const vec3& at, float deep, float wide) {
+        if (sea) sea->splash(at, deep, wide);
+    }
+    // What was thrown up falls back in the middle, twice, each time less: that is where the rings behind the first come from.
+    struct Dent {
+        vec3 at;
+        float in, deep, wide; // s from now
+    };
+    std::vector<Dent> dents;
+    struct Mist {
+        vec3 at;
+        float in, size; // s from now
+    };
+    std::vector<Mist> mists;
+    void plunge(const vec3& at, float deep, float wide) {
+        dent(at, deep, wide);
+        const float beat = 0.22f + 0.32f * std::sqrt(wide);
+        dents.push_back({at, beat, -0.6f * deep, 0.7f * wide});
+        dents.push_back({at, 1.7f * beat, 0.5f * deep, 0.6f * wide});
+        dents.push_back({at, 2.5f * beat, -0.25f * deep, 0.55f * wide});
+        for (int i = static_cast<int>(3.0f + 9.0f * wide); i > 0; --i) { // and the drops, all round it
+            const float w = random(0.0f, math::kTau), out = wide * random(0.8f, 2.6f);
+            dents.push_back({at + vec3(std::sin(w) * out, 0.0f, std::cos(w) * out), random(0.6f, 2.2f) * beat, random(0.10f, 0.22f) * deep, 0.12f});
+        }
+    }
+    void fallBack(float dt) {
+        for (Dent& d : dents)
+            if ((d.in -= dt) <= 0.0f) dent(d.at, d.deep, d.wide);
+        std::erase_if(dents, [](const Dent& d) { return d.in <= 0.0f; });
+        for (Mist& m : mists) { // off the column where it breaks up: the wind takes it along
+            if ((m.in -= dt) > 0.0f) continue;
+            ParticleSpray mist = from(m.at + vec3(0, 0.6f * m.size, 0), math::kUp, vec4(vec3(kFoam), 0.16f), 1.0f + 1.8f * m.size);
+            mist.to = m.at + vec3(0, 3.4f * m.size, 0);
+            mist.radius = 8.0f * m.size;
+            mist.life = 1.6f;
+            spray(kDust, 4 + static_cast<int>(5.0f * m.size), mist);
+        }
+        std::erase_if(mists, [](const Mist& m) { return m.in <= 0.0f; });
+    }
 
     float random() { // 0..1
         seed = seed * 1664525u + 1013904223u;
@@ -355,7 +478,7 @@ struct Effects::Impl {
             if (auto& p = world->get<ParticleEmitter>(e); p.pending()) p.update(mat4(1.0f), 0.0f);
     }
 
-    void light(const vec3& at, float power, const vec3& colour, float seconds) {
+    void light(const vec3& at, float power, const vec3& colour, float seconds, float reach = kLightReach) {
         Light& f = lights[nextLight];
         nextLight = (nextLight + 1) % lights.size();
         f.left = f.length = seconds;
@@ -364,6 +487,7 @@ struct Effects::Impl {
         auto& l = world->get<PointLightComponent>(f.entity);
         l.color = colour;
         l.intensity = power;
+        l.radius = reach;
         l.enabled = true;
     }
     void flash(const vec3& at, Flash picture, float across, const vec4& tint, float life = 1.0f) {
@@ -380,7 +504,31 @@ struct Effects::Impl {
         return hit ? hit.point.y + 0.01f : at.y - 8.0f;
     }
     Ground groundAt(const vec3& at, const vec3& n) const {
-        return sim && n.y > 0.7f ? wl::groundAt(*sim, at) : Ground::Concrete;
+        return sim && (n.y > 0.7f || sim->field()) ? wl::groundAt(*sim, at) : Ground::Concrete;
+    }
+    // What a bullet went into: the ground, or the smallest thing that is drawn round that place.
+    Ground hitGround(const vec3& at, const vec3& n) const {
+        const Ground ground = groundAt(at, n);
+        if (ground == Ground::Silt) return ground;
+        const Field* field = sim ? sim->field() : nullptr;
+        if (field && field->steel && field->steel(at)) return Ground::Steel;
+        if (things.empty()) return ground;
+        float least = 1.0e9f;
+        Entity found = kNullEntity;
+        for (auto [e, t, mr] : world->view<Transform, MeshRenderer>().each()) {
+            if (!mr.visible || !mr.mesh) continue;
+            const AABB& box = mr.mesh->bounds();
+            const vec3 in = glm::inverse(t.rotation) * (at - t.position) / t.scale, room(0.08f);
+            if (glm::any(glm::lessThan(in, box.min - room)) || glm::any(glm::greaterThan(in, box.max + room))) continue;
+            if (const float size = glm::length(box.max - box.min); size < least) least = size, found = e;
+        }
+        if (found == kNullEntity) return ground;
+        const vec3 origin = world->get<Transform>(found).position;
+        for (const auto& [where, of] : things)
+            if (glm::length(where - origin) < 0.02f) return of;
+        const auto* name = world->tryGet<Name>(found);
+        const std::string of = name ? SiteMesh::materialOf(name->value) : std::string();
+        return of == "hull" || of == "steel" ? Ground::Steel : ground;
     }
     // What is stirred up from the floor: silt, or the dust of concrete. Out on the Flats the sea has only
     // just left, so that dust is dark and there is less of it.
@@ -413,31 +561,64 @@ struct Effects::Impl {
         sinceShot = 0.0f;
     }
 
+    // An event is seen from the side. When it comes straight at you there is no side: three of them lean out all round.
+    void burst(Kind kind, ParticleSpray s) {
+        const vec3 toEye = eye - s.from;
+        const float reach = glm::length(toEye);
+        if (reach < 0.1f || glm::dot(s.up, toEye) < 0.80f * reach) return emit(kind, s);
+        const vec3 a = glm::normalize(std::abs(s.up.y) < 0.9f ? glm::cross(s.up, math::kUp) : glm::cross(s.up, math::kRight)), c = glm::cross(s.up, a), n = s.up;
+        const float turn = random() * math::kTau, size = 0.62f * s.size;
+        for (int i = 0; i < 3; ++i) {
+            const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.2f, 0.2f)) / 3.0f;
+            s.up = glm::normalize(a * std::cos(w) + c * std::sin(w) + 0.35f * n);
+            s.size = size * random(0.85f, 1.2f);
+            emit(kind, s);
+        }
+    }
+
     // A bullet in a wall or in the ground. `share`: less for each of a shell's pellets.
     Ground struck(const vec3& at, const vec3& n, float share) {
-        const Ground ground = groundAt(at, n);
+        const Ground ground = hitGround(at, n);
         const auto some = [share](int count) { return std::max(static_cast<int>(std::lround(share * static_cast<float>(count))), 1); };
-        const float size = 0.6f + 0.4f * share;
-        if (ground == Ground::Silt) { // wet: a dark, heavy throw that falls back, and no haze
-            ParticleSpray jet = from(at + n * 0.01f, n, kMud, 1.0f * size);
-            jet.speed = 0.9f;
-            spray(kJets, some(5), jet);
-            ParticleSpray clods = from(at + n * 0.03f, n, kMud, 0.9f);
-            clods.speed = 0.8f;
+        // From afar a true one is a pixel or two, and you could not see where you shoot: it grows with the distance.
+        const float far = math::saturate((glm::length(at - eye) - 8.0f) / 32.0f);
+        const float size = (0.6f + 0.4f * share) * (1.0f + 1.3f * far);
+        if (ground == Ground::Silt) { // wet: a dark spike that falls back, and no haze
+            emit(kThrow, from(at - n * 0.02f, n, vec4(vec3(kMud), 1.0f), random(0.65f, 1.05f) * size));
+            ParticleSpray clods = from(at + n * 0.03f, n, 0.8f * kMud, 0.75f);
+            clods.speed = 0.75f;
             clods.ground = at.y;
-            spray(kChips, some(9), clods);
-            ParticleSpray d = from(at + n * 0.05f, n, vec4(vec3(kSilt), 0.9f), 0.7f * size);
-            d.life = 0.55f;
-            spray(kDust, some(2), d);
+            spray(kChips, some(5), clods);
+        } else if (ground == Ground::Steel) { // a crack of sparks, flakes of rust and a breath of smoke
+            flash(at + n * 0.02f, kSmall, 0.30f * size, kWhiteHot, 1.4f);
+            sparks(at + n * 0.02f, n, some(14), kWhiteHot, 0.8f + 1.2f * far, 0.9f + 0.4f * far);
+            ParticleSpray flakes = from(at + n * 0.03f, n, kRust, 0.55f);
+            flakes.ground = groundUnder(at + n * 0.05f);
+            spray(kChips, some(4), flakes);
+            ParticleSpray d = from(at + n * 0.04f, n, vec4(0.8f * vec3(kGreySmoke), 0.30f), 0.32f * size);
+            d.life = 0.7f;
+            emit(kDust, d);
+        } else if (ground == Ground::Wood) { // splinters, and a little brown dust along the way they fly
+            ParticleSpray bits = from(at + n * 0.02f, n, kSplinter, 0.9f);
+            bits.ground = groundUnder(at + n * 0.05f);
+            spray(kSplinters, some(9), bits);
+            spray(kJets, some(2), from(at + n * 0.01f, n, vec4(vec3(kWoodDust), 0.6f), 0.7f * size));
         } else {
-            // Dark grit in front of a pale haze: one of the two shows on any wall.
-            ParticleSpray jet = from(at + n * 0.01f, n, vec4(0.55f * vec3(kConcrete), 1.0f), size);
-            spray(kJets, some(4), jet);
-            ParticleSpray chips = from(at + n * 0.03f, n, kConcreteChip);
+            const vec3 dust = sim && sim->field() ? 1.25f * vec3(kDampConcrete) : vec3(kConcrete); // the sea has just left it
+            // Grit that is torn out, darker than the haze behind it: one of the two shows on any wall.
+            ParticleSpray grit = from(at - n * 0.02f, n, vec4(0.62f * dust, 1.0f), random(0.45f, 0.70f) * size);
+            grit.life = 0.6f;
+            burst(kThrow, grit);
+            spray(kJets, some(3), from(at + n * 0.01f, n, vec4(1.25f * dust, 0.85f), 1.15f * size));
+            if (share >= 1.0f) { // a stone in it, now and then, and the bullet's own jacket
+                flash(at + n * 0.015f, kSmall, 0.12f * size, kWhiteHot);
+                sparks(at + n * 0.02f, n, 3, kWhiteHot, 0.6f + far, 0.7f);
+            }
+            ParticleSpray chips = from(at + n * 0.03f, n, kConcreteChip, 0.8f);
             chips.ground = n.y > 0.7f ? at.y : groundUnder(at + n * 0.05f);
-            spray(kChips, some(7), chips);
-            ParticleSpray d = from(at + n * 0.08f, n, vec4(1.25f * vec3(kConcrete), 0.9f), 0.85f * size);
-            spray(kDust, some(3), d);
+            spray(kChips, some(5), chips);
+            ParticleSpray d = from(at + n * 0.08f, n, vec4(1.3f * dust, 0.50f), 0.75f * size);
+            spray(kDust, some(2), d);
         }
         return ground;
     }
@@ -449,73 +630,100 @@ struct Effects::Impl {
         spray(kSparks, count, s);
     }
 
-    // `size` 1: a shell, which hurts within 3 m. Pale and grey; it lights up for a moment and is not a ball of fire.
+    // `size` 1: a shell, which hurts within 3 m. A white flash of two frames that lights up everything round it, fire
+    // that is torn and dark within a sixth of a second, what it tears out of the ground, and smoke that the wind takes.
     void blast(const vec3& at, const vec3& n, float size, bool lasting, const vec4& of) {
-        const vec3 middle = at + n * (0.6f * size);
-        flash(middle, kBurst, 3.6f * size, kWhiteHot, 1.6f);
-        if (lasting) { // the heavy ones: fire that rolls up for a tenth of a second, and what the ground was made of
-            for (int i = 0; i < 4; ++i) {
-                const vec3 off(random(-0.7f, 0.7f), random(0.1f, 1.3f), random(-0.7f, 0.7f));
-                flash(middle + off * size, i % 2 ? kBurst : kRagged, random(1.5f, 2.6f) * size, tint(0xffecd2), random(1.8f, 3.4f));
-            }
-            ParticleSpray clods = from(at + n * 0.1f, n, vec4(0.32f * vec3(of), 1.0f), 2.2f + 2.0f * size);
-            clods.speed = 1.2f + 1.5f * size;
-            clods.life = 1.5f;
-            clods.ground = n.y > 0.7f ? at.y : groundUnder(at + n * 0.1f);
-            spray(kChips, 14 + static_cast<int>(16.0f * size), clods);
-            ParticleSpray plume = from(at + n * 0.05f, n, vec4(0.30f * vec3(of), 1.0f), 1.6f + 3.0f * size); // stands dark against the pale floor
-            plume.speed = 1.2f + 1.7f * size;
-            plume.life = 1.7f;
-            plume.firstFrame = kGrown;
-            spray(kJets, 6 + static_cast<int>(6.0f * size), plume);
-        }
-        light(at + n * (0.4f + 0.5f * size), 6.0f + 14.0f * size, kWhiteLight, 0.07f + 0.05f * size);
-        sparks(at + n * (0.15f * size), n, 8 + static_cast<int>(30.0f * size), kWhiteHot, 1.2f + 0.5f * size, 1.1f + 0.9f * size);
+        const vec3 middle = at + n * (0.45f * size);
+        flash(middle, kBurst, 3.4f * size, kWhiteHot, 1.3f);
+        light(at + n * (0.5f + 0.6f * size) + math::kUp * 0.3f, 30.0f + 130.0f * size, kBlastLight, 0.09f + 0.05f * size, kLightReach * (1.0f + 1.8f * size));
+        light(at + n * (0.8f * size) + math::kUp * 0.5f, 9.0f + 34.0f * size, kFireLight, 0.34f + 0.20f * size, kLightReach * (1.0f + 1.4f * size)); // of the fire, which goes on after the flash
+        sparks(at + n * (0.15f * size), n, 8 + static_cast<int>(26.0f * size), kWhiteHot, 1.1f + 0.5f * size, 1.1f + 1.0f * size);
 
-        // Along the ground, or the wall, on every side.
+        const bool floor = n.y > 0.7f, soft = floor && groundAt(at, n) == Ground::Silt;
+        const vec3 dust(of), burnt = math::lerp(vec3(kDarkSmoke), 0.45f * dust, floor ? 0.45f : 0.2f);
+        ParticleSpray fire = from(at - n * (0.05f * size), n, vec4(burnt, 1.0f), (lasting ? 7.8f : 6.0f) * size);
+        fire.life = lasting ? 0.8f + 0.4f * size : 0.55f;
+        burst(kBlast, fire);
+        if (lasting && size > 0.6f) { // a second one beside it, or every blast would have the same outline
+            const float w = random() * math::kTau;
+            fire.from = fire.to = fire.from + vec3(std::sin(w), -0.15f, std::cos(w)) * (0.9f * size);
+            fire.size *= 0.72f;
+            emit(kBlast, fire);
+        }
+        // Dark spikes of wet silt; off concrete only grit, lower.
+        ParticleSpray torn = from(at - n * 0.03f, n, vec4(soft ? 0.8f * vec3(kMud) : 0.5f * dust, 1.0f), (soft ? 7.4f : 4.8f) * size);
+        torn.life = 0.75f + 0.45f * size;
+        burst(kThrow, torn);
+        if (soft && lasting) torn.size *= 0.7f, torn.from = torn.to = torn.from + vec3(0.5f, 0.0f, 0.35f) * size, emit(kThrow, torn);
+        ParticleSpray clods = from(at + n * 0.1f, n, vec4((soft ? 0.7f * vec3(kMud) : 0.8f * dust), 1.0f), (soft ? 1.3f : 0.9f) + 1.1f * size);
+        clods.speed = 1.1f + 1.4f * size;
+        clods.life = 1.0f + 0.7f * size;
+        clods.ground = floor ? at.y : groundUnder(at + n * 0.1f);
+        spray(kChips, 8 + static_cast<int>(26.0f * size), clods);
+
+        // Along the ground, or the wall, on every side: fast, low, and soon stopped by the air.
         const vec3 a = glm::normalize(std::abs(n.y) < 0.9f ? glm::cross(n, math::kUp) : glm::cross(n, math::kRight)), b = glm::cross(n, a);
-        const int ways = std::max(static_cast<int>(std::lround((5.0f + 13.0f * size) * detail)), 4);
+        const int ways = std::max(static_cast<int>(std::lround((4.0f + 9.0f * size) * detail)), 4);
         const float turn = random() * math::kTau;
         for (int i = 0; i < ways; ++i) {
-            const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.3f, 0.3f)) / static_cast<float>(ways);
+            const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.35f, 0.35f)) / static_cast<float>(ways);
             const vec3 out = a * std::cos(w) + b * std::sin(w);
-            ParticleSpray d = from(at + n * (0.12f * size + 0.05f) + out * (0.4f * size), n, vec4((lasting ? 0.42f : 0.60f) * vec3(of), 0.9f), 0.9f + 1.6f * size);
-            d.velocity = out * (random(3.0f, 7.0f) * (0.35f + 0.65f * size));
-            d.life = 1.0f + 0.6f * size;
-            d.firstFrame = kGrown;
+            ParticleSpray d = from(at + n * (0.10f * size + 0.05f) + out * (0.6f * size), n, vec4((soft ? 0.8f : 0.95f) * dust, soft ? 0.45f : 0.75f), (0.7f + 1.2f * size) * random(0.75f, 1.2f));
+            d.velocity = out * (random(5.0f, 9.5f) * (0.35f + 0.65f * size));
+            d.speed = 0.3f;
+            d.life = 0.8f + 0.8f * size;
             emit(kDust, d);
         }
-        ParticleSpray up = from(at + n * 0.05f, n, of, 1.0f + 2.6f * size);
-        up.speed = 1.0f + 2.2f * size;
-        up.life = 1.0f + 1.2f * size;
-        up.firstFrame = kGrown;
-        spray(kJets, 3 + static_cast<int>(7.0f * size), up);
-        ParticleSpray chips = from(at + n * 0.08f, n, vec4(vec3(of) * 1.2f, 1.0f), 1.0f + 0.9f * size);
-        chips.speed = 1.0f + 0.8f * size;
-        chips.life = 1.0f + 0.4f * size;
-        chips.ground = n.y > 0.7f ? at.y : groundUnder(at + n * 0.1f);
-        spray(kChips, 5 + static_cast<int>(20.0f * size), chips);
+        // What is left when the fire has gone out: it climbs, leans with the wind and thins.
+        // The upper it starts the faster it goes, so it is drawn out into a leaning stem and never lifts off as a ball.
+        const int puffs = std::max(static_cast<int>(std::lround((lasting ? 4.0f + 10.0f * size : 2.0f) * detail)), 1);
+        for (int i = 0; i < puffs; ++i) {
+            const float h = (static_cast<float>(i) + random()) / static_cast<float>(puffs), w = random() * math::kTau;
+            const vec3 side = vec3(std::sin(w), 0.0f, std::cos(w)) * ((0.75f - 0.45f * h) * size * random());
+            ParticleSpray smoke = from(at + n * (0.45f * size) + side + math::kUp * (1.9f * h * size), n, vec4(math::lerp(1.35f * burnt + 0.10f * dust, burnt, h), (lasting ? 0.80f : 0.55f) * random(0.7f, 1.0f)), (0.5f + 1.25f * size) * random(0.75f, 1.2f));
+            smoke.velocity = (0.3f * n + math::kUp * (0.15f + 2.0f * h * h) + 0.5f * side) * size;
+            smoke.speed = 0.5f;
+            smoke.life = (lasting ? 1.0f + 0.7f * size : 0.7f) * random(0.75f, 1.1f);
+            emit(kSmoke, smoke);
+        }
+    }
 
-        // A heap that stays where it burst, and a column over it that climbs and thins.
-        const float thick = lasting ? 1.0f : 0.65f, life = lasting ? 1.3f : 0.7f;
-        ParticleSpray heap = from(at + n * (0.35f * size), n, vec4(vec3(lasting ? kDarkSmoke : kGreySmoke), thick), 0.6f + 1.2f * size);
-        heap.radius = 9.0f * size;
-        heap.speed = 0.5f;
-        heap.life = life;
-        heap.firstFrame = kGrown - 1;
-        spray(kSmoke, (lasting ? 5 : 2) + static_cast<int>(6.0f * size), heap);
-        ParticleSpray column = heap;
-        column.to = at + n * (0.5f * size) + math::kUp * (1.4f * size);
-        column.radius = 4.0f * size;
-        column.velocity = (0.4f * n + 0.7f * math::kUp) * size;
-        column.life = 1.25f * life;
-        spray(kSmoke, 1 + static_cast<int>(6.0f * size), column);
+    // The same in water: hardly any fire, a white column that stands for a moment and comes down as spray.
+    void waterBlast(const vec3& at, float size) {
+        flash(at + vec3(0, 0.25f * size, 0), kBurst, 1.3f * size, 0.6f * kWhiteHot, 1.0f);
+        light(at + vec3(0, 0.6f, 0), 8.0f + 18.0f * size, kBlastLight, 0.07f, kLightReach * (1.0f + 0.5f * size));
+        emit(kColumn, from(at, math::kUp, kFoam, 5.6f * size));
+        for (int i = 0; i < 3; ++i) { // the skirt, on every side
+            const float w = math::kTau * (static_cast<float>(i) + random()) / 3.0f;
+            ParticleSpray c = from(at + vec3(std::sin(w), 0.0f, std::cos(w)) * (0.8f * size), math::kUp, kFoam, random(2.2f, 3.2f) * size);
+            c.life = 1.0f + 0.6f * size;
+            emit(kCrown, c);
+        }
+        ParticleSpray drops = from(at + vec3(0, 0.3f * size, 0), math::kUp, kFoam, 1.2f + 0.8f * size);
+        drops.speed = 1.4f + 1.6f * size;
+        drops.life = 1.4f + 0.6f * size;
+        spray(kDrops, 14 + static_cast<int>(26.0f * size), drops);
+        mists.push_back({at, 0.55f, size});
+        if (sea) sea->froth(at, 2.4f * size, 5.0f + 5.0f * size);
+        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, kFoam, 4.0f * size));
+        plunge(at, 0.16f + 0.14f * size, 0.6f + 0.7f * size);
+    }
+    // Is there water over the ground where it burst?
+    bool inWater(const vec3& at, vec3& surface) const {
+        const float sea = sim ? sim->waterAt(at) : -1.0e9f;
+        surface = vec3(at.x, sea, at.z);
+        return sea > at.y + 0.12f && sea < at.y + 4.0f;
     }
 
     void splash(const vec3& at, float s) {
-        emit(kSplash, from(at, math::kUp, kFoam, 0.40f + 1.35f * s));
-        spray(kDrops, 1 + static_cast<int>(3.0f * s), from(at + vec3(0, 0.05f, 0), math::kUp, kFoam, 0.45f + 0.75f * s));
-        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, kFoam, 0.7f + 1.6f * s));
+        emit(kCrown, from(at, math::kUp, kFoam, 0.45f + 1.7f * s));
+        if (s > 0.5f) emit(kCrown, from(at + vec3(0.12f, 0.0f, 0.08f), math::kUp, kFoam, 0.4f + 1.1f * s));
+        ParticleSpray d = from(at + vec3(0, 0.05f, 0), math::kUp, kFoam, 0.7f + 0.5f * s);
+        d.speed = 0.6f + 0.8f * s;
+        spray(kDrops, 2 + static_cast<int>(12.0f * s), d);
+        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.35f + 0.5f * s), 0.7f + 1.6f * s));
+        plunge(at, 0.02f + 0.16f * s, 0.20f + 0.45f * s);
+        if (sea && s > 0.35f) sea->froth(at, 0.5f + 0.7f * s, 1.5f + 2.5f * s);
     }
     // Something heavy or fast on the ground: a low ring of dust, or of mud.
     void thump(const vec3& at, float size, int ways) {
@@ -526,8 +734,7 @@ struct Effects::Impl {
             const vec3 out(std::sin(w), 0.0f, std::cos(w));
             ParticleSpray d = from(at + out * (0.25f * size) + vec3(0, 0.08f, 0), math::kUp, floorDust(at, 0.95f), size);
             d.velocity = out * (random(0.8f, 1.7f) * size);
-            d.life = soft ? 0.6f : 0.9f;
-            d.firstFrame = kGrown - 2;
+            d.life = soft ? 0.5f : 0.9f;
             emit(kDust, d);
         }
         if (soft) {
@@ -536,6 +743,40 @@ struct Effects::Impl {
             clods.ground = at.y;
             spray(kChips, ways, clods);
         }
+    }
+
+    // A case onto wet sand: what lay under it goes out on all sides and up, and it is seen past the case.
+    void loadFell(const vec3& at) {
+        constexpr float kRound = 1.15f; // m from its middle to just outside it
+        const float turn = random() * math::kTau;
+        const auto ring = [&](int most, auto&& each) {
+            const int ways = std::max(static_cast<int>(std::lround(static_cast<float>(most) * detail)), 4);
+            for (int i = 0; i < ways; ++i) {
+                const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.3f, 0.3f)) / static_cast<float>(ways);
+                each(at + vec3(std::sin(w), 0.0f, std::cos(w)) * kRound, vec3(std::sin(w), 0.0f, std::cos(w)));
+            }
+        };
+        ring(6, [&](const vec3& on, const vec3& out) { // sheets of wet sand, as high as the case
+            ParticleSpray mud = from(on, glm::normalize(0.35f * out + math::kUp), vec4(0.9f * vec3(kMud), 1.0f), random(3.2f, 5.0f));
+            mud.life = random(0.65f, 0.85f);
+            emit(kThrow, mud);
+        });
+        ring(7, [&](const vec3& on, const vec3&) { emit(kCrown, from(on, math::kUp, kFoam, random(2.8f, 4.4f))); });
+        ring(9, [&](const vec3& on, const vec3& out) {
+            const vec3 up = glm::normalize(0.8f * out + math::kUp);
+            ParticleSpray d = from(on + vec3(0, 0.1f, 0), up, kFoam, random(1.6f, 2.4f));
+            d.speed = random(1.5f, 2.2f);
+            spray(kDrops, 5, d);
+            ParticleSpray clods = from(on + vec3(0, 0.1f, 0), up, kMud, random(1.4f, 2.2f));
+            clods.speed = random(0.9f, 1.4f);
+            clods.ground = at.y;
+            spray(kChips, 4, clods);
+            ParticleSpray low = from(on + vec3(0, 0.2f, 0), math::kUp, vec4(vec3(kFoam), 0.30f), random(1.2f, 1.7f)); // fine spray along the ground
+            low.velocity = out * random(2.5f, 4.5f);
+            low.life = 0.9f;
+            emit(kDust, low);
+        });
+        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.8f), 4.0f));
     }
 
     // --- Going on ---
@@ -560,20 +801,28 @@ struct Effects::Impl {
             wet = std::min(wet + 2.0f * dt, deep > 0.25f ? 4.0f : 1.0f);
             const vec3 at(feet.x, water + kWaterJump, feet.z);
             walked += speed * dt;
-            if (walked > 0.45f) { // the wake
+            // The legs push the water up in front and leave a hollow behind: that makes the bow wave and the wake.
+            const float push = math::saturate(speed / 5.0f);
+            if (push > 0.05f) {
+                const vec3 way = motor.velocity() / std::max(speed, 0.01f);
+                dent(at + 0.28f * vec3(way.x, 0.0f, way.z), -0.42f * push * dt, 0.30f);
+                dent(at - 0.22f * vec3(way.x, 0.0f, way.z), 0.42f * push * dt, 0.30f);
+            }
+            if (walked > 0.45f) { // the foam on it
                 walked = 0.0f;
-                const float s = math::saturate(speed / 5.0f);
-                emit(kRings, from(at, math::kUp, vec4(vec3(kFoam), 0.8f), 0.8f + 1.1f * s));
+                const float s = push;
+                dent(at + vec3(random(-0.14f, 0.14f), 0.0f, random(-0.14f, 0.14f)), 0.012f + 0.03f * s, 0.20f); // a leg goes in
+                emit(kRings, from(at, math::kUp, vec4(vec3(kFoam), 0.2f + 0.45f * s), 0.8f + 1.1f * s));
                 if (speed > 1.5f) {
                     const vec3 way = motor.velocity() / speed;
-                    emit(kSplash, from(at + way * 0.25f + vec3(random(-0.15f, 0.15f), 0, random(-0.15f, 0.15f)), math::kUp, vec4(vec3(kFoam), 0.8f), 0.25f + 0.45f * s));
+                    emit(kCrown, from(at + way * 0.25f + vec3(random(-0.15f, 0.15f), 0, random(-0.15f, 0.15f)), math::kUp, vec4(vec3(kFoam), 0.55f), 0.35f + 0.55f * s));
                 }
             }
         } else if (wet > 0.0f) {
             wet -= dt;
-            ParticleSpray d = from(feet + vec3(random(-0.2f, 0.2f), random(0.3f, 0.9f), random(-0.2f, 0.2f)), -math::kUp, vec4(vec3(kFoam), 0.8f), 0.16f);
+            ParticleSpray d = from(feet + vec3(random(-0.2f, 0.2f), random(0.3f, 0.9f), random(-0.2f, 0.2f)), -math::kUp, vec4(vec3(kFoam), 0.9f), 0.8f);
             d.speed = 0.2f;
-            d.life = 0.6f;
+            d.life = 0.9f;
             d.count = due(9.0f * math::saturate(0.5f * wet), dt);
             emit(kDrops, d);
         }
@@ -604,8 +853,11 @@ struct Effects::Impl {
             if (sea > under.y + 0.04f) {
                 if (sea > middle.y + 2.0f * on.radius()) continue; // far under
                 const vec3 at(middle.x, sea + kWaterJump, middle.z);
+                const float push = math::saturate(speed / 6.0f) * dt;
+                dent(at - 0.8f * on.radius() * back, -0.5f * push, 0.8f * on.radius());
+                dent(at + 0.8f * on.radius() * back, 0.5f * push, 0.8f * on.radius());
                 if (due(1.6f * speed * share, dt) > 0) emit(kRings, from(at, math::kUp, vec4(vec3(kFoam), 0.8f), 1.2f + 2.0f * on.radius()));
-                if (due(1.3f * speed * share, dt) > 0) emit(kSplash, from(at, math::kUp, vec4(vec3(kFoam), 0.8f), 0.35f + 0.9f * on.radius()));
+                if (due(1.3f * speed * share, dt) > 0) emit(kCrown, from(at, math::kUp, vec4(vec3(kFoam), 0.8f), 0.45f + 1.1f * on.radius()));
                 continue;
             }
             const bool soft = groundAt(under + vec3(0, 0.02f, 0), math::kUp) == Ground::Silt;
@@ -645,7 +897,6 @@ struct Effects::Impl {
         if (s.count > 0) emit(kSparks, s);
         ParticleSpray d = from(at, math::kUp, floorDust(at, 0.8f), 1.5f);
         d.radius = 14.0f;
-        d.firstFrame = kGrown;
         d.velocity = vec3(0, 0.8f, 0);
         d.count = due(14.0f, dt);
         if (d.count > 0) emit(kDust, d);
@@ -691,7 +942,7 @@ void Effects::build(World& world, const Art& art) {
         f.entity = world.create(Transform{});
         world.add<NoInterpolation>(f.entity);
         PointLightComponent light;
-        light.radius = 9.0f;
+        light.radius = kLightReach;
         light.castShadows = false;
         light.enabled = false;
         light.sourceRadius = 0.08f;
@@ -707,7 +958,8 @@ void Effects::build(World& world, const Art& art) {
     glow.castShadows = false;
     glow.emissive = kFlash;
     glow.emissiveIntensity = 7.0f;
-    for (int i = 0; i < 64; ++i) b.tracers.push_back(b.thing(art.cube, glow));
+    const MeshRef streak = art.make ? art.make(tracerMesh()) : art.cube;
+    for (int i = 0; i < 64; ++i) b.tracers.push_back(b.thing(streak, glow));
     glow.emissive = kThreat;
     const MeshRef flat = art.make ? art.make(threatDecal()) : nullptr;
     for (int i = 0; i < 2; ++i) b.lines.push_back(b.thing(art.cube, glow));
@@ -720,6 +972,8 @@ void Effects::build(World& world, const Art& art) {
 void Effects::play(const FxEvent& e, const vec3& muzzle) {
     if (!m) return;
     Impl& b = *m;
+    b.muzzle = muzzle;
+    b.eye = m_eye.value_or(muzzle);
     if (e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) // it finds the part itself
         m_marks.machine(e.position, e.normal, e.type == Fx::PlateHit, 0.05f);
     const vec3 n = glm::length(e.normal) > 1e-4f ? glm::normalize(e.normal) : math::kUp;
@@ -732,7 +986,8 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         ParticleSpray t = Impl::from(at, n, kCold, 0.13f);
         t.speed = 0.4f;
         b.emit(kTongues, t);
-        b.light(at + n * 0.1f, 14.0f, kColdGlow, 0.05f);
+        b.light(at + n * 0.1f, 14.0f * e.strength, // less for the pale ones, whose own plates it lights up
+                kColdGlow, 0.05f);
         break;
     }
     case Fx::Rail: {
@@ -751,8 +1006,12 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         puff(kSmoke, at, up, 5, vec4(vec3(kPaleSmoke), 0.6f), 0.7f);
         break;
     case Fx::Shell:
+        if (vec3 on; b.inWater(at, on)) {
+            b.waterBlast(on, 1.0f);
+            break;
+        }
         b.blast(at, up, 1.0f, true, b.floorDust(at, 1.0f));
-        m_marks.scorch(at, up, 1.2f);
+        m_marks.scorch(at, up, 2.6f);
         break;
     case Fx::PodUp: // the dust of the yard off its hinge
         puff(kDust, at, up, 4, vec4(vec3(kConcrete), 0.6f), 0.6f);
@@ -764,10 +1023,14 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     case Fx::RocketBurst: { // strength: its radius, m
         const bool heavy = e.strength > 1.35f; // a Gantry's missile, not a Locker's rocket
-        const float size = heavy ? 0.65f : 0.30f;
+        const float size = heavy ? 0.65f : 0.34f;
+        if (vec3 on; n.y > 0.7f && b.inWater(at, on)) {
+            b.waterBlast(on, size);
+            break;
+        }
         b.blast(at, n, size, heavy, n.y > 0.7f ? b.floorDust(at, 1.0f) : kConcrete);
         // 1: it burst on you. On a wall lower and smaller: rockets come in just under the edge of low cover.
-        if (e.value != 1) n.y > 0.7f ? m_marks.scorch(at, n, 1.5f * size) : m_marks.scorch(at - up * 0.2f, n, size);
+        if (e.value != 1) n.y > 0.7f ? m_marks.scorch(at, n, 3.0f * size) : m_marks.scorch(at - up * 0.2f, n, 1.9f * size);
         break;
     }
     case Fx::RobotPulse:
@@ -815,7 +1078,8 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     case Fx::RobotFall:
         b.thump(at, 1.5f, 11);
-        {
+        if (e.value == FxEvent::kLoadFell) b.loadFell(at);
+        else {
             ParticleSpray s = Impl::from(at + vec3(0, 0.4f, 0), up, vec4(vec3(kDarkSmoke), 0.6f)); // as dark as the column RobotSigns starts from it
             s.radius = 8.0f;
             b.spray(kSmoke, 6, s);
@@ -823,16 +1087,31 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     case Fx::PlayerHit: puff(kDust, at, n, 1, vec4(vec3(kConcrete), 0.4f), 0.5f); break;
     case Fx::Melee: puff(kDust, vec3(at.x, at.y - 0.4f, at.z), n, 3, vec4(vec3(kConcrete), 0.6f), 0.7f); break;
+    case Fx::RobotStep: // strength: how heavy it treads
+        if (vec3 on; b.inWater(at, on)) b.splash(on, 0.35f + 0.5f * math::saturate(e.strength));
+        else if (e.strength > 0.3f) puff(kDust, at + vec3(0, 0.05f, 0), up, e.strength > 0.7f ? 5 : 2, b.floorDust(at, 0.25f + 0.35f * math::saturate(e.strength)), 0.35f + 0.65f * e.strength);
+        break;
+    case Fx::PileDriver: // the pile into the ground: a ring of dust, and stones
+        b.thump(at, 2.2f, 16);
+        b.sparks(at + vec3(0, 0.1f, 0), up, 12, kWhite);
+        m_marks.scorch(at, up, 0.9f);
+        break;
+    case Fx::Unfolds:
+        puff(kDust, at, up, 6, b.floorDust(at, 0.5f), 0.7f);
+        break;
     case Fx::Splash: b.splash(at, math::saturate(e.strength)); break;
     case Fx::Stroke:
-        b.emit(kSplash, Impl::from(at, up, kFoam, 0.55f));
-        b.emit(kRings, Impl::from(at + vec3(0, kWaterJump, 0), up, kFoam, 1.4f));
+        b.emit(kCrown, Impl::from(at, up, kFoam, 0.7f));
+        b.emit(kRings, Impl::from(at + vec3(0, kWaterJump, 0), up, vec4(vec3(kFoam), 0.6f), 1.4f));
+        b.dent(at, 0.05f, 0.35f);
         break;
     case Fx::Footstep: // value: 1 in water, 2 on silt
         if (e.value == 1) {
             const vec3 on(at.x, std::max(b.water, at.y), at.z);
-            b.emit(kSplash, Impl::from(on, up, kFoam, 0.28f + 0.35f * e.strength));
-            b.emit(kRings, Impl::from(on + vec3(0, kWaterJump, 0), up, kFoam, 0.6f + 0.5f * e.strength));
+            b.emit(kCrown, Impl::from(on, up, kFoam, 0.35f + 0.45f * e.strength));
+            b.spray(kDrops, 3, Impl::from(on + vec3(0, 0.04f, 0), up, kFoam, 0.6f));
+            b.emit(kRings, Impl::from(on + vec3(0, kWaterJump, 0), up, vec4(vec3(kFoam), 0.4f), 0.6f + 0.5f * e.strength));
+            b.dent(on, 0.02f + 0.035f * e.strength, 0.22f);
         } else if (e.value == 2 || b.groundAt(at, up) == Ground::Silt) {
             if (e.strength < 0.35f) break;
             ParticleSpray c = Impl::from(at + vec3(0, 0.03f, 0), up, kMud, 0.55f);
@@ -931,12 +1210,13 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         Transform& t = b.world->get<Transform>(e);
         t.position = (a + z) * 0.5f;
         t.rotation = forwardTo(d / length);
-        const float wide = bullet.robot ? 0.045f : flashOf(bullet.weapon).shot ? 0.014f : 0.020f;
+        // Never thinner than about a pixel, or it would come and go on its way.
+        const float thin = bullet.robot ? 0.060f : flashOf(bullet.weapon).shot ? 0.020f : 0.028f, wide = std::max(thin, 0.0011f * glm::length(a - muzzle));
         t.scale = bullet.pulse ? vec3(0.36f, 0.05f, length) : vec3(wide, wide, length);
         if (auto* mr = b.world->tryGet<MeshRenderer>(e)) {
             mr->visible = true;
             mr->material.emissive = bullet.robot ? kColdGlow : kFlash;
-            mr->material.emissiveIntensity = bullet.robot ? 12.0f : 6.0f;
+            mr->material.emissiveIntensity = bullet.robot ? 14.0f : 9.0f;
         }
     }
     for (size_t i = used; i < b.tracers.size(); ++i) b.show(b.tracers[i], false);
@@ -965,8 +1245,19 @@ void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<
         const float left = 1.0f - math::saturate(s.time / s.flight);
         world.get<Transform>(l.ring) = Transform{ground, quat(1, 0, 0, 0), vec3(s.radius, 1.0f, s.radius)};
         world.get<Transform>(l.closing) = Transform{ground, quat(1, 0, 0, 0), vec3(std::max(s.radius * left, 0.02f), 1.0f, std::max(s.radius * left, 0.02f))};
-        world.get<Transform>(l.shell) = Transform{s.at(), quat(1, 0, 0, 0), vec3(0.18f)};
+        world.get<Transform>(l.shell) = Transform{s.at(), forwardTo(glm::normalize(s.way() + vec3(0, 0, 1.0e-4f))), vec3(0.13f, 0.13f, 0.27f)};
     }
+}
+
+void Effects::water(FluidSystem& sea) {
+    if (m) m->sea = &sea;
+}
+
+void Effects::standing(const std::vector<SiteFile>& sites) {
+    if (!m) return;
+    m->things.clear();
+    for (const SiteFile& s : sites)
+        for (const SiteFile::Prop& p : s.props) m->things.push_back({p.at.position, madeOf(p.model)});
 }
 
 void Effects::on(const Sim& sim) {
@@ -984,6 +1275,7 @@ void Effects::follow(const Sim& sim, float water, float dt) {
     b.aim = sim.aimBlend(1.0f);
     if (dt <= 0.0f) return; // everything stands still
     b.gun(dt);
+    b.fallBack(dt);
     b.body(sim, dt);
     b.machines(sim, dt);
     b.marks = &m_marks;
@@ -1035,6 +1327,8 @@ void Effects::clear() {
     m_marks.clear();
     if (!m) return;
     Impl& b = *m;
+    b.dents.clear();
+    b.mists.clear();
     for (const Entity e : b.kinds) b.world->get<ParticleEmitter>(e).clear();
     for (Impl::Light& f : b.lights) {
         f.left = 0.0f;

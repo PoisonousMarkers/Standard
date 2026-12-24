@@ -10,7 +10,7 @@ namespace wl {
 
 bool Campaign::Data::load(std::string* error) {
     loadRaidRules(rules);
-    if (!items.load(error) || !market.load(items, error)) return false;
+    if (!items.load(error) || !market.load(items, error) || !looks.load(error) || !skills.load(error) || !story.load(market, error)) return false;
     const auto text = assets::readText("data/first_raids.json");
     if (text) return firsts.parse(*text, items, error);
     if (error) *error = "data/first_raids.json is missing";
@@ -18,10 +18,13 @@ bool Campaign::Data::load(std::string* error) {
 }
 
 Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
-    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), first(data.firsts), m_saves(saves), m_slot(slot),
+    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), story(data.story, town, holdings), wardrobe(data.looks), skills(data.skills), first(data.firsts), m_saves(saves), m_slot(slot),
       m_file(saves, std::move(slot), {kVersion, kVersion, kVersion}) {
     m_file.add(home);
     m_file.add(townSection(town, [this] { return seed ? seed : (static_cast<u64>(std::random_device{}()) << 32 | std::random_device{}()); }));
+    m_file.add(storySection(story));
+    m_file.add(wardrobe.section());
+    m_file.add(skillSection(skills));
     m_file.add({"raid",
                 [this] {
                     Json j = profile.toJson();
@@ -82,9 +85,9 @@ bool Campaign::startNew(std::string* error) {
     return save(error);
 }
 
-bool Campaign::save(std::string* error) {
+bool Campaign::save(std::string* error, JobSystem* later) {
     m_file.summary = where();
-    if (std::string why; !m_file.save(&why)) {
+    if (std::string why; !m_file.save(&why, later)) {
         if (error) *error = "Not saved: " + why;
         return false;
     }
@@ -123,10 +126,22 @@ TownHelp Campaign::help() const {
     h.lineLength = town.number("Line Length", 0.0f);
     h.winchTime = town.number("Winch Time", 0.0f);
     h.lines = static_cast<int>(town.number("Lines", 0.0f));
+    h.skills = skills.effects();
+    h.practice = data.skills.rules;
     return h;
 }
 
 u32 Campaign::raidSeed() const { return static_cast<u32>(Dice(town.save()["seed"].get<u64>(), "raid " + std::to_string(home.raid() + (home.out() ? 0 : 1))).next()); }
+
+std::optional<RaidDeal> Campaign::deal(const RaidLand& land) const {
+    if (!deals || first.due()) return {}; // the first raids are as they are written
+    std::string error;
+    const auto pool = DealPool::load(land, &error);
+    if (!error.empty()) SD_WARN("what raids are dealt from can't be read: {}", error);
+    if (!pool) return {};
+    const int number = home.raid() + (home.out() ? 0 : 1);
+    return dealRaid(land, *pool, {.seed = raidSeed(), .game = town.save()["seed"].get<u64>(), .number = number, .length = 60.0 * static_cast<double>(data.rules.rules(profile.difficulty).minutes)});
+}
 
 void Campaign::goOut(RaidGame& game) {
     const bool lent = first.due() && first.due()->safe;
@@ -135,10 +150,11 @@ void Campaign::goOut(RaidGame& game) {
     game.help = help();
     first.begin();
     prepare(game);
+    const std::optional<RaidDeal> today = deal(game.written());
     Pack pack = ready();
     if (lent) home.setOutLent(); // what is yours stays here
     else pack = home.setOut();
-    game.begin(profile, std::move(pack), raid);
+    game.begin(profile, std::move(pack), raid, today ? &*today : nullptr);
     keep(game);
 }
 
@@ -187,6 +203,10 @@ RaidReport Campaign::finish(const RaidGame& game) {
                 for (const KitItem& k : report.first->gives)
                     if (const ItemDef* d = data.items.find(k.id); d && (d->kind == ItemKind::Pack) == packs) home.packUp(k.id, k.count);
     }
+    report.skills = skills.earn(game.work().deeds(), r.how == RaidEnd::Left);
+    const int before = story.pages();
+    story.collect();
+    report.pages = story.pages() - before;
 
     std::set<std::string> found;
     double worth = 0.0;

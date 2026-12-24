@@ -135,6 +135,7 @@
     "gantry_hostile": {"files": ["gantry_hostile_1.ogg", "gantry_hostile_2.ogg"]},
     "gantry_down": {"files": ["gantry_down_1.ogg", "gantry_down_2.ogg"]},
     "amb_flats_slack": {"files": ["amb_flats_slack_1.ogg"], "volume": 0.8, "loop": true},
+    "amb_squall": {"files": ["amb_squall_1.ogg"], "volume": 0.9, "loop": true},
     "amb_flats_ebb": {"files": ["amb_flats_ebb_1.ogg"], "volume": 0.9, "loop": true},
     "amb_flood_roar": {"files": ["amb_flood_roar_1.ogg"], "volume": 0.9, "loop": true},
     "amb_flood_near": {"files": ["amb_flood_near_1.ogg"], "volume": 0.9, "loop": true},

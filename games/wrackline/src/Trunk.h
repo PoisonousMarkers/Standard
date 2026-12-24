@@ -24,10 +24,14 @@ struct TrunkInput {
     float yaw = 0.0f, turning = 0.0f;          // the look, and how fast it turns
     float sprint = 0.0f, aim = 0.0f, loose = 1.0f, crouch = 0.0f, air = 0.0f; // 0..1; loose: not about to shoot
     float ground = 1.0f, still = 1.0f;         // 0..1: on the feet; going nowhere
-    float rise = 0.0f, dip = 0.0f, slope = 0.0f; // m/s; metres a landing pushes the view down; radians
+    float rise = 0.0f, dip = 0.0f, reach = 0.0f, slope = 0.0f; // m/s; how hard a landing goes into the back; 0..1: the legs go out for the ground; radians
     float side = 1.0f;        // shoulder, -1..1
+    float stands = 1.0f;      // the foot that is further back: 1 right, -1 left
+    vec2 feet{0.0f};          // metres the middle between the feet is right of and ahead of the body
     float sinceShot = 10.0f;
     int weapon = 0;
+    float leap = 0.0f;        // 0 leaves the ground .. 1 about to land
+    float knee = 0.0f;        // the leg that goes first in a jump: 1 right, -1 left, 0 both
 };
 
 // Added to where the body would be without it. Turns are radians: x bends forward, y turns left, z tips to the left.
@@ -54,9 +58,11 @@ private:
     float m_leg = 1.0f, m_shiftIn = 8.0f, m_lookIn = 3.0f, m_settleIn = 5.0f, m_lookYaw = 0.0f, m_lookPitch = 0.0f, m_settleYaw = 0.0f, m_settlePitch = 0.0f;
     bool m_looking = false, m_walking = false;
     Weight m_hipLean, m_chestLean, m_hipPush, m_chestPush, m_carry, m_headCarry; // forward
+    Weight m_overAcross, m_overAhead; // the hips over the feet
+    Weight m_brace, m_chestBrace; // against the foot that brakes
     Weight m_hipSide, m_chestSide, m_headSide, m_sit;
     Weight m_rest, m_over, m_chestOver, m_glance, m_nod, m_chestGlance, m_settle, m_settleNod;
-    Weight m_land, m_headLand, m_shot, m_headShot, m_headYaw, m_fold, m_headFold;
+    Weight m_land, m_headLand, m_chestLand, m_leapHips, m_leapChest, m_shot, m_headShot, m_headYaw, m_fold, m_headFold;
 };
 
 // Something heavy that hangs on a part of the body: lags behind its pushes and turns, and swings back.
@@ -78,19 +84,19 @@ private:
     int m_seen = 0;
 };
 
-// A roll forward over the right shoulder, across the back to the left hip, and up on the right foot.
-// `q` is its progress. A roll backwards goes the same way round the other way.
-struct ShoulderRoll {
-    float tuck = 0.0f;      // 0..1: how far the body is drawn in
-    float over = 0.0f;      // radians the whole of it has turned
-    float tilt = 0.0f;      // radians it lies over to the left, so that the shoulder takes the ground and not the head
-    float lead = 0.0f;      // radians the right shoulder goes ahead
-    float curl = 0.0f;      // radians the chest bends over the knees
-    float hips = 0.0f, bow = 0.0f; // metres they are over the ground before the turn; radians they tip back
-    float up = 0.0f;        // 0..1: getting up on the right foot
-    float touch = 0.0f;     // 0..1: how firmly it is held to the ground
-    std::array<vec3, 2> foot{}; // left, right: right, up and ahead of the hips, in the hips' frame
+// A slide on the outside of one thigh: that leg is folded under, its shin on the ground, the other one
+// goes long ahead on its heel; the back leans away over the folded side. Seen from the middle of the
+// body along the way it goes; `out` and `over` are to the folded side.
+struct ThighSlide {
+    float hips = 0.0f, behind = 0.0f, out = 0.0f;  // metres
+    float seat = 0.0f, seatOver = 0.0f, open = 0.0f; // radians the hips tip back, over, and turn to that side
+    float back = 0.0f, over = 0.0f;                // radians the chest does
+    vec3 lead{0.0f}, folded{0.0f};                 // the ankles: to the side of its own leg, up, ahead
+    vec3 leadKnee{0.0f}, foldedKnee{0.0f};         // which way the knees point, the same way
+    float leadHeel = 0.0f, foldedHeel = 0.0f;      // radians the heels are up
+    float lies = 0.0f;                             // 0..1: the folded foot lies on its side
 };
-ShoulderRoll shoulderRoll(float q, bool backwards);
+// `since` it began, seconds; `quick` 1 fast .. 0 about to end; `up` 0..1: getting up; `give`: sinks in after the drop.
+ThighSlide thighSlide(float since, float quick, float up, float give);
 
 } // namespace wl

@@ -41,6 +41,18 @@ bool Raid::sendBoat(const std::string& exit) {
     return false;
 }
 
+bool Raid::sendCar(size_t i, float stays) {
+    if (m_map.exits[i].kind != ExitKind::Skip || m_exits[i].state != ExitState::Idle || !open(i)) return false;
+    constexpr double kDown = 3.0; // s: it is over the place already
+    Exit& e = m_exits[i];
+    e.state = ExitState::Coming;
+    e.comes = m_seconds + kDown;
+    e.goes = e.comes + static_cast<double>(stays);
+    e.winch = m_seconds;
+    e.test = true;
+    return true;
+}
+
 Phase Raid::phaseAt(double s) const {
     return s < static_cast<double>(m_t.slackFrom)       ? Phase::Ebb
            : s < static_cast<double>(m_t.floodFrom)     ? Phase::Slack
@@ -61,6 +73,7 @@ Raid::Window Raid::window(size_t i) const {
     const ExitPlace& p = m_map.exits[i];
     const double length = static_cast<double>(m_t.length);
     Window w;
+    if (p.shut) return w;
     switch (p.kind) {
     case ExitKind::Gate: w = {0.0, std::min(m_tide.reaches(p.at.y, m_seconds), length)}; break;
     case ExitKind::Skip:
@@ -88,6 +101,7 @@ std::string Raid::status(size_t i) const {
     if (e.state == ExitState::Coming) return "Comes in " + secondsText(e.comes - m_seconds);
     if (e.state == ExitState::Here) return "Here, leaves in " + secondsText(e.goes - m_seconds);
     if (e.state == ExitState::Used) return "Used";
+    if (m_map.exits[i].shut) return "Out of order";
     const Window w = window(i);
     if (w.from >= kNever) return "Closed";
     if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
@@ -185,16 +199,17 @@ void Raid::stepExit(size_t i, const vec3& feet) {
         }
         if (m_seconds < e.comes) return;
         e.state = ExitState::Here;
-        events.push_back({skip ? RaidFx::CarHere : RaidFx::BoatHere, afloat(p.board), 0.0f, skip ? "The skip is here" : "The boat is here"});
+        events.push_back({skip ? RaidFx::CarHere : RaidFx::BoatHere, afloat(p.board), 0.0f, e.test ? "A test car stands at " + p.name + ": step in" : skip ? "The skip is here" : "The boat is here"});
     }
     if (e.state != ExitState::Here) return;
     if (m_seconds < e.goes) {
         if (near(feet, p.board, m_t.boards)) finish(RaidEnd::Left, feet, p.name);
         return;
     }
+    const bool test = e.test;
     e = {};
-    if (skip) e.state = ExitState::Used; // each pylon works once a raid; a buoy can be rung again
-    events.push_back({skip ? RaidFx::CarGone : RaidFx::BoatGone, afloat(p.board), 0.0f, skip ? "The skip left without you" : "The boat left without you"});
+    if (skip && !test) e.state = ExitState::Used; // each pylon works once a raid; a buoy can be rung again
+    events.push_back({skip ? RaidFx::CarGone : RaidFx::BoatGone, afloat(p.board), 0.0f, test ? "The test car is gone" : skip ? "The skip left without you" : "The boat left without you"});
 }
 
 // --- The clock --------------------------------------------------------------------------------
@@ -245,6 +260,7 @@ Json Raid::save() const {
     for (size_t i = 0; i < m_exits.size(); ++i) {
         const Exit& e = m_exits[i];
         exits.push_back({{"name", m_map.exits[i].name}, {"state", static_cast<int>(e.state)}, {"comes", e.comes}, {"goes", e.goes}, {"winch", e.winch}});
+        if (e.test) exits.back()["test"] = true;
     }
     return {{"seconds", m_seconds},
             {"difficulty", static_cast<int>(m_difficulty)},
@@ -273,6 +289,7 @@ bool Raid::load(const Json& j) {
             !fromSave(e, "comes", next[i].comes) || !fromSave(e, "goes", next[i].goes) || !fromSave(e, "winch", next[i].winch))
             return false;
         next[i].state = static_cast<ExitState>(state);
+        next[i].test = e.contains("test");
         if (k != 1.0)
             for (double* at : {&next[i].comes, &next[i].goes, &next[i].winch}) *at = seconds * k + (*at - seconds);
     }

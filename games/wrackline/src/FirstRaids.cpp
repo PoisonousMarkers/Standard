@@ -59,7 +59,7 @@ std::optional<Loot::Site::Place> placeOf(const RaidLand& land, const LootData& l
         if (!s.places.empty()) return place >= 0 && i < s.places.size() ? std::optional(s.places[i]) : std::nullopt;
         const auto at = loot.sites.find(site);
         if (at == loot.sites.end() || place < 0 || i >= at->second.places.size()) return std::nullopt;
-        Loot::Site::Place p{at->second.places[i], "loot_case", "", 1};
+        Loot::Site::Place p{at->second.places[i].spot, at->second.places[i].piece, "", 1, true};
         p.spot.position += s.origin;
         return p;
     }

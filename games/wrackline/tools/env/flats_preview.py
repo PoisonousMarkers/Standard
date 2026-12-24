@@ -1,9 +1,10 @@
 """Pictures of the Long Flats with their ground, before the game draws them: python flats_preview.py [shot | x,y,z:x,y,z[:fov] ...]
-[--sites] [--samples 24] [--size 960x540]    (needs the bpy module). A shot named +name takes the eye and look heights over the ground."""
+[--sites] [--samples 24] [--size 960x540]    (needs the bpy module). plan:name:x,y,z:width[:cut] looks straight down (see.py). A shot named +name takes the eye and look heights over the ground."""
 import argparse, json, math, sys
 from pathlib import Path
 import bpy, numpy as np
 from mathutils import Vector
+from see import containers, down
 
 GAME = Path(__file__).resolve().parents[2]; OUT = GAME.parents[1] / "build/env-preview"; OUT.mkdir(parents=True, exist_ok=True)
 SITES = {"causeway": (450, 75), "marigold": (690, 215), "pumphouse": (215, 290), "ponds": (520, 385), "cable-halls": (280, 520), "keelyard": (660, 590), "outfall": (430, 775)}
@@ -48,9 +49,7 @@ for q in data["props"]:                                              # each file
         for x in new: bpy.data.objects.remove(x)
     from mathutils import Matrix
     for d, w in stock[q["model"]]: x = bpy.data.objects.new("prop", d); sc.collection.objects.link(x); x.matrix_world = Matrix.Translation(B(q["at"])) @ Matrix.Rotation(math.radians(q["yaw"]), 4, "Z") @ w
-for l in data["loot"]:
-    W, H, D = dict(loot_case=(1.2, .8, .8), loot_cabinet=(.8, 1.8, .5), loot_crate=(2, 1.2, 1.2), loot_drawer=(.6, .2, .6))[l["piece"]]
-    bpy.ops.mesh.primitive_cube_add(size=1, location=B((l["at"][0], l["at"][1] + H / 2, l["at"][2])), rotation=(0, 0, math.radians(l["yaw"]))); bpy.context.object.scale = (W, D, H)
+containers(data, B)
 # stand-ins of the ways out, and a figure of 1.8 m in every shot is not drawn: sizes are read from the blocks
 for e in data["exits"]:
     if e["kind"] == "Skip": bpy.ops.mesh.primitive_cube_add(size=1, location=B((e["board"][0], e["board"][1] + 1.23, e["board"][2]))); bpy.context.object.scale = (2.2, 2.2, 2.46)
@@ -68,10 +67,12 @@ sc.render.engine = "CYCLES"; c = sc.cycles; c.samples = a.samples; sc.render.thr
 def G(x, z): return float(h[int(np.clip(round((z + 450) / 900 * 1024), 0, 1024)), int(np.clip(round((x + 450) / 900 * 1024), 0, 1024))])
 shots = [q for q in data["shots"] if q["name"] in a.want] if a.want else data["shots"]
 for v in a.want:
-    if ":" in v:                                                     # plan x, height over the ground, plan z
+    if ":" in v and not v.startswith("plan:"):                                                     # plan x, height over the ground, plan z
         e, t, *f = v.split(":"); e, t = [[float(x) for x in p.split(",")] for p in (e, t)]; f = [float(x) for x in f]
         for p in (e, t): p[0] -= 450; p[2] -= 450; p[1] += G(p[0], p[2])
         shots.append(dict(name=f"view{len(shots)}", eye=e, look=t, fov=f[0] if f else 60, minute=f[1] if len(f) > 1 else 9))
 for q in shots:
     sea.location.z = tide(q["minute"]); cd = bpy.data.cameras.new("c"); co = bpy.data.objects.new("c", cd); sc.collection.objects.link(co); e, t = B(q["eye"]), B(q["look"]); co.location = e; co.rotation_euler = (t - e).to_track_quat("-Z", "Y").to_euler(); cd.sensor_fit = "VERTICAL"; cd.angle = math.radians(q["fov"]); cd.clip_end = 4000
     sc.camera = co; sc.render.filepath = str(OUT / f"flats_{q['name'].replace(' ', '-')}.png"); bpy.ops.render.render(write_still=True); print("shot", sc.render.filepath, flush=True)
+for v in a.want:
+    if v.startswith("plan:"): sea.location.z = -20; name, sc.camera = down(v, B); sc.render.filepath = str(OUT / f"flats_{name}.png"); bpy.ops.render.render(write_still=True); print("shot", sc.render.filepath, flush=True)

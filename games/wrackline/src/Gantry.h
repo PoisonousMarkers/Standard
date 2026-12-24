@@ -46,6 +46,8 @@ public:
     int legsLost() const { return m_lost; }
     float pace(const GantryTuning& t) const { return t.speed * (legsLost() > 0 ? t.limps : 1.0f); } // m/s
     float lowered() const { return m_drop; }  // m, of kneeling
+    bool hears(const Robot& r) const { return m_day == Day::Rounds && m_stage != Stage::Kneels && !r.dead(); }
+    float look() const { return m_look; }     // radians its turret has turned to you, on the bridge
     vec3 speed() const { return m_speed; }
     vec3 foot(int leg) const { return m_feet[static_cast<size_t>(leg)].at; } // the ground under it
     bool stands(int leg) const { return !m_feet[static_cast<size_t>(leg)].swings; }
@@ -83,6 +85,7 @@ private:
     void treads(const Robot& r, RobotContext& c, float yaw, vec3& at, float& pitch) const; // height and slope there
     void steps(Robot& r, RobotContext& c, float dt);
     void rises(const Robot& r, float dt); // how high the bridge hangs
+    void looks(const Robot& r, float dt);
     void pose(Robot& r, RobotContext& c);
     void blocks(Robot& r, RobotContext& c); // what you bump into
     // Its weapons
@@ -135,6 +138,7 @@ private:
     std::array<float, kLegs> m_gives{}; // when each leg does, in seconds after it died
     float m_fell = 0.0f;              // m it hung lower as it died
     std::array<bool, kLegs> m_wheelsOff{}, m_shinOff{};
+    float m_look = 0.0f;              // radians its turret is turned on the bridge
     bool m_coreOff = false;
 };
 

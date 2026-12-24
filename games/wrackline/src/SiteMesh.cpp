@@ -52,7 +52,7 @@ u64 mixed(u64 h, i64 v) {
     return h ^ (h >> 29);
 }
 
-void merge(ModelData& model, float piece, float shadow, float cell) {
+void merge(ModelData& model, float piece, float shadow, float cell, bool (*casts)(const std::string& material) = SiteMesh::casts) {
     using Piece = std::tuple<bool, int, int>; // small things, x, z
     const auto pieceOf = [](bool near, const vec3& middle, float size) { return Piece{near, static_cast<int>(std::floor(middle.x / size)), static_cast<int>(std::floor(middle.z / size))}; };
     std::map<Piece, std::vector<Part>> seen;
@@ -65,7 +65,7 @@ void merge(ModelData& model, float piece, float shadow, float cell) {
         mesh.append(p.mesh, p.transform);
         p.mesh = {};
         const vec3 middle = mesh.bounds().center();
-        if (cell <= 0.0f && SiteMesh::casts(material)) dark[pieceOf(near, middle, shadow)].append(mesh);
+        if (cell <= 0.0f && casts(material)) dark[pieceOf(near, middle, shadow)].append(mesh);
         std::vector<Part>& parts = seen[pieceOf(near, middle, near ? SiteMesh::kNear : piece)];
         const auto same = std::find_if(parts.begin(), parts.end(), [&](const Part& q) { return q.name == material && sameLook(q, p); });
         if (same != parts.end()) {
@@ -111,6 +111,11 @@ bool SiteMesh::casts(const std::string& material) {
     return std::none_of(std::begin(kNoShadow), std::end(kNoShadow), [&](const char* m) { return material == m; });
 }
 
+bool SiteMesh::castsInTown(const std::string& material) {
+    static constexpr const char* kNoShadow[] = {"rope", "brass", "zinc", "black", "leaf", "bulb", "day", "ember", "water", "signs", "mirror", "cloth_green", "cloth_blue", "cloth_red", "cloth_straw"};
+    return casts(material) && std::none_of(std::begin(kNoShadow), std::end(kNoShadow), [&](const char* m) { return material == m; });
+}
+
 // Every cube has one place, that of the first corner in it, so that nothing comes apart; corners of it that look
 // another way or are elsewhere in the picture stay corners of their own there.
 MeshData SiteMesh::coarse(const MeshData& mesh, float cell) {
@@ -149,6 +154,10 @@ MeshData SiteMesh::coarse(const MeshData& mesh, float cell) {
 
 ModelEdit SiteMesh::site(bool land, float cell) {
     return {nameOf(land ? "land" : "site", cell), [land, cell](ModelData& m) { merge(m, land ? kLand : kSite, land ? kLandShadow : kShadow, cell); }};
+}
+
+ModelEdit SiteMesh::town() {
+    return {"town", [](ModelData& m) { merge(m, kTown, kTownShadow, 0.0f, castsInTown); }};
 }
 
 ModelEdit SiteMesh::prop(float cell) {
@@ -211,7 +220,8 @@ ModelEdit SiteMesh::machine(float cell, bool one) {
                 m.images.clear();
                 m.imageFiles.clear();
                 m.animations.clear();
-            }};
+            },
+            true};
 }
 
 } // namespace wl

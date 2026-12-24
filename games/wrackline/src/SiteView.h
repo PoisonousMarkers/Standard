@@ -14,7 +14,7 @@ public:
     SiteView(const SiteView&) = delete;
     SiteView& operator=(const SiteView&) = delete;
 
-    void update(const vec3& eye, float fovY); // radians: a sight brings everything nearer
+    void update(const vec3& eye, float fovY, float dt); // radians: a sight brings everything nearer
     void finish(Renderer& renderer); // everything there now, for a picture
     bool ready() const { return m_loading.empty(); }
     float share() const { return m_all == 0 ? 1.0f : 1.0f - static_cast<float>(m_loading.size()) / static_cast<float>(m_all); } // of it that is there
@@ -30,6 +30,7 @@ private:
         Transform at;
         bool site = false;                 // its own model, not a prop
         float from = 0.0f, to = 1.0e9f;    // m, seen between these
+        vec3 tint{1.0f};                   // of a site's lamps
     };
     struct Part {
         Entity entity;
@@ -43,16 +44,25 @@ private:
     void place(const Loading& l);
     void settle(); // what has come in since
     void light(const vec3& eye);
+    void hang(const SiteFile& site); // its lamps, each with a state of its own
+    void lid(const SiteFile& site, Renderer& renderer);
 
     World& m_world;
+    MeshRef m_tube; // of a lamp under a ceiling
     std::vector<Loading> m_loading;
     size_t m_all = 0;
     std::vector<Part> m_parts;
     struct Lamp : SiteFile::Lamp {
         bool roofed = false;
+        Entity tube = kNullEntity;  // drawn round the one in the model, which glows the same for all lamps
+        float share = 1.0f;       // of its light: tubes are not all as old
+        bool stutters = false;
+        float glow(double seconds) const;
     };
     std::vector<Lamp> m_lamps;
+    std::vector<Entity> m_lids;
     std::vector<Light> m_lights;
+    double m_clock = 0.0; // s, for the tubes that stutter
 };
 
 } // namespace wl

@@ -1,8 +1,13 @@
 // Water volume surface: a grid of quads made from the vertex index (no vertex buffers),
 // laid over the volume and lifted by the waves. On large water its lines are close together
 // around the camera and spread out with distance: engine/src/render/WaterGrid.h has the maths.
+#define SD_TEXTURE_SPACE space0
 #define WATER_REGISTER register(b0, space1)
+#include "common.hlsli"
 #include "water.hlsli"
+SD_TEXTURE2DARRAY(SeaTiles, 0);
+SD_TEXTURE2D(SeaBed, 1);
+#include "sea.hlsli"
 
 struct VSOutput {
     float4 position : SV_Position;
@@ -33,6 +38,12 @@ VSOutput main(uint id : SV_VertexID) {
     float2 xz = waterWorld(gridPoint(g, float2(WaterTurn.z, WaterFlow.z), cell));
     float2 slope;
     float height = waterWaves(xz, cell * 3.0, slope);
+    if (SeaWind.z > 0.0) {
+        float2 shallows = seaShallows(WaterCentre.y - seaGround(xz));
+        float lod = max(log2(cell * 2.0 * 128.0 / kSeaTile.x), 0.0);
+        float wind = SeaTiles.SampleLevel(SeaTilesSampler, float3(xz / kSeaTile.x, 0.0), lod).a * kSeaRange * SeaWind.w;
+        height = height * shallows.x + wind * shallows.x * waterEdge(waterLocal(xz));
+    }
 
     VSOutput o;
     o.worldPos = float3(xz.x, WaterCentre.y + height, xz.y);

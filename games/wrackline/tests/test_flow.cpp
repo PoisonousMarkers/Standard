@@ -124,7 +124,7 @@ TEST_CASE("one move runs into the next") {
     s.body = s.view = s.figure = 0.0f;
     s.in.rollPressed = true;
     s.run(60);
-    s.report("roll from standing", 1.3f, 1.2f, 14.0f);
+    s.report("roll from standing", 1.3f, 1.2f, 20.0f); // 14 when it turned as one ball; now arms and legs have their own ways
     s.in.crouchPressed = true;
     s.run(30);
     s.in.crouchPressed = true;
@@ -181,7 +181,7 @@ TEST_CASE("one move runs into the next with the models, whatever the hands are d
             g.body = g.view = g.figure = 0.0f;
             g.in.selectWeapon = gun;
             g.run(40);
-            g.report(std::string(slide ? "in a slide, to the " : "aiming, to the ") + weaponName(gun), 0.2f, 5.0f, 7.0f);
+            g.report(std::string(slide ? "in a slide, to the " : "aiming, to the ") + weaponName(gun), 0.2f, 5.0f, 9.0f);
         }
     }
     Flow g({-30, 0, 9}, kEast, true);

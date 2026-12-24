@@ -1,5 +1,6 @@
 #include "Gantry.h"
 #include "Locker.h"
+#include "Machine.h"
 #include <algorithm>
 
 namespace wl {
@@ -7,7 +8,8 @@ namespace wl {
 namespace {
 const vec3 kAmber = color::hex(0xffa326);
 const vec3 kPlate = color::hex(0x8c8f86), kFrame = color::hex(0x3a3d3c);
-constexpr float kDroverEye = 1.42f; // the sensor drum: where it sees from
+constexpr float kComesAfter = 45.0f; // s it follows you out of its area. PLACEHOLDER
+constexpr float kDroverEye = 1.427f; // the sensor drum: where it sees from
 
 float wrap(float a) {
     while (a > math::kPi) a -= math::kTau;
@@ -31,6 +33,15 @@ const char* robotName(RobotKind k) {
     case RobotKind::Dummy: return "Still Drover";
     case RobotKind::Locker: return "Locker";
     case RobotKind::Gantry: return "Gantry";
+    case RobotKind::Skua: return "Skua";
+    case RobotKind::Rookery: return "Rookery";
+    case RobotKind::Lurcher: return "Lurcher";
+    case RobotKind::Mantlet: return "Mantlet";
+    case RobotKind::Bailiff: return "Bailiff";
+    case RobotKind::Heron: return "Heron";
+    case RobotKind::Gannet: return "Gannet";
+    case RobotKind::Urchin: return "Urchin";
+    case RobotKind::Conger: return "Conger";
     }
     return "";
 }
@@ -56,6 +67,16 @@ bool RobotContext::mayAttack() {
     std::erase_if(attacks, [&](float at) { return time - at > 1.0f; });
     if (tuning->robots.attacksPerSecond > 0 && static_cast<int>(attacks.size()) >= tuning->robots.attacksPerSecond) return false;
     attacks.push_back(time);
+    return true;
+}
+
+bool RobotContext::mayAttack(const vec3& from) {
+    constexpr float kSeen = 1.05f, kBehind = 2.5f, kSteals = 0.7f; // radians to each side of where you look; s
+    const float off = std::remainder(std::atan2(-(from.x - player.feet.x), -(from.z - player.feet.z)) - player.yaw, math::kTau);
+    const bool behind = player.looks && std::abs(off) > kSeen;
+    if (behind && (time - lastBehind < kBehind || std::any_of(attacks.begin(), attacks.end(), [&](float at) { return time - at < kSteals; }))) return false;
+    if (!mayAttack()) return false;
+    if (behind) lastBehind = time;
     return true;
 }
 
@@ -140,6 +161,7 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
     case RobotKind::Gantry: Gantry::build(*this, c); break;
     case RobotKind::Board: buildBoard(c); break;
     case RobotKind::RackPlate: buildRackPlate(c); break;
+    default: Automaton::build(*this, c); break;
     }
     if (m_chassis) {
         // One smooth shape for the player to bump into.
@@ -193,11 +215,12 @@ void Robot::hullShapePose(World& w) {
 
 // --- Senses --------------------------------------------------------------------------
 
-vec3 Robot::facing() const { return yawForward(m_chassis ? m_turretYaw : m_yaw); }
+vec3 Robot::facing() const { return m_machine ? m_machine->facing(*this) : yawForward(m_chassis ? m_turretYaw : m_yaw); }
 
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
     if (m_gantry) return m_gantry->eye();
+    if (m_machine) return m_machine->eye(*this);
     const vec3 up(0.0f, m_kind == RobotKind::Picker ? 0.45f : m_kind == RobotKind::Bulwark ? 2.18f : m_kind == RobotKind::Locker ? 0.69f : kDroverEye, 0.0f);
     return m_position + (m_chassis && m_chassis->leans() ? upright() * up : up);
 }
@@ -207,7 +230,7 @@ float Robot::exposure(RobotContext& c, float cone, float range) const {
     const vec3 from = eye();
     const vec3 d = c.player.chest() - from;
     const float distance = glm::length(d);
-    if (distance > range || distance < 0.01f) return distance < 0.01f ? 1.0f : 0.0f;
+    if (distance > range * c.clear || distance < 0.01f) return distance < 0.01f ? 1.0f : 0.0f;
     if (cone < 359.0f) {
         const vec3 flat = glm::normalize(vec3(d.x, 0.0f, d.z) + vec3(0, 0, 1e-5f));
         if (glm::dot(flat, facing()) < std::cos(math::radians(0.5f * cone)) && distance > 1.5f) return 0.0f;
@@ -228,6 +251,30 @@ void Robot::emit(RobotContext& c, Fx fx, const vec3& at, const vec3& n) const {
 
 quat Robot::upright() const { return turnY(m_yaw) * m_chassis->lean(); }
 
+void Robot::march(const vec3& to, float speed, const Zone& home) {
+    m_home = home;
+    m_marchTo = to;
+    m_marches = std::max(speed, 0.0f);
+    m_wait = 0.0f;
+}
+
+void Robot::shove(const RobotContext& c, const vec3& by) {
+    if (dead() || m_kind == RobotKind::Lark || !m_chassis) return;
+    const Navigation* nav = c.navFor(m_kind);
+    if (!nav || !nav->hasNavMesh()) return;
+    if (const auto on = nav->nearestPoint(m_position + by, vec3(1.0f, 1.5f, 1.0f))) m_position.x = on->x, m_position.z = on->z;
+    m_chassis->brush();
+}
+
+void Robot::reassign(const Zone& home, std::vector<vec3> route) {
+    m_home = home;
+    m_route = std::move(route);
+    m_leg = 0;
+    m_marches = 0.0f;
+    m_moving = false;
+    if (m_mood == Mood::Working) halt();
+}
+
 // --- Moving --------------------------------------------------------------------------
 
 void Robot::turnBody(float yaw, float degreesPerSecond, float dt) {
@@ -235,11 +282,13 @@ void Robot::turnBody(float yaw, float degreesPerSecond, float dt) {
     m_yaw = wrap(m_yaw + math::clamp(wrap(yaw - m_yaw), -limit, limit));
 }
 
+Chassis* Robot::drives() const { return m_machine ? m_machine->chassis() : m_chassis.get(); }
+
 void Robot::halt() {
-    if (m_chassis) m_chassis->stop();
+    if (Chassis* on = drives()) on->stop();
 }
 
-bool Robot::arrived() const { return !m_chassis->going(); }
+bool Robot::arrived() const { return !drives()->going(); }
 
 // --- Damage --------------------------------------------------------------------------
 
@@ -262,11 +311,22 @@ void Robot::loosen(RobotContext& c, const Piece& p, const vec3& push) {
 
 HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, float plateShare, const vec3& point, const vec3& direction) {
     (void)shape;
-    const HitResult r = m_body.hit(part, damage, plateShare, c.tuning->shooting);
+    const int struck = part;
+    if (m_machine && !m_dead && !m_machine->struck(*this, c, part, damage)) { // it is shut, or all steel there
+        emit(c, Fx::PlateHit, point, -direction);
+        HitResult none;
+        none.kind = PartKind::Plate;
+        return none;
+    }
+    HitResult r = m_body.hit(part, damage, plateShare, c.tuning->shooting);
+    if (m_machine && r.kind == PartKind::Part && m_machine->weak(struck)) r.kind = PartKind::Weak;
     if (m_dead) return r;
     m_lastHit = point;
     m_lastPush = direction;
     m_burst = r.kind == PartKind::Weak;
+    m_wits.sinceHit = 0.0f;
+    m_wits.after = kComesAfter;
+    m_wits.way = vec3(0.0f);
     m_flinch = std::min(m_flinch + (r.damage > 0.0f ? 0.5f : 0.25f), 1.0f);
     const vec3 back = -direction;
     if (m_kind == RobotKind::Lark && r.partBroke) {
@@ -277,6 +337,8 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
         losesPart(c, part, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
     } else if (m_gantry && r.partBroke) {
         m_gantry->loses(*this, c, part);
+    } else if (m_machine && (r.plateBroke || r.partBroke)) {
+        m_machine->loses(*this, c, part);
     } else if (r.plateBroke) { // on the rack
         for (const Piece& p : m_pieces)
             if (p.part == part) loosen(c, p, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
@@ -299,6 +361,7 @@ void Robot::die(RobotContext& c) {
     halt();
     if (m_chassis) droverDies(c);
     if (m_gantry) m_gantry->dies(*this, c);
+    if (m_machine) m_machine->dies(*this, c);
     std::erase_if(c.taken, [&](const RobotContext::Taken& t) { return t.robot == m_id; });
     emit(c, m_kind == RobotKind::Board ? Fx::BoardDown : Fx::RobotDown, eye());
 }
@@ -331,6 +394,7 @@ void Robot::stepDead(RobotContext& c, float dt) {
     if (m_kind == RobotKind::Picker) pickerShutsDown(c, dt);
     else if (m_locker) m_locker->shutsDown(*this, c, dt);
     else if (m_gantry) m_gantry->shutsDown(*this, c, dt);
+    else if (m_machine) m_machine->shutsDown(*this, c, dt);
     else if (m_chassis) droverShutsDown(c, dt);
     if (m_kind == RobotKind::Lark) {
         m_clock += dt;
@@ -356,16 +420,23 @@ void Robot::setMood(RobotContext& c, Mood mood) {
         // Something new while it is already looking: go there, without stopping to think again.
         m_moodTime = std::min(m_moodTime, 1.0f);
         m_searchStop = 0;
+        if (m_wits.began && flatDistance(m_wits.about, m_lastSeen) < 4.0f) m_wits.search.goBack(); // the same place again: it keeps its plan
+        else m_wits.began = false;
         if (mood == Mood::Searching) m_moving = false;
         return;
     }
     const Mood old = m_mood;
+    // Whoever gets away and is only found again doesn't wind this up again.
+    if (old == Mood::Working || (old == Mood::Curious && mood == Mood::Hostile)) m_wits.after = kComesAfter;
     m_mood = mood;
     m_moodTime = 0.0f;
     m_searchStop = 0;
     m_moving = false;
     m_wait = 0.0f;
+    m_wits.began = m_wits.hunts = false;
+    m_wits.searched = m_wits.stop = m_wits.ducks = m_wits.shut = 0.0f;
     if (mood == Mood::Hostile) {
+        halt(); // it was on its way to where you are
         m_unseen = 0.0f;
         m_nextBurst = 0.35f;
         m_sinceMove = 0;
@@ -385,9 +456,17 @@ void Robot::alert(RobotContext& c, const vec3& where) {
 void Robot::step(RobotContext& c, float dt) {
     // Its own ways, for its own width.
     Navigation* usual = std::exchange(c.nav, c.navFor(m_kind));
+    if (Chassis* on = drives()) {
+        const Mate me = mate();
+        on->among(c.crew, m_id, me.radius, me.weight, threatens() || (m_machine && m_machine->rooted(*this)) || m_shotsLeft > 0 || m_kind == RobotKind::Dummy, m_ramming || (m_kind == RobotKind::Picker && m_rush == Rush::Ram));
+    }
     stepMind(c, dt);
     c.nav = usual;
     m_attends = false;
+    m_wits.sinceHit = std::min(m_wits.sinceHit + dt, 1.0e3f);
+    if (m_mood != Mood::Working) m_wits.after = std::max(m_wits.after - dt, 0.0f);
+    m_wits.wary = std::max(m_wits.wary - dt, 0.0f);
+    m_marches = 0.0f;
 }
 
 void Robot::stepMind(RobotContext& c, float dt) {
@@ -415,7 +494,10 @@ void Robot::stepMind(RobotContext& c, float dt) {
         }
         break;
     case RobotKind::Board: break;
+    default: m_machine->step(*this, c, dt); break;
     }
 }
+
+bool Robot::attacks() const { return m_machine && m_machine->threatens(*this); }
 
 } // namespace wl

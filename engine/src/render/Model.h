@@ -76,14 +76,16 @@ struct ModelData {
 struct ModelEdit {
     std::string name;
     std::function<void(ModelData&)> apply;
+    bool shapesOnly = false; // it drops the pictures anyway: don't read them
 };
 
 namespace gltf {
 // Parse a .glb/.gltf file. `directory` resolves external .bin/.png files for .gltf.
 // Returns nullopt and logs a warning on failure.
 // Images: decode every picture into the result, or leave those in files of their own to the caller, who can then load
-// a file once for all the models that use it (the Renderer does).
-enum class Images { Decode, Shared };
+// a file once for all the models that use it (the Renderer does). Shared also takes cooked pictures (Image::cooked)
+// for those inside the model. None: only the shapes are wanted; the pictures keep their numbers and stay empty.
+enum class Images { Decode, Shared, None };
 std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory, Images images = Images::Decode);
 std::optional<ModelData> parseFile(const std::string& fullPath, Images images = Images::Decode);
 } // namespace gltf

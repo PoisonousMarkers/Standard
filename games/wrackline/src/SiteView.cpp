@@ -1,4 +1,5 @@
 #include "SiteView.h"
+#include "core/Profile.h"
 #include "SiteMesh.h"
 #include <algorithm>
 #include <cmath>
@@ -8,8 +9,22 @@
 namespace wl {
 
 namespace {
-// The files say how strong a lamp is among the others. PLACEHOLDER: a hall you can find your way in, no more.
-constexpr float kLampPower = 0.35f;
+// The files say how strong a lamp is among the others. In a hall as dark as shaders/rooms.hlsli leaves it they are what you go by.
+constexpr float kLampPower = 1.1f;
+
+// Each place has the lamps of the people who built it. The files give every lamp the same white; a place whose lamp
+// has a colour of its own there (the mast's) keeps that one. Pale enough that a machine's amber still says something.
+constexpr vec3 kFileWhite{0.86f, 0.93f, 1.0f};
+struct Tint { const char* site; vec3 color; };
+constexpr Tint kTints[] = {{"causeway", {1.0f, 0.86f, 0.66f}}, {"marigold", {1.0f, 0.82f, 0.60f}}, {"pumphouse", {0.91f, 1.0f, 0.89f}}, {"ponds", {0.78f, 0.95f, 1.0f}},
+                           {"keelyard", {1.0f, 0.88f, 0.72f}}, {"outfall", {1.0f, 0.78f, 0.52f}}};
+vec3 tint(const std::string& site, const vec3& own) {
+    if (glm::length(own - kFileWhite) < 0.02f)
+        for (const Tint& t : kTints)
+            if (site == t.site) return t.color;
+    return own;
+}
+constexpr float kTubeGlow = 2.2f; // of a good tube
 
 // A part is not drawn when it is smaller than this share of its distance: 8 pixels of 1080. A prop, which goes as a
 // whole and not a corner of a wall, a little sooner.
@@ -24,11 +39,12 @@ void soak(Material& m, const std::string& name) {
 }
 } // namespace
 
-SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world) {
+SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world), m_tube(renderer.createMesh(primitives::box({0.632f, 0.027f, 0.068f}))) {
     for (const SiteFile& s : land.files()) {
+        const vec3 lamps = tint(s.key, kFileWhite);
         for (const std::string& file : s.models) {
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, kSiteLittle});
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, kSiteLittle, lamps});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle, 1.0e9f, lamps});
         }
         for (const SiteFile::Prop& p : s.props) {
             const Transform at{p.at.position, glm::angleAxis(p.at.yaw, math::kUp)};
@@ -40,7 +56,8 @@ SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_
             m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.12f)), at, false, kLittle, two ? kFar : 1.0e9f});
             if (two) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop()), at, false, kFar, 1.0e9f});
         }
-        for (const SiteFile::Lamp& l : s.lamps) m_lamps.push_back({l, s.roomAt(l.at) != nullptr});
+        hang(s);
+        lid(s, renderer);
     }
     std::erase_if(m_loading, [](const Loading& l) { return !l.model; });
     m_all = m_loading.size();
@@ -59,6 +76,74 @@ SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_
 SiteView::~SiteView() {
     for (const Part& p : m_parts) m_world.destroy(p.entity);
     for (const Light& l : m_lights) m_world.destroy(l.entity);
+    for (const Lamp& l : m_lamps)
+        if (l.tube != kNullEntity) m_world.destroy(l.tube);
+    for (const Entity e : m_lids) m_world.destroy(e);
+}
+
+// The slabs over the rooms are hollow in the models, and have joints: up through one you would look out at the sky,
+// a line of daylight in a cellar. So there is a dark sheet in each slab, a hand's width above the ceiling, that only
+// shows from below.
+void SiteView::lid(const SiteFile& site, Renderer& renderer) {
+    constexpr float kOver = 0.35f; // m past the room's walls, for the joint along them
+    MeshData all;
+    for (const SiteFile::Room& room : site.rooms)
+        for (const SiteFile::Box& b : site.solids) {
+            if (std::abs(b.lo.y - room.hi.y) > 0.3f || b.hi.y - b.lo.y < 0.2f) continue;
+            const vec3 lo = glm::max(b.lo, room.lo - kOver), hi = glm::min(b.hi, room.hi + kOver);
+            if (hi.x - lo.x < 0.1f || hi.z - lo.z < 0.1f) continue;
+            const float y = b.lo.y + std::min(0.12f, 0.4f * (b.hi.y - b.lo.y));
+            const mat4 at = glm::translate(mat4(1.0f), vec3(0.5f * (lo.x + hi.x), y, 0.5f * (lo.z + hi.z))) * glm::rotate(mat4(1.0f), math::kPi, vec3(1.0f, 0.0f, 0.0f));
+            all.append(primitives::plane(hi.x - lo.x, hi.z - lo.z), at);
+        }
+    if (all.indices.empty()) return;
+    MeshRenderer r{renderer.createMesh(all), {}};
+    r.material.color = vec4(0.10f, 0.10f, 0.095f, 1.0f);
+    r.material.roughness = 1.0f;
+    r.material.castShadows = false;
+    const Entity e = m_world.create(Transform{}, "Site lids");
+    m_world.add<MeshRenderer>(e, r);
+    m_world.add<NoInterpolation>(e);
+    m_lids.push_back(e);
+}
+
+void SiteView::hang(const SiteFile& site) {
+    const auto roofed = [&](const SiteFile::Lamp& l) { return l.down && site.roomAt(l.at) != nullptr; };
+    int n = 0;
+    const size_t first = m_lamps.size();
+    for (const SiteFile::Lamp& l : site.lamps) {
+        Lamp lamp{l, site.roomAt(l.at) != nullptr};
+        lamp.color = tint(site.key, l.color);
+        ++n;
+        if (roofed(l)) {
+            // Which ones are old is the same in every raid: you find your way by them.
+            const float luck = glm::fract(static_cast<float>(n) * 0.618034f + 0.31f * static_cast<float>(site.key.size()));
+            const auto near = std::count_if(site.lamps.begin(), site.lamps.end(), [&](const SiteFile::Lamp& o) { return &o != &l && roofed(o) && glm::length(o.at - l.at) < 13.0f; });
+            const bool alone = near < 2 || std::any_of(m_lamps.begin() + static_cast<ptrdiff_t>(first), m_lamps.end(), [&](const Lamp& o) { return o.share < 0.1f && glm::length(o.at - l.at) < 13.0f; });
+            lamp.share = luck < 0.16f && !alone ? 0.02f : luck < 0.42f ? 0.45f : 1.25f;
+            lamp.stutters = luck > 0.90f;
+
+            MeshRenderer r{m_tube, {}};
+            r.material.color = vec4(0.5f, 0.5f, 0.48f, 1.0f);
+            r.material.roughness = 0.5f;
+            r.material.emissive = lamp.color;
+            r.material.castShadows = false;
+            lamp.tube = m_world.create(Transform{l.at + vec3(0.0f, -0.016f, 0.0f)}, "Site tube");
+            m_world.add<MeshRenderer>(lamp.tube, r);
+            m_world.add<NoInterpolation>(lamp.tube);
+        }
+        m_lamps.push_back(lamp);
+    }
+}
+
+// Dips of a bad tube: three or four within a second, every few seconds, never quite out. Not a strobe.
+float SiteView::Lamp::glow(double seconds) const {
+    if (!stutters) return share;
+    const double t = seconds + static_cast<double>(at.x) * 1.7 + static_cast<double>(at.z) * 0.9;
+    const float round = static_cast<float>(t - std::floor(t / 7.3) * 7.3);
+    float dip = 0.0f;
+    for (const float when : {0.35f, 0.62f, 1.25f}) dip = std::max(dip, 1.0f - math::saturate(std::abs(round - when) / 0.09f));
+    return share * (1.0f - 0.75f * dip);
 }
 
 void SiteView::place(const Loading& l) {
@@ -71,6 +156,7 @@ void SiteView::place(const Loading& l) {
         if (l.site) {
             soak(r.material, material);
             r.material.castShadows = SiteMesh::casts(material);
+            if (material == "lamp") r.material.emissive = l.tint;
         }
         if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;
         r.visible = false; // until update() has seen where you are
@@ -101,7 +187,9 @@ void SiteView::settle() {
     });
 }
 
-void SiteView::update(const vec3& eye, float fovY) {
+void SiteView::update(const vec3& eye, float fovY, float dt) {
+    SD_PROFILE_SCOPE("Sites");
+    m_clock += static_cast<double>(dt);
     settle();
     const float zoom = std::tan(0.5f * fovY) / std::tan(math::radians(30.0f));
     for (const Part& p : m_parts) {
@@ -115,6 +203,12 @@ void SiteView::update(const vec3& eye, float fovY) {
 // The nearest lamps, each on the same light for as long as it is one of them. They fade in with distance, or you
 // would see the last one go on and off.
 void SiteView::light(const vec3& eye) {
+    for (const Lamp& l : m_lamps) {
+        if (l.tube == kNullEntity) continue;
+        MeshRenderer& r = m_world.get<MeshRenderer>(l.tube);
+        r.visible = glm::length(l.at - eye) < 110.0f;
+        r.material.emissiveIntensity = kTubeGlow * l.glow(m_clock);
+    }
     std::vector<std::pair<float, int>> order;
     order.reserve(m_lamps.size());
     for (size_t i = 0; i < m_lamps.size(); ++i) order.push_back({glm::length(m_lamps[i].at - eye), static_cast<int>(i)});
@@ -144,7 +238,7 @@ void SiteView::light(const vec3& eye) {
         m_world.get<Transform>(l.entity).position = lamp.at;
         p.color = lamp.color;
         p.radius = lamp.radius;
-        p.intensity = lamp.intensity * kLampPower * math::saturate((edge - order[static_cast<size_t>(place)].first) / 8.0f);
+        p.intensity = lamp.intensity * lamp.glow(m_clock) * kLampPower * math::saturate((edge - order[static_cast<size_t>(place)].first) / 8.0f);
         p.spotAngle = lamp.down ? 140.0f : 0.0f;
         p.spotSoftness = 0.6f;
         p.direction = {0.0f, -1.0f, 0.0f};

@@ -76,8 +76,9 @@ int GunRack::unload(int w) {
 float GunRack::reloadTime() const {
     const WeaponTuning& w = weapon();
     const Gun& g = m_guns[static_cast<size_t>(m_current)];
-    if (w.shellByShell) return w.reload;
-    return g.ammo == 0 ? w.reloadEmpty : w.reload;
+    const float practice = m_t->reload.practice;
+    if (w.shellByShell) return w.reload * practice;
+    return (g.ammo == 0 ? w.reloadEmpty : w.reload) * practice;
 }
 
 float GunRack::reloadProgress() const {

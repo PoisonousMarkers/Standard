@@ -28,6 +28,14 @@ Entity RaidProps::piece(Prop& p, const MeshRef& mesh, const vec3& at, const vec3
     return e;
 }
 
+// A lamp's glass: dark in its own colour, and lit from inside, so its shape still shows.
+static void shine(Material& m, u32 colour) {
+    const vec3 c(color::hex(colour, 1.0f));
+    m.color = vec4(0.35f * c, 1.0f);
+    m.emissive = c;
+    m.emissiveIntensity = 2.4f;
+}
+
 bool RaidProps::model(Prop& p, const std::string& name, u32 lamp, const mat4& at) {
     const wl::Prop* m = m_models ? m_models->find(name) : nullptr;
     if (!m) return false;
@@ -36,11 +44,18 @@ bool RaidProps::model(Prop& p, const std::string& name, u32 lamp, const mat4& at
         m_world->setParent(e, p.root, false);
         Material look = part.material;
         if (part.name == "lamp" || part.name == "button") {
-            look.color = color::hex(lamp, 1.0f);
             look.albedo = nullptr;
-            look.unlit = true;
+            look.emissiveMap = nullptr;
+            look.roughness = 0.25f;
+            look.unlit = false;
             look.castShadows = false;
-            look.emissiveIntensity = 0.0f;
+            shine(look, lamp);
+            PointLightComponent light; // a touch of its colour on what is around it
+            light.color = vec3(color::hex(lamp, 1.0f));
+            light.intensity = part.name == "lamp" ? 3.0f : 0.8f;
+            light.radius = part.name == "lamp" ? 9.0f : 3.0f;
+            light.castShadows = false;
+            m_world->add<PointLightComponent>(e, light);
         }
         m_world->add<MeshRenderer>(e, part.mesh, look);
         p.pieces.push_back(e);
@@ -67,6 +82,27 @@ void RaidProps::put(Prop& p, const vec3& at, bool visible, bool jump, float yaw)
     for (const Entity e : p.pieces) m_world->get<MeshRenderer>(e).visible = visible;
 }
 
+namespace {
+
+constexpr float kOpenSea = 1700.0f; // m from the middle of the map
+constexpr float kSeaWind = 22.0f; // degrees: where the weather's clouds go too (Weather.cpp)
+
+// The ground as the water sees it, one height for each of the terrain's.
+std::shared_ptr<const WaterBed> groundUnder(const RaidLand& land, const RaidLand::Sea& wide) {
+    auto bed = std::make_shared<WaterBed>();
+    bed->cell = std::max(wide.size.x, wide.size.y) / 1024.0f;
+    bed->origin = wide.middle - 0.5f * wide.size;
+    bed->width = static_cast<int>(wide.size.x / bed->cell) + 1;
+    bed->height = static_cast<int>(wide.size.y / bed->cell) + 1;
+    bed->heights.reserve(static_cast<size_t>(bed->width) * static_cast<size_t>(bed->height));
+    for (int z = 0; z < bed->height; ++z)
+        for (int x = 0; x < bed->width; ++x)
+            bed->heights.push_back(land.height(bed->origin.x + static_cast<float>(x) * bed->cell, bed->origin.y + static_cast<float>(z) * bed->cell));
+    return bed;
+}
+
+} // namespace
+
 void RaidProps::build(World& world, const Art& art, const RaidMap& map, const RaidRules& rules, const RaidLand& land) {
     m_world = &world;
     m_map = map;
@@ -80,16 +116,21 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
     m_water = m_world->create(Transform{{wide.middle.x, m_low, wide.middle.y}}, "Sea");
     WaterVolume sea;
     sea.size = wide.size;
+    if (m_flats) { // it goes on to the horizon beyond the barrage, not only to the end of the ground
+        sea.size = {kOpenSea * 2.0f, 0.5f * wide.size.y + kOpenSea};
+        m_world->get<Transform>(m_water).position.z = wide.middle.y + 0.5f * (sea.size.y - wide.size.y);
+    }
     sea.depth = 20.0f;
     sea.waveHeight = 0.07f;
     sea.waveLength = 5.0f;
-    sea.detail = 0.7f;
-    sea.ripples = sea.buoyancy = sea.absorbFluid = false;
-    sea.look.color = vec3(0.10f, 0.13f, 0.10f); // murky: you see less than a metre down
-    sea.look.tintDistance = 0.7f;
-    sea.look.opacity = 0.2f;
-    sea.look.roughness = 0.14f;
-    sea.look.foam = 0.0f;
+    sea.windAngle = kSeaWind;
+    sea.rippleCell = 0.08f; // fine enough for the rings of a drop, and 20 m of them round the eye
+    sea.wind = 5.0f; // from setWind() on, the weather's
+    sea.buoyancy = sea.absorbFluid = false;
+    sea.look.color = vec3(0.345f, 0.33f, 0.285f); // silt: grey-brown, never green or blue
+    sea.look.tintDistance = 0.42f;               // the ground is gone under a good half metre of it
+    sea.look.foam = 0.5f;
+    sea.bed = groundUnder(land, wide);
     m_world->add<WaterVolume>(m_water, sea);
 
     if (!m_flats) { // there it is in the land's model
@@ -196,7 +237,10 @@ void RaidProps::place(const Raid* raid, bool jump) {
             const u32 lamp = !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a;
             if (!m_gateLamp.pieces.empty()) paint(m_gateLamp.pieces[0], lamp);
             for (const auto& [name, e] : m_gate.named)
-                if (name == "lamp") paint(e, lamp);
+                if (name == "lamp") {
+                    shine(m_world->get<MeshRenderer>(e).material, lamp);
+                    m_world->get<PointLightComponent>(e).color = vec3(color::hex(lamp, 1.0f));
+                }
         }
         const bool coming = raid && raid->exit(i).state == Raid::ExitState::Coming;
         const float t = raid ? static_cast<float>(raid->seconds()) : 0.0f;
@@ -227,6 +271,12 @@ void RaidProps::place(const Raid* raid, bool jump) {
 
 bool RaidProps::rideThere(size_t exit) const { return m_rides[exit].root != kNullEntity && m_world->get<MeshRenderer>(m_rides[exit].pieces[0]).visible; }
 bool RaidProps::packThere() const { return m_world->get<MeshRenderer>(m_packProp.pieces[0]).visible; }
+void RaidProps::setWind(float speed) {
+    WaterVolume& sea = m_world->get<WaterVolume>(m_water);
+    sea.wind = std::clamp(speed, 1.0f, 12.0f);
+    sea.waveHeight = 0.03f + 0.008f * sea.wind;
+}
+
 float RaidProps::sea() const { return m_world->get<Transform>(m_water).position.y; }
 
 } // namespace wl

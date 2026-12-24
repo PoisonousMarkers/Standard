@@ -19,6 +19,7 @@ if(WIN32)
   set_target_properties(wrackline PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 endif()
 sd_add_assets(wrackline ${CMAKE_CURRENT_SOURCE_DIR}/assets) # -> bin/wrackline_assets
+sd_cook_textures(wrackline) # -> bin/wrackline_assets_cooked
 
 # "gameplay: wrackline": a scripted run through the real scene (needs SD_RENDER_TESTS).
 sd_add_selftest(wrackline TARGET wrackline ARGS --selftest --hidden TIMEOUT 600)
@@ -33,6 +34,10 @@ sd_add_selftest(wrackline_home TARGET wrackline ARGS --home --selftest --hidden 
 add_executable(wrackline_mod_table tools/mod_table.cpp)
 target_link_libraries(wrackline_mod_table PRIVATE wrackline_game)
 
+# Watches the machines on the real map without a screen: wrackline_fight_lab <assets folder> --plan fight --site keelyard
+add_executable(wrackline_fight_lab EXCLUDE_FROM_ALL tools/fight_lab.cpp)
+target_link_libraries(wrackline_fight_lab PRIVATE wrackline_game)
+
 if(SD_BUILD_TESTS)
   file(GLOB WL_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_*.cpp)
   add_executable(wrackline_tests ${WL_TESTS})
@@ -45,4 +50,9 @@ if(SD_BUILD_TESTS)
   add_executable(wrackline_market_sim tools/market_sim.cpp)
   target_link_libraries(wrackline_market_sim PRIVATE wrackline_game)
   target_compile_definitions(wrackline_market_sim PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
+
+  # Checks and tries out what raids are dealt from (assets/data/deal_flats.json). Run by hand, not a test.
+  add_executable(wrackline_deal_lab tools/deal_lab.cpp)
+  target_link_libraries(wrackline_deal_lab PRIVATE wrackline_game)
+  target_compile_definitions(wrackline_deal_lab PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
 endif()

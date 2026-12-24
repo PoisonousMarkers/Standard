@@ -1,4 +1,5 @@
 #include "RaidGame.h"
+#include "Machine.h"
 #include "Gantry.h"
 #include <algorithm>
 #include <sstream>
@@ -20,6 +21,16 @@ const char* salvageOf(RobotKind k) { // as in loot.json
     case RobotKind::Locker: return "locker";
     case RobotKind::Bulwark: return "bulwark";
     case RobotKind::Gantry: return "gantry";
+    // PLACEHOLDERS: the second set leaves what one of the first of about its weight does.
+    case RobotKind::Lurcher:
+    case RobotKind::Urchin: return "picker";
+    case RobotKind::Rookery:
+    case RobotKind::Gannet: return "drover";
+    case RobotKind::Skua:
+    case RobotKind::Heron:
+    case RobotKind::Conger: return "locker";
+    case RobotKind::Mantlet:
+    case RobotKind::Bailiff: return "bulwark";
     default: return "";
     }
 }
@@ -40,7 +51,7 @@ bool gear(ItemKind k) { // what you set out with; the rest is to sell and build 
 } // namespace
 
 RaidGame::RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art, LandRef land)
-    : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_land(std::move(land)), m_map(m_land->map()), m_sim(world, physics, nav, tuning, art, m_land->field()), m_loot(world, physics, art, data, m_land->ownObstacles() ? nullptr : &nav),
+    : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_written(std::move(land)), m_land(m_written), m_map(m_land->map()), m_sim(world, physics, nav, tuning, art, m_land->field()), m_loot(world, physics, art, data, m_land->ownObstacles() ? nullptr : &nav),
       m_carried(m_loot.pack, data) {
     m_sim.takePart = [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return takePart(gun, slot, id, why); };
     m_loot.pack.worn = true;
@@ -118,8 +129,8 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
     }
     for (Thing& t : all) {
         const ItemDef* d = data.find(t.stack.item);
-        // A magazine or a sight comes along too: those can be changed on the way.
-        const bool goes = d && (gear(d->kind) || (d->kind == ItemKind::Mod && (d->part == "magazine" || d->part == "sight")));
+        // The parts of guns come along too: they can be changed on the way.
+        const bool goes = d && (gear(d->kind) || d->kind == ItemKind::Mod);
         if (goes && t.slot.where == Where::Storage) t.slot = {Where::Kit, -1}; // to wherever it belongs
         (goes ? take : stay).push_back(std::move(t));
     }
@@ -135,15 +146,29 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
 void RaidGame::plan(RaidPlan p) {
     m_raid.reset(); // it refers to the map
     m_plan = std::move(p);
+    lay();
+}
+
+// The ground with its deal, and what this raid changes of it. `more`: machines that came later.
+void RaidGame::lay(const std::vector<Post>& more) {
+    m_land = m_deal ? dealtLand(m_written, *m_deal) : m_written;
     m_map = m_land->map();
     if (!m_plan.exits.empty())
         std::erase_if(m_map.exits, [&](const ExitPlace& e) { return std::find(m_plan.exits.begin(), m_plan.exits.end(), e.name) == m_plan.exits.end(); });
-    const Field usual = m_land->field();
-    m_sim.plan(m_plan.start.value_or(usual.start), m_plan.posts.value_or(usual.posts));
+    std::vector<Post> posts = m_plan.posts ? *m_plan.posts : m_land->field().posts;
+    posts.insert(posts.end(), more.begin(), more.end());
+    m_sim.plan(start(), std::move(posts));
 }
 
-void RaidGame::prepare(Difficulty d) {
+void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more) {
     m_raid.reset(); // it refers to the tide
+    if (deal || m_deal) { // else it is as it was
+        m_deal = std::move(deal);
+        lay(more);
+    }
+    if (expects)
+        for (const Post& p : m_sim.field()->posts) expects(p.kind);
+    m_happenings.start(m_deal ? m_deal->happenings : std::vector<Happening>{});
     Tuning t = tuningFor(m_base, m_rules.rules(d));
     t.controls = m_tuning.controls; // the menu's
     t.motion = m_tuning.motion;
@@ -151,7 +176,10 @@ void RaidGame::prepare(Difficulty d) {
     if (help.lineLength > 0.0f) t.lineGun.length = help.lineLength;
     if (help.winchTime > 0.0f) t.lineGun.winchTime = help.winchTime;
     if (help.lines > 0) t.lineGun.lines = help.lines;
+    help.skills.on(t);
     m_tuning = t;
+    m_loot.hands = {help.skills.openTime, help.skills.searchTime};
+    m_work.start(help.practice);
     m_tide = std::make_unique<RealTide>(m_rules, d);
     m_sim.start(Area::Raid);
     events.clear();
@@ -162,16 +190,16 @@ void RaidGame::follow(bool jump) {
     m_sim.setTide(m_tide->clock(now), jump);
 }
 
-void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed) {
-    if (kit == Kit::Free) return begin(p, freeKit(m_data), seed);
+void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed, const RaidDeal* deal) {
+    if (kit == Kit::Free) return begin(p, freeKit(m_data), seed, deal);
     Json stays;
     Pack own = ownKit(m_data, p.home, &stays);
     p.home = std::move(stays); // the rest goes with you
-    begin(p, std::move(own), seed);
+    begin(p, std::move(own), seed, deal);
 }
 
-void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed) {
-    prepare(p.difficulty);
+void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal) {
+    prepare(p.difficulty, deal ? std::optional(*deal) : std::nullopt);
     m_sim.reseed(seed);
     follow(true);
     std::vector<Loot::Site> sites = m_land->lootSites();
@@ -211,10 +239,18 @@ std::vector<RaidPart> RaidGame::parts() const {
              [self](const Json& j) {
                  self->follow();
                  return self->m_sim.load(j);
-             }}};
+             }},
+            {"skills", [this] { return m_work.save(); }, [self](const Json& j) { return self->m_work.load(j); }, true}};
 }
 
-Json RaidGame::checkpoint() const { return saveCheckpoint(*m_raid, m_carried, parts()); }
+Json RaidGame::checkpoint() const {
+    Json j = saveCheckpoint(*m_raid, m_carried, parts());
+    if (m_deal) { // a raid keeps its own deal, whatever becomes of the files
+        j["deal"] = m_deal->save();
+        j["happenings"] = m_happenings.save();
+    }
+    return j;
+}
 
 bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     m_raid.reset();
@@ -228,13 +264,27 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
         if (error) *error = "The saved raid can't be resumed: it is on other ground";
         return false;
     }
-    prepare(static_cast<Difficulty>(d));
+    std::optional<RaidDeal> deal;
+    Happenings happened;
+    if (j.contains("deal")) { // none: it was saved before there were any, or it had none
+        if (!RaidDeal::load(j["deal"], deal.emplace()) || deal->ground != m_written->key()) {
+            if (error) *error = "The saved raid can't be resumed: what is in it can't be read";
+            return false;
+        }
+        happened.start(deal->happenings);
+        if (!j.contains("happenings") || !happened.load(j["happenings"])) {
+            if (error) *error = "The saved raid can't be resumed: what happened in it can't be read";
+            return false;
+        }
+    }
+    prepare(static_cast<Difficulty>(d), std::move(deal), happened.arrived());
+    m_happenings = std::move(happened);
     follow();
     m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), *m_tide, m_map, m_carried, p.raids);
     if (loadCheckpoint(j, *m_raid, m_carried, parts(), error)) return true;
     m_raid.reset();
     m_loot.pack.clear();
-    m_sim.start(Area::Raid);
+    prepare(static_cast<Difficulty>(d), {});
     supply();
     return false;
 }
@@ -338,7 +388,7 @@ int RaidGame::machinesBroken() const {
 }
 int RaidGame::casesOpened() const {
     const auto& all = m_loot.cases();
-    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.bag && c.machine.empty() && c.piece == "loot_case" && !c.sealed; }));
+    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.supply && !c.sealed; }));
 }
 
 std::string RaidGame::prompt() const { return running() && m_sim.alive() && !m_sim.line().riding() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
@@ -349,6 +399,11 @@ void RaidGame::takeEvents() {
         events.push_back(std::move(e));
     }
     m_raid->events.clear();
+    for (RaidEvent& e : m_happenings.events) {
+        if (e.noise > 0.0f) m_sim.hearing().make(Sound::Breakage, e.at, e.noise);
+        events.push_back(std::move(e));
+    }
+    m_happenings.events.clear();
 }
 
 void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
@@ -377,6 +432,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.tending();
     m_loot.step(l, dt);
+    m_sim.stepUp.at(m_loot, l.looking, l.feet, m_sim.physics(), dt);
     for (const Noise& n : m_loot.noises) m_sim.makeNoise(n);
     m_loot.noises.clear();
 
@@ -385,10 +441,12 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     for (const auto& r : m_sim.robots())
         if (r->finished()) {
             const vec3 at = r->position();
-            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark});
+            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark || Automaton::airborne(r->kind())});
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);
+    if (running()) m_happenings.step(m_sim, *m_raid, m_loot, dt);
+    m_work.step(*this, dt);
     follow();
     takeEvents();
 }
@@ -403,6 +461,7 @@ void RaidGame::skipAhead(float seconds) {
     if (!running() || m_raid->paused()) return;
     for (float t = 0.0f; t < seconds && running(); t += 0.25f) {
         m_raid->step({m_sim.motor().feet(), m_sim.alive(), false}, 0.25f);
+        if (running()) m_happenings.step(m_sim, *m_raid, m_loot, 0.25f);
         takeEvents();
     }
     follow(true);

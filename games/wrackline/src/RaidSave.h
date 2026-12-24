@@ -12,6 +12,7 @@ struct RaidProfile {
     Json home = Json::array();                  // a stand-in for High Staithe: a list of what you own
     std::optional<LostPack> pack;               // lies on the wrack line in the next raid
     Json raid;                                  // the checkpoint of the raid you are in; null at home
+    Json chart;                                 // what you drew on the maps, by the key of the ground (ChartNotes)
     std::string ground = "grey";                // that raid's, or the last one's, where the pack lies: RaidLand::key()
     Json setOut;                                // what you left home with, and the pack that lay there:
     std::optional<LostPack> packThen;           // given back if that checkpoint can ever not be read
@@ -44,7 +45,7 @@ public:
     static constexpr const char* kSlot = "wrackline-raid";
     static constexpr int kVersion = 2; // of what is in it
     explicit RaidStore(SaveSystem& saves) : m_saves(saves) {}
-    bool write(const RaidProfile& p, std::string* error = nullptr);
+    bool write(const RaidProfile& p, std::string* error = nullptr, JobSystem* later = nullptr); // later: written meanwhile; the log says if it could not be
     // No file yet: true, and `p` as it was. A file that can't be read: false, `p` as it was, and
     // the next write puts the bad one beside the new one.
     bool read(RaidProfile& p, std::string* error = nullptr) const;

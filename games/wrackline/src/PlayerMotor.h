@@ -29,6 +29,7 @@ struct PlayerInput {
     bool firePressed = false, reloadPressed = false;
     int selectWeapon = -1, cycleWeapon = 0;
     bool walkOnly = false; // hands busy: no faster than the aimed walk
+    bool softly = false;   // the steps up to a container: heard no further than an aimed walk
 };
 
 // What the body stands in, looked up by the caller each step.

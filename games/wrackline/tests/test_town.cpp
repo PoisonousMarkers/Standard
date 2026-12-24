@@ -142,6 +142,7 @@ TEST_CASE("town files: every level, recipe, offer and contract can be reached") 
             const auto share = site.kinds.find(i.kind);
             if (i.inCases && !site.places.empty() && (i.kind == ItemKind::Mod || (share != site.kinds.end() && share->second > 0.0f))) have.insert(i.id);
         }
+    have.insert("ledger_page"); // lies in places of the map, and in safes and drawers that say "ledger"
     for (const Workshop& w : d.workshops) level[w.id] = w.start;
 
     const auto met = [&](const Needs& n) { return morale >= n.morale && std::all_of(n.workshops.begin(), n.workshops.end(), [&](const auto& w) { return level[w.first] >= w.second; }); };

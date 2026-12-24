@@ -93,6 +93,11 @@ public:
     int morale() const { return m_morale; }
     const std::string& moraleName() const;
     int contractsDone() const { return m_contractsDone; }
+    bool hasDone(const std::string& contract) const { return m_done.count(contract) > 0; } // only of those that come once
+
+    // --- The story (Story.h) ---
+    int act() const;          // from 1; the contracts of the story open the next ones
+    void tell(int pages);     // so many pages of the register are found. Contracts of the story may come up
 
     // --- Workshops ---
     int level(const std::string& workshop) const;
@@ -138,6 +143,8 @@ private:
     void spend(const Bill& bill, i64 money, int times);
     void restock();
     void openContracts(size_t atMost = 1000);
+    void openStory();
+    size_t ordinary() const; // contracts that are up, without those of the story
     void addMorale(int n);
 
     const TownData& m_data;
@@ -154,6 +161,7 @@ private:
     std::map<std::string, int> m_levels;
     std::set<std::string> m_learned, m_built;
     bool m_table = false; // the upgrade table
+    int m_pages = 0;      // told, not saved: Story knows
 };
 
 // The town's part of the file for everything at home. `seed` is asked for when a new game begins.

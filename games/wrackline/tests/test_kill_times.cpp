@@ -97,14 +97,19 @@ TEST_CASE("kill times: aimed fire") {
 TEST_CASE("kill times: every way to fit the guns") {
     const Tuning t;
     const GunModCatalog c = shippedMods();
-    size_t all = 0;
+    size_t all = 0, want = 0;
     for (int g = 0; g < kWeaponCount; ++g) {
+        size_t ways = 1;
+        for (const GunSlot s : c.slots[static_cast<size_t>(g)]) ways *= 1 + static_cast<size_t>(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.isFor(g) && m.slot == s; }));
+        want += ways;
         const auto builds = gunBuilds(t, c, g);
         CHECK(builds[0].mods.empty());
         CHECK(builds[0].numbers.weapon == t.weapons[static_cast<size_t>(g)]);
         all += builds.size();
     }
-    CHECK(all == 10 * 5 * 7 + 7 * 5 * 7 + 7 * 5 + (kWeaponCount - kYardGuns)); // the others have no parts: one way each
+    CHECK(all == want);
+    CHECK(gunBuilds(t, c, kHalyard).size() == 10 * 5 * 7);
+    CHECK(gunBuilds(t, c, kLongshore).size() == 10 * 4 * 7 * 7);
 }
 
 TEST_CASE("kill times: which gun is plainly better") {

@@ -132,7 +132,7 @@ std::vector<GunBuild> gunBuilds(const Tuning& t, const GunModCatalog& catalog, i
     for (const GunSlot slot : catalog.slots[g]) {
         const size_t before = out.size();
         for (const GunMod& m : catalog.mods) {
-            if (m.gun != gun || m.slot != slot) continue;
+            if (!m.isFor(gun) || m.slot != slot) continue;
             for (size_t i = 0; i < before; ++i) {
                 GunBuild b = out[i];
                 b.mods.push_back(&m);

@@ -36,6 +36,7 @@ public:
     std::vector<Low> sites() const override;
     std::optional<vec3> middle(const std::string& site) const override; // "The Long Flats" too
     Sea sea() const override { return {vec2(0.0f), vec2(kSize)}; }
+    std::string chart() const override { return "flats"; }
     bool ownObstacles() const override { return true; }
 
     static constexpr float kSize = 900.0f, kDatum = -16.0f, kRange = 32.0f; // m; kDatum: the terrain's zero

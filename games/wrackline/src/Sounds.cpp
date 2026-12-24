@@ -12,7 +12,7 @@ namespace {
 constexpr int kRate = 44100;
 constexpr size_t kFxCount = static_cast<size_t>(Fx::PlayerDown) + 1;
 constexpr size_t kMarkCount = static_cast<size_t>(Mark::Kill) + 1;
-constexpr int kMostValues = 16; // weapons, robot kinds and grounds an event can tell apart
+constexpr int kMostValues = 24; // weapons, robot kinds and grounds an event can tell apart
 
 // The names sounds.json uses. An event that is not here keeps its made-up sound.
 constexpr std::pair<Fx, const char*> kFxNames[] = {
@@ -31,6 +31,7 @@ constexpr std::pair<Fx, const char*> kFxNames[] = {
     {Fx::LimpetTick, "LimpetTick"}, {Fx::LimpetBlast, "LimpetBlast"}, {Fx::CableCut, "CableCut"}, {Fx::CrateTip, "CrateTip"},
     {Fx::LineFire, "LineFire"}, {Fx::LineHit, "LineHit"}, {Fx::LineTear, "LineTear"}, {Fx::LineLoose, "LineLoose"},
     {Fx::GantryStep, "GantryStep"}, {Fx::GantryRing, "GantryRing"}, {Fx::GantryMissiles, "GantryMissiles"}, {Fx::GantryKneel, "GantryKneel"},
+    {Fx::RobotStep, "RobotStep"}, {Fx::PileDriver, "PileDriver"}, {Fx::Unfolds, "Unfolds"},
     {Fx::PlayerDown, "PlayerDown"}};
 constexpr std::pair<Mark, const char*> kMarkNames[] = {{Mark::Hit, "Hit"}, {Mark::Plate, "Plate"}, {Mark::PlateBreak, "PlateBreak"},
                                                        {Mark::Weak, "Weak"}, {Mark::PartBreak, "PartBreak"}, {Mark::Kill, "Kill"}};
@@ -157,6 +158,9 @@ Mix mixFor(Fx fx) {
     case Fx::GantryRing: return {1.0f, 18.0f, 160.0f, 0.0f, 240, true}; // the warning for the beam and for all eighteen
     case Fx::GantryMissiles: return {0.9f, 18.0f, 250.0f, 0.02f, 230, true};
     case Fx::GantryKneel: return {1.0f, 20.0f, 250.0f, 0.03f, 225};
+    case Fx::RobotStep: return {0.8f, 6.0f, 80.0f, 0.07f, 125};
+    case Fx::PileDriver: return {1.0f, 14.0f, 200.0f, 0.03f, 228};
+    case Fx::Unfolds: return {0.9f, 9.0f, 90.0f, 0.02f, 230, true};
     case Fx::PlayerHit: return {0.8f, 4.0f, 30.0f, 0.06f, 235};
     case Fx::Splash: return {0.6f, 3.0f, 40.0f, 0.08f, 130};
     case Fx::Melee: return {0.8f, 4.0f, 50.0f, 0.05f, 200};
@@ -287,8 +291,14 @@ struct Sounds::Impl {
     SoundGroup past; // a rail shot going by
 };
 
-void Sounds::build() {
+void Sounds::build(JobSystem* jobs) {
     m = std::make_shared<Impl>();
+    m_making.start(jobs, [m = m] { make(*m); });
+    if (!jobs) m_making.finish();
+}
+
+void Sounds::make(Impl& all) {
+    Impl* const m = &all;
     u32 seed = 1;
     // Several takes of one sound, each from its own random numbers.
     auto takes = [&](int count, auto&& make) {
@@ -432,6 +442,19 @@ void Sounds::build() {
         Clip c(1.8f, s);
         c.noise(0.0f, 0.001f, 0.05f, 1.0f, 5000, 200).ring(0.0f, 190, 0.35f, 0.7f, {1.0f, 1.43f, 2.1f, 3.3f});
         return c.tone(0.85f, 0.006f, 0.18f, 1.3f, 66, 28, 0.25f, 0.2f).noise(0.85f, 0.004f, 0.12f, 0.8f, 900, 40, 200).drive(1.5f).make(0.95f);
+    });
+    set(Fx::RobotStep, 4, [](u32 s) { // a steel paw set down
+        Clip c(0.28f, s);
+        const float f = c.random(0.9f, 1.1f);
+        return c.tone(0.0f, 0.002f, 0.030f, 1.0f, 128 * f, 58, 0.05f, 0.2f).noise(0.0f, 0.001f, 0.016f, 0.7f, 2600 * f, 180, 700).ring(0.004f, 520 * f, 0.022f, 0.22f, {1.0f, 1.7f, 2.9f}).make(0.75f);
+    });
+    set(Fx::PileDriver, 2, [](u32 s) { // the air goes, then the pile hits
+        return Clip(0.9f, s).noise(0.0f, 0.03f, 0.03f, 0.5f, 5200, 700).tone(0.05f, 0.001f, 0.09f, 1.4f, 118, 32, 0.12f, 0.3f).noise(0.05f, 0.0005f, 0.03f, 1.0f, 7000, 120, 900).ring(0.05f, 236, 0.22f, 0.45f, {1.0f, 1.52f, 2.37f, 3.6f}).drive(1.7f).make(0.95f);
+    });
+    set(Fx::Unfolds, 1, [](u32 s) { // six catches let go, one motor lifts the lot
+        Clip c(1.0f, s);
+        for (int i = 0; i < 6; ++i) c.noise(0.035f * static_cast<float>(i), 0.0006f, 0.012f, 0.8f, 6500, 700).ring(0.035f * static_cast<float>(i), c.random(420.0f, 640.0f), 0.03f, 0.35f, {1.0f, 1.9f});
+        return c.tone(0.10f, 0.5f, 0.09f, 0.5f, 120, 410, 0.8f, 0.6f).drive(1.2f).make(0.85f);
     });
     set(Fx::Melee, 2, [](u32 s) {
         return Clip(0.5f, s).noise(0.0f, 0.07f, 0.04f, 0.6f, 900, 200, 2600).tone(0.10f, 0.002f, 0.06f, 1.0f, 120, 42, 0.08f).noise(0.10f, 0.001f, 0.03f, 0.8f, 2200, 100).make(0.85f);
@@ -589,6 +612,7 @@ static bool ofGun(Fx fx) { return fx == Fx::MuzzleFlash || (fx >= Fx::DryClick &
 
 void Sounds::use(SoundBank& bank) {
     if (!m) build();
+    m_making.finish();
     m->recorded.clear();
     m->distant.clear();
     for (const auto& [fx, name] : kFxNames)
@@ -688,7 +712,7 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
     if (versions.empty()) return;
     PlayParams p;
     p.volume = mix.volume * m_volume;
-    if (e.type == Fx::Footstep || e.type == Fx::Land || e.type == Fx::Splash) p.volume *= math::lerp(0.35f, 1.0f, math::saturate(e.strength));
+    if (e.type == Fx::Footstep || e.type == Fx::Land || e.type == Fx::Splash || e.type == Fx::RobotStep) p.volume *= math::lerp(0.35f, 1.0f, math::saturate(e.strength));
     p.pitchVariation = mix.pitch;
     p.volumeVariation = 0.06f;
     p.priority = mix.priority;

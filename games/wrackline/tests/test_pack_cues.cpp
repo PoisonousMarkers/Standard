@@ -3,6 +3,9 @@
 #include "LootFiles.h"
 #include "PackCues.h"
 #include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
 #include <set>
 
 namespace wl {
@@ -102,6 +105,30 @@ TEST_CASE("pack cues: a case is heard while it opens, then its lid, then each th
     CHECK(h.heard("item_found") == things); // no core lies in a case
 }
 
+TEST_CASE("pack cues: a kind of container has its own sound as soon as there is one, and only the sealed case blips") {
+    const auto folder = std::filesystem::temp_directory_path() / "wrackline-test-sounds";
+    std::filesystem::create_directories(folder);
+    std::filesystem::copy_file(std::string(WL_DATA_DIR) + "/../audio/case_open_1.ogg", folder / "a.ogg", std::filesystem::copy_options::overwrite_existing);
+    std::ofstream(folder / "sounds.json") << R"({"sounds": {"case_open": {"files": ["a.ogg"]}, "case_lid": {"files": ["a.ogg"]}, "case_light": {"files": ["a.ogg"]},
+        "open_wood": {"files": ["a.ogg"]}, "end_drum": {"files": ["a.ogg"]}, "end_steel": {"files": ["not there.ogg"]}}})";
+    SoundBank bank;
+    std::string error;
+    REQUIRE_MESSAGE(bank.load(folder.string(), &error), error);
+    const std::array<std::array<const char*, 3>, 4> want{{{"wood_crate", "open_wood", "case_lid"}, {"steel_drum", "case_open", "end_drum"}, {"stores_box", "case_open", "case_lid"}, {"sealed_case", "case_open", "case_lid"}}};
+    for (const auto& [kind, opens, ends] : want) {
+        CAPTURE(kind);
+        Hands h;
+        h.loot.start(1, {{"yard", vec3(0.0f), {{{{-20, 0, -35}, 0.0f}, kind, "tools", 1}}}});
+        h.loot.events = {{LootEvent::Type::CaseStarted, vec3(0.0f), 0}, {LootEvent::Type::CaseOpened, vec3(0.0f), 0}};
+        h.cues.tell(h.audio, bank, h.loot, 1.0f, false);
+        CHECK(h.cues.played == std::vector<std::string>{opens, ends});
+        h.cues.played.clear();
+        h.cues.update(h.audio, bank, h.loot, vec3(-20, 1, -33), 1.0f, true);
+        CHECK(h.heard("case_light") == (kind == std::string(kSealedCase)));
+    }
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("pack cues: a wreck is pried open, and a core in it does not sound like the rest") {
     Hands h;
     const int wreck = h.loot.machineBroke({"drover", "drover1", vec3(0.0f)});
@@ -117,7 +144,8 @@ TEST_CASE("pack cues: a wreck is pried open, and a core in it does not sound lik
 
 TEST_CASE("pack cues: a shut case nearby blips once for each time you come to it") {
     Hands h;
-    const vec3 at = h.loot.cases()[static_cast<size_t>(h.sealed())].spot.position;
+    h.loot.start(1, {{"yard", vec3(0.0f), {{{{-20, 0, -35}, 0.0f}, kSealedCase, "tools", 1}}}});
+    const vec3 at = h.loot.cases()[0].spot.position;
     const auto from = [&](float d) { h.cues.update(h.audio, shipped(), h.loot, at + vec3(0, d, 0), 1.0f, true); }; // straight above it
     from(300.0f);
     CHECK(h.cues.played.empty());

@@ -6,7 +6,12 @@
 
 #define MAX_DARK_ROOMS 6 // Environment::kMaxDarkRooms
 
-cbuffer FrameFS : register(b0, space3) {
+// A vertex shader has its uniforms in space1 and says which one this is before it includes the file.
+#ifndef SD_FRAME_REGISTER
+#define SD_FRAME_REGISTER register(b0, space3)
+#endif
+
+cbuffer FrameFS : SD_FRAME_REGISTER {
     float4x4 ViewProj;        // jittered (what was rasterised)
     float4x4 InvViewProj;     // inverse of the jittered matrix
     float4x4 PrevViewProj;    // last frame, unjittered
@@ -23,7 +28,7 @@ cbuffer FrameFS : register(b0, space3) {
     float4 Options2;          // x shadow softness, y frame index, z debug view, w volumetric steps
     float4 Options3;          // x shadow resolution, y fog noise scale, z volumetric shadows, w ssao samples
     float4 Jitter;            // xy current jitter (uv), zw camera near/far
-    float4 Temporal;          // x history valid (0 after a reset), y TAA on, z motion blur strength, w motion blur on
+    float4 Temporal;          // x frames in the history (0 after a reset), y TAA on, z motion blur strength, w motion blur on
     float4 DepthOfField;      // x focus distance, y CoC scale (px per 1/m), z max CoC (px), w DoF on
     float4 Probe;             // xyz capture position, w highest mip (0 = no probe)
     float4 ProbeBoxMin;       // xyz room box for parallax correction, w 1 = box on
@@ -47,6 +52,12 @@ cbuffer FrameFS : register(b0, space3) {
     float4 RoomParams;        // x rooms without sky
     float4 RoomMin[MAX_DARK_ROOMS]; // xyz, w how dark
     float4 RoomMax[MAX_DARK_ROOMS];
+    float4 SkyMapParams;      // x side of the sky map in texels (0: no map), y its last mip, zw metres the eye has moved under the clouds since it was drawn
+    float4 SkyLight;          // x share of the ambient light that the sky map gives, y 1 = fog has the colour of the sky behind it,
+                              // z how high over the horizon the cloud ends (tangent), w how open it is there
+    float4 FogSun;            // rgb linear colour of the haze towards the sun, w how narrow (0 = off)
+    float4 RoomGrid[MAX_DARK_ROOMS]; // points of its daylight along x, y, z (rooms.hlsli), w 1 = it has some
+    float4 Sea;               // x world height of the open sea (far below everything: none)
     Light Lights[MAX_POINT_LIGHTS];
 };
 

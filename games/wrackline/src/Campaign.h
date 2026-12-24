@@ -4,7 +4,9 @@
 // stops: you are out exactly as long as the file has a raid to go on with.
 #include "FirstRaids.h"
 #include "Forecast.h"
+#include "Looks.h"
 #include "RaidGame.h"
+#include "Story.h"
 #include "Town.h"
 
 namespace wl {
@@ -17,6 +19,8 @@ struct RaidReport {
     std::vector<std::string> contracts; // that can be delivered now, with something you found
     bool freeKit = false;               // you had it with you
     std::optional<FirstRaids::Outcome> first; // it was one of the first four
+    SkillReport skills;
+    int pages = 0;                      // of the register, new on your table
 };
 
 class Campaign {
@@ -29,6 +33,9 @@ public:
         LootData items;
         TownData market;
         RaidRules rules;
+        LookData looks;
+        SkillData skills;
+        StoryData story;
         FirstRaidData firsts = {}; // none: a new game begins with the usual raids
         bool load(std::string* error = nullptr); // from the assets
     };
@@ -40,6 +47,9 @@ public:
     Home home;
     HomeHoldings holdings;
     Town town;
+    Story story;         // what you have read, and how it ended
+    Wardrobe wardrobe;   // how you look, and what you have bought for it
+    Skills skills;
     RaidProfile profile; // its list of things at home stays empty: those are in `home`
     std::string boat;    // the buoy where one waits, once the Boathouse can do that
     FirstRaids first;    // the four that teach the game, and how far you are in them
@@ -55,7 +65,7 @@ public:
     File file() const { return m_state; }
     bool startNew(std::string* error = nullptr); // and saves it. A file that was refused is kept beside it
     bool startEmpty(std::string* error = nullptr) { return m_file.startNew(error); } // without a file yet
-    bool save(std::string* error = nullptr);
+    bool save(std::string* error = nullptr, JobSystem* later = nullptr); // later: written meanwhile; the log says if it could not be
     std::string where() const; // "In raid 3, Fair Tide, 14:20 left"
 
     // --- Out and back ---
@@ -65,6 +75,10 @@ public:
     TownHelp help() const;
     u32 raidSeed() const;              // the same raid however often you try it by loading
     void prepare(RaidGame& game) const { first.set(game, data.items); } // the ground of the raid that comes next, or that you are in
+    // What the next raid is dealt, or the one you are out in (RaidDeal.h): for the page before it and for goOut(). None on
+    // ground that has nothing to deal, and when `deals` is off.
+    std::optional<RaidDeal> deal(const RaidLand& land) const;
+    bool deals = true;                 // off: every raid is as the ground is written down
     void goOut(RaidGame& game);        // begins it; save() after that
     // Goes on where the file was made. False: it can't, and you are at home with all you set out with.
     bool resume(RaidGame& game, std::string* error = nullptr);

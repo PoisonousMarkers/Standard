@@ -72,6 +72,9 @@ float3 atmosphere(float3 dir, float3 sunDir, float haze, out float3 viewTransmit
     float phaseM = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu)) /
                    ((2.0 + g * g) * pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5));
     float3 inscatter = sumR * kRayleigh * phaseR + sumM * mie * phaseM;
+    // Light that is scattered only once turns green where its yellow meets the blue, low over the horizon. In the air
+    // ozone takes that green out, and blue that was scattered twice covers it.
+    if (CloudParams.x > 0.0) inscatter.g = lerp(inscatter.g, min(inscatter.g, 0.5 * (inscatter.r + inscatter.b)), 0.8);
 
     // Ground below the horizon: lit by the sun through the atmosphere, plus some sky light.
     if (groundHit > 0.0) {

@@ -35,6 +35,7 @@ struct HomeBench {
 
     explicit HomeBench(bool build = true) {
         std::string why;
+        REQUIRE_MESSAGE(items.parseContainers(file("containers.json"), &why), why);
         REQUIRE_MESSAGE(items.parseItems(file("items.json"), &why), why);
         REQUIRE_MESSAGE(items.parseLoot(file("loot.json"), &why), why);
         REQUIRE_MESSAGE(data.parse(file("market.json"), file("workshop.json"), items, &why), why);
@@ -855,19 +856,19 @@ TEST_CASE("home screen: building") {
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.changed == 1);
     // A gun part is one line, whatever its tier.
-    CHECK(b.rowOf(0, "Long barrel 2, Halyard") == nullptr);
-    b.focus(b.rowOf(0, "Long barrel 1, Halyard"));
+    CHECK(b.rowOf(0, "Long barrel 2, rifles") == nullptr);
+    b.focus(b.rowOf(0, "Long barrel 1, rifles"));
     CHECK(b.column(b.ui().focused(), 1) == "Not enough yet");
     b.ui().find("home_tier_2")->click();
     b.frame();
-    CHECK(b.rowOf(0, "Long barrel 1, Halyard") == nullptr);
-    CHECK(b.column(b.rowOf(0, "Long barrel 2, Halyard"), 1) == "Needs level 2 and a drawing");
+    CHECK(b.rowOf(0, "Long barrel 1, rifles") == nullptr);
+    CHECK(b.column(b.rowOf(0, "Long barrel 2, rifles"), 1) == "Needs level 2 and a drawing");
     b.ui().find("home_tier_3")->click();
     b.frame();
-    CHECK(b.column(b.rowOf(0, "Long barrel 3, Halyard"), 1) == "Needs level 3 and a drawing");
+    CHECK(b.column(b.rowOf(0, "Long barrel 3, rifles"), 1) == "Needs level 3 and a drawing");
     CHECK(b.reads("Needs a Weapon drawing to learn it from\nNeeds Gun bench level 3"));
-    b.focus(b.rowOf(0, "Muffled barrel 1, Halyard"));
-    b.focus(b.rowOf(0, "Long barrel 3, Halyard")); // it stays as you left it
+    b.focus(b.rowOf(0, "Muffled barrel 1, rifles"));
+    b.focus(b.rowOf(0, "Long barrel 3, rifles")); // it stays as you left it
     b.focus(b.rowOf(0, "Heavy rounds, Halyard"));
     CHECK_FALSE(b.ui().find("home_tier_1")->parent()->visible());
     CHECK(b.reads("Needs a Beam emitter to learn it from"));
@@ -1195,4 +1196,63 @@ TEST_CASE("home screen: a drawing that only the workshops need says so") {
     b.levels(3);
     b.frame();
     CHECK(b.column(b.list(0).front(), 1) == "Nothing to learn");
+}
+
+TEST_CASE("home screen: beside the town, Esc shuts it and M leads to the main menu") {
+    HomeBench b(false);
+    int back = 0;
+    HomeScreen::Actions a;
+    a.closed = [&] { ++b.closed; };
+    a.back = [&] { ++back; };
+    b.screen.build(b.scene, *b.town, a);
+    b.open("Trade");
+    b.key(SDL_SCANCODE_ESCAPE);
+    CHECK(!b.screen.visible());
+    CHECK(back == 1);
+    CHECK(b.closed == 0);
+    b.open("Trade");
+    b.key(SDL_SCANCODE_M);
+    CHECK(b.closed == 1);
+    CHECK(back == 1);
+}
+
+TEST_CASE("home screen: beside the town, the place is seen at every size and the pages stay on the screen") {
+    for (const vec2 size : {vec2(1024, 768), vec2(1280, 720), vec2(1600, 900), vec2(1920, 1080), vec2(2560, 1080)}) {
+        CAPTURE(size.x);
+        CAPTURE(size.y);
+        HomeBench b(false);
+        b.size = size;
+        HomeScreen::Actions a;
+        a.back = [] {};
+        b.screen.build(b.scene, *b.town, a);
+        for (const char* page : {"Trade", "Contracts", "Workshops", "Build"}) {
+            CAPTURE(page);
+            b.open(page);
+            CHECK(b.screen.free() >= 0.0f);
+            CHECK(b.screen.free() < 0.6f);
+            if (size.x / size.y > 1.7f) CHECK(b.screen.free() > 0.15f);
+            const UiNode* out = b.ui().root().find("home_out");
+            REQUIRE(out);
+            CHECK(out->clipRect().size.x > 20.0f);
+        }
+    }
+}
+
+TEST_CASE("home screen: a place turns the page to its trader or workshop") {
+    HomeBench b;
+    CHECK(b.screen.has("Trade"));
+    CHECK(!b.screen.has("Looks"));
+    b.open("Trade");
+    for (const Trader& t : b.data.traders) {
+        b.screen.turnTo(t.id);
+        b.frame();
+        CHECK(b.screen.about() == t.id);
+    }
+    b.open("Workshops");
+    for (const Workshop& w : b.data.workshops) {
+        b.screen.turnTo(w.id);
+        b.frame();
+        b.frame();
+        CHECK(b.screen.about() == w.id);
+    }
 }

@@ -16,7 +16,7 @@ public:
     std::string siteAt(const vec3& p) const override { return RaidGround::siteAt(p.z); }
     std::vector<Low> sites() const override {
         std::vector<Low> out;
-        for (const RaidSite& s : RaidGround::sites()) out.push_back({s.name, s.height});
+        for (const RaidSite& s : RaidGround::sites()) out.push_back({s.name, s.height, {{-RaidGround::kHalfWidth, s.to}, {RaidGround::kHalfWidth, s.from}}});
         return out;
     }
     std::optional<vec3> middle(const std::string& site) const override {

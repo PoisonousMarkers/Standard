@@ -66,6 +66,7 @@ Json Sim::save() const {
             {"time", m_time},
             {"clock", m_context.time},
             {"attacks", m_context.attacks},
+            {"lastBehind", m_context.lastBehind},
             {"random", saveRandom(m_rng)}};
 }
 
@@ -129,6 +130,7 @@ bool Sim::load(const Json& j) {
         }
     }
     if (!m_hearing.load(j["hearing"])) return false;
+    m_context.lastBehind = j.contains("lastBehind") && j["lastBehind"].is_number() ? j["lastBehind"].get<float>() : -1.0e9f; // came later
     m_context.attacks = std::move(attacks); // last: what was put back above did not start anything new
     return loadRandom(random, m_rng);
 }

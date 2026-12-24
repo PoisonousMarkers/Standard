@@ -2,9 +2,13 @@
 // The Slip: a grey-box yard of 120 by 80 metres with a movement course, a water tank, a
 // firing lane, a pen with one Drover and an arena with a mixed group. Built in code from
 // boxes, 1 m to a grid square, so distances can be read off the walls.
+#include "Dress.h"
+#include "Rig.h"
 #include "PlayerMotor.h"
 #include <array>
 #include <functional>
+#include <map>
+#include <string>
 
 namespace wl {
 
@@ -12,18 +16,23 @@ namespace wl {
 struct Art {
     std::function<MeshRef(const MeshData&)> make; // uploads a mesh; empty = nothing is drawn
     TextureRef grid;
-    TextureRef puff; // one ragged puff of fog; only made for the gadgets
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
     ModelRef drover, lark, picker, bulwark; // boxes stand in without them
     ModelRef locker, gantry;
+    std::map<std::string, ModelRef, std::less<>> machines; // the second set, by file name: only those that are on the ground (loadMachine)
     std::array<ModelRef, kWeaponCount> guns; // by WeaponId; none: it borrows the model of gunLike()
     std::shared_ptr<struct GunArt> gunArt;  // the same taken apart, with the parts that can go on
     ModelRef player, pack;                  // the figure, and what it wears on its back
     ModelRef smallPack, bigPack, vest50, vest75, quietBoots; // the rest it can wear, on the same skeleton
-    std::shared_ptr<class Props> props;     // small things: loot, the supply case, gadgets
+    Dress dress;                                             // how the player looks: set it before loadModels
+    std::array<ModelRef, kLookParts> looks;                  // and what replaces parts of the suit then: helmet, arms, legs
+    std::shared_ptr<const struct FigureShapes> shapes; // the real shapes of the figure, its gear and the guns (Contact.h); none: they go through each other
+    std::vector<PlateRule> playerPlates; // how the plates of its armour turn with the limbs (Rig.h)
+    std::shared_ptr<class Props> props;     // small things: loot, containers, gadgets
     // What burns or is about to, painted white with the shape in the alpha (ThreatFx.h).
     TextureRef warnRing, warnClose, beam, beamGround;
     TextureRef beamMouth, beamMouthGlow; // what the Gantry's beam comes out of, and where that is alight
+    void loadMachine(Renderer& r, const std::string& file); // "skua"; again does nothing
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom

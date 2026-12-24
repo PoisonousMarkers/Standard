@@ -83,6 +83,7 @@ struct RenderSettings {
     // Screen-space reflections on smooth and metallic surfaces.
     bool ssr = true;
     u32 ssrSteps = 32;
+    u32 skyMapSize = 1024;         // texels a side of the picture of a cloudy sky: 512 is soft, 1024 is as fine as 1080 lines need
     // Reflection probe: the scene captured into a cube map around the camera (one face per
     // frame), blurred by roughness. Reflections where SSR has no data, and bounce light.
     bool reflectionProbe = true;
@@ -127,6 +128,7 @@ struct RenderSettings {
             s.volumetricSteps = 12;
             s.volumetricShadows = false;
             s.ssaoSamples = 6;
+            s.skyMapSize = 512;
             s.ssr = false;
             s.probeResolution = 64;
             s.chromaticAberration = false;
@@ -139,6 +141,7 @@ struct RenderSettings {
             s.volumetricSteps = 20;
             s.ssaoSamples = 8;
             s.ssrSteps = 20;
+            s.skyMapSize = 512;
             break;
         case Quality::High:
             break;

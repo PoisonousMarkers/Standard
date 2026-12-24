@@ -58,6 +58,8 @@ public:
     // One scope by name; zeros if it never ran.
     Entry find(std::string_view name) const;
     u64 frames() const { return m_frames; }
+    // From one endFrame() to the next: the frame that the entries' lastMs belong to.
+    double lastFrameMs() const { return m_lastFrameMs; }
 
     // Off: scopes cost a branch and record nothing.
     void setEnabled(bool on) { m_enabled = on; }
@@ -80,6 +82,8 @@ private:
 
     std::vector<Slot> m_slots;
     u64 m_frames = 0;
+    double m_lastFrameMs = 0.0;
+    std::chrono::steady_clock::time_point m_frameStart = std::chrono::steady_clock::now();
     bool m_enabled = true;
 };
 

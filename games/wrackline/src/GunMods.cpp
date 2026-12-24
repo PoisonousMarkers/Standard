@@ -165,7 +165,7 @@ GunMod readMod(const Json& j, size_t index, const GunModCatalog& c) {
     m.id = words(need(j, where, "id"), where + " \"id\"");
     where = "mod " + inQuotes(m.id);
     if (c.find(m.id)) throw Mistake(where + " is there twice");
-    onlyKeys(j, where, {"id", "gun", "slot", "name", "tier", "family", "gain", "cost", "muzzle", "eye", "changes"});
+    onlyKeys(j, where, {"id", "gun", "guns", "slot", "name", "tier", "family", "gain", "cost", "muzzle", "eye", "changes"});
     m.name = words(need(j, where, "name"), where + " \"name\"");
     m.gain = words(need(j, where, "gain"), where + " \"gain\"");
     const float tier = number(need(j, where, "tier"), where + " \"tier\"");
@@ -175,14 +175,30 @@ GunMod readMod(const Json& j, size_t index, const GunModCatalog& c) {
     if (m.tier == kSpecialTier && j.contains("family")) throw Mistake(where + " is tier 4, the only one of its kind, so it has no \"family\"");
     if (m.tier == 1 && j.contains("cost")) throw Mistake(where + " is tier 1, which has no \"cost\"");
     if (m.tier > 1) m.cost = words(need(j, where, "cost"), where + " \"cost\"");
-    m.gun = gunNamed(words(need(j, where, "gun"), where + " \"gun\""), where);
+    if (j.contains("gun") == j.contains("guns")) throw Mistake(where + " needs either \"gun\", for one, or \"guns\", a list");
+    if (j.contains("gun")) m.guns.push_back(gunNamed(words(j["gun"], where + " \"gun\""), where));
+    else for (const Json& one : list(j["guns"], where + " \"guns\"")) {
+        const int gun = gunNamed(words(one, where + " \"guns\""), where);
+        if (m.isFor(gun)) throw Mistake(where + " has the " + weaponName(gun) + " twice in \"guns\"");
+        m.guns.push_back(gun);
+    }
+    if (m.guns.empty()) throw Mistake(where + " is for no gun");
+    m.gun = m.guns.front();
     m.slot = slotNamed(words(need(j, where, "slot"), where + " \"slot\""), where);
-    if (!c.has(m.gun, m.slot)) throw Mistake(where + " is a " + slotName(m.slot) + ", but the " + weaponName(m.gun) + " has no slot for one");
+    for (const int gun : m.guns)
+        if (!c.has(gun, m.slot)) throw Mistake(where + " is a " + slotName(m.slot) + ", but the " + weaponName(gun) + " has no slot for one");
     if ((m.slot == GunSlot::Barrel) != j.contains("muzzle")) throw Mistake(where + (m.slot == GunSlot::Barrel ? " is a barrel, so it needs \"muzzle\": metres the muzzle moves ahead" : " has \"muzzle\", which only barrels have"));
     if ((m.slot == GunSlot::Sight) != j.contains("eye")) throw Mistake(where + (m.slot == GunSlot::Sight ? " is a sight, so it needs \"eye\": where you look through" : " has \"eye\", which only sights have"));
     if (j.contains("muzzle")) {
-        m.muzzle = number(j["muzzle"], where + " \"muzzle\"");
-        if (std::abs(m.muzzle) > 0.4f) throw Mistake(where + " \"muzzle\" is more than 0.4 m");
+        const Json& all = j["muzzle"]; // one number, or one for each of its guns
+        if (all.is_object())
+            for (const auto& [name, value] : all.items())
+                if (!m.isFor(gunNamed(name, where + " \"muzzle\""))) throw Mistake(where + " \"muzzle\" has the " + name + ", which is not one of its guns");
+        for (const int gun : m.guns) {
+            float& ahead = m.muzzle[static_cast<size_t>(gun)];
+            ahead = number(all.is_object() ? need(all, where + " \"muzzle\"", weaponName(gun)) : all, where + " \"muzzle\"");
+            if (std::abs(ahead) > 0.4f) throw Mistake(where + " \"muzzle\" is more than 0.4 m");
+        }
     }
     if (j.contains("eye")) m.eye = metres(j["eye"], where + " \"eye\"", -1.0f, 1.0f);
     const Json& changes = list(need(j, where, "changes"), where + " \"changes\"");
@@ -198,7 +214,7 @@ GunMod readMod(const Json& j, size_t index, const GunModCatalog& c) {
 GunModCatalog readCatalog(const Json& j) {
     GunModCatalog c;
     const std::string file = "the file";
-    onlyKeys(j, file, {"note", "slots", "in the field", "seconds in the field", "weight", "eye", "limits", "mods"});
+    onlyKeys(j, file, {"note", "slots", "seconds", "weight", "eye", "limits", "mods"});
     eachGun(need(j, file, "slots"), "\"slots\"", [&](int g, const Json& v, const std::string& where) {
         for (const Json& s : list(v, where)) {
             const GunSlot slot = slotNamed(words(s, where), where);
@@ -206,9 +222,13 @@ GunModCatalog readCatalog(const Json& j) {
             c.slots[static_cast<size_t>(g)].push_back(slot);
         }
     });
-    for (const Json& s : list(need(j, file, "in the field"), "\"in the field\"")) c.field.push_back(slotNamed(words(s, "\"in the field\""), "\"in the field\""));
-    c.fieldTime = number(need(j, file, "seconds in the field"), "\"seconds in the field\"");
-    if (c.fieldTime < 0.0f) throw Mistake("\"seconds in the field\" can't be below 0");
+    const Json& seconds = need(j, file, "seconds");
+    if (!seconds.is_object()) throw Mistake("\"seconds\" must be { \"barrel\": 6, ... }");
+    for (const auto& [name, value] : seconds.items()) slotNamed(name, "\"seconds\"");
+    for (size_t s = 0; s < kSlotCount; ++s) {
+        c.seconds[s] = number(need(seconds, "\"seconds\"", kSlotNames[s]), std::string("\"seconds\" of ") + kSlotNames[s]);
+        if (c.seconds[s] < 0.0f) throw Mistake("\"seconds\" can't be below 0");
+    }
     eachGun(need(j, file, "weight"), "\"weight\"", [&](int g, const Json& v, const std::string& where) {
         c.weight[static_cast<size_t>(g)] = number(v, where);
         if (c.weight[static_cast<size_t>(g)] <= 0.0f) throw Mistake(where + " must be above 0");
@@ -228,13 +248,13 @@ GunModCatalog readCatalog(const Json& j) {
     for (const GunMod& a : c.mods)
         for (const GunMod& b : c.mods) {
             if (&a >= &b || a.family != b.family) continue;
-            if (a.gun != b.gun || a.slot != b.slot) throw Mistake("mods " + inQuotes(a.id) + " and " + inQuotes(b.id) + " are one family, so they go in the same place");
+            if (a.guns != b.guns || a.slot != b.slot) throw Mistake("mods " + inQuotes(a.id) + " and " + inQuotes(b.id) + " are one family, so they go in the same place");
             if (a.tier == b.tier) throw Mistake("mods " + inQuotes(a.id) + " and " + inQuotes(b.id) + " are the same tier of one family");
         }
     // Two that can be on the gun together must not both `set` a number: there would be no telling which wins.
     for (const GunMod& a : c.mods)
         for (const GunMod& b : c.mods) {
-            if (&a >= &b || a.gun != b.gun || a.slot == b.slot) continue;
+            if (&a >= &b || a.slot == b.slot || std::none_of(a.guns.begin(), a.guns.end(), [&](int gun) { return b.isFor(gun); })) continue;
             for (const auto& x : a.changes)
                 for (const auto& y : b.changes)
                     if (x.op == GunMod::Op::Set && y.op == GunMod::Op::Set && x.stat == y.stat)
@@ -259,8 +279,6 @@ bool GunModCatalog::has(int gun, GunSlot slot) const {
     const auto& s = slots[static_cast<size_t>(gun)];
     return std::find(s.begin(), s.end(), slot) != s.end();
 }
-
-bool GunModCatalog::inTheField(GunSlot slot) const { return std::find(field.begin(), field.end(), slot) != field.end(); }
 
 bool parseGunMods(GunModCatalog& out, const std::string& text, std::string* error) {
     // The parser would quietly keep the last of two equal keys, so they are looked for on the way.
@@ -383,7 +401,7 @@ bool GunLoadout::fits(int gun, GunSlot slot, std::string_view id) const {
     if (!m_catalog.has(gun, slot)) return false;
     if (id.empty()) return true;
     const GunMod* m = m_catalog.find(id);
-    return m && m->gun == gun && m->slot == slot;
+    return m && m->isFor(gun) && m->slot == slot;
 }
 
 bool GunLoadout::fit(int gun, GunSlot slot, std::string_view id) {
@@ -464,7 +482,7 @@ GunNumbers GunLoadout::with(int gun, GunSlot slot, const GunMod* mod) const {
 
 float GunLoadout::muzzleAhead(int gun) const {
     const GunMod* barrel = fitted(gun, GunSlot::Barrel);
-    return barrel ? barrel->muzzle : 0.0f;
+    return barrel ? barrel->muzzle[static_cast<size_t>(gun)] : 0.0f;
 }
 
 vec3 GunLoadout::eye(int gun) const {

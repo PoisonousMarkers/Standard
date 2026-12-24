@@ -35,6 +35,7 @@
 // scripts' data and SaveData::game but no world snapshot: right for scenes built by code
 // that may change between versions (see save/SaveGame.h). load() handles both kinds.
 // Timestamps come from the wall clock of core/WallClock.h (which tests can offset).
+#include "core/Jobs.h"
 #include "save/SaveGame.h"
 #include <functional>
 #include <optional>
@@ -54,6 +55,7 @@ public:
     SaveSystem(std::string organization, std::string application);
     // Saves in `directory` (tests, tools); created on first write.
     explicit SaveSystem(std::string directory);
+    ~SaveSystem() { settle(); }
 
     // The folder the slots are in ("" if the pref path is unavailable).
     const std::string& directory() const;
@@ -98,6 +100,10 @@ public:
 
     // Lower level: write data as it is (meta.timestamp 0 = now) / read and check a slot.
     SaveResult write(const std::string& slot, SaveData data);
+    // The same on a worker, for a save in the middle of play: the disk takes a frame's time. Whatever else is done
+    // with a slot, the next write too, waits until it is there. What goes wrong is logged, and settle() returns it.
+    void writeLater(const std::string& slot, SaveData data, JobSystem& jobs);
+    SaveResult settle() const; // waits for the last writeLater(); what became of it
     SaveResult read(const std::string& slot, SaveData& out) const;
     // Only the slot's meta data (summary, timestamp, play time) for a load menu.
     SaveResult readMeta(const std::string& slot, SaveMeta& out) const;
@@ -136,6 +142,7 @@ public:
 private:
     std::string resolveDirectory() const;
     SaveResult check(const SaveData& data) const;
+    static SaveResult writeFile(const std::string& dir, const std::string& slot, SaveData data);
     void note(std::string message);
 
     std::string m_org, m_app;
@@ -157,6 +164,8 @@ private:
     std::optional<std::string> m_pendingLoad;
     std::string m_lastMessage;
     u64 m_messageSerial = 0;
+    mutable AheadJob m_writing; // writeLater()
+    std::shared_ptr<SaveResult> m_written;
 };
 
 } // namespace sd
