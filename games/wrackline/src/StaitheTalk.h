@@ -41,11 +41,14 @@ public:
 
     void step(const std::vector<Neighbour>& near, float dt, const Say& say); // while you walk
     void rest(float dt); // while a page is open: nobody speaks, but time goes by
+    // The town has changed: a line that no longer `holds` is forgotten, and they have another one ready.
+    void check(const std::function<bool(size_t who, const std::string& line)>& holds);
 
     std::optional<size_t> who() const { return m_who; }
     const std::string& line() const { return m_line; } // of who()
 
 private:
+    void age(float dt);
     struct Heard { // on this visit to them
         size_t who;
         std::string line;

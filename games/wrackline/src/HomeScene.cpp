@@ -222,6 +222,7 @@ void HomeScene::onEnter() {
             m_home->fit();
             m_town->fit();
             m_story->fit();
+            m_talk = {}; // names and lines may be others now
             m_ledger.dataChanged();
             m_storage.dataChanged();
             tell(std::string(file) + " loaded");
@@ -261,6 +262,11 @@ void HomeScene::papers() {
 void HomeScene::save() {
     papers();
     m_staithe.grown(); // it is called after everything that changes the town
+    if (m_staithe.there())
+        m_talk.check([this](size_t who, const std::string& line) { // something new is said at once
+            const std::vector<std::string> now = m_story->lines(m_staithe.file().folk[who].who);
+            return !now.empty() && now.back() == m_newest[who] && std::find(now.begin(), now.end(), line) != now.end();
+        });
     dress();
     if (m_homeOptions.shot > 0) return;
     std::string error;
@@ -600,13 +606,18 @@ void HomeScene::hear(float dt) {
         return;
     }
     const auto& folk = m_staithe.file().folk;
-    m_talk.step(m_staithe.neighbours(), dt, [&](size_t who) { return m_tale->person(folk[who].who) ? m_story->say(folk[who].who) : std::string(); });
+    m_talk.step(m_staithe.neighbours(), dt, [&](size_t who) {
+        const std::vector<std::string> now = m_story->lines(folk[who].who);
+        m_newest[who] = now.empty() ? "" : now.back();
+        return m_story->say(folk[who].who);
+    });
     const std::optional<size_t> who = m_talk.who();
     m_staithe.hears(who);
     if (who && (*who != s.of || m_talk.line() != s.line->text())) {
         s.of = *who;
         s.saidShare = 0.0f; // and it is measured before it is seen
-        setText(*s.who, m_tale->person(folk[*who].who)->name);
+        const Townsperson* p = m_tale->person(folk[*who].who);
+        setText(*s.who, p ? p->name : "");
         setText(*s.line, m_talk.line());
     }
     const bool fresh = s.saidShare <= 0.0f;

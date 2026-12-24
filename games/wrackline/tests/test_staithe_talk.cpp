@@ -360,3 +360,25 @@ TEST_CASE("staithe talk: the words cover neither their face nor your helmet") {
     CHECK(at.x < 860.0f);
     CHECK(at.y + 92.0f < 540.0f);
 }
+
+TEST_CASE("staithe talk: nobody goes on about what is no longer so, nor speaks after you were taken elsewhere") {
+    StaitheTalk talk;
+    int said = 0;
+    const auto say = [&](size_t) { return "line " + std::to_string(++said); };
+    const std::vector<Neighbour> here = {{.who = 0, .far = 1.0f}}, gone = {{.who = 0, .far = 20.0f}};
+    talk.step(here, 0.1f, say);
+    REQUIRE(talk.who());
+    CHECK(talk.line() == "line 1");
+    talk.check([](size_t, const std::string&) { return true; });
+    talk.step(here, 0.1f, say);
+    CHECK(talk.line() == "line 1");
+    talk.check([](size_t who, const std::string& line) { return who != 0 || line != "line 1"; });
+    CHECK(!talk.who());
+    talk.step(here, 0.1f, say);
+    CHECK(talk.line() == "line 2"); // at once, not after kAnew
+    talk.rest(0.1f); // a page, and it leaves you at another place
+    talk.step(gone, 0.1f, say);
+    CHECK(!talk.who());
+    talk.step(here, 0.1f, say); // only a moment later: the same visit
+    CHECK(talk.line() == "line 2");
+}

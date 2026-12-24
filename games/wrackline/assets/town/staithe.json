@@ -259,7 +259,7 @@
     {"model": "models/props/bandage_roll.glb", "at": [-8.2, 0.92, 3.55], "yaw": 290},
     {"model": "models/props/bandage_roll.glb", "at": [-8.12, 0.92, 3.72], "yaw": 330},
     {"model": "models/env/prop_net_heap.glb", "at": [-6.0, 0.2, 5.9], "yaw": 300},
-    {"model": "models/env/town_stool.glb", "at": [-7.15, 0.035, 2.9], "yaw": 270},
+    {"model": "models/env/town_stool.glb", "at": [-7.05, 0.035, 3.75], "yaw": 285},
     {"model": "models/env/hall_oilskins.glb", "at": [-8.05, 0.13, 5.4], "yaw": 90, "since": "net_loft 1"},
     {"model": "models/stage-03/vest_50.glb", "at": [-7.05, 0.085, 6.15], "yaw": 270, "since": "net_loft 2"},
     {"model": "models/env/town_net_rack.glb", "at": [-6.05, 0.035, 1.7], "yaw": 0, "since": "net_loft 3"},

@@ -29,8 +29,21 @@ Neighbour neighbour(const StaitheFile& file, size_t who, const vec3& at, const S
     return n;
 }
 
-void StaitheTalk::rest(float dt) {
+void StaitheTalk::age(float dt) {
     for (Heard& h : m_heard) h.age += dt;
+}
+
+void StaitheTalk::rest(float dt) {
+    age(dt);
+    m_who.reset(); // a page may have taken you to another place
+}
+
+void StaitheTalk::check(const std::function<bool(size_t who, const std::string& line)>& holds) {
+    std::erase_if(m_heard, [&](const Heard& h) {
+        if (holds(h.who, h.line)) return false;
+        if (h.who == m_who) m_who.reset();
+        return true;
+    });
 }
 
 void StaitheTalk::step(const std::vector<Neighbour>& near, float dt, const Say& say) {
@@ -38,7 +51,7 @@ void StaitheTalk::step(const std::vector<Neighbour>& near, float dt, const Say& 
         const auto it = std::find_if(near.begin(), near.end(), [&](const Neighbour& n) { return n.who == who; });
         return it == near.end() ? nullptr : &*it;
     };
-    rest(dt);
+    age(dt);
     for (Heard& h : m_heard) {
         const Neighbour* n = find(h.who);
         h.away = n && n->far < kLeave ? 0.0f : h.away + dt;

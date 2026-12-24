@@ -18,6 +18,7 @@
 #include "TownSounds.h"
 #include "UpgradeScreen.h"
 #include "YardScene.h"
+#include <map>
 
 namespace wl {
 
@@ -133,6 +134,7 @@ private:
         vec2 saidAt{0.0f};
     } m_signs;
     StaitheTalk m_talk;
+    std::map<size_t, std::string> m_newest; // line each had when they last spoke; by StaitheFile::folk
     bool m_stay = false;     // the page was opened from anywhere, so the first one doesn't take you with it
     bool m_outFromPages = false; // the page before a raid was opened from one of them, not from the ramp: back leads there
     bool m_wasWalking = false;

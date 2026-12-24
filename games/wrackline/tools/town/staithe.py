@@ -476,7 +476,7 @@ def net_loft(t):
     m.box((-.85, .84, 3.05), (-.15, .855, 3.6), .004, "cloth_blue"); t.prop("props/bandage_roll", -.45, .92, 3.5, 20); t.prop("props/bandage_roll", -.28, .92, 3.42, 60); t.prop("env/prop_net_heap", 1.9, .2, 1.3, 30)
     shelf(m, -.1, 2.7, 1.5, 4.02, .4); shelf(m, -.1, 2.7, 2.05, 4.02, .4)
     for i in range(9): m.lathe((.12 + (i % 5) * .5, 1.62 + .55 * (i // 5), 3.66), "z", [(0, 0), (0, .085), (.33, .085), (.33, 0)], 12, ["cloth_green", "sail", "cloth_blue", "cloth_straw", "cloth_red"][(i * 2) % 5])
-    t.prop("env/town_stool", -1.1, .035, 2.45, 0); t.lamp(-.3, 2.5, 2.5, 4.8, 4.2, 6.5, kind="room")
+    t.prop("env/town_stool", -.25, .035, 2.35, 15); t.lamp(-.3, 2.5, 2.5, 4.8, 4.2, 6.5, kind="room")
     t.when("net_loft 1"); t.prop("env/hall_oilskins", 1.4, .13, 3.35, 180)
     t.when("net_loft 2"); m = t.m                                     # a tailor's dummy with a vest on it
     m.lathe((2.15, .035, 2.35), "y", [(0, 0), (0, .2), (.02, .205), (.035, .19), (.05, .035), (.12, .028), (.40, .022), (.44, .032), (.48, .022), (.99, .022)], 22, "wood"); torso(m, 2.15, .085, 2.35); t.prop("stage-03/vest_50", 2.15, .085, 2.35); t.solid((1.9, 0, 2.1), (2.4, 1.8, 2.6))
