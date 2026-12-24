@@ -426,7 +426,7 @@ bool Robot::attend(RobotContext& c, const vec3& where, float unseen) {
     Mood mood = m_mood == Mood::Searching ? Mood::Searching : Mood::Curious;
     if (m_mood == Mood::Hostile) {
         const bool busy = m_warn > 0.0f || m_shotsLeft > 0 || m_ramWarn > 0.0f || m_ramming || (m_kind == RobotKind::Lark && m_pass != Pass::Circle) ||
-                          (m_gantry && m_gantry->stage() != Gantry::Stage::Walks) || (m_kind == RobotKind::Picker && (m_rush == Rush::Warn || m_rush == Rush::Ram)) ||
+                          (m_gantry && m_gantry->stage() != Gantry::Stage::Walks) || (m_kind == RobotKind::Picker && (m_rush == Rush::Warn || m_rush == Rush::Fire || m_rush == Rush::Ram)) ||
                           (m_machine && m_machine->busy(*this));
         if (busy || m_unseen < unseen) return false;
         // As when it loses you.

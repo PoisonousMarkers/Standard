@@ -91,7 +91,7 @@ struct RobotContext {
     std::vector<Noise> noises; // made last step
     std::vector<FxEvent>* fx = nullptr;
     std::function<void(const vec3& from, const vec3& direction, float damage)> shoot;
-    // A flat pulse: comes down to `height` (of the world) within a metre and flies level from there.
+    // A Picker's shot: comes to `height` (of the world) within a metre and flies level from there.
     std::function<void(const vec3& from, const vec3& direction, float damage, float height)> pulse;
     // Hits at once, all along the line, and goes through thin cover.
     std::function<void(const vec3& from, const vec3& way, float damage, float reach)> rail;
@@ -180,7 +180,7 @@ public:
     float finishedFor() const { return m_finishedTime; }
     bool warning() const { return m_warn > 0.0f; }
     // For the drawing (RobotSigns.h).
-    bool threatens() const { return !m_dead && (attacks() || m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram); } // an attack is on its way
+    bool threatens() const { return !m_dead && (attacks() || m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram || m_rush == Rush::Fire); } // an attack is on its way
     bool rams() const { return m_ramming || m_rush == Rush::Ram; }
     float deadFor() const { return m_deadTime; }
     Entity lamp() const { return m_eye; }
@@ -312,7 +312,7 @@ private:
     bool diveIsClear(RobotContext& c) const;
     bool larkSearches(RobotContext& c, float dt);
     // Picker.cpp
-    enum class Rush { Weave, Warn, Ram, Away };
+    enum class Rush { Weave, Warn, Ram, Away, Fire }; // new ones at the end: saves hold the number
     void stepPicker(RobotContext& c, float dt);
     void pickerDoes(Rush what);
     void pickerFights(RobotContext& c, float dt, bool sees);

@@ -1034,6 +1034,11 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     }
     case Fx::RobotPulse:
+        if (e.value == static_cast<int>(RobotKind::Picker)) { // six of them in half a second: no storm of light
+            b.flash(at + n * 0.05f, kBurst, 0.34f, kCold, 1.5f);
+            b.light(at + n * 0.1f, 4.0f, kColdGlow, 0.05f);
+            break;
+        }
         b.flash(at + n * 0.05f, kBurst, 0.7f, kCold, 1.6f);
         b.light(at + n * 0.1f, 16.0f, kColdGlow, 0.07f);
         break;
@@ -1173,7 +1178,7 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         const vec3 head = math::lerp(bullet.previous, bullet.position, alpha);
         const vec3 direction = glm::length(bullet.velocity) > 1e-3f ? glm::normalize(bullet.velocity) : math::kForward;
         const float flown = glm::dot(head - bullet.origin, direction);
-        const float full = bullet.pulse ? 0.22f : bullet.robot ? 1.3f : math::clamp(glm::length(bullet.velocity) * 0.012f, 1.2f, 5.0f);
+        const float full = bullet.pulse ? 1.0f : bullet.robot ? 1.3f : math::clamp(glm::length(bullet.velocity) * 0.012f, 1.2f, 5.0f);
         const float back = std::min(full, flown);
         if (back < 0.05f) continue;
         // Your own bullets start at the drawn barrel and join their true path within 12 metres.
@@ -1191,7 +1196,7 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         t.rotation = forwardTo(d / length);
         // Never thinner than about a pixel, or it would come and go on its way.
         const float thin = bullet.robot ? 0.060f : flashOf(bullet.weapon).shot ? 0.020f : 0.028f, wide = std::max(thin, 0.0011f * glm::length(a - muzzle));
-        t.scale = bullet.pulse ? vec3(0.36f, 0.05f, length) : vec3(wide, wide, length);
+        t.scale = vec3(wide, wide, length);
         if (auto* mr = b.world->tryGet<MeshRenderer>(e)) {
             mr->visible = true;
             mr->material.emissive = bullet.robot ? kColdGlow : kFlash;
