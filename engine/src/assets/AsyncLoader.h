@@ -87,6 +87,7 @@ public:
     AssetLoadStats stats() const;
 
     // Cached, deduplicated typed load (see the top of this file).
+    // `cache` must live as long as its loads are in flight.
     template <typename T, typename Data>
     Ref<T> load(std::unordered_map<std::string, std::weak_ptr<T>>& cache, const std::string& key,
                 const std::function<Ref<T>()>& placeholder, std::function<std::optional<Data>()> decode,
@@ -97,14 +98,17 @@ public:
         if (!object) return nullptr;
         cache[key] = object;
         std::weak_ptr<T> weak = object;
-        request(key, [weak, decode = std::move(decode), upload = std::move(upload), bytes = std::move(bytes)]() {
+        request(key, [weak, &cache, key, decode = std::move(decode), upload = std::move(upload), bytes = std::move(bytes)]() {
             Decoded out;
             std::optional<Data> data = decode();
             out.failed = !data;
             auto shared = data ? std::make_shared<Data>(std::move(*data)) : nullptr;
             out.bytes = shared && bytes ? bytes(*shared) : 0;
-            out.upload = [weak, shared, upload] {
-                if (Ref<T> target = weak.lock()) upload(*target, shared.get());
+            out.upload = [weak, &cache, key, shared, upload] {
+                Ref<T> target = weak.lock();
+                if (!target) // let go of while it loaded, and perhaps asked for again since: that one waits for this load
+                    if (const auto it = cache.find(key); it != cache.end()) target = it->second.lock();
+                if (target) upload(*target, shared.get());
             };
             return out;
         });
