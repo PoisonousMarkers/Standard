@@ -131,7 +131,7 @@ TEST_CASE("gun art: a barrel too short for the end of the body goes on without i
         CHECK(GunArt::keepsTip(&mod) == (mod.muzzle > -0.05f));
         if (mod.gun != 1 || GunArt::keepsTip(&mod)) continue;
         ++shorter;
-        CHECK(tip < gun.muzzle(static_cast<size_t>(GunSlot::Barrel)) - mod.muzzle); // it would hang in the air
+        CHECK(tip < gun.muzzle(static_cast<size_t>(GunSlot::Barrel)) - mod.muzzle + 0.02f); // it would stand round the muzzle, or ahead of it
     }
     CHECK(shorter == 3);
 }

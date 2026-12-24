@@ -135,8 +135,61 @@ def seen(solids, spots=10, ways=96):
             p = Vector(mix[q] @ at[t] + normal[t] * 1.5e-4)
             for w in out[rng.permutation(len(out))[:10 if free else 40]]:
                 free += tree.ray_cast(p, Vector(w))[0] is None
+        if not free:          # perhaps only a narrow strip of it shows: a look at every two square millimetres
+            for m in rng.dirichlet([1] * 3, min(800, int(area[t] / 2e-6))):
+                p = Vector(m @ at[t] + normal[t] * 1.5e-4)
+                if any(tree.ray_cast(p, Vector(w))[0] is None for w in out[rng.permutation(len(out))[:12]]):
+                    free = 1
+                    break
         share[t] = free / (k * 10)
+    # A splinter is easily missed, and a crack where it was: it stays when the face it is part of can be seen.
+    edge = np.linalg.norm(at - np.roll(at, 1, 1), axis=2).max(1)
+    beside, first = {}, 0
+    for s in solids:
+        for t, corners in enumerate(np.round(s.at * 1e6).astype(int).tolist()):
+            for i in range(3):
+                beside.setdefault((first, *sorted((tuple(corners[i]), tuple(corners[i - 1])))), []).append(first + t)
+        first += len(s.at)
+    thin = (share == 0) & (area < edge * 2e-4)
+    for _ in range(3):
+        for group in beside.values():
+            most = max(group, key=lambda t: share[t])
+            for t in group:
+                if thin[t] and share[t] == 0 and share[most] > 0 and normal[t] @ normal[most] > .9:
+                    share[t] = 1e-6
     return np.split(share, np.cumsum([len(s.at) for s in solids])[:-1])
+
+
+def lift(low):
+    """Two solids with faces in the same plane flicker through each other. The smaller one's face comes out a tenth of a millimetre."""
+    order = sorted(low, key=lambda s: -s.area.sum())
+    at = np.concatenate([s.at for s in order])
+    owner = np.concatenate([[i] * len(s.at) for i, s in enumerate(order)])
+    normal = np.cross(at[:, 1] - at[:, 0], at[:, 2] - at[:, 0])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-20)
+    tree = BVHTree.FromPolygons(at.reshape(-1, 3).tolist(), np.arange(3 * len(at)).reshape(-1, 3).tolist())
+    mix = np.concatenate([[[1 / 3] * 3], np.random.default_rng(5).dirichlet([1] * 3, 40)])
+    level = np.zeros(len(at), int)
+    for t in range(len(at)):
+        for m in mix[:min(len(mix), 6 + int(order[owner[t]].area[t - np.searchsorted(owner, owner[t])] / 1e-5))]:
+            for _, n, k, _ in tree.find_nearest_range(Vector(m @ at[t]), 2e-5):
+                if owner[k] < owner[t] and normal[k] @ normal[t] > .99:
+                    level[t] = max(level[t], level[k] + 1)
+    first = 0
+    for s in order:
+        mine = slice(first, first + len(s.at))
+        first += len(s.at)
+        if not level[mine].any():
+            continue
+        moves = {}
+        for t in np.flatnonzero(level[mine]):
+            for c in np.round(s.at[t] * 1e6).astype(int).tolist():
+                moves.setdefault(tuple(c), {})[tuple(np.round(normal[mine][t], 1))] = normal[mine][t] * level[mine][t] * 1e-4
+        for t, corners in enumerate(np.round(s.at * 1e6).astype(int).tolist()):
+            for i, c in enumerate(corners):
+                if tuple(c) in moves:
+                    s.at[t, i] += sum(moves[tuple(c)].values())
+    return int((level > 0).sum())
 
 
 def weld(at, normal):
@@ -320,14 +373,21 @@ def bake(low, high, guests, stands, scale, size, samples):
         give(nt, shader, "Metallic", three.inputs[2])
         nt.links.new(three.outputs[0], to)
 
-    colour = shot("EMIT", "colour", size, lambda nt, shader, to: give(nt, shader, "Base Color", to))
-    hit = colour[:, :, 3] > .5
+    # The baker looks once into each pixel: twice as many each way, or the edges of the words are stairs.
+    s.cycles.samples = 1
+    colour = shot("EMIT", "colour", 2 * size, lambda nt, shader, to: give(nt, shader, "Base Color", to))
+    s.cycles.samples = samples
+    four = colour.reshape(size, 2, size, 2, 4)
+    held = four[..., 3:] > .5
+    colour = np.concatenate([(four[..., :3] * held).sum((1, 3)) / np.maximum(held.sum((1, 3)), 1), held.mean((1, 3))], 2).astype(np.float32)
+    hit = colour[:, :, 3] > 0
     say(f"colour, {hit.mean():.0%} of the sheet")
     orm = shot("EMIT", "orm", size, surface)
     s.cycles.samples = max(8, samples)
     bumps = shot("NORMAL", "normal", size)
+    bumps[..., :3] = np.where(bumps[..., 2:3] < .5, 1 - bumps[..., :3], bumps[..., :3])          # the back of a face, such as in a screw's hexagon
     say("surface and normals")
-    colour, orm, bumps = (grow(a, hit) for a in (colour, orm, bumps))
+    colour, orm, bumps = grow(colour, hit), grow(orm, orm[:, :, 3] > .5), grow(bumps, bumps[:, :, 3] > .5)
     D.objects.remove(whole)
     D.objects.remove(around)
     shade, corner, dusty = shadows(low, sheet, size // 2, samples)
@@ -507,6 +567,7 @@ def make(build, wear, size, samples):
     low, high, guests, stands, order, pivots = draw(build)
     front = min(v.co.y for o in high.values() for v in o.data.vertices)
     drawn = sum(len(s.at) for s in low)
+    flush = lift(low)
     pieces = [[s for s in low if s.piece == p] for p in order]
     for group in pieces:                                    # a piece comes off, so only its own solids can hide a face
         for s, open_ in zip(group, seen(group)):
@@ -515,7 +576,7 @@ def make(build, wear, size, samples):
     low = [s for s in low if len(s.at)]
     for s in low:
         s.words = any(high[g].get("words") for g in guests.get(s.made, []))
-    say(f"{sum(len(o.data.polygons) for o in high.values())} faces drawn dense, {drawn} triangles light, {sum(len(s.at) for s in low)} of them can be seen, {len(low)} solids")
+    say(f"{sum(len(o.data.polygons) for o in high.values())} faces drawn dense, {drawn} triangles light, {sum(len(s.at) for s in low)} of them can be seen, {len(low)} solids, {flush} triangles lifted")
     unwrap(low, size, 3 if size > 1024 else 2)
     return low, order, pivots, front, bake(low, high, guests, stands, wear, size, samples)
 
