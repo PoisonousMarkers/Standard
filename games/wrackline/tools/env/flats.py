@@ -298,7 +298,7 @@ class Wreck:
             if end and t: q = h.section(t, np.linspace(-1, 1, 21)); w.extra.append(("stem", lie(np.stack([q[10:, 0] * 0, q[10:, 1], q[10:, 2] + .06], -1)), h.half(t)))
             elif end: q = h.section(0, np.linspace(-1, 1, 17)); w.extra.append(("transom", lie(q), lie([(0, h.top(0), q[8, 2])])[0]))
         bare = np.repeat(np.repeat(w.rng.uniform(size=(n // 2 + 1, girth // 2)) < .07, 2, 0), 2, 1)[:n, :girth]
-        uv = np.stack([P[..., 2] + 37 * w.rng.uniform(), np.clip(np.abs((P[..., 1] - w.dry) * 7.9 / max(h.H + h.sheer - w.dry, 8) - .05) + .05, .05, 7.95)], -1)
+        uv = np.stack([P[..., 2] + 37 * w.rng.uniform(), (lambda d: np.clip(np.where(d > 0, .5 + d * 7.4 / max(h.H + h.sheer - w.dry, 8), .06 + .44 * np.exp(np.minimum(d, 0) / 1.1)), .05, 7.95))(P[..., 1] - w.dry)], -1)
         if w.flat:                                                   # seen from below: the picture follows the plates round the bilge
             mid = girth // 2; arc = np.concatenate([np.zeros((n + 1, 1)), np.cumsum(np.linalg.norm(np.diff(P[..., :2], axis=1), axis=2), 1)], 1); arc = np.abs(arc - arc[:, mid:mid + 1]); z_ = (arc / 1.05) % 2; uv[..., 1] = np.where(arc < 7.2, 1.35 + 1.05 * np.minimum(z_, 2 - z_), 1.6 + (arc - 6) * 1.5)
         w.sheets.append(Sheet(lie(P), ragged, uv, flip=True, bare=bare)); w.sheets[-1].t = T; w.sheets[-1].mid = lie(np.stack([(0, h.H * .55, (t - .5) * h.L) for t in T])); return T, ragged

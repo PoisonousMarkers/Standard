@@ -2,9 +2,12 @@
 plate is gone, frames of web and flange, a skirt of weed up to the tide's line. flats.py says where a ship lies and what is left of it."""
 import math
 import numpy as np
+import kit
 from kit import MATERIALS, unit
 
-REP = {"hull": (16, 8), "steel": (4, 4), "cast": (8, 8), "concrete": (8, 8), "weed": (1, 1), "floor": (8, 8)}
+kit.MATERIALS.setdefault("frond", (.5, .8)); kit.METAL.add("frond")      # a metal mirrors in its own colour: wet weed stays dark against the sky
+
+REP = {"hull": (16, 8), "steel": (4, 4), "cast": (8, 8), "concrete": (8, 8), "weed": (1, 1), "frond": (.5, .8), "floor": (8, 8)}
 norm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 
 
@@ -140,17 +143,17 @@ def near_split(m, pts, nrm, cell=18.0):
     for k in np.unique(z): i = np.flatnonzero(z == k); rivets(m, [pts[a] for a in i], [nrm[a] for a in i])
 
 
-def skirt(m, spots, size=(.5, 1.25), density=.6, near=False):
+def skirt(m, spots, size=(.5, 1.25), density=.55, near=False):
     """Weed that hangs. spots: (point, outward, how thick 0..1); every one gets a clump of tapering tongues that follow the surface down."""
     r = m.rng; a = Pile()
     for p, n, k in spots:
         if r.uniform() > density: continue
         p = np.asarray(p, float); n = unit(n); down = np.array([0, -1.0, 0]); down = unit(down - n * (down @ n)) if n[1] > -.35 else down; side = unit(np.cross(n, down)); L = r.uniform(*size) * (.6 + .7 * k)
-        for z in range(2 if k > .7 else 1):
-            c = p + side * r.uniform(-.2, .2) + n * r.uniform(.03, .08); w = r.uniform(.15, .36) * (.7 + .5 * k); l = L * r.uniform(.6, 1.15); s_ = side * r.uniform(-.12, .12); q = c + down * l * .5 + n * r.uniform(.04, .13) + s_; e = c + down * l + n * r.uniform(.0, .06) + s_ * 2; u, v = r.uniform(0, 1, 2)
+        for z in range(2 if k > .8 else 1):
+            c = p + side * r.uniform(-.2, .2) + n * r.uniform(.0, .025); w = r.uniform(.09, .22) * (.7 + .5 * k); l = L * r.uniform(.6, 1.15); s_ = side * r.uniform(-.12, .12); q = c + down * l * .5 + n * r.uniform(.01, .05) + s_; e = c + down * l + n * r.uniform(.0, .06) + s_ * 2; u, v = r.uniform(0, 1, 2)
             nn = unit(n + (0, .06, 0) + side * r.uniform(-.2, .2)); a.add([c - side * w * .3, c + side * w * .3, q + side * w * .62, q - side * w * .5], nn, [(u, v), (u + w, v), (u + w, v + l * .5), (u, v + l * .5)], want=n)
             a.add([q - side * w * .5, q + side * w * .62, e + side * w * r.uniform(-.25, .3)], nn, [(u, v + l * .5), (u + w, v + l * .5), (u + w * .4, v + l)], want=n)
-    split(m, a, "weed") if not near else a.put(m, "weed", True)
+    split(m, a, "frond") if not near else a.put(m, "frond", True)
 
 
 def runs(m, spots, mat="steel", at=(.79, .28), near=False):

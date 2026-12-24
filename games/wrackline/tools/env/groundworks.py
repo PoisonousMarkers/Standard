@@ -127,7 +127,7 @@ def track(m, line, G, seed, half=.86):
     for sg in (-1, 1):
         f = lambda i: max(0.0, min(1.0, w(i, sg * .4) + .75)) * end(i); at = lambda i: sg * half + .07 * w(i, 3); d = lambda i: -.05 + .058 * min(1, f(i) * 2.2); b = lambda i, k: .030 * f(i) * (.75 + .4 * w(i * 1.7, k))
         ribbon(m, line, lambda i: [(at(i) - .33 - .12 * w(i, 7), -.03), (at(i) - .06 - .10 * f(i), d(i) + b(i, 1))], G, "silt", keep=lambda i: f(i) + f(i + 1) > .15, near=True)
-        ribbon(m, line, lambda i: [(at(i) - .07 - .10 * f(i), d(i)), (at(i) + .07 + .10 * f(i), d(i))], G, "deep", keep=lambda i: f(i) + f(i + 1) > .15, near=True)
+        ribbon(m, line, lambda i: [(at(i) - .07 - .10 * f(i), d(i)), (at(i) + .07 + .10 * f(i), d(i))], G, "silt", keep=lambda i: f(i) + f(i + 1) > .15, near=True)
         ribbon(m, line, lambda i: [(at(i) + .06 + .10 * f(i), d(i) + b(i, 5)), (at(i) + .33 + .12 * w(i, 9), -.03)], G, "silt", keep=lambda i: f(i) + f(i + 1) > .15, near=True)
 
 
