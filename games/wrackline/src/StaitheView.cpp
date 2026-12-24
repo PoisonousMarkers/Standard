@@ -1,4 +1,5 @@
 #include "StaitheView.h"
+#include "LookArt.h"
 #include "SiteMesh.h"
 #include "Town.h"
 #include "UiSounds.h"
@@ -33,18 +34,20 @@ void figureArt(Renderer& r, Art& art) {
     art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     art.cone = r.createMesh(Art::tube(0.0f, 20));
     const std::string at = "models/stage-03/";
-    art.player = r.loadModel(at + "wracker.glb");
+    const auto worn = [&](const std::string& name) { return lookEdit(art.dress, name); };
+    art.player = r.loadModel(at + "wracker.glb", worn("wracker"));
     if (std::ifstream file(assets::path(at + "wracker.json")); file) art.playerPlates = readPlates(std::string(std::istreambuf_iterator<char>(file), {}));
     for (const auto& [model, name] : {std::pair<ModelRef*, const char*>{&art.pack, "pack"}, {&art.smallPack, "small_pack"}, {&art.bigPack, "big_pack"}, {&art.vest50, "vest_50"}, {&art.vest75, "vest_75"}, {&art.quietBoots, "quiet_boots"}})
-        *model = r.loadModel(at + name + ".glb");
+        *model = r.loadModel(at + name + ".glb", worn(name));
+    for (size_t i = 0; i < kLookParts; ++i) art.looks[i] = art.dress.parts[i].empty() ? nullptr : r.loadModel("models/looks/" + art.dress.parts[i] + ".glb", worn(art.dress.parts[i]));
     for (int g = 0; g < kYardGuns; ++g) art.guns[static_cast<size_t>(g)] = r.loadModel(at + weaponItem(g) + ".glb");
     std::vector<std::string> guns;
     for (int g = 0; g < kWeaponCount; ++g) guns.push_back(weaponItem(g));
     art.shapes = FigureShapes::load([&](const std::string& name) -> std::optional<ModelData> {
-        for (const std::string& folder : {at, std::string("models/props/")})
+        for (const std::string& folder : {at, std::string("models/props/"), std::string("models/looks/")})
             if (const std::string file = assets::path(folder + name + ".glb"); std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::None);
         return std::nullopt;
-    }, guns);
+    }, guns, art.dress.parts);
 }
 } // namespace
 
@@ -56,6 +59,8 @@ struct StaitheView::Impl {
     std::unique_ptr<StaitheWalk> walk;
     Art art;
     PlayerModel you;
+    Dress dress;                   // what you have chosen to look like; art.dress is what is drawn
+    std::vector<Entity> figure;    // all that `you` is made of
     PlayerPose wears;
     Weather weather;
     double clock = 0.0;
@@ -226,6 +231,26 @@ struct StaitheView::Impl {
         v.turn = glm::angleAxis(yaw, math::kUp) * glm::angleAxis(pitch, math::kRight);
         return v;
     }
+    // PlayerModel has no way back, so what it made is found by looking before and after.
+    void putOn() {
+        const auto all = [&] {
+            std::vector<Entity> list;
+            for (auto [e, t] : scene.world().view<Transform>().each()) list.push_back(e);
+            std::sort(list.begin(), list.end());
+            return list;
+        };
+        you = PlayerModel();
+        for (const Entity e : figure)
+            if (scene.world().valid(e)) scene.world().destroy(e);
+        figure.clear();
+        art.dress = dress;
+        figureArt(scene.app().renderer(), art);
+        const std::vector<Entity> before = all();
+        you.build(scene.world(), art);
+        const std::vector<Entity> after = all();
+        std::set_difference(after.begin(), after.end(), before.begin(), before.end(), std::back_inserter(figure));
+    }
+
     void go() { // the view has another place to be
         from = now;
         glide = fresh ? 1.0f : 0.0f;
@@ -272,7 +297,7 @@ struct StaitheView::Impl {
 StaitheView::StaitheView() = default;
 StaitheView::~StaitheView() = default;
 
-bool StaitheView::build(Scene& scene, const Town& town, const Tuning& tuning, const GraphicsSettings& graphics, bool home) {
+bool StaitheView::build(Scene& scene, const Town& town, const Tuning& tuning, const GraphicsSettings& graphics, const Dress& dress, bool home) {
     std::string error;
     std::optional<StaitheFile> file = readStaithe(assets::readText("town/staithe.json").value_or(std::string()), &error);
     if (!file) {
@@ -286,8 +311,8 @@ bool StaitheView::build(Scene& scene, const Town& town, const Tuning& tuning, co
     scene.environment.probePosition = vec3(0.0f, 2.4f, 3.0f);
     m->walk = std::make_unique<StaitheWalk>(scene.world(), scene.physics(), m->file, staitheNow(town), tuning);
     if (home) m->walk->put(m->file.back, m->file.backYaw);
-    figureArt(r, m->art);
-    m->you.build(scene.world(), m->art);
+    m->dress = dress;
+    m->putOn();
     m->weather.build(scene, m->art);
     m->weather.setDetail(graphics.effects, graphics.weather);
     m->weather.setRooms({{m->file.hall, 0.35f, 0.12f}});
@@ -321,6 +346,7 @@ void StaitheView::walk() {
     if (!m || !m->at) return;
     m->at = nullptr;
     m->page.clear();
+    if (m->dress != m->art.dress) m->putOn();
     m->go();
 }
 
@@ -329,11 +355,13 @@ const StaitheFile::Place* StaitheView::near() const { return walking() ? m->file
 StaitheWalk& StaitheView::body() { return *m->walk; }
 const StaitheFile& StaitheView::file() const { return m->file; }
 
-void StaitheView::wear(PlayerPose::Pack pack, float vest, bool quietBoots) {
+void StaitheView::wear(PlayerPose::Pack pack, float vest, bool quietBoots, const Dress& dress) {
     if (!m) return;
     m->wears.pack = pack;
     m->wears.vest = m->wears.vestMost = vest;
     m->wears.quietBoots = quietBoots;
+    m->dress = dress;
+    if (walking() && m->dress != m->art.dress) m->putOn();
 }
 
 void StaitheView::grown() {

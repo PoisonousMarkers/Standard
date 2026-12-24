@@ -471,7 +471,7 @@ FOLK = dict(
     netmaker=dict(sex=F, age="old", old=1, height=1.62, weight=.6, muscle=.4, skin="#caa088", hair="#a8a297", hair_style="bun", hat="scarf", hat_colour="#8d5a48", top="#d8ccb0", skirt=.34, skirt_colour="#4d6a6e", trousers="#3b3a38", scarf="#6f8f55", clips=["bench"]),
     winchman=dict(sex=M, height=1.86, weight=.6, muscle=.85, skin="#6e4a37", hair="#171413", hair_style="short", stubble=1, top="#2f5247", trousers="#59503f", thick=.018, hat="beanie", hat_colour="#c9b98f", clips=["stand"]),
     operator=dict(sex=F, height=1.66, weight=.42, muscle=.4, skin="#d6ab90", hair="#7a4c2b", hair_style="long", top="#b39c70", trousers="#3f5358", scarf="#d8ccb0", clips=["sit_work"]),
-    boatman=dict(sex=M, age="old", old=1, height=1.76, weight=.4, muscle=.55, skin="#b78364", hair="#d6d2c8", beard=.030, hair_style="full", hat="souwester", hat_colour="#b7a35e", top="#c8bb98", trousers="#4a5a5a", thick=.02, coat=.10, clips=["sand"]),
+    boatman=dict(sex=M, age="old", old=1, height=1.76, weight=.4, muscle=.55, skin="#b78364", hair="#d6d2c8", beard=.030, hair_style="full", hat="beanie", hat_colour="#b7a35e", top="#c8bb98", trousers="#4a5a5a", thick=.02, coat=.10, clips=["sand"]),
     sitter=dict(sex=M, height=1.74, weight=.5, muscle=.5, skin="#c08f70", hair="#2c211b", hair_style="full", top="#46646e", trousers="#5b5240", coat=.12, clips=["sit"]),
     sitter2=dict(sex=F, height=1.68, weight=.5, muscle=.5, skin="#9a6b4e", hair="#231a16", hair_style="bun", top="#b0765c", trousers="#3d4a4c", scarf="#d8ccb0", clips=["sit"]),
     mother=dict(sex=F, height=1.65, weight=.55, muscle=.45, skin="#d3a68a", hair="#8a5a33", hair_style="bun", top="#6f8f55", trousers="#4b4338", vest="#d2c8b0", clips=["sit"]),

@@ -53,12 +53,13 @@ private:
 
 // Every shape the player's figure needs.
 struct FigureShapes {
-    enum Wear { SmallPack, StandardPack, BigPack, Vest50, Vest75, QuietBoots, kWears };
+    enum Wear { SmallPack, StandardPack, BigPack, Vest50, Vest75, QuietBoots, LookHelmet, LookArms, LookLegs, kWears };
     std::shared_ptr<const Shape> body, holster;
     std::array<std::shared_ptr<const Shape>, kWears> worn;
     std::vector<std::shared_ptr<const Shape>> guns; // by WeaponId
-    // `read` gives a model of the folder models/stage-03 or models/props by its name, or nothing. Reads several at a time.
-    static std::shared_ptr<const FigureShapes> load(const std::function<std::optional<ModelData>(const std::string&)>& read, const std::vector<std::string>& guns);
+    // `read` gives a model of the folder models/stage-03, models/props or models/looks by its name, or nothing. Reads
+    // several at a time. `looks`: what the suit has instead of its own helmet, arms and legs, by name; empty: nothing.
+    static std::shared_ptr<const FigureShapes> load(const std::function<std::optional<ModelData>(const std::string&)>& read, const std::vector<std::string>& guns, const std::array<std::string, 3>& looks = {});
 };
 
 // The same with its bones somewhere in the world.

@@ -14,6 +14,7 @@
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --gantry N [--steps N]      the same of the Gantry fight, on the ground of the raid (1 to 10, GantryScene.h)
+//   --looks SLOT=ID,SLOT=ID     how the player looks (assets/data/looks.json), for --fit, the yard and --raid: "helmet=runner,plates=rust"
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json; with --fit also a gun, "longshore"); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
@@ -40,7 +41,7 @@
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..15; from 12 on of the real game; 20 walking in
+//   --home-shot N               a staged moment of that for screenshots, 1..17; from 12 on of the real game; 20 walking in
 //                               the town, 21 with all of it built, 30 and on in front of each place, 50 and on its page
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
@@ -181,6 +182,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--home-shot") && more) home.on = true, home.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--wears") && more) view.wears = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--looks") && more) opt.looks = view.looks = argv[++i];
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--gantry") && more) gantry = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
@@ -318,7 +320,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

@@ -37,17 +37,21 @@ std::string HomeScene::testGame() {
     std::string error;
     if (!m_own.items.load(&error)) throw std::runtime_error("the loot files: " + error);
     if (!m_own.market.load(m_own.items, &error)) throw std::runtime_error("the town's files: " + error);
+    if (!m_own.looks.load(&error)) throw std::runtime_error("the looks: " + error);
     m_own.home = std::make_unique<Home>(m_own.items);
     m_own.holdings = std::make_unique<HomeHoldings>(*m_own.home);
     m_own.town = std::make_unique<Town>(m_own.market, m_own.items, *m_own.holdings);
+    m_own.wardrobe = std::make_unique<Wardrobe>(m_own.looks);
     m_own.file = std::make_unique<HomeFile>(app().saves(), kFile, kVersions);
     m_items = &m_own.items;
     m_market = &m_own.market;
     m_home = m_own.home.get();
     m_town = m_own.town.get();
+    m_wardrobe = m_own.wardrobe.get();
     m_file = m_own.file.get();
     m_file->add(*m_home);
     m_file->add(townSection(*m_town, [this] { return m_homeOptions.seed ? m_homeOptions.seed : static_cast<u64>(std::random_device{}()); }));
+    m_file->add(m_wardrobe->section());
     if (m_homeOptions.shot > 0 || m_options.selftest) m_homeOptions.seed = 1; // the same every time
     std::string notice;
     const bool fresh = m_homeOptions.shot > 0 || (m_options.selftest && m_homeOptions.part == 0) || !m_file->exists();
@@ -81,6 +85,7 @@ void HomeScene::onEnter() {
         m_market = &g.data.market;
         m_home = &g.home;
         m_town = &g.town;
+        m_wardrobe = &g.wardrobe;
     } else {
         notice = testGame();
     }
@@ -90,7 +95,7 @@ void HomeScene::onEnter() {
         if (const std::string path = settingsPath(app()); !path.empty() && !m_options.selftest && m_homeOptions.shot == 0 && app().config().maxFrames <= 0)
             if (std::ifstream file(path); file) graphics = readGraphics(std::string(std::istreambuf_iterator<char>(file), {}));
         if (m_options.graphics) graphics = *m_options.graphics;
-        m_staithe.build(*this, *m_town, m_tuning, graphics, m_homeOptions.arrived);
+        m_staithe.build(*this, *m_town, m_tuning, graphics, m_wardrobe->dress(), m_homeOptions.arrived);
     }
     buildSigns(); // under the pages
 
@@ -100,6 +105,10 @@ void HomeScene::onEnter() {
                       [this](bool shown) { m_upgrades.show(shown); }, [this](Input&, float) { m_upgrades.update(); }, true});
     m_upgrades.changed = [this] { save(); };
     m_upgrades.say = [this](const std::string& text) { m_screen.say(text); };
+    m_screen.addPage({"Looks", [this](UiNode& parent) { m_looks.build(*this, *m_home, *m_town, *m_wardrobe, parent, &app().renderer()); },
+                      [this](bool shown) { m_looks.show(shown); }, [this](Input& in, float dt) { m_looks.update(in, dt); }, true});
+    m_looks.changed = [this] { save(); };
+    m_looks.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {.goOut = [this] { real() ? openOut() : goOut(); }, .closed = [this] { leave(); }, .changed = [this] { save(); }, .leave = real() ? "Main menu" : "Close",
                                     .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr});
     m_staithe.keep([this](const std::string& page) { return page == "Out" || m_screen.has(page) || m_homeOptions.shot >= 30; });
@@ -150,7 +159,10 @@ void HomeScene::onEnter() {
         };
         a.toTown = [this] {
             m_out.close();
-            m_staithe.there() ? walk() : m_screen.open("Storage");
+            if (!m_staithe.there()) return m_screen.open("Storage");
+            if (!m_outFromPages) return walk();
+            m_stay = true;
+            m_screen.open(m_screen.page());
         };
         a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_homeOptions.game})); };
         m_out.build(*this, std::move(a), "the Long Flats");
@@ -250,6 +262,7 @@ void HomeScene::openOut(RaidOutFocus from) {
             if (e.kind == ExitKind::Boat) o.boats.push_back(e.name);
     if (!o.boats.empty() && std::find(o.boats.begin(), o.boats.end(), g.boat) == o.boats.end()) m_homeOptions.game->boat = o.boats.front();
     o.boat = g.boat;
+    if (!m_out.visible()) m_outFromPages = m_screen.visible();
     m_screen.close();
     m_out.out(o, from);
 }
@@ -371,7 +384,7 @@ void HomeScene::dress() {
     const std::string& bag = on[Pack::kPack].item;
     const std::string& vest = on[Pack::kVest].item;
     m_staithe.wear(bag == "small_pack" ? PlayerPose::Pack::Small : bag == "pack" ? PlayerPose::Pack::Standard : bag == "big_pack" ? PlayerPose::Pack::Big : PlayerPose::Pack::None,
-                   vest.empty() ? 0.0f : vest == "vest_75" ? 75.0f : 50.0f, on[Pack::kBoots].item == "quiet_boots");
+                   vest.empty() ? 0.0f : vest == "vest_75" ? 75.0f : 50.0f, on[Pack::kBoots].item == "quiet_boots", m_wardrobe->dress());
 }
 
 void HomeScene::walk() {
@@ -478,6 +491,9 @@ void HomeScene::stage() {
                 m_town->earn(next->money);
                 if (!m_town->upgrade(w.id)) break;
             }
+        Json grown = m_town->save();
+        grown["morale"] = 60;
+        m_town->load(grown);
         for (const char* item : {"halyard", "scupper", "pack", "vest_50", "bandage", "decoy_bell", "fog_pot", "halyard_round"})
             for (int i = 0; i < static_cast<int>(m_home->storage.slots.size()); ++i)
                 if (m_home->storage.slots[static_cast<size_t>(i)].item == item) {
@@ -497,6 +513,13 @@ void HomeScene::stage() {
         m_town->news.clear();
         m_screen.open("Upgrades");
         keys({SDL_SCANCODE_RIGHT});
+        break;
+    case 16: m_screen.open("Looks"); break; // as everybody starts
+    case 17: // with something on, bought and tried
+        for (const auto& [slot, id] : {std::pair(LookSlot::Arms, "heavy"), std::pair(LookSlot::Legs, "heavy"), std::pair(LookSlot::Plates, "rust"), std::pair(LookSlot::Marks, "sea")})
+            if (const LookChoice* c = m_wardrobe->data().find(slot, id)) m_town->earn(c->price), m_wardrobe->put(*c, *m_town);
+        m_screen.open("Looks");
+        keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT});
         break;
     default: break;
     }

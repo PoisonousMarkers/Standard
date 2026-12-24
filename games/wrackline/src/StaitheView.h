@@ -2,9 +2,10 @@
 // High Staithe on the screen, and you in it (Staithe.h has what stands where). HomeScene owns one: between raids you
 // walk about the town, and beside every page that is open you see the place it belongs to.
 //
-//   m_staithe.build(*this, *town, tuning, graphics, home);   // false: there is no such place, and the pages do alone
+//   m_staithe.build(*this, *town, tuning, graphics, dress, home);   // false: there is no such place, and the pages do alone
 //   m_staithe.show("Trade", "gunsmith", 0.3f);               // a page is open: the view goes there
 //   m_staithe.walk();                                        // it is closed
+#include "Dress.h"
 #include "Graphics.h"
 #include "PlayerModel.h"
 #include "Staithe.h"
@@ -19,7 +20,7 @@ public:
     StaitheView();
     ~StaitheView();
     // `home`: you come from a raid, up the ramp. `town` must outlive it.
-    bool build(Scene& scene, const Town& town, const Tuning& tuning, const GraphicsSettings& graphics, bool home);
+    bool build(Scene& scene, const Town& town, const Tuning& tuning, const GraphicsSettings& graphics, const Dress& dress, bool home);
     bool there() const { return m != nullptr; }
 
     // Only the places whose page passes stay: call it once, when the pages are known. The rest is scenery.
@@ -32,7 +33,8 @@ public:
     bool walking() const;
     const StaitheFile::Place* near() const; // what you could open now; only while walking
 
-    void wear(PlayerPose::Pack pack, float vest, bool quietBoots); // what you see on yourself; vest: points, 0 for none
+    // What you see on yourself. vest: points, 0 for none. Another look is there when you walk again: it takes a moment to load.
+    void wear(PlayerPose::Pack pack, float vest, bool quietBoots, const Dress& dress);
     void grown(); // a workshop or morale has changed: show what is new
 
     // While walking. move: x right, y ahead; look: degrees right and up.

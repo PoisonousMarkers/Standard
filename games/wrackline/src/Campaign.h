@@ -3,6 +3,7 @@
 // are in, all in one file. So a thing is at home or out with you, never both and never neither, whenever the game
 // stops: you are out exactly as long as the file has a raid to go on with.
 #include "Forecast.h"
+#include "Looks.h"
 #include "RaidGame.h"
 #include "Town.h"
 
@@ -27,6 +28,7 @@ public:
         LootData items;
         TownData market;
         RaidRules rules;
+        LookData looks;
         bool load(std::string* error = nullptr); // from the assets
     };
     Campaign(SaveSystem& saves, Data all, std::string slot = kSlot);
@@ -37,6 +39,7 @@ public:
     Home home;
     HomeHoldings holdings;
     Town town;
+    Wardrobe wardrobe;   // how you look, and what you have bought for it
     RaidProfile profile; // its list of things at home stays empty: those are in `home`
     std::string boat;    // the buoy where one waits, once the Boathouse can do that
     u64 seed = 0;        // of the next new game; 0: another one each time

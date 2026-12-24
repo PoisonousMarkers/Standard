@@ -29,6 +29,7 @@ public:
         float fov = 0.0f; // degrees; 0: the pose's own view
         bool shadows = true;
         int wears = 20;   // boots, pack 0..3, vest: 0 none, 1 and 2 the two, 3 the first when it is spent
+        std::string looks = {}; // --looks: "helmet=runner,plates=rust"
     };
     FitScene(int pose, bool outlines, int steps, bool pass02, const View& view, std::string mods = {}, std::string swap = {})
         : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02), m_view(view), m_mods(std::move(mods)), m_swap(std::move(swap)) {}

@@ -451,7 +451,7 @@ def winch_room(t):
     t.when("winch_room 3"); m = t.m
     m.lathe((-1.65, 2.35, 3.55), "x", [(0, .16), (1.3, .16)], 18, "iron"); [m.ring((-1.6 + i * .065, 2.35, 3.55), .19, .03, "x", "rope", 18, 6) for i in range(19)]; [m.box((x - .04, 2.1, 3.3), (x + .04, 2.6, 4.02), .01, "slate") for x in (-1.72, -.28)]
     t.when("")
-    t.person("winchman", .95, 2.35, 60, "stand", y=.035, role="winch_room"); t.place("winch_room", "Winch room", "Workshops", (0, 0, -.9), (.9, 1.75, .2), (-.1, 1.2, 3.0), 2.6, "winch_room")
+    t.person("winchman", .95, 2.35, 60, "stand", y=.035, role="winch_room"); t.place("winch_room", "Winch room", "Workshops", (0, 0, -.9), (-.5, 1.75, .1), (.75, 1.25, 2.9), 2.6, "winch_room")
 
 
 def radio_room(t):
@@ -513,7 +513,7 @@ def stores(t):
     m.plank((.2, .38, 3.0), (2.55, .46, 4.0), "wood", "x"); [m.plank((x - .04, .035, z - .04), (x + .04, .75 if x > 2 else .6, z + .04), "wood", "y") for x in (.25, 2.5) for z in (3.05, 3.95)]
     m.box((.27, .46, 3.06), (2.46, .60, 3.95), .05, "sail"); m.box((.24, .58, 3.03), (1.85, .66, 3.98), .035, "cloth_green"); m.box((1.95, .59, 3.2), (2.42, .74, 3.85), .06, "sail"); t.solid((.2, 0, 3), (2.6, .8, 4)); m.sign("map", (1.35, 1.85, 3.98), 1.1)
     t.prop("props/loot_case", -1.9, .035, 1.35, 90, solid=(.8, .8, 1.2)); t.prop("env/town_boots", 2.3, .035, 2.6, 160); table(t, 2.3, 1.5, 1.0, .55, .8, 90); t.prop("env/town_oil_lamp", 2.3, .8, 1.25, 0); t.item("ledger_page", 2.3, .8, 1.6, 90); t.lamp(-.6, 2.5, 2.4, 4.8, 6, 6.5, kind="room")
-    t.place("stores", "Your stores", "Storage", (0, 0, -.9), (.75, 1.72, .2), (-1.0, 1.25, 3.3), 2.6, "")
+    t.place("stores", "Your stores", "Storage", (0, 0, -.9), (.9, 1.72, -.7), (-1.0, 1.25, 3.3), 2.6, "")
 
 
 def fitting(t):
@@ -536,7 +536,7 @@ def fitting(t):
     table(t, 2.0, 1.7, 1.2, .6, .82, 90)
     for i, mat in enumerate(("cloth_green", "sail", "cloth_blue", "cloth_straw")): m.lathe((1.98, .82, 1.32 + i * .24), "y", [(0, 0), (0, .06), (.10, .06), (.10, .05), (.095, 0)], 14, "zinc"); m.lathe((1.98, .905, 1.32 + i * .24), "y", [(0, .05), (.006, .048), (.006, 0)], 14, mat)
     t.lamp(-1.9, 2.5, 1.6, 4.8, 3.2, 6, kind="room"); t.lamp(1.2, 2.5, 2.0, 4.8, 3.8, 6, kind="room")
-    t.place("fitting", "Fitting stand", "Looks", (0, 0, .9), (.9, 1.72, .1), (-.9, 1.2, 2.8), 2.6, "")
+    t.place("fitting", "Fitting stand", "Looks", (0, 0, .9), (1.0, 1.72, -.5), (-.75, 1.15, 2.8), 2.6, "")
 
 
 def notices(t):
@@ -565,6 +565,7 @@ def mess(t):
         for i in range(4): m.lathe((x + .2 * (-1) ** i, .76, -.9 + i * .42), "y", [(0, 0), (0, .035), (.09, .04), (.088, .034), (.02, .03), (.02, 0)], 10, ["white", "cloth_green", "white", "cloth_blue"][i])
     t.prop("env/trace_meal", -2.05, .90, -.35, 80); t.item("books", 2.15, .76, .25); m.bottle(2.0, .76, -.6); m.bottle(-2.2, .76, .55, .26, .04, "cloth_straw")
     t.prop("env/town_barrel_table", 3.2, 0, 2.2, 0, solid=(.8, .9, .8)); t.lamp(-2.1, 2.5, -.2, None, 7, 8); t.lamp(2.1, 2.5, -.2, None, 7, 8)
+    t.place("mess", "Round the stove", "Skills", (0, 0, -1.8), (-.6, 1.62, -2.6), (.1, 1.05, 1.4), 1.6)      # what you learned out there is told here
 
 
 def life(t):

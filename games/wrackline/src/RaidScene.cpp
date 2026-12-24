@@ -30,7 +30,7 @@ constexpr int kSiteShot = 99; // as a --raid-shot
 // --- Setting up -------------------------------------------------------------------------------
 
 RaidScene::RaidScene(RaidOptions o)
-    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() || !o.view.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() && o.view.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
+    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() || !o.view.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .looks = o.looks, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() && o.view.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
 
 void RaidScene::onEnter() {
     std::string error;
@@ -65,6 +65,8 @@ std::vector<SiteFile::Shot> viewsOf(const std::string& list, std::string& why) {
     return out;
 }
 } // namespace
+
+Dress RaidScene::looks() const { return real() ? m_campaign->wardrobe.dress() : PackScene::looks(); }
 
 Sim& RaidScene::makeSim(u32) {
     bool flats = m_how.flats || !m_how.siteShot.empty() || !m_how.view.empty();

@@ -2,6 +2,7 @@
 #include "core/Profile.h"
 #include "HomeScene.h"
 #include "ItemUi.h"
+#include "Looks.h"
 #include "RaidScene.h"
 #include "SessionLog.h"
 #include "UiSounds.h"
@@ -87,6 +88,7 @@ void YardScene::onEnter() {
     if (!m_options.selftest) loadSettings(app(), m_tuning);
     loadGraphics();
     m_sounds.build(&app().jobs()); // meanwhile
+    m_art.dress = looks();
     yardArt(r, m_art, m_options.pass02);
 
     m_sim = &makeSim(m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
@@ -120,6 +122,8 @@ void YardScene::onEnter() {
     buildMenus();
     opened();
 }
+
+Dress YardScene::looks() const { return dressFrom(m_options.looks); }
 
 Sim& YardScene::makeSim(u32 seed) {
     m_yardSim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, seed);

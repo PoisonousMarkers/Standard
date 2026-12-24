@@ -83,6 +83,10 @@ def build(p):                                    # a drawing with a part on it
 def upgrades(p):                                 # one level more, and another
     p.line([(16, 52), (50, 20), (84, 52)], 11); p.line([(16, 84), (50, 52), (84, 84)], 11)
 @sign
+def looks(p):                                    # a helmet, half turned
+    p.fill([(14, 50), (18, 30), (32, 14), (54, 8), (74, 14), (86, 28), (90, 46), (86, 70), (70, 90), (46, 92), (40, 78), (18, 72)])
+    p.fill([(44, 36), (82, 32), (82, 52), (74, 58), (50, 58), (42, 52)], 0); p.line([(58, 74), (72, 72)], 5, 0)
+@sign
 def chits(p):                                    # stacked tokens
     for i, (x, y) in enumerate(((50, 74), (50, 56), (50, 38))):
         p.d.ellipse(p.p([(x - 36, y - 16)])[0] + p.p([(x + 36, y + 16)])[0], fill=0)
