@@ -1,6 +1,10 @@
 #include "Yard.h"
+#include "Contact.h"
 #include "GunArt.h"
 #include "Props.h"
+#include "Rig.h"
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 
 namespace wl {
@@ -76,6 +80,7 @@ void Art::loadModels(Renderer& r, bool pass02) {
     locker = r.loadModel(at + "locker.glb");
     gantry = r.loadModel(at + "gantry.glb");
     player = r.loadModel(at + "wracker.glb");
+    if (std::ifstream file(assets::path(at + "wracker.json")); file) playerPlates = readPlates(std::string(std::istreambuf_iterator<char>(file), {}));
     pack = r.loadModel(at + "pack.glb");
     smallPack = r.loadModel(at + "small_pack.glb");
     bigPack = r.loadModel(at + "big_pack.glb");
@@ -88,6 +93,13 @@ void Art::loadModels(Renderer& r, bool pass02) {
     gunArt = loadGunArt(r, guns);
     props = std::make_shared<Props>();
     props->load(r);
+    std::vector<std::string> names;
+    for (int g = 0; g < kWeaponCount; ++g) names.push_back(weaponItem(g));
+    shapes = FigureShapes::load([&](const std::string& name) -> std::optional<ModelData> {
+        for (const std::string& folder : {at, std::string("models/props/")})
+            if (const std::string file = assets::path(folder + name + ".glb"); std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::Shared);
+        return std::nullopt;
+    }, names);
 }
 
 MeshData Art::tyre(int sides) {

@@ -35,6 +35,7 @@ struct Bench {
 
     Bench() {
         std::string why;
+        REQUIRE_MESSAGE(data.parseContainers(file("containers.json"), &why), why);
         REQUIRE_MESSAGE(data.parseItems(file("items.json"), &why), why);
         REQUIRE_MESSAGE(data.parseLoot(file("loot.json"), &why), why);
         const Entity floor = scene.world().create(Transform{vec3(0, -0.5f, 0)});

@@ -10,6 +10,7 @@
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 63), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --fx <folder> [--part N]    every effect by itself, with pictures of it at set times saved there (FxScene.h, tools/fx_sheet.py)
+//   --reel <folder> --openings [--side] [--every N] [--part N]  cases, wrecks and a bag opened and searched (OpeningReel.h)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --gantry N [--steps N]      the same of the Gantry fight, on the ground of the raid (1 to 10, GantryScene.h)
@@ -28,13 +29,14 @@
 //   --fx-at "shell, splash"     with either of those: plays these moments where the picture looks, with pictures 1, 3, 6 ... 240 frames
 //                               later, called view_1_shell_003.png: shell, rocket, shots, splash, fall, steps, fog, land
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
-//   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky
+//   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky, 32..35 the wrecks of 26..29 searched
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --seed N                    of a new game: its stock, contracts and raids
-//   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
-//   --loot-shot N               a staged moment of that for screenshots, 1..7
+//   --loot [--seed N]           the yard with containers to open, things to pick up and the pack (LootScene.h)
+//   --loot-shot N               a staged moment of that for screenshots, 1..7; 20 all kinds of containers in a row, 21 half open,
+//                               22 open; 30 + k: kind k of containers.json by itself, which opens after half a second (ContainerShots.cpp)
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
@@ -62,6 +64,7 @@
 #include "LockerScene.h"
 #include "LoopTest.h"
 #include "LootScene.h"
+#include "OpeningReel.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
@@ -135,6 +138,7 @@ int main(int argc, char** argv) {
     std::string benchAt;
     float scale = 0.0f;
     bool focusBlur = false;
+    bool openings = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE";
@@ -191,6 +195,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--old")) reelHow.old = true;
         else if (!std::strcmp(a, "--side")) reelHow.side = true;
         else if (!std::strcmp(a, "--reloads")) reelHow.reloads = true;
+        else if (!std::strcmp(a, "--openings")) openings = true;
         else if (!std::strcmp(a, "--part") && more) reelHow.only = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--every") && more) reelHow.every = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--bench")) opt.bench = true;
@@ -304,6 +309,7 @@ int main(int argc, char** argv) {
             app.setScene(wl::firstBenchScene(*bench));
         } else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
+        else if (!reel.empty() && openings) app.setScene(std::make_unique<wl::OpeningReel>(reel, reelHow));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));

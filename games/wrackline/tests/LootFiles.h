@@ -1,5 +1,5 @@
 #pragma once
-// The shipped items.json and loot.json, for tests.
+// The shipped containers.json, items.json and loot.json, for tests.
 #include "Items.h"
 #include <doctest/doctest.h>
 #include <fstream>
@@ -18,6 +18,8 @@ inline std::string dataText(const char* file) {
 inline LootData shippedLoot() {
     LootData d;
     std::string error;
+    const bool containers = d.parseContainers(dataText("containers.json"), &error);
+    REQUIRE_MESSAGE(containers, error);
     const bool items = d.parseItems(dataText("items.json"), &error);
     REQUIRE_MESSAGE(items, error);
     const bool loot = d.parseLoot(dataText("loot.json"), &error);

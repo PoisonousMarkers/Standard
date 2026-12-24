@@ -543,7 +543,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         if (m_strideDistance >= strideLength) {
             m_strideDistance = 0.0f;
             ev.footstep = true;
-            ev.noise = std::max(ev.noise, walkNoise(in.walkOnly ? 1.0f : aimBlend));
+            ev.noise = std::max(ev.noise, walkNoise(in.walkOnly || in.softly ? 1.0f : aimBlend));
         }
     }
     return ev;

@@ -71,7 +71,7 @@ void StorageScene::onEnter() {
     m_screen.open();
     app().window().setRelativeMouse(false);
 
-    for (const char* file : {"data/items.json", "data/loot.json"})
+    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData next;
             std::string why;
