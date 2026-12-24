@@ -3,6 +3,7 @@
 // leads to a page about the raid ahead and then to that raid. On its own (--home), to try things, it has a file of
 // its own and a raid that nobody plays (PretendRaid.h).
 #include "Campaign.h"
+#include "ChartPage.h"
 #include "FlatsLand.h"
 #include "HomeScreen.h"
 #include "ItemUi.h"
@@ -35,6 +36,7 @@ public:
     // For the self-test of the whole game (LoopTest.h).
     const HomeScreen& screen() const { return m_screen; }
     bool goingOut() const { return m_out.visible(); } // the page before a raid is open
+    ChartPage& chart() { return m_chart; }
     Campaign* campaign() { return m_homeOptions.game.get(); }
 
 private:
@@ -44,6 +46,8 @@ private:
     void leave();
     void goOut();      // the raid nobody plays
     void openOut(RaidOutFocus from = RaidOutFocus::Go); // the page before a real one
+    void openChart(bool atOnce = false); // the map of where the next raid goes
+    ChartState chartState() const;
     void showReport(const std::string& title, const std::string& text, const std::vector<Stack>& things);
     void sampleThings(int money);
     void stage();        // --home-shot
@@ -70,6 +74,9 @@ private:
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;
+    ChartPage m_chart;
+    ChartNotes m_notes; // what is drawn on it
+    std::unique_ptr<RaidTide> m_tide; // of the difficulty chosen
     LandRef m_land; // where the next raid goes; read when it is first asked about
     StorageScreen m_storage;
     UpgradeScreen m_upgrades;

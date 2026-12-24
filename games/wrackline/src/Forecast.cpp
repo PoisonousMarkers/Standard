@@ -29,7 +29,10 @@ std::vector<HeavyPatrol> heavyPatrols(const RaidLand& land) {
     // PLACEHOLDER: which machines count as heavy. The two that stand in your way, and the Gantry.
     std::vector<HeavyPatrol> out;
     for (const Post& p : land.field().posts)
-        if (p.kind == RobotKind::Bulwark || p.kind == RobotKind::Locker || p.kind == RobotKind::Gantry) out.push_back({robotName(p.kind), land.siteAt(p.route.empty() ? p.at.position : p.route.front())});
+        if (p.kind == RobotKind::Bulwark || p.kind == RobotKind::Locker || p.kind == RobotKind::Gantry) {
+            const vec3 at = p.route.empty() ? p.at.position : p.route.front();
+            out.push_back({robotName(p.kind), land.siteAt(at), at});
+        }
     return out;
 }
 

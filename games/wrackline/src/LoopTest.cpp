@@ -28,6 +28,23 @@ void LoopTest::press(int key, bool down) {
     e.key.down = down;
     SDL_PushEvent(&e);
 }
+void LoopTest::click(vec2 pixel) {
+    SDL_Event e{};
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.x = pixel.x;
+    e.motion.y = pixel.y;
+    e.motion.xrel = e.motion.yrel = 1.0f;
+    SDL_PushEvent(&e);
+    for (const bool down : {true, false}) {
+        SDL_Event b{};
+        b.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        b.button.button = SDL_BUTTON_LEFT;
+        b.button.down = down;
+        b.button.x = pixel.x;
+        b.button.y = pixel.y;
+        SDL_PushEvent(&b);
+    }
+}
 void LoopTest::tap(int key) {
     press(key, true);
     m_releases.push_back({key, m_frame + 3});
@@ -119,6 +136,17 @@ void LoopTest::script() {
     then("G goes to \"Go out\"", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
     then("Enter opens the page about the raid", key(SDL_SCANCODE_RETURN), [this, focused] { return home() && home()->goingOut() && focused("out_go"); },
          [this] { check(!home()->campaign()->out(), "which is not the raid yet"); });
+    const auto kept = [this] { // the marks in the file
+        const auto d = disk();
+        ChartNotes n;
+        if (d->profile.chart.is_object() && d->profile.chart.contains(kFlatsLand)) n.load(d->profile.chart[kFlatsLand]);
+        return n;
+    };
+    then("M unfolds the map", key(SDL_SCANCODE_M), [this] { return home() && home()->chart().visible(); });
+    wait(0.5, "it lies there", {});
+    then("a click makes a mark on it", [this] { click(home()->chart().view().toScreen(home()->chart().sheet()->toSheet({60.0f, 0.0f, 120.0f}))); }, [kept] { return kept().marks().size() == 1; },
+         [this, kept] { check(glm::length(kept().marks()[0].at - vec2(60.0f, 120.0f)) < 2.0f, "which is in the file, where it was made"); });
+    then("M folds it up", key(SDL_SCANCODE_M), [this, focused] { return !home()->chart().visible() && home()->goingOut() && focused("out_go"); });
     then("Enter goes out", key(SDL_SCANCODE_RETURN), playing, [this] {
         const Pack& p = raid()->game().loot().pack;
         check(p.count("bodkin") == 1 && p.count("bodkin_round") == 24 && p.count("halyard") == 0, "with the free kit");
@@ -127,6 +155,21 @@ void LoopTest::script() {
         tap(SDL_SCANCODE_K);
     });
     wait(0.5, "half a second later", [this] { check(raid() && raid()->game().raid()->seconds() < 30.0 && raid()->game().sim().health() > 99.0f, "T and K, for trying things out, do nothing here"); });
+    const auto now = [this] { return dynamic_cast<RaidScene*>(m_app->scene()); };
+    then("M unfolds the map in the raid", key(SDL_SCANCODE_M), [now] { return now() && now()->chart().visible(); }, [this, now] {
+        check(now()->chartNotes().marks().size() == 1, "with the mark on it");
+        m_feet = raid()->game().sim().motor().feet();
+        press(SDL_SCANCODE_W, true);
+    });
+    then("you can walk behind it", {}, [this] { return glm::length(raid()->game().sim().motor().feet() - m_feet) > 0.8f; }, [this, now] {
+        press(SDL_SCANCODE_W, false);
+        check(now()->chart().visible(), "and it stays open");
+    });
+    then("Tab takes the pack in its place", key(SDL_SCANCODE_TAB), [now] { return now()->searching() && !now()->chart().visible(); });
+    then("and M the map again", key(SDL_SCANCODE_M), [now] { return !now()->searching() && now()->chart().visible(); });
+    then("a hit puts it away", [this] { raid()->game().hurt(5.0f, raid()->game().sim().motor().feet() + vec3(0.0f, 0.0f, 3.0f)); }, [now] { return !now()->chart().visible() && now()->playing(); });
+    then("M and Esc: it is folded, and nothing is paused", key(SDL_SCANCODE_M), [now] { return now()->chart().visible(); }, key(SDL_SCANCODE_ESCAPE));
+    then("so the raid goes on", {}, [now] { return !now()->chart().visible() && now()->playing(); });
     then("out by the causeway gate, and the report", [this] {
         RaidGame& g = raid()->game();
         g.loot().pack.bag.add(g.loot().data(), "copper_cable", 3); // as if found on the way

@@ -27,6 +27,7 @@ Forecast forecast(const RaidLand& land, const RaidRules& rules, Difficulty d);
 // Where heavy machines go, for the Radio room's level 2: "Outfall: Bulwark".
 struct HeavyPatrol {
     std::string machine, site;
+    vec3 at{0.0f}; // where its way begins
 };
 std::vector<HeavyPatrol> heavyPatrols(const RaidLand& land);
 

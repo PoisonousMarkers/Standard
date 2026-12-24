@@ -133,6 +133,7 @@ struct RaidPageActions {
     // things out.
     bool real = false;
     std::function<void()> goOut, toTown;
+    std::function<void()> chart; // the map, on the page before a raid; none: no button
     std::function<void(const std::string&)> boat;
 };
 

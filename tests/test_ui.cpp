@@ -798,6 +798,21 @@ TEST_CASE("dialogue box: typewriter reveal, skip, continue and choices") {
     CHECK(chosen[1] == 1);
 }
 
+TEST_CASE("draw list: a turned picture, and water on a picture of heights") {
+    UiDrawList list;
+    list.imageTurned(nullptr, {100, 50}, {40, 20}, math::kPi * 0.5f);
+    REQUIRE(list.vertices().size() == 6);
+    vec2 lo(1e9f), hi(-1e9f);
+    for (const UiVertex& v : list.vertices()) lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+    CHECK((lo.x + hi.x) * 0.5f == doctest::Approx(100.0f));
+    CHECK((lo.y + hi.y) * 0.5f == doctest::Approx(50.0f));
+    CHECK(hi.x - lo.x < hi.y - lo.y); // it stands on its end now
+    CHECK(list.vertices()[0].halfSize == vec2(20, 10)); // and is shaded as it was
+    list.imageTurned(nullptr, {0, 0}, {0, 20}, 1.0f);
+    list.levels(nullptr, {0, 0}, {100, 100}, {}); // no heights, no water
+    CHECK(list.vertices().size() == 6);
+}
+
 TEST_CASE("draw list: rounded rects, shadows, images, text and clip commands") {
     UiDrawList list;
     list.rect({0, 0}, {100, 50}, vec4(1), 8.0f, 2.0f, vec4(1, 0, 0, 1));

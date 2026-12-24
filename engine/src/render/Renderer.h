@@ -850,6 +850,7 @@ private:
     SDL_GPUSampler* m_linearClamp = nullptr;  // post-processing
     SDL_GPUSampler* m_pointClamp = nullptr;   // depth, exact texel reads
     SDL_GPUSampler* m_trilinearClamp = nullptr; // blends mips (reflection probe roughness)
+    SDL_GPUSampler* m_uiSampler = nullptr;      // the same, sharper: pictures of the UI drawn smaller than they are
     TextureRef m_white;
     TextureRef m_lensDirt; // made when a scene first asks for it
     TextureRef m_flatNormal;

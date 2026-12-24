@@ -1398,7 +1398,7 @@ void Renderer::passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount, u3
             SDL_SetGPUScissor(pass, &scissor);
             const Texture* tex = dc.font ? dc.font->gpuTexture.get() : dc.texture;
             if (dc.font && !tex) continue; // atlas upload failed
-            SDL_GPUTextureSamplerBinding tb{tex ? tex->handle() : m_white->handle(), m_linearClamp};
+            SDL_GPUTextureSamplerBinding tb{tex ? tex->handle() : m_white->handle(), m_uiSampler};
             SDL_BindGPUFragmentSamplers(pass, 0, &tb, 1);
             SDL_DrawGPUPrimitives(pass, dc.vertexCount, 1, dc.firstVertex, 0);
             m_stats.drawCalls++;

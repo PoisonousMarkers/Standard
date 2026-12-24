@@ -1,5 +1,6 @@
 #include "HomeScene.h"
 #include "PretendRaid.h"
+#include "RaidSea.h"
 #include "RaidScene.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
@@ -135,7 +136,14 @@ void HomeScene::onEnter() {
             m_screen.open("Storage");
         };
         a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_homeOptions.game})); };
+        a.chart = [this] { openChart(); };
         m_out.build(*this, std::move(a), "the Long Flats");
+        m_chart.build(*this, m_notes, {}, [this] {
+            Json& kept = m_homeOptions.game->profile.chart;
+            if (!kept.is_object()) kept = Json::object();
+            kept[m_land->key()] = m_notes.save();
+            save();
+        });
     }
 
     m_screen.open();
@@ -231,6 +239,53 @@ void HomeScene::openOut(RaidOutFocus from) {
     o.boat = g.boat;
     m_screen.close();
     m_out.out(o, from);
+    m_tide = std::make_unique<RealTide>(rules, g.profile.difficulty);
+    if (!m_chart.ready()) {
+        std::string why;
+        m_chart.prepare(ChartSheet::load(land.chart(), &why), app().renderer());
+        if (!m_chart.ready()) SD_WARN("no map: {}", why);
+    }
+}
+
+// --- The map ----------------------------------------------------------------------------------
+
+void HomeScene::openChart(bool atOnce) {
+    const Json& kept = m_homeOptions.game->profile.chart;
+    m_notes.load(kept.is_object() && kept.contains(m_land->key()) ? kept[m_land->key()] : Json());
+    m_chart.preview({});
+    m_chart.open(atOnce);
+}
+
+// It knows no more than you do: the times are those of the forecast.
+ChartState HomeScene::chartState() const {
+    const Campaign& g = *m_homeOptions.game;
+    const RaidRules rules = g.rules();
+    const Forecast f = forecast(*m_land, rules, g.profile.difficulty);
+    const std::vector<ExitPlace> exits = m_land->map().exits;
+    const vec3 start = m_land->start().position;
+    ChartState s;
+    s.head = m_land->about();
+    if (s.head.starts_with("the ")) s.head = s.head.substr(4);
+    s.line = "Raid " + std::to_string(g.profile.raids + 1) + ", " + rules.rules(g.profile.difficulty).name + ", " + clockText(f.length);
+    s.you = {start.x, start.z};
+    s.length = f.length;
+    s.slackFrom = f.lowFrom;
+    s.floodFrom = f.lowTo;
+    s.tide = m_tide.get();
+    s.times = g.town.number("Forecast", 0.0f) > 0.0f;
+    s.untimed = "A Radio room would tell you the times.";
+    for (size_t i = 0; i < f.exits.size() && i < exits.size(); ++i) {
+        const Forecast::Exit& e = f.exits[i];
+        const bool waits = g.boat == e.name && g.town.number("Waiting Boat", 0.0f) > 0.0f;
+        const std::string when = e.from >= kNever ? "Closed" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until " + clockText(std::round(e.to)) : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to));
+        const std::string how = e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until high water" : e.kind == ExitKind::Boat ? "At high water" : "At low water";
+        s.ways.push_back({e.name, waits ? s.times ? "Boat, " + when : "Your boat, at high water" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
+    }
+    for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
+    if (g.profile.pack) s.pack = vec2(g.profile.pack->at.x, g.profile.pack->at.z);
+    if (g.help().heavyPatrols)
+        for (const HeavyPatrol& h : heavyPatrols(*m_land)) s.machines.push_back({h.machine, {h.at.x, h.at.z}});
+    return s;
 }
 
 void HomeScene::goOut() {
@@ -298,7 +353,13 @@ void HomeScene::update(float dt) {
     }
     m_screen.update(in, dt);
     m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : "", m_screen.goingOut() || m_out.visible(), m_tuning.controls.volume, dt);
-    if (real()) m_out.update();
+    if (real() && m_chart.visible()) {
+        if (in.pressed(SDL_SCANCODE_M)) m_chart.close();
+        else m_chart.update(in, chartState(), dt);
+    } else if (real() && m_out.visible()) {
+        if (in.pressed(SDL_SCANCODE_M) && m_chart.ready()) openChart();
+        else m_out.update();
+    }
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
@@ -349,6 +410,27 @@ void HomeScene::stage() {
         m_screen.open("Upgrades");
         keys({SDL_SCANCODE_RIGHT});
         break;
+    case 16: // the map, before there is a Radio room
+    case 17: { // and with one, and marks from the raids before
+        Campaign& g = *m_homeOptions.game;
+        ChartNotes notes;
+        if (n == 17) {
+            for (const Workshop& w : m_market->workshops)
+                while (const WorkshopLevel* next = m_town->next(w.id)) {
+                    for (const Amount& a : next->cost) m_home->add(a.item, a.count);
+                    m_town->earn(next->money);
+                    if (!m_town->upgrade(w.id)) break;
+                }
+            g.profile.raids = 11;
+            g.profile.pack = LostPack{{88.0f, 7.0f, -404.0f}, toJson(Things{{{Where::Pack, 0}, {"scupper_round", 24, 24}}}), 11};
+            for (const auto& [sign, at] : {std::pair(Sign::Case, vec2(-170.0f, 84.0f)), {Sign::Cross, vec2(-236.0f, -168.0f)}, {Sign::Danger, vec2(190.0f, 118.0f)}, {Sign::Course, vec2(60.0f, -62.0f)}}) notes.add(sign, at);
+        }
+        g.profile.chart = Json{{kFlatsLand, notes.save()}};
+        openOut();
+        openChart(true);
+        if (n == 17) m_chart.preview(13.0 * 60.0);
+        break;
+    }
     default: break;
     }
 }

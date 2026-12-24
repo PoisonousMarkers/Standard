@@ -3,6 +3,7 @@
 // RaidGame running it, its own pages, and the file that a raid is saved in. The rules are in Raid.h, the numbers
 // in RaidRules.h.
 #include "Campaign.h"
+#include "ChartPage.h"
 #include "PackScene.h"
 #include "RaidGame.h"
 #include "RaidHud.h"
@@ -54,6 +55,8 @@ public:
     const std::optional<RaidResult>& result() const { return m_result; }
     bool starting() const { return m_page == Page::Start; }
     bool searching() const { return m_screen.visible(); } // the pack is open, or a case
+    ChartPage& chart() { return m_chart; }
+    ChartNotes& chartNotes() { return m_notes; }
     bool rideThere(size_t exit) const { return m_props.rideThere(exit); } // a car or boat to be seen
 
 private:
@@ -69,6 +72,9 @@ private:
     Soundscape::Place soundPlace() const override { return m_page == Page::Start ? Soundscape::Place::Menu : m_page == Page::End ? Soundscape::Place::Over : YardScene::soundPlace(); }
     void openMenu(bool mainMenu) override;
     void closeMenus() override;
+    bool covered() const override { return PackScene::covered() || m_chart.visible(); }
+    void uncover() override { m_chart.close(); }
+    bool viewHolds() const override { return m_chart.ready(); }
     bool useTaken() const override { return !m_game->prompt().empty() || m_game->loot().target().type != Loot::Target::Type::None; }
     std::function<bool(int, const std::string&)> benchHas() override;
     void draw(float alpha, float dt) override;
@@ -79,6 +85,11 @@ private:
     void openEnd();
     enum class Which { Found, Own, All }; // All: but not the free kit
     std::vector<RaidEndInfo::Thing> summed(const Json& things, Which which); // one for each item, with what it is worth in town
+    void openChart(bool atOnce = false); // the map
+    void stepChart(float dt);
+    void readChart(); // your marks, out of the file
+    ChartState chartState() const;
+    RaidProfile& profile() { return real() ? m_campaign->profile : m_profile; }
     void goPlay();
     void arrive(); // the same, once the ground is there
     void begin();   // the real game's raid
@@ -94,6 +105,7 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    void stageChart();                  // 60 and up: the map
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them
@@ -128,6 +140,11 @@ private:
     RaidSounds m_raidSounds;
     RaidHud m_raidHud;
     RaidPages m_pages;
+    ChartPage m_chart;
+    ChartNotes m_notes; // what is drawn on it
+    std::vector<RaidHudState::Exit> m_exits; // as the HUD tells of them
+    float m_chartHealth = 0.0f; // when it was opened: a hit puts it away
+    bool m_viewWas = false;
 
     Page m_page = Page::Start;
     bool m_skip = false, m_hurt = false;
