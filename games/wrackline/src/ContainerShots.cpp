@@ -2,9 +2,10 @@
 //   20 one of each kind side by side, shut; 21 half open; 22 open and searched
 //   30 + k: kind k of containers.json by itself, 1.9 m from the eye of someone who stands before it. It opens after
 //   half a second and is searched, so that --capture-from has all of it.
-//   50 + k: the same from its right front corner and nearer, 70 + k from its left, 90 + k its handle from 0.6 m
+//   50 + k: the same from its right front corner, all of it, 70 + k from its left, 90 + k its handle from 0.6 m
 #include "LootScene.h"
 #include <algorithm>
+#include <cmath>
 
 namespace wl {
 
@@ -67,9 +68,13 @@ void LootScene::stageContainers() {
         m_shotFov = 62.0f;
         const int view = (m_lootOptions.shot - kContainerAlone) / kViews;
         if (view == 1 || view == 2) {
-            m_shotEye = front + vec3((view == 1 ? -1.0f : 1.0f) * (0.75f + 0.5f * row[0].half().x), 1.45f - front.y, -1.15f - 0.35f * row[0].half().x);
-            m_shotLook = site.places[0].spot.position + vec3(0.0f, row[0].middle().y, 0.0f);
-            m_shotFov = 50.0f;
+            m_shotFov = 45.0f;
+            const auto& moves = row[0].opening.parts;
+            const bool lid = std::any_of(moves.begin(), moves.end(), [](const Opening::Part& p) { return std::abs(p.axis.x) > 0.7f && p.angle != 0.0f; }); // it stands up behind
+            m_shotLook = site.places[0].spot.position + vec3(0.0f, row[0].middle().y + (lid ? 0.16f : 0.0f), -0.35f * row[0].half().z);
+            const float away = (lid ? 1.25f : 1.12f) * glm::length(row[0].half()) / std::sin(0.5f * math::radians(m_shotFov)); // all of it, open too
+            const vec2 way = away * glm::normalize(vec2(view == 1 ? -0.62f : 0.62f, -1.0f));
+            m_shotEye = {m_shotLook.x + way.x, std::max(1.35f, row[0].middle().y + 0.18f * away), m_shotLook.z + way.y};
         } else if (view >= 3 && !row[0].opening.grips.empty()) {
             const vec3 hand = site.places[0].spot.position + row[0].opening.grips.back().at;
             m_shotEye = hand + vec3(-0.18f, 0.25f, -0.55f);
@@ -111,8 +116,9 @@ void LootScene::stageContainers() {
 // The one before the camera is opened by the game's own rules, by someone who stands where the camera is.
 void LootScene::stepContainers(float dt) {
     LootInput in = standing(m_shotEye, m_shotLook);
-    in.feet.z += 0.1f; // well in reach
-    if (m_lootOptions.shot >= kContainerAlone) {
+    if (m_lootOptions.shot >= kContainerAlone && !m_loot->cases().empty()) {
+        const float half = m_data.containers[static_cast<size_t>(std::clamp((m_lootOptions.shot - kContainerAlone) % kViews, 0, static_cast<int>(m_data.containers.size()) - 1))].half().z;
+        in = standing(m_loot->middle(0) + vec3(0.0f, 0.3f, -half - 0.8f), m_loot->middle(0)); // well in reach, wherever the camera is
         in.use = m_shotStep++ == 30;
         in.looking = !m_loot->cases().empty() && !m_loot->cases().front().sealed ? 0 : -1;
     }
