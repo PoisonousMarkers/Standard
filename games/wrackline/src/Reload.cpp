@@ -35,6 +35,9 @@ constexpr std::array<Hold, 3> kHolds{{
     {{0.07f, 0.01f, 0.04f}, {0.40f, -0.12f, 0.40f}, 0.12f, 0.00f, 0.8f},
 }};
 
+// The same with the body carrying it: how hard it is thrown about there. Where it is held says ReloadBody.
+constexpr std::array<float, 3> kThrown{1.0f, 1.35f, 0.75f};
+
 } // namespace
 
 const ReloadBeats& reloadBeats(int weapon, bool dry) {
@@ -52,7 +55,7 @@ const ReloadBeats& reloadBeats(int weapon, bool dry) {
     return beats[static_cast<size_t>(gunLike(weapon))][dry ? 1 : 0];
 }
 
-ReloadPose reloadPose(const ReloadView& v, int weapon) {
+ReloadPose reloadPose(const ReloadView& v, int weapon, bool carried) {
     using P = ReloadPose;
     ReloadPose p;
     p.action = v.open[static_cast<size_t>(weapon)] ? 1.0f : 0.0f;
@@ -71,6 +74,10 @@ ReloadPose reloadPose(const ReloadView& v, int weapon) {
         p.shift = hold.shift * p.work;
         p.turn = hold.turn * p.work;
         if (!first) p.shift.y += 0.006f * knock(t * v.length);
+        if (carried) {
+            p.shift -= hold.shift * p.work, p.turn -= hold.turn * p.work;
+            p.glance = 0.8f * p.dig, p.look *= 1.0f - 0.7f * p.dig;
+        }
         return p;
     }
 
@@ -138,6 +145,26 @@ ReloadPose reloadPose(const ReloadView& v, int weapon) {
     // --- The rest of the body ---
     p.dig = p.carried;
     p.look = p.work * (1.0f - 0.65f * p.dig);
+    if (!carried) return p;
+
+    // --- The same, carried by the body ---
+    const float k = kThrown[static_cast<size_t>(gunLike(weapon))];
+    p.shift = p.turn = vec3(0.0f);
+    // The hand sets on the magazine, and pulls: the gun goes with it, and jumps when it lets go.
+    if (!v.resumed) {
+        const float pull = smooth(span(t, b.grip, b.pull)) * (1.0f - smooth(span(t, kMagazineOut - 0.04f, kMagazineOut + 0.02f)));
+        p.shift.y -= k * (0.022f * pull - 0.026f * knock(since(kMagazineOut)) + 0.008f * knock(since(b.grip)));
+        p.turn.x += k * (-0.055f * pull + 0.060f * knock(since(kMagazineOut)));
+        p.turn.z += k * (0.060f * pull - 0.050f * knock(since(kMagazineOut)));
+        if (bolt) p.shift.z += 0.034f * knock(since(b.back)), p.turn.y -= 0.050f * knock(since(b.back)), p.turn.x += 0.035f * knock(since(b.back));
+    }
+    // It gives when the new one touches it, and is knocked up when that goes home.
+    p.shift.y += k * (0.034f * knock(since(b.in)) - 0.010f * smooth(span(t, b.up - 0.02f, b.up + 0.01f)) * (1.0f - smooth(span(t, b.in - 0.02f, b.in))));
+    p.turn.x += k * 0.085f * knock(since(b.in));
+    p.turn.z -= k * 0.090f * knock(since(b.in));
+    // The bolt runs home: forwards, and the muzzle dips.
+    p.shift.z -= k * 0.030f * knock(since(b.home));
+    p.turn.x -= k * 0.075f * knock(since(b.home));
     return p;
 }
 

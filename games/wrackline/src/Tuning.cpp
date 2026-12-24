@@ -171,7 +171,7 @@ const ComponentInfo& weaponInfo() {
             .field("Pellets", &W::pellets, range(1, 24, 1))
             .field("Steps Between Shots", &W::stepsBetweenShots, range(1, 120, 1, "Sixtieths of a second"))
             .field("Automatic", &W::automatic)
-            .field("Magazine", &W::magazine, range(1, 100, 1))
+            .field("Magazine", &W::magazine, range(1, 150, 1))
             .field("Reload", &W::reload, range(0.1f, 6, 0.05f, "s, or s for each shell"))
             .field("Reload From Empty", &W::reloadEmpty, range(0.1f, 6, 0.05f, "s"))
             .field("Shell By Shell", &W::shellByShell)
@@ -228,6 +228,7 @@ const ComponentInfo& robotsInfo() {
             .field("Curious Time", &R::curiousTime, range(1, 30, 0.5f, "s"))
             .field("Lose Sight Time", &R::loseSightTime, range(0.5f, 30, 0.5f, "s"))
             .field("Search Time", &R::searchTime, range(1, 60, 0.5f, "s"))
+            .field("Chase", &R::chase, range(0, 80, 1, "m a machine leaves its own ground for, after you"))
             .field("Ram Speed", &R::ramSpeed, range(1, 12, 0.05f, "m/s with the gun gone"))
             .field("Ram Damage", &R::ramDamage, range(0, 100, 1))
             .field("Ram Warning", &R::ramWarning, range(0, 3, 0.05f, "s"))
@@ -432,6 +433,15 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     out.push_back({"robots", "Robots", &robotsInfo(), &t.robots});
     out.push_back({"robots", "Locker", &lockerInfo(), &t.locker});
     out.push_back({"robots", "Gantry", &gantryInfo(), &t.gantry});
+    out.push_back({"robots", "Skua", &skuaInfo(), &t.skua});
+    out.push_back({"robots", "Rookery", &rookeryInfo(), &t.rookery});
+    out.push_back({"robots", "Lurcher", &lurcherInfo(), &t.lurcher});
+    out.push_back({"robots", "Mantlet", &mantletInfo(), &t.mantlet});
+    out.push_back({"robots", "Bailiff", &bailiffInfo(), &t.bailiff});
+    out.push_back({"robots", "Heron", &heronInfo(), &t.heron});
+    out.push_back({"robots", "Gannet", &gannetInfo(), &t.gannet});
+    out.push_back({"robots", "Urchin", &urchinInfo(), &t.urchin});
+    out.push_back({"robots", "Conger", &congerInfo(), &t.conger});
     out.push_back({"gadgets", "Hearing", &hearingInfo(), &t.hearing});
     out.push_back({"gadgets", "Gadgets", &gadgetsInfo(), &t.gadgets});
     return out;

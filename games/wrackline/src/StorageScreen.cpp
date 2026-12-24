@@ -31,6 +31,15 @@ std::string nameOnly(const LootData& data, const Stack& s) { // of a part: witho
     const auto* d = data.find(s.item);
     return d ? d->name.substr(0, d->name.find(',')) : s.item;
 }
+// "Halyard, Gaff and Keelson"
+std::string gunsOf(const LootData& data, const ItemDef& part) {
+    std::string all;
+    for (size_t i = 0; i < part.guns.size(); ++i) {
+        const auto* gun = data.find(part.guns[i]);
+        all += (i == 0 ? "" : i + 1 == part.guns.size() ? " and " : ", ") + (gun ? gun->name.substr(0, gun->name.find(' ')) : part.guns[i]);
+    }
+    return all;
+}
 std::string shortName(const LootData& data, const Stack& s) {
     const auto* d = data.find(s.item);
     if (!d) return s.item;
@@ -105,6 +114,7 @@ struct StorageScreen::Impl {
     Home* home = nullptr;
     const Tuning* tuning = nullptr;
     const GunLevels* levels = nullptr;
+    GunModCatalog parts; // what they do, for the numbers of a gun
     bool open = false;
     bool wait = false; // for the key that opened the screen to come up
     bool tabWas = false;
@@ -129,6 +139,9 @@ struct StorageScreen::Impl {
     UiButton *orderButton = nullptr, *againButton = nullptr;
     UiNode* corner = nullptr;
     UiLabel* pouchLine = nullptr;
+    GunSheet sheet;      // the parts of a gun
+    Slot sheetGun;       // of this one,
+    std::string sheetItem; // and what it was when it was opened
     UiLabel *stored = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
     ItemPlate plate;
     UiLabel *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
@@ -153,7 +166,7 @@ struct StorageScreen::Impl {
 
     bool isLeft() const { return screen->left && screen->left(); }
     const UiNode* panelOf(const UiNode* n) const {
-        for (const UiNode* p : {leftPanel, middlePanel, rightPanel})
+        for (const UiNode* p : {leftPanel, middlePanel, rightPanel, sheet.visible() ? &sheet.panel() : nullptr})
             if (under(n, p)) return p;
         return nullptr;
     }
@@ -202,7 +215,8 @@ struct StorageScreen::Impl {
     }
     // Somewhere in a panel is good enough.
     void letGo(UiNode* at) {
-        if (const auto* to = dynamic_cast<SlotNode*>(at)) put(to->slot);
+        if (sheet.visible() && sheet.owns(at)) sheetTakes();
+        else if (const auto* to = dynamic_cast<SlotNode*>(at)) put(to->slot);
         else if (under(at, leftPanel)) put({Where::Storage, kNew});
         else if (under(at, middlePanel) && held.from.where != Where::Kit) act([&] { home->moveAny(held.from, Where::Kit, held.count); }, held.item);
         else if (under(at, rightPanel) && held.from.where != Where::Pack) act([&] { home->moveAny(held.from, Where::Pack, held.count); }, held.item);
@@ -218,7 +232,62 @@ struct StorageScreen::Impl {
         pick(s, false);
         if (held.count > 0) uiCue("ui_click"); // in the hand
     }
+    // --- The parts of a gun ---
+    static int keyOf(const Slot& s) { return static_cast<int>(s.where) * 100000 + s.index; }
+    const ItemDef* gunAt(const Slot& s) const {
+        const auto* d = home->data().find(home->at(s).item);
+        return d && d->kind == ItemKind::Gun && weaponOf(d->id) >= 0 ? d : nullptr;
+    }
+    // The two you take along, and the one that was asked for if it lies somewhere else.
+    std::vector<SheetGun> sheetGuns() {
+        std::vector<SheetGun> out;
+        const auto add = [&](const Slot& s) {
+            const ItemDef* d = gunAt(s);
+            if (!d) return;
+            const Stack g = home->at(s);
+            out.push_back({keyOf(s), weaponOf(d->id), std::max(g.level, 1), g.mods, g.free > 0 ? "The free kit's gun keeps its own parts" : ""});
+        };
+        for (int i = Pack::kGuns; i < Pack::kTool; ++i) add({Where::Kit, i});
+        if (sheetGun.where != Where::Kit && home->at(sheetGun).item == sheetItem) add(sheetGun);
+        return out;
+    }
+    void openParts(const Slot& s) {
+        const ItemDef* d = gunAt(s);
+        if (!d) return;
+        held = {};
+        sheetGun = s;
+        sheetItem = d->id;
+        rightPanel->setVisible(false);
+        sheet.show(keyOf(s));
+        if (UiNode* first = sheet.panel().find(std::string("sheet/place/barrel"))) ui->setFocus(first);
+    }
+    void closeParts() {
+        if (!sheet.visible()) return;
+        const int key = sheet.key();
+        sheet.hide();
+        rightPanel->setVisible(true);
+        for (const auto* slots : {&kitSlots, &listSlots, &packSlots})
+            for (SlotNode* n : *slots)
+                if (n->visible() && keyOf(n->slot) == key) return ui->setFocus(n);
+    }
+    void sheetTakes() {
+        const std::string part = std::exchange(held, {}).item;
+        const auto* d = home->data().find(part);
+        if (d && d->kind == ItemKind::Mod) sheet.choose(part);
+        else refuse("That is not a part of a gun");
+    }
+    FitAnswer fitOn(int key, GunSlot place, const std::string& part, std::string* why) {
+        const Slot gun{static_cast<Where>(key / 100000), key % 100000};
+        if (!home->fitOn(gun, slotName(place), part, why)) return FitAnswer::Refused;
+        stale = true;
+        if (screen->changed) {
+            const auto changed = screen->changed;
+            changed();
+        }
+        return FitAnswer::Done;
+    }
     void half(const Slot& s) {
+        if (held.count == 0 && gunAt(s)) return openParts(s);
         if (held.count > 0) held.count = (held.count + 1) / 2;
         else pick(s, true);
     }
@@ -260,6 +329,10 @@ struct StorageScreen::Impl {
             held = {};
             return true;
         }
+        if (sheet.visible()) {
+            closeParts();
+            return true;
+        }
         return leave();
     }
     bool leave() {
@@ -271,6 +344,7 @@ struct StorageScreen::Impl {
     }
     void shut() {
         held = {};
+        closeParts();
         open = false;
         if (under(ui->focused(), page)) ui->setFocus(nullptr); // so Enter and the pad are the game's again
         page->hide(UiTransition::None);
@@ -328,7 +402,12 @@ struct StorageScreen::Impl {
             listSlots[i]->setFocusable(near || listSlots[i] == ui->focused());
         }
     }
-    void show(SlotNode& n, const std::string& use) { n.show(home->data(), home->at(n.slot), held.count > 0 && held.from == n.slot ? held.count : 0, use); }
+    void show(SlotNode& n, const std::string& use) {
+        const Stack s = home->at(n.slot);
+        n.show(home->data(), s, held.count > 0 && held.from == n.slot ? held.count : 0, use);
+        const auto* part = held.count > 0 ? home->data().find(held.item) : nullptr;
+        n.lit = part && part->kind == ItemKind::Mod && s.free == 0 && part->isFor(s.item);
+    }
 
     void showItem() {
         const LootData& data = home->data();
@@ -345,7 +424,7 @@ struct StorageScreen::Impl {
         setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
         std::string what = whatItDoes(data, s);
         if (d && d->kind == ItemKind::Mod)
-            if (const auto* gun = data.find(d->gun)) what = "For the " + gun->name + ". " + what;
+            what = "For the " + gunsOf(data, *d) + ". " + what;
         setText(*whatLine, what);
         setText(*haveLine, d ? std::to_string(home->storage.count(s.item)) + " in the storage, " + std::to_string(home->pack.count(s.item)) + " with you" : "");
 
@@ -358,18 +437,12 @@ struct StorageScreen::Impl {
         nowLine->setVisible(part && !others.empty());
         if (part && !others.empty()) setText(*nowLine, "On your gun now: " + nameOnly(data, others[0]) + ". " + whatItDoes(data, others[0]));
 
-        // The parts' own numbers belong to the gun bench, which is not here yet.
-        if (d && d->kind == ItemKind::Gun && (!s.mods.empty() || std::any_of(others.begin(), others.end(), [](const Stack& o) { return !o.mods.empty(); }))) {
-            nowLine->setVisible(true);
-            setText(*nowLine, "Numbers without what the parts change.");
-        }
-
         const bool numbers = d && (d->kind == ItemKind::Gun || d->kind == ItemKind::Pack || !others.empty());
         table->setVisible(numbers);
         if (!numbers) return;
-        const std::vector<Fact> mine = facts(data, *tuning, s, levels);
+        const std::vector<Fact> mine = facts(data, *tuning, s, levels, &parts);
         std::vector<std::vector<Compared>> against;
-        for (const Stack& o : others) against.push_back(compare(mine, facts(data, *tuning, o, levels)));
+        for (const Stack& o : others) against.push_back(compare(mine, facts(data, *tuning, o, levels, &parts)));
         setText(*rows[0].cells[0], others.empty() ? "" : "+ better  \u2212 worse");
         setText(*rows[0].cells[1], shortName(data, s));
         for (size_t c = 0; c < kRivals; ++c) setText(*rows[0].cells[2 + c], c < others.size() ? shortName(data, others[c]) : "");
@@ -455,12 +528,17 @@ struct StorageScreen::Impl {
         const std::string more = details->maxScroll() < 1.0f ? "" : pad ? "Right stick  more     " : "PgDn  more     ";
         // Without `closed` Esc is the surrounding screen's, which says so itself.
         const std::string end = !screen->closed ? "" : pad ? "     B  close" : "     Esc  close";
-        if (held.count > 0)
+        const SlotNode* over = current();
+        const bool gun = over && gunAt(over->slot);
+        const std::string half = pad ? (gun ? "X  its parts" : "X  half") : gun ? "F or right click  its parts" : "F or right click  half";
+        if (sheet.visible() && held.count == 0 && (!over || sheet.owns(ui->focused()) || sheet.owns(ui->hovered())))
+            setText(*hints, pad ? "A  put on     X  take off     B  back to the pack" : "Enter or click  put on     F or right click  take off     Esc  back to the pack");
+        else if (held.count > 0)
             setText(*hints, pad ? "A  put here     X  half     RB  to its place     B  put back"
                                 : "Enter or click  put here     F or right click  half     E  to its place     Esc  put back");
         else
-            setText(*hints, more + (pad ? "A  take     X  half     RB  to its place or back     Y  parts off     LB  next shelf"
-                                        : "Enter or click  take     F or right click  half     E  to its place or back     R  parts off     1 to 6  shelves") + end);
+            setText(*hints, more + (pad ? "A  take     " + half + "     RB  to its place or back     Y  parts off     LB  next shelf"
+                                        : "Enter or click  take     " + half + "     E  to its place or back     R  parts off     1 to 6  shelves") + end);
     }
     void showHand(vec2 mouse) {
         hand->setVisible(held.count > 0);
@@ -477,7 +555,7 @@ struct StorageScreen::Impl {
         hand->anchorTo(anchor::TopLeft, glm::clamp(at, vec2(8.0f), glm::max(room, vec2(8.0f))) - origin);
     }
 
-    void make(UiNode& parent, bool alone) {
+    void make(UiNode& parent, bool alone, Renderer* renderer) {
         edge = alone ? vec2(kSide, kEdge) : vec2(0.0f); // another screen has its own margin
         page = &parent.add<Page>(*this);
         page->layout.absolute = true;
@@ -598,6 +676,16 @@ struct StorageScreen::Impl {
         backdrop(*figure, "scenes/figure.png", {0.5f, 0.12f});
         shade(*figure, 0.95f);
 
+        // The parts of a gun take the place of the pack: what you own stays beside them.
+        sheet.build(*main, home->data(), renderer, renderer ? emptyGunArt(*renderer) : nullptr,
+                    {.guns = [this] { return sheetGuns(); },
+                     .count = [this](const std::string& part) { return home->storage.count(part) + home->pack.bag.count(part) + home->pack.pouch.count(part); },
+                     .fit = [this](int key, GunSlot place, const std::string& part, std::string* why) { return fitOn(key, place, part, why); },
+                     .close = [this] { closeParts(); },
+                     .given = [this] { held = {}; },
+                     .where = "here"});
+        sheet.panel().setWidth(px(wide(kPackColumns) + 2.0f * kInset));
+
         UiNode& foot = page->add<UiPanel>();
         foot.row().setPadding(UiEdges(kInset, 8.0f)).setGap(24.0f).setAlign(UiAlign::Center).setHeight(px(40.0f));
         stripLook(foot);
@@ -616,13 +704,14 @@ struct StorageScreen::Impl {
     }
 };
 
-void StorageScreen::build(Scene& scene, Home& home, const Tuning& tuning, UiNode* parent) {
+void StorageScreen::build(Scene& scene, Home& home, const Tuning& tuning, UiNode* parent, Renderer* renderer) {
     m = std::make_shared<Impl>(); // the nodes live in the scene's tree, as in Menu
     m->screen = this;
     m->ui = &scene.ui();
     m->home = &home;
     m->tuning = &tuning;
-    m->make(parent ? *parent : scene.ui().root(), parent == nullptr);
+    parseGunMods(m->parts, assets::readText("data/gun_mods.json").value_or(std::string()));
+    m->make(parent ? *parent : scene.ui().root(), parent == nullptr, renderer);
     m->refresh();
     m->page->setVisible(false);
 }
@@ -638,6 +727,11 @@ void StorageScreen::open() {
     m->page->show(UiTransition::Fade, 0.10f);
     m->ui->setFocusVisible(true); // until the mouse moves
     m->ui->setFocus(m->listSlots.front());
+}
+
+bool StorageScreen::ownBack() const { return visible() && (m->held.count > 0 || m->sheet.visible()); }
+void StorageScreen::openParts(const Slot& gun) {
+    if (visible()) m->openParts(gun);
 }
 
 void StorageScreen::close() {
@@ -690,6 +784,7 @@ void StorageScreen::update(Input& in, float dt) {
         if (!visible()) return;
     }
     const Impl::SlotNode* at = m->current();
+    if (m->sheet.visible() && ready && (in.pressed(SDL_SCANCODE_F) || in.pressed(SDL_GAMEPAD_BUTTON_WEST)) && m->sheet.offFocused()) at = nullptr;
     for (const Act& a : kActs) {
         const bool now = in.pressed(a.key) || in.pressed(a.button);
         in.consumePress(a.key);
@@ -703,7 +798,7 @@ void StorageScreen::update(Input& in, float dt) {
     }
     if (in.pressed(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) && ready) m->choose(static_cast<Shelf>((static_cast<int>(m->shelf) + 1) % static_cast<int>(Shelf::End)));
     in.consumePress(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-    if (in.rawPressed(MouseButton::Right))
+    if (in.rawPressed(MouseButton::Right) && !m->sheet.offRight(m->ui->hovered()))
         if (const auto* under = dynamic_cast<Impl::SlotNode*>(m->ui->hovered()); under && under->m == m.get()) m->half(under->slot);
     if (!visible()) return; // `changed` may close it
     // The details are nothing to select, so they have keys of their own.
@@ -713,6 +808,8 @@ void StorageScreen::update(Input& in, float dt) {
     if (in.pressed(SDL_SCANCODE_PAGEUP)) by -= page;
     if (by != 0.0f) m->details->setScroll(m->details->scroll() + by);
 
+    m->sheet.hold(m->held.count > 0 ? m->held.item : std::string());
+    m->sheet.update({}, 1.0f, dt);
     if (!m->home->notice.empty()) m->say(std::exchange(m->home->notice, {}));
     m->refresh();
     if (!m->ui->focused()) m->ui->setFocus(m->firstSeen());

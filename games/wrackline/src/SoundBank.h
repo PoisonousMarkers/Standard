@@ -1,6 +1,6 @@
 #pragma once
 // The recorded sounds: assets/audio/sounds.json names every one of them, with its files and
-// how it is heard. Files are read the first time a sound is wanted, or ahead with prepare().
+// how it is heard. Files are read the first time a sound is wanted, or ahead with prepare(), on the workers it is given.
 #include <Standard.h>
 #include <map>
 #include <string>
@@ -39,7 +39,10 @@ public:
     const SoundSpec* find(const std::string& name) const;
     const SoundGroup& group(const std::string& name); // empty when unknown or unreadable
     SoundRef first(const std::string& name);          // for sounds with one take: loops, lines, music
+    void useWorkers(JobSystem* jobs) { m_jobs = jobs; } // from now on; they must outlive what is prepared
     void prepare(const std::vector<std::string>& names);
+    // Whatever an event or a mark can ask for, near and far: what a raid may want at any moment.
+    std::vector<std::string> wanted() const;
     std::vector<std::string> names() const;
 
     // Which recording an event of the simulation gets: "MuzzleFlash:0" for the first gun, "Jump" for any
@@ -53,7 +56,11 @@ private:
         SoundSpec spec;
         SoundGroup group;
         bool read = false;
+        std::shared_ptr<std::vector<SoundRef>> ahead; // what `reading` makes
+        AheadJob reading;
     };
+    static std::vector<SoundRef> read(const std::string& folder, const std::vector<std::string>& files);
+    JobSystem* m_jobs = nullptr;
     std::string m_folder;
     std::map<std::string, Entry> m_entries;
     std::map<std::string, std::string> m_events, m_marks;

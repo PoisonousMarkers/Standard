@@ -18,6 +18,8 @@ constexpr vec2 kClockSize(352.0f, 108.0f), kTabSize(84.0f, 27.0f), kStrip(100.0f
 constexpr vec2 kMount(58.0f, 150.0f), kPocket(9.0f, 17.0f), kInsert(40.0f, 116.0f);
 constexpr float kStripEnd = 22.0f, kSpineEnd = 36.0f; // of these two, what is not stretched
 constexpr float kLeftWide = 330.0f, kRightWide = 446.0f, kAllWide = 530.0f; // of the plates: lost pack, ways out, all of them
+constexpr float kNewsHigh = 58.0f, kNewsMost = 470.0f; // a plate of what happens
+const vec4 kCourse = color::hex(0xdc8fbd, 1.0f);     // the magenta of the map's ink, light enough to be read on graphite
 constexpr float kNear = 30.0f;               // m: this close a way out has its mark over it without a key
 constexpr double kLastMinutes = 120.0;       // s: without a hazard that says so, it is time to go
 constexpr float kDegree = 6.6f;              // units on the compass
@@ -66,6 +68,9 @@ void spine(HudInk& ink, vec2 at, float high, bool right) {
     ink.stretched(t, {at.x, y2}, {kSpine.x, y3 - y2}, vec4(1.0f), {0.0f, 1.0f - v}, {1.0f, 1.0f});
 }
 
+// White while it is awaited, blue when it is there to be used, red only when it hunts you.
+vec4 newsColour(const RaidHudState::News& n) { return n.hostile ? kRed : n.danger || !n.on ? kCream : kPlayer; }
+
 // Which way it is from where you look: up is straight ahead.
 void compassArrow(HudInk& ink, vec2 middle, float angle, vec4 colour) {
     const vec2 d = toward(angle);
@@ -80,6 +85,7 @@ void HudTop::start(const RaidHudState& s) {
     m_pack = s.lostPack ? 1.0f : 0.0f;
     m_taskAge = 100.0f;
     m_taskLine.clear();
+    m_told.clear();
 }
 
 void HudTop::update(const RaidHudState& s, const std::vector<size_t>& near, float dt) {
@@ -94,6 +100,14 @@ void HudTop::update(const RaidHudState& s, const std::vector<size_t>& near, floa
     if (!s.task) m_taskLine.clear();
     m_taskAge += dt;
     go(m_done, s.task && s.task->done, 0.2f);
+    for (Told& t : m_told) t.now = false;
+    for (const RaidHudState::News& n : s.news) {
+        auto t = std::find_if(m_told.begin(), m_told.end(), [&](const Told& o) { return !o.now && o.news.head == n.head; });
+        if (t == m_told.end()) t = m_told.insert(m_told.end(), Told{});
+        t->news = n, t->now = true;
+    }
+    for (Told& t : m_told) go(t.shown, t.now, 0.25f), t.on = t.news.on ? t.on + dt : 0.0f;
+    std::erase_if(m_told, [](const Told& t) { return !t.now && t.shown <= 0.0f; });
     m = s;
     m_near = near;
 }
@@ -104,7 +118,8 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     if (!m.packOpen) world(ink);
     compass(ink);
     clock(ink);
-    const float left = lostPack(ink, place(ink));
+    float left = lostPack(ink, place(ink));
+    if (!m.packOpen) left = news(ink, left);
     if (!m.packOpen) {
         ways(ink);
         task(ink, left);
@@ -134,13 +149,18 @@ void HudTop::compass(HudInk& ink) const {
     struct Pin {
         float d;
         const Exit* exit;
-        int what; // 0 way out, 1 lost pack, 2 task
+        int what; // 0 way out, 1 lost pack, 2 task, 3 what happens, 4 your course
         float rank;
+        const RaidHudState::News* news = nullptr;
     };
+    const auto colourOf = [](const Pin& p) { return p.what == 0 ? kPlayer : p.what == 4 ? kCourse : p.what == 3 ? newsColour(*p.news) : kCream; };
     std::vector<Pin> pins;
     const auto pin = [&](const Spot& s, const Exit* e, int what, float rank) { pins.push_back({math::degrees(s.angle) * kDegree, e, what, rank}); };
     if (m.lostPack) pin(m.packSpot, nullptr, 1, 1.0f);
     if (m.task && m.task->where && !m.task->done) pin(*m.task->where, nullptr, 2, 0.0f);
+    if (m.course) pin(*m.course, nullptr, 4, 1.5f);
+    for (const RaidHudState::News& n : m.news)
+        if (n.distance >= 0.0f) pins.push_back({math::degrees(n.angle) * kDegree, nullptr, 3, n.on ? 0.7f : 1.2f, &n});
     for (size_t i = 0; i < m.exits.size(); ++i) {
         const auto at = std::find(m_near.begin(), m_near.end(), i);
         if (m.all ? usable(m.exits[i]) || at != m_near.end() : at != m_near.end()) pin(m.exits[i].spot, &m.exits[i], 0, m.exits[i].now ? 0.5f : 2.0f + m.exits[i].distance);
@@ -196,12 +216,22 @@ void HudTop::compass(HudInk& ink) const {
         const bool waiting = std::abs(p->d) > std::abs(d) + 0.5f;
         const float r = 14.0f;
         if (p->what == 0) disc(ink, at, r, sign(signOf(p->exit->kind)), kPlayer, usable(*p->exit), p->exit->now ? 1.0f : 0.0f);
+        else if (p->what == 3) disc(ink, at, r, sign(p->news->sign), colourOf(*p), p->news->on, p->news->on && p->news->danger ? 1.0f : 0.0f);
+        else if (p->what == 4) disc(ink, at, r, sign("course"), kCourse, true);
         else disc(ink, at, r, sign(p->what == 1 ? "pack" : "contracts"), kCream, true);
         const float side = p->d > 0.0f ? 1.0f : -1.0f;
         if (waiting) {
-            if (std::abs(d) > edge - 1.0f) ink.chevron({x + d + side * (r + 13.0f), at.y}, side * 0.25f * kTurn, 6.5f, p->what == 0 ? kPlayer : kCream, 2.6f);
+            if (std::abs(d) > edge - 1.0f) ink.chevron({x + d + side * (r + 13.0f), at.y}, side * 0.25f * kTurn, 6.5f, colourOf(*p), 2.6f);
         } else {
-            ink.box({at.x - 1.2f, at.y + r}, {2.4f, foot - at.y - r}, p->what == 0 ? kPlayer : kCream);
+            ink.box({at.x - 1.2f, at.y + r}, {2.4f, foot - at.y - r}, colourOf(*p));
+            if (p->what == 4 && std::abs(d) > 48.0f) { // how far, beside it, on the side away from the middle, where there is room
+                const float w = ink.measure(metres(m.course->metres), kSmall).x, from = d + side * (r + 5.0f), to = from + side * w;
+                const bool free = std::abs(to) < half - 6.0f && std::none_of(places.begin(), places.end(), [&](const auto& o) { return o.first != p && o.second > std::min(from, to) - 20.0f && o.second < std::max(from, to) + 20.0f; });
+                if (free) {
+                    ink.box({x + std::min(from, to) - 2.0f, kTape + 2.0f}, {w + 4.0f, 23.0f}, kGraphite, 2.0f);
+                    gliding(ink, metres(m.course->metres), {x + 0.5f * (from + to), kTape + 13.0f}, kSmall, kCourse, false);
+                }
+            }
         }
     }
     for (const RaidHudState::Danger& w : m.dangers) { // on the lower edge, where the ground is
@@ -338,6 +368,38 @@ float HudTop::lostPack(HudInk& ink, float y) const {
     compassArrow(ink, at + vec2(extent.x - 26.0f, 28.0f), m.packAngle, kCream);
     ink.alpha = before;
     return y + (extent.y + 12.0f) * ease(m_pack);
+}
+
+// What happens in this raid, or soon will: when, what to do about it, and where. Those that don't fit over what you carry wait.
+float HudTop::news(HudInk& ink, float y) const {
+    for (const Told& t : m_told) {
+        if (y + kNewsHigh > ink.size.y - 215.0f) break;
+        const RaidHudState::News& n = t.news;
+        const float before = std::exchange(ink.alpha, ink.alpha * ease(t.shown));
+        const bool somewhere = n.distance >= 0.0f;
+        const vec4 light = newsColour(n);
+        constexpr float kIn = 76.0f;
+        const float when = ink.figuresWidth(n.when, 21.0f), far = somewhere ? ink.measure(metres(n.distance), 20.0f, HudInk::Bold).x + 26.0f : 0.0f;
+        const float wide = std::clamp(kIn + std::max(ink.measure(n.head, 22.0f, HudInk::Bold).x + 22.0f + when, ink.measure(n.line, kSmall, HudInk::Narrow).x + (somewhere ? 16.0f + far : 0.0f)) + 18.0f, kLeftWide, kNewsMost);
+        const vec2 at(kSideMargin, y);
+        ink.plate(at + vec2(kSpine.x + 2.0f, 0.0f), {wide - kSpine.x - 2.0f, kNewsHigh});
+        spine(ink, at, kNewsHigh, false);
+        const vec2 c = at + vec2(46.0f, 0.5f * kNewsHigh);
+        if (n.danger && !n.hostile) { // keep away: a triangle with a point under a stroke
+            ink.picture(sign(n.on ? "keep_off_now" : "keep_off"), c - vec2(19.0f, 20.0f), vec2(38.0f), light);
+        } else disc(ink, c, 17.0f, sign(n.sign), light, n.on, n.on && n.danger ? 1.0f : 0.0f);
+        const float right = at.x + wide - 16.0f, high = y + 19.0f, low = y + 41.0f;
+        ink.line(n.head, {at.x + kIn, high}, 22.0f, kWhite, HudInk::Left, HudInk::Bold);
+        if (!n.when.empty()) ink.figures(n.when, {right, high}, 21.0f, n.on && !n.danger ? kPlayer : kWhite, HudInk::Right);
+        ink.line(n.line, {at.x + kIn, low}, kSmall, n.on && n.danger ? kWhite : kSoft, HudInk::Left, HudInk::Narrow);
+        if (somewhere) {
+            ink.line(metres(n.distance), {right - 24.0f, low}, 20.0f, kWhite, HudInk::Right, HudInk::Bold);
+            compassArrow(ink, {right - 7.0f, low}, n.angle, light);
+        }
+        ink.alpha = before;
+        y += (kNewsHigh + 12.0f) * ease(t.shown);
+    }
+    return y;
 }
 
 float HudTop::ways(HudInk& ink) const {

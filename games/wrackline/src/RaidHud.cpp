@@ -229,9 +229,9 @@ void controls(UiNode& parent, bool tests) {
     static constexpr Control kControls[] = {
         {"Move, look", "W A S D, mouse", "Sticks"}, {"Sprint", "Left Shift", "L3"},   {"Jump, climb", "Space", "A"},    {"Crouch, slide", "Left Ctrl or C", "B"},
         {"Roll", "Left Alt", "RB"},                 {"Aim, fire", "Right, left mouse", "LT, RT"}, {"Reload", "R", "X"},
-        {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "D-pad left"},   {"Bandage", "H", "D-pad down"},     {"Stim", "J", "Hold D-pad down"},
+        {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "Pack, then X on a gun"},   {"Bandage", "H", "D-pad down"},     {"Stim", "J", "Hold D-pad down"},
         {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"},
-        {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"All ways out", "Hold V", "Hold LB"}, {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
+        {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Map", "M", "Hold View"},        {"All ways out", "Hold V", "Hold LB"}, {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
     };
     UiNode& list = parent.add<UiNode>();
     list.setGap(4.0f);
@@ -463,6 +463,19 @@ void thing(UiNode& parent, const EndThing& t, const std::string& coins, bool dim
     if (t.worth > 0) label(at, std::to_string(t.worth) + " " + coins, 17.0f, kSoft);
 }
 
+// How far a skill is, and in blue what this raid brought it.
+struct SkillBar : UiNode {
+    float share = 0.0f, was = 0.0f;
+    const char* typeName() const override { return "skill_bar"; }
+    void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
+        const vec2 at = glm::round(p.rect.pos), size = glm::round(p.rect.size);
+        const float now = std::round(size.x * math::saturate(share)), before = std::round(size.x * math::saturate(was)), r = 2.0f * p.scale;
+        list.rect(at, size, {0.0f, 0.0f, 0.0f, 0.55f * p.opacity}, r, 1.0f, {vec3(kSoft), 0.35f * p.opacity});
+        if (now > 0.5f) list.rect(at, {now, size.y}, {vec3(kPlayer), p.opacity}, r);
+        if (before > 0.5f) list.rect(at, {before, size.y}, {vec3(kCream), p.opacity}, r);
+    }
+};
+
 // What is worth most comes first.
 void things(UiNode& parent, const char* icon, const std::string& head, std::vector<EndThing> list, size_t most, const std::string& coins, bool sum, bool dim = false) {
     if (list.empty()) return;
@@ -521,6 +534,32 @@ void RaidPages::end(const RaidEndInfo& info) {
         row.row().setGap(12.0f);
         label(row, name, 21.0f, kSoft).setWidth(px(112.0f));
         label(row, value, 21.0f, kWhite).setWidth(fill());
+    }
+
+    if (!info.skills.empty()) { // what you did, not what you carried: going down takes none of it
+        heading(*left, "skills", "Your skills").setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+        for (const RaidEndInfo::Skill& s : info.skills) {
+            UiNode& row = left->add<UiNode>();
+            row.row().setAlign(UiAlign::Center).setGap(12.0f);
+            picture(row, sign(s.sign), vec2(30.0f), s.up ? kPlayer : kWhite);
+            UiNode& says = row.add<UiNode>();
+            says.setWidth(fill()).setGap(3.0f);
+            UiNode& words = says.add<UiNode>();
+            words.row().setGap(10.0f);
+            label(words, s.name, 20.0f, kWhite, true).wrap = false;
+            OneLine& line = words.add<OneLine>();
+            line.setFontSize(20.0f).setColor(s.up ? kPlayer : kSoft).setWidth(fill());
+            line.say(s.line, s.line);
+            label(words, s.got, 20.0f, kWhite, true).wrap = false;
+            if (s.up) { // what is new matters more than how far the one after it is
+                label(says, s.does, 19.0f, kWhite);
+                continue;
+            }
+            SkillBar& bar = says.add<SkillBar>();
+            bar.share = s.share, bar.was = s.was;
+            bar.setHeight(px(7.0f)).setWidth(percent(100));
+        }
+        left->add<UiNode>().setHeight(px(8.0f));
     }
 
     things(*right, "raids", "Lost", info.lost, 15, info.coins, false, true);
@@ -591,10 +630,26 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     back.setWidth(fill());
     back.setId("out_back");
     back.onClick([self] { self->actions.toTown(); });
+    if (!info.patrols.empty()) { // there is room for it here; the other side is full on a day when much happens
+        heading(*left, "machine", "Heavy machines").setMargin(UiEdges(0.0f, 18.0f, 0.0f, 0.0f));
+        label(*left, info.patrols, 20.0f, kWhite).setWidth(fill());
+    }
 
+    if (m->actions.chart) {
+        UiButton& chart = button(*right, "Study the map", "The ways out, the sea and your own marks. Key M.", "map");
+        chart.setId("out_chart");
+        chart.setMargin(UiEdges(0.0f, 0.0f, 0.0f, 6.0f));
+        chart.onClick([self] { self->actions.chart(); });
+    }
     if (!info.pack.empty()) {
         heading(*right, "pack", "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));
+    }
+    if (!info.word.empty()) {
+        heading(*right, "contracts", "Word from the flats");
+        UiNode& word = right->add<UiNode>();
+        word.setGap(3.0f).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
+        for (const std::string& w : info.word) label(word, w, 20.0f, kWhite).setWidth(fill());
     }
     heading(*right, "clock", "Forecast");
     if (info.forecast.empty()) label(*right, "Nobody knows more than the tide table. A Radio room would tell you when each way out opens and when the sea is back.", 20.0f, kSoft).setWidth(fill());
@@ -605,10 +660,6 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
         row.row().setGap(12.0f);
         label(row, what, 20.0f, when.empty() ? kCream : kSoft, when.empty()).setWidth(when.empty() ? fill() : px(250.0f));
         if (!when.empty()) label(row, when, 20.0f, kWhite).setWidth(fill());
-    }
-    if (!info.patrols.empty()) {
-        heading(*right, "machine", "Heavy machines").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
-        label(*right, info.patrols, 20.0f, kWhite).setWidth(fill());
     }
     m->show(focus ? *focus : go);
 }

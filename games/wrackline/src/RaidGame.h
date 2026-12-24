@@ -5,10 +5,12 @@
 // machines, noise to the machines. (RaidSim is the same raid with stand-ins, for the tests of the raid's rules.)
 #include "Loot.h"
 #include "PackCarried.h"
+#include "RaidDeal.h"
 #include "RaidLand.h"
 #include "RaidSave.h"
 #include "RaidSea.h"
 #include "Sim.h"
+#include "SkillWork.h"
 #include <optional>
 
 namespace wl {
@@ -20,11 +22,13 @@ struct RaidUse {
 };
 
 // What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The last two are
-// for the machines: nobody asks for them yet.
+// for the machines: nobody asks for them yet. And your skills, which come from there too.
 struct TownHelp {
     std::string boat;          // the exit where a boat waits for you (Boathouse 3); empty: none
     bool heavyPatrols = false; // you know where heavy machines go (Radio room 2)
     bool hearGantry = false;   // you hear where the Gantry is (Radio room 3)
+    SkillEffects skills;       // what your own three skills give
+    SkillRules practice;       // and what counts towards the next step
 };
 
 class RaidGame {
@@ -34,8 +38,10 @@ public:
     RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art, LandRef land = greyLand());
 
     enum class Kit { Free, Own }; // Own: the gear you have at home, as much of it as you can wear and carry
-    void begin(RaidProfile& p, Kit kit, u32 seed);
-    void begin(RaidProfile& p, Pack pack, u32 seed); // with what Home::setOut gave
+    // `deal`: what is different this time (RaidDeal.h). Null: the ground as it is written down, and nothing happens on it.
+    void begin(RaidProfile& p, Kit kit, u32 seed, const RaidDeal* deal = nullptr);
+    void begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal = nullptr); // with what Home::setOut gave
+    std::function<void(RobotKind)> expects; // called for each machine of a raid before it is built, so that its model can be there
     TownHelp help; // set it before begin() or resume(); without a town there is none
     // Goes on where the profile's checkpoint was made. False: it could not be, and there is no raid.
     bool resume(const RaidProfile& p, std::string* error = nullptr);
@@ -54,17 +60,21 @@ public:
     const Sim& sim() const { return m_sim; }
     Loot& loot() { return m_loot; }
     const Loot& loot() const { return m_loot; }
-    const RaidLand& ground() const { return *m_land; }
+    const RaidLand& ground() const { return *m_land; } // as it is in this raid
+    const RaidLand& written() const { return *m_written; } // and as it is in every raid
     const RaidMap& map() const { return m_map; }
+    const RaidDeal* deal() const { return m_deal ? &*m_deal : nullptr; } // null: a raid without one
+    const Happenings& happenings() const { return m_happenings; }
     const PackCarried& carried() const { return m_carried; } // describes things
     float water() const { return m_sim.water(); }
     // Where the Gantry is now, for whoever may hear it (the town's radio room 3). Nothing once it is broken or gone to the deep.
     std::optional<vec3> gantryAt() const;
     // What the use key does here, when it is the raid's: an exit or your lost pack. It goes before everything else.
     std::string prompt() const;
-    // For the report: how many machines you broke, and how many supply cases you opened.
+    // For the report: how many machines you broke, and how many supply containers you opened.
     int machinesBroken() const;
     int casesOpened() const;
+    const SkillWork& work() const { return m_work; } // what you did for your skills
     // Is one of these parts in the pack? For the page that changes parts.
     bool hasPart(const std::string& id) const { return m_loot.pack.bag.count(id) + m_loot.pack.pouch.count(id) + m_loot.pack.kit.count(id) > 0; }
 
@@ -81,7 +91,8 @@ public:
     std::vector<RaidEvent> events; // the caller empties them
 
 private:
-    void prepare(Difficulty d); // the ground as it is at the start, on this difficulty, with no raid yet
+    // The ground as it is at the start, on this difficulty and with this deal, with no raid yet. `more`: who came later.
+    void prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more = {});
     void follow(bool jump = false); // the tide
     void supply();                  // pack to simulation
     void useUp();                   // and what was used, out of the pack
@@ -95,13 +106,16 @@ private:
     Tuning m_base; // before the difficulty
     const RaidRules& m_rules;
     const LootData& m_data;
-    LandRef m_land;
+    LandRef m_written, m_land; // as it is written down, and as it is in this raid
     RaidMap m_map;
+    std::optional<RaidDeal> m_deal;
+    Happenings m_happenings;
     Sim m_sim;
     Loot m_loot;
     PackCarried m_carried;
     std::unique_ptr<RealTide> m_tide;
     std::unique_ptr<Raid> m_raid;
+    SkillWork m_work;
     Sim::Supplies m_given;
 };
 

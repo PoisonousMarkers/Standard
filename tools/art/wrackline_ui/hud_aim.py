@@ -104,6 +104,81 @@ def gantry():   # legs, twelve metres of them
     for i in (50, 60.5, 71): c.box(i, 35, i + 7, 52)
     return c.done()
 
+def skua():     # four fans in rings, twin barrels under the nose and tubes at its sides
+    c = Cut()
+    c.oval(36, 26, 24, 9).oval(36, 26, 17, 4.5, 0).box(33, 21, 39, 31).oval(92, 26, 24, 9).oval(92, 26, 17, 4.5, 0).box(89, 21, 95, 31)
+    c.oval(27, 47, 29, 14, 0).oval(101, 47, 29, 14, 0)
+    c.oval(27, 47, 26, 11).oval(27, 47, 18, 5.5, 0).box(24, 41, 30, 53).oval(101, 47, 26, 11).oval(101, 47, 18, 5.5, 0).box(98, 41, 104, 53)
+    c.poly((56, 30), (72, 30), (84, 44), (80, 64), (48, 64), (44, 44)).disc(64, 53, 7, 0).disc(64, 53, 3.6)
+    for x in (32, 82): c.box(x, 62, x + 14, 76, 3)
+    return c.box(55, 67, 60, 84).box(68, 67, 73, 84).done()
+def rookery():  # a wide deck with a mast; small ones hang under it
+    c = Cut()
+    c.poly((22, 32), (106, 32), (124, 44), (110, 54), (18, 54), (4, 44)).box(16, 41.5, 112, 44.5, on=0)
+    c.poly((44, 29), (50, 20), (78, 20), (84, 29)).box(61, 6, 67, 20).box(52, 6, 76, 12)
+    for x in (24, 64, 104): c.box(x - 2.5, 54, x + 2.5, 64).poly((x - 8, 64), (x + 8, 64), (x + 5, 76), (x - 5, 76)).box(x - 17, 66, x + 17, 70.5)
+    return c.done()
+def lurcher():  # a hound with a gun along its back
+    c = Cut()
+    c.bar(88, 44, 98, 62, 9).bar(98, 60, 90, 88, 7).bar(76, 46, 74, 64, 8).bar(74, 62, 66, 88, 6.5)
+    c.bar(34, 46, 22, 62, 10).bar(22, 60, 32, 88, 7).bar(44, 46, 42, 62, 8).bar(42, 60, 50, 88, 6.5)
+    c.box(84, 85, 97, 91).box(60, 85, 73, 91).box(27, 85, 39, 91).box(46, 85, 57, 91)
+    c.poly((26, 34), (92, 32), (98, 40), (92, 54), (72, 50), (44, 54), (28, 50)).poly((92, 33), (104, 32), (122, 40), (120, 46), (100, 47))
+    c.box(44, 27, 82, 32.5, on=0).poly((42, 17), (72, 17), (76, 21), (76, 29), (42, 29)).box(76, 20, 118, 25.5)
+    return c.bar(28, 34, 18, 12, 3).done()
+def mantlet():  # tracks, and a wall of armour it pushes in front
+    c = Cut()
+    c.box(8, 60, 92, 86, 13).box(15, 67, 85, 79, 6, 0)
+    for x in (24, 42, 59, 76): c.disc(x, 73, 7.2)
+    c.poly((18, 40), (78, 36), (84, 57), (12, 57)).box(26, 26, 52, 37, 2)
+    c.poly((86, 10), (102, 18), (114, 48), (106, 80), (92, 86), (82, 56), (80, 30), on=0)
+    c.poly((90, 12), (102, 20), (113, 48), (106, 76), (96, 82), (91, 52)).poly((68, 14), (86, 14), (85, 33), (58, 33))
+    return c.box(96, 38, 126, 44).box(26, 12, 29, 26).done()
+def bailiff():  # upright on two legs, a long gun for an arm and a shield plate on the other
+    c = Cut()
+    c.bar(56, 52, 66, 68, 10).bar(66, 66, 56, 88, 8).bar(44, 52, 36, 68, 10).bar(36, 66, 40, 88, 8).box(50, 86, 68, 92).box(33, 86, 51, 92)
+    c.poly((34, 16), (66, 16), (74, 26), (66, 44), (58, 52), (42, 52), (32, 40)).box(47, 5, 62, 14, 2)
+    c.disc(63, 30, 11, 0).disc(63, 30, 8.4).box(63, 32, 122, 39).box(112, 29.5, 122, 41.5).box(74, 27, 94, 44, 2)
+    c.poly((20, 16), (34, 14), (33, 32), (18, 34)).poly((17, 38), (30, 36), (28, 62), (20, 66))
+    return c.done()
+def heron():    # stands on two stalks, wings out, its rail for a beak
+    c = Cut()
+    c.bar(60, 44, 70, 64, 6).bar(70, 63, 62, 88, 5).bar(50, 44, 56, 66, 6).bar(56, 65, 46, 88, 5).box(54, 86, 72, 91).box(38, 86, 53, 91)
+    c.poly((38, 30), (70, 26), (80, 34), (72, 46), (44, 48))
+    c.poly((56, 26), (40, 6), (6, 8), (12, 15), (24, 16), (18, 22), (32, 23), (40, 31)).poly((64, 24), (68, 14), (90, 3), (84, 18), (76, 27))
+    c.poly((78, 30), (92, 27), (98, 32), (124, 39), (124, 43), (92, 42), (79, 39))
+    return c.poly((38, 34), (16, 38), (38, 43)).done()
+def gannet():   # a jet with wings swept back, bombs under them
+    c = Cut()
+    c.poly((124, 46), (92, 38), (34, 38), (18, 42), (18, 54), (34, 57), (94, 53))
+    c.poly((84, 35), (40, 6), (24, 6), (48, 35)).poly((84, 57), (40, 90), (24, 90), (48, 60)).poly((30, 35), (16, 22), (7, 22), (15, 39)).poly((30, 60), (16, 73), (7, 73), (15, 56))
+    c.poly((100, 43), (86, 41), (76, 46), (86, 50), (100, 48), on=0)
+    for x, y in ((50, 23), (62, 31), (50, 72), (62, 64)): c.box(x - 7, y - 2, x + 8, y + 2.4, 2, 0)
+    return c.box(6, 43, 15, 53).done()
+def urchin():   # a ball with blades standing off it
+    c = Cut()
+    for i in range(10):
+        a = math.radians(36 * i + 18)
+        u, v = math.cos(a), math.sin(a)
+        c.poly((64 + 28 * u - 9 * v, 48 + 28 * v + 9 * u), (64 + 46 * u - 2 * v, 48 + 46 * v + 2 * u), (64 + 46 * u + 2 * v, 48 + 46 * v - 2 * u), (64 + 28 * u + 9 * v, 48 + 28 * v - 9 * u))
+    c.disc(64, 48, 33, 0).disc(64, 48, 30).box(32, 46, 96, 50, on=0)
+    return c.disc(64, 48, 11, 0).disc(64, 48, 7).done()
+def conger():   # an eel in pieces, jaws open
+    c = Cut()
+    for (x, y), (u, v), w in (((10, 62), (24, 70), 13), ((28, 71), (45, 69), 17), ((49, 67), (64, 55), 20), ((67, 52), (83, 43), 21)): c.bar(x, y, u, v, w)
+    c.poly((1, 46), (12, 56), (5, 66)).poly((86, 28), (104, 24), (124, 32), (124, 37), (106, 40), (88, 50))
+    c.poly((90, 54), (107, 45), (121, 48), (120, 53), (104, 62), (92, 61)).disc(103, 32, 3.4, 0)
+    for x, y in ((35, 82), (60, 72), (80, 60)): c.disc(x, y, 5.5)
+    return c.done()
+
+
+def keep_off(now):  # a triangle: what is told of is dangerous to stand near; full when it happens
+    c = Cut(96, 96)
+    c.poly((48, 6), (94, 88), (2, 88))
+    if not now: c.poly((48, 23), (80, 80), (16, 80), on=0)
+    on = 0 if now else 255
+    return c.poly((43.5, 38), (52.5, 38), (51, 63), (45, 63), on=on).disc(48, 71, 4.6, on).done()
+
 
 # --- From where you were hurt -------------------------------------------------------------------
 # A piece of a ring of radius 250, thicker in the middle, and a point under it that looks inward. 420 x 120, the middle of the
@@ -184,7 +259,8 @@ def edge():     # over the whole picture: clear in the middle, full in the corne
     return Image.fromarray(np.dstack([np.full((h, w, 3), 255, np.uint8), m.round().astype(np.uint8)]), "RGBA")
 
 
-PARTS = {f"signs/robot_{f.__name__}": f for f in (drover, bulwark, lark, picker, locker, gantry)}
+PARTS = {f"signs/robot_{f.__name__}": f for f in (drover, bulwark, lark, picker, locker, gantry, skua, rookery, lurcher, mantlet, bailiff, heron, gannet, urchin, conger)}
+PARTS |= {"signs/keep_off": lambda: keep_off(False), "signs/keep_off_now": lambda: keep_off(True)}
 for name, half in dict(small=9, medium=15, large=23).items():
     for what in ("fill", "rim", "dark"): PARTS[f"hud/aim_hurt_{name}_{what}"] = lambda h=half, k=what: hurt(h, k)
 PARTS |= {"hud/aim_dart": dart, "hud/aim_edge": edge, "hud/aim_tag": tag, "hud/aim_dial": dial, "hud/aim_tag_line": tag_line, "hud/aim_tag_full": tag_full}

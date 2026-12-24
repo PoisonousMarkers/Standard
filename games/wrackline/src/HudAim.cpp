@@ -86,6 +86,15 @@ const char* signOf(RobotKind k) {
     case RobotKind::Bulwark: return "robot_bulwark";
     case RobotKind::Locker: return "robot_locker";
     case RobotKind::Gantry: return "robot_gantry";
+    case RobotKind::Skua: return "robot_skua";
+    case RobotKind::Rookery: return "robot_rookery";
+    case RobotKind::Lurcher: return "robot_lurcher";
+    case RobotKind::Mantlet: return "robot_mantlet";
+    case RobotKind::Bailiff: return "robot_bailiff";
+    case RobotKind::Heron: return "robot_heron";
+    case RobotKind::Gannet: return "robot_gannet";
+    case RobotKind::Urchin: return "robot_urchin";
+    case RobotKind::Conger: return "robot_conger";
     default: return "robot_drover";
     }
 }

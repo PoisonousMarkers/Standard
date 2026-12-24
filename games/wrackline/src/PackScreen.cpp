@@ -12,6 +12,7 @@ const vec4 kBox = vec4(0.035f, 0.045f, 0.05f, 0.62f);
 constexpr float kMargin = 36.0f, kInset = 20.0f; // units
 constexpr int kPackColumns = 5, kCaseColumns = 2, kBagColumns = 4; // a case has 8 slots, a lost pack up to 20
 const vec2 kGun(294.0f, 104.0f); // what Hud::gun takes up in the corner
+constexpr float kBeside = 12.0f, kSheetLeast = 600.0f, kSheetMost = 760.0f, kSheetHigh = 800.0f, kSheetTop = 150.0f; // of the parts of a gun: under the clock of a raid
 constexpr float kMessageTime = 4.0f; // s
 constexpr float kShowTime = 0.35f; // s: a thing that was found comes up
 
@@ -83,6 +84,7 @@ struct PackScreen::Impl {
             UiNode* under = ctx.hitTest(pixel);
             if (under == m->page) m->drop();
             else if (auto* to = dynamic_cast<SlotNode*>(under)) m->put(to->slot);
+            else if (m->sheet.visible() && m->sheet.owns(under)) m->onto(m->sheet.key());
             m->held = {}; // what did not fit stays where it was
         }
     };
@@ -123,6 +125,9 @@ struct PackScreen::Impl {
     UiNode *casePanel = nullptr, *caseGrid = nullptr, *kitPanel = nullptr, *kitGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr, *packPanel = nullptr;
     std::vector<SlotNode*> caseSlots, kitSlots, packSlots, pouchSlots;
     UiLabel *caseName = nullptr, *caseKg = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
+    Parts parts;
+    GunSheet sheet;
+    bool sheetOnly = false; // the page was opened for it, so they close together
     ItemPlate plate;
     UiLabel *messageLine = nullptr;
     KeyHints* hints = nullptr;
@@ -151,7 +156,72 @@ struct PackScreen::Impl {
         held = {};
         if (!stack.empty()) held = {s, stack.item, half ? (stack.count + 1) / 2 : stack.count};
     }
+    // --- The parts of a gun ---
+    const ItemDef* gunAt(const Loot::Slot& s) const {
+        const ItemDef* d = loot->data().find(loot->at(s, index).item);
+        return d && d->kind == ItemKind::Gun && weaponOf(d->id) >= 0 ? d : nullptr;
+    }
+    bool isPart(const std::string& item) const {
+        const ItemDef* d = loot->data().find(item);
+        return d && d->kind == ItemKind::Mod;
+    }
+    static bool gunPlace(const Loot::Slot& s) { return s.where == Where::Kit && s.index >= Pack::kGuns && s.index < Pack::kTool; }
+    std::vector<SheetGun> sheetGuns() const {
+        std::vector<SheetGun> out;
+        for (int i = Pack::kGuns; i < Pack::kTool; ++i) {
+            const ItemDef* d = gunAt({Where::Kit, i});
+            if (!d) continue;
+            const Stack g = loot->at({Where::Kit, i}, index);
+            SheetGun gun{i, weaponOf(d->id), std::max(g.level, 1), g.mods, g.free > 0 ? "The free kit's gun keeps its own parts" : ""};
+            if (!out.empty() && out.front().gun == gun.gun) gun.fixed = "You carry two of these. Only the first one can be changed";
+            out.push_back(std::move(gun));
+        }
+        return out;
+    }
+    void openSheet(const Loot::Slot& s) {
+        const ItemDef* d = gunAt(s);
+        if (!d || !parts.fit) return;
+        if (!gunPlace(s)) {
+            uiCue("ui_deny");
+            return say("Put it in one of your two gun places first, then its parts can be changed");
+        }
+        held = {};
+        sheet.show(s.index);
+        place();
+        if (UiNode* first = sheet.panel().find("sheet/place/barrel")) ui->setFocus(first);
+    }
+    void closeSheet() {
+        if (!sheet.visible()) return;
+        const int key = sheet.key();
+        sheet.hide();
+        for (SlotNode* n : kitSlots)
+            if (n->visible() && n->slot.index == key) ui->setFocus(n);
+    }
+    // The part in the hand goes on that gun.
+    void onto(int gunSlot) {
+        const Held h = std::exchange(held, {});
+        if (!isPart(h.item)) {
+            uiCue("ui_deny");
+            return say("That is not a part of a gun");
+        }
+        // Out of a case it is yours first.
+        if (h.from.where == Where::Case && act([&] { return loot->moveAny(h.from, Where::Pack, 1, index); }, h.item) == 0) return;
+        if (sheet.key() != gunSlot) openSheet({Where::Kit, gunSlot});
+        if (sheet.visible()) sheet.choose(h.item);
+    }
+    // Between the two panels, or in the place of the left one where there is no room.
+    void place() {
+        const auto wide = [](int columns) { return static_cast<float>(columns) * (kSlot.x + kGap) - kGap + 2.0f * kInset; };
+        const Store* store = loot->store(Where::Case, index);
+        const float left = kMargin + (store ? wide(store->slots.size() > 8 ? kBagColumns : kCaseColumns) : wide(3));
+        const float right = ui->size().x + packPanel->layout.offset.x - wide(kPackColumns);
+        const bool between = right - left - 2.0f * kBeside >= kSheetLeast;
+        const float from = between ? left : kMargin - kBeside, room = right - from - 2.0f * kBeside, width = std::min(room, kSheetMost);
+        sheet.panel().anchorTo(anchor::TopLeft, {from + kBeside + 0.5f * (room - width), kSheetTop}).setWidth(px(width)).setHeight(px(std::min(ui->size().y - kSheetTop - kMargin, kSheetHigh)));
+        if (!between) kitPanel->setVisible(false), casePanel->setVisible(false);
+    }
     void put(const Loot::Slot& to) {
+        if (parts.fit && isPart(held.item) && gunPlace(to) && gunAt(to)) return onto(to.index);
         if (to == held.from) {
             held = {};
             return;
@@ -167,6 +237,7 @@ struct PackScreen::Impl {
         if (held.count > 0) uiCue("ui_click"); // in the hand
     }
     void half(const Loot::Slot& s) {
+        if (held.count <= 0 && parts.fit && gunAt(s)) return openSheet(s);
         if (held.count > 0) held.count = (held.count + 1) / 2;
         else pick(s, true);
     }
@@ -216,6 +287,8 @@ struct PackScreen::Impl {
     void shut() {
         uiCue(asPack ? "pack_close" : "ui_back");
         held = {};
+        sheet.hide();
+        sheetOnly = false;
         takingAll = false;
         index = -1;
         open = false;
@@ -271,6 +344,8 @@ struct PackScreen::Impl {
     }
     void show(SlotNode& n) {
         const bool was = std::exchange(n.hidden, loot->hidden(n.slot, index));
+        const ItemDef* part = held.count > 0 && parts.fit ? loot->data().find(held.item) : nullptr;
+        n.lit = part && part->kind == ItemKind::Mod && gunPlace(n.slot) && part->isFor(loot->at(n.slot, index).item) && loot->at(n.slot, index).free == 0;
         if (n.slot.where == Where::Case) {
             const Loot::Case* c = index >= 0 ? &loot->cases()[static_cast<size_t>(index)] : nullptr;
             n.looking = c && n.hidden && n.slot.index == c->searched ? std::max(loot->searchProgress(*c), 0.02f) : 0.0f;
@@ -294,6 +369,7 @@ struct PackScreen::Impl {
         // A very wide screen is too low for the panel above the gun's block: beside it then.
         const bool low = ui->size().y - kMargin - kGun.y < packPanel->rect().max().y;
         packPanel->layout.offset.x = -(kMargin + (low ? kGun.x : 0.0f));
+        if (sheet.visible()) place();
 
         const LootData& data = loot->data();
         const float kg = loot->pack.bag.weight(data), most = loot->pack.carries;
@@ -316,13 +392,17 @@ struct PackScreen::Impl {
         plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
-        const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "to or from the case" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
-        if (held.count > 0)
+        const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "into it or out of it" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
+        const bool gun = at && parts.fit && gunAt(at->slot);
+        const std::string half = pad ? (gun ? "X  its parts" : "X  take half") : gun ? "F or right click  its parts" : "F or right click  half";
+        if (sheet.visible() && held.count == 0 && (!at || sheet.owns(ui->focused()) || sheet.owns(ui->hovered())))
+            setText(*hints, pad ? "A  put on     X  take off\nB  close" : "Enter or click  put on     F or right click  take off\nG or Esc  close the parts     Tab  close all");
+        else if (held.count > 0)
             setText(*hints, pad ? "A  put here     X  half     Y  drop\nB  put back"
                                 : "Enter or click  put here     F or right click  half     G  drop\nEsc  put back");
         else
-            setText(*hints, pad ? std::string("A  take     X  take half     Y  drop\nRB  ") + to + "     B  close"
-                                : std::string("Enter or click  take     F or right click  half     G  drop\nE  ") + to + "     Tab or Esc  close");
+            setText(*hints, pad ? std::string("A  take     ") + half + (sheet.visible() ? "" : "     Y  drop") + "\nRB  " + to + "     B  close"
+                                : std::string("Enter or click  take     ") + half + (sheet.visible() ? "     G  close the parts" : "     G  drop") + "\nE  " + to + "     Tab or Esc  close");
     }
     void showHand(vec2 mouse) {
         hand->setVisible(held.count > 0);
@@ -348,6 +428,7 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     m->page = &scene.ui().root().add<Impl::Page>(*m);
     m->page->onBack([self] {
         if (self->held.count > 0) self->held = {};
+        else if (self->sheet.visible() && !self->sheetOnly) self->closeSheet();
         else self->leave();
         return true;
     });
@@ -427,6 +508,38 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     m->page->setVisible(false);
 }
 
+void PackScreen::useParts(Parts parts) {
+    if (!m) return;
+    Impl* self = m.get();
+    m->parts = std::move(parts);
+    m->sheet.build(*m->page, m->loot->data(), m->parts.renderer, m->parts.art,
+                   {.guns = [self] { return self->sheetGuns(); },
+                    .count = [self](const std::string& id) { const Pack& p = self->loot->pack; return p.bag.count(id) + p.pouch.count(id) + p.kit.count(id); },
+                    .fit = [self](int key, GunSlot slot, const std::string& id, std::string* why) {
+                        const ItemDef* d = self->gunAt({Where::Kit, key});
+                        return d ? self->parts.fit(weaponOf(d->id), slot, id, why) : FitAnswer::Refused;
+                    },
+                    .close = [self] { self->sheetOnly ? self->leave() : self->closeSheet(); },
+                    .given = [self] { self->held = {}; },
+                    .takesTime = true});
+    m->sheet.panel().layout.absolute = true;
+    m->hand->setIndexInParent(m->page->children().size()); // over it
+}
+
+bool PackScreen::hasParts() const { return m && m->parts.fit; }
+GunSheet* PackScreen::parts() { return hasParts() ? &m->sheet : nullptr; }
+
+void PackScreen::openParts(int gun) {
+    if (!hasParts()) return;
+    open(-1);
+    for (const SheetGun& g : m->sheetGuns())
+        if (g.gun == gun) {
+            m->openSheet({Where::Kit, g.key});
+            m->sheetOnly = true;
+            return;
+        }
+}
+
 void PackScreen::setLeft(std::function<bool()> left) {
     if (m) m->left = std::move(left);
 }
@@ -492,16 +605,32 @@ void PackScreen::update(Input& in, const Load& load, float dt) {
     if (m->wait) // E or X opened the case: that press is not one for the slots
         m->wait = std::any_of(std::begin(kActs), std::end(kActs), [&](const Act& a) { return in.held(a.key) || in.held(a.button); });
     Impl::SlotNode* at = m->current();
+    if (m->sheet.visible() && !m->wait) {
+        // G closes what G opened, so that it never drops anything here.
+        if (in.pressed(SDL_SCANCODE_G)) {
+            in.consumePress(SDL_SCANCODE_G);
+            if (m->held.count > 0) m->held = {};
+            m->sheetOnly ? m->leave() : m->closeSheet();
+            if (!visible()) return;
+        }
+        if (in.pressed(SDL_GAMEPAD_BUTTON_NORTH)) in.consumePress(SDL_GAMEPAD_BUTTON_NORTH);
+        if ((in.pressed(SDL_SCANCODE_F) || in.pressed(SDL_GAMEPAD_BUTTON_WEST)) && m->held.count == 0 && m->sheet.offFocused()) at = nullptr;
+    }
     for (const Act& a : kActs) {
         const bool now = in.pressed(a.key) || in.pressed(a.button);
         in.consumePress(a.key);
         in.consumePress(a.button);
         if (now && !m->wait && at) a.run(*m, at->slot);
     }
-    if (in.rawPressed(MouseButton::Right))
+    if (in.rawPressed(MouseButton::Right) && !m->sheet.offRight(m->ui->hovered()))
         if (const auto* under = dynamic_cast<Impl::SlotNode*>(m->ui->hovered())) m->half(under->slot);
 
     if (m->takingAll && m->index >= 0 && m->held.count == 0 && m->loot->cases()[static_cast<size_t>(m->index)].searched != m->taken) m->takeAll();
+    if (m->sheet.visible()) {
+        m->sheet.hold(m->held.count > 0 ? m->held.item : std::string());
+        m->sheet.update(m->parts.change(), m->parts.share(), dt);
+        if (!visible()) return;
+    }
     m->refresh(load);
     if (!m->ui->focused()) m->setStart();
     m->showHand(in.mousePosition());

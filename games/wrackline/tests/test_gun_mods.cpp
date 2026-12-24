@@ -34,7 +34,7 @@ std::string refusal(const std::string& from, const std::string& to) {
     GunModCatalog c = shipped();
     std::string error;
     CHECK_FALSE(parseGunMods(c, text, &error));
-    CHECK(c.mods.size() == 45); // what was loaded stays
+    CHECK(c.mods.size() == 57); // what was loaded stays
     CHECK(error.find("data/gun_mods.json was not applied") == 0);
     return error;
 }
@@ -76,14 +76,13 @@ struct Game {
             in.selectWeapon = -1;
         }
     }
-    void toBench() {
-        sim.motor().teleport(Sim::kBench + vec3(0, 0, 1.0f));
-        step(20);
-        REQUIRE(sim.atBench());
-    }
-    void fit(int gun, GunSlot slot, const char* id) {
+    void fit(int gun, GunSlot slot, const char* id) { // and stands still until it is on
         std::string why;
-        CHECK_MESSAGE(sim.fitPart(gun, slot, id, &why) == Sim::FitAnswer::Done, why);
+        CHECK_MESSAGE(sim.fitPart(gun, slot, id, &why) == FitAnswer::Started, why);
+        for (int i = 0; i < 600 && sim.partChange().active(); ++i) step();
+        const GunMod* on = sim.loadout().fitted(gun, slot);
+        CHECK((on ? on->id : std::string()) == id);
+        step(30); // and has the gun up again
     }
     void take(int gun) {
         in.selectWeapon = gun;
@@ -95,17 +94,17 @@ struct Game {
 
 // --- The file ------------------------------------------------------------------------------
 
-TEST_CASE("gun mods: fourteen parts in three tiers and three of a kind, in the slots of the design") {
+TEST_CASE("gun mods: eighteen parts in three tiers and three of a kind, in the slots of twelve guns") {
     const GunModCatalog c = shipped();
-    CHECK(c.mods.size() == 45);
+    CHECK(c.mods.size() == 57);
     CHECK(c.slots[kHalyard] == std::vector{GunSlot::Barrel, GunSlot::Magazine, GunSlot::Sight});
     CHECK(c.slots[kScupper] == std::vector{GunSlot::Barrel, GunSlot::Magazine, GunSlot::Stock});
     CHECK(c.slots[kBodkin] == std::vector{GunSlot::Barrel, GunSlot::Magazine});
-    CHECK(c.inTheField(GunSlot::Sight));
-    CHECK(c.inTheField(GunSlot::Magazine));
-    CHECK_FALSE(c.inTheField(GunSlot::Barrel));
-    CHECK_FALSE(c.inTheField(GunSlot::Stock));
-    CHECK(c.fieldTime == 4.0f);
+    for (const auto& slots : c.slots) CHECK(slots.size() >= 2);
+    CHECK(c.secondsFor(GunSlot::Barrel) == 6.0f);
+    CHECK(c.secondsFor(GunSlot::Magazine) == 4.0f);
+    CHECK(c.secondsFor(GunSlot::Sight) == 4.0f);
+    CHECK(c.secondsFor(GunSlot::Stock) == 6.0f);
     for (const GunMod& m : c.mods) { // what the page says about them: a few words
         CAPTURE(m.id);
         CHECK_FALSE(m.gain.empty());
@@ -116,7 +115,7 @@ TEST_CASE("gun mods: fourteen parts in three tiers and three of a kind, in the s
     for (int g = 0; g < kWeaponCount; ++g)
         for (const GunSlot s : c.slots[static_cast<size_t>(g)])
             for (int tier = 1; tier <= 3; ++tier) {
-                const auto n = std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.slot == s && m.tier == tier; });
+                const auto n = std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.isFor(g) && m.slot == s && m.tier == tier; });
                 CHECK(n >= 1);
                 CHECK(n <= 3); // cards on the page
             }
@@ -127,14 +126,18 @@ TEST_CASE("gun mods: tier 1 costs nothing, tier 2 does all of it, tier 3 for les
     Tuning t;
     GunLoadout guns(t);
     guns.setCatalog(shipped());
+    int gun = 0;
     const auto changes = [&](const GunMod& m) {
         std::map<std::string, SheetChange> out;
-        for (const SheetChange& c : compare(guns.standard(m.gun), guns.with(m.gun, m.slot, &m))) out[c.from.name] = c;
+        for (const SheetChange& c : compare(guns.standard(gun), guns.with(gun, m.slot, &m))) out[c.from.name] = c;
         return out;
     };
     for (const GunMod& full : guns.catalog().mods) {
         if (full.tier != 2) continue;
         CAPTURE(full.id);
+        for (const int on : full.guns) {
+        gun = on;
+        CAPTURE(std::string(weaponName(gun)));
         CHECK(full.id == full.family);
         const GunMod *less = guns.catalog().find(full.id + "_1"), *best = guns.catalog().find(full.id + "_3");
         REQUIRE(less);
@@ -146,7 +149,7 @@ TEST_CASE("gun mods: tier 1 costs nothing, tier 2 does all of it, tier 3 for les
         for (const auto& [name, c] : two) {
             CAPTURE(name);
             CHECK(name != "Damage a shot");
-            if (name == "Reload from empty" && t.weapons[static_cast<size_t>(full.gun)].shellByShell) continue; // as long as there are rounds to put in
+            if (name == "Reload from empty" && t.weapons[static_cast<size_t>(gun)].shellByShell) continue; // as long as there are rounds to put in
             const float by = c.to - c.from.value;
             const auto a = one.find(name), z = three.find(name);
             if (a != one.end()) { // the same way, not as far
@@ -174,16 +177,17 @@ TEST_CASE("gun mods: tier 1 costs nothing, tier 2 does all of it, tier 3 for les
                 CAPTURE(name);
                 CHECK(two.count(name) == 1); // nothing that the part doesn't do
             }
+        }
     }
 }
 
 TEST_CASE("gun mods: a file with a mistake is refused and says where") {
     contains(refusal("\"note\"", "note"), "not valid JSON");
-    contains(refusal("\"seconds in the field\"", "\"seconds in field\""), "\"seconds in field\"");
+    contains(refusal("\"seconds\"", "\"secs\""), "\"secs\"");
     contains(refusal("\"BODKIN\": [\"barrel\", \"magazine\"]", "\"BODKIN\": [\"barrel\", \"scope\"]"), "\"scope\"");
-    contains(refusal("\"id\": \"halyard_barrel_long\", \"gun\": \"HALYARD\"", "\"id\": \"halyard_barrel_long\", \"gun\": \"HALBERD\""), "mod \"halyard_barrel_long\" names a gun \"HALBERD\"");
+    contains(refusal("\"id\": \"halyard_barrel_long\", \"guns\": [\"HALYARD\"", "\"id\": \"halyard_barrel_long\", \"guns\": [\"HALBERD\""), "mod \"halyard_barrel_long\" names a gun \"HALBERD\"");
     contains(refusal("\"id\": \"halyard_barrel_muffled\"", "\"id\": \"halyard_barrel_long\""), "\"halyard_barrel_long\" is there twice");
-    contains(refusal("\"scupper_stock_heavy\", \"gun\": \"SCUPPER\"", "\"scupper_stock_heavy\", \"gun\": \"BODKIN\""), "BODKIN has no slot");
+    contains(refusal("\"scupper_stock_heavy\", \"guns\": [\"SCUPPER\"", "\"scupper_stock_heavy\", \"guns\": [\"BODKIN\""), "BODKIN has no slot");
     contains(refusal("\"stat\": \"Full Damage To\"", "\"stat\": \"Full Damge To\""), "\"Full Damge To\" is not a number a mod can change");
     contains(refusal("\"stat\": \"Heard From\"", "\"stat\": \"Automatic\""), "\"Automatic\" is not a number");
     contains(refusal("\"stat\": \"Heard From\", \"mul\": 0.6", "\"stat\": \"Heard From\", \"times\": 0.6"), "\"times\"");
@@ -192,9 +196,13 @@ TEST_CASE("gun mods: a file with a mistake is refused and says where") {
     contains(refusal("\"stat\": \"Heard From\", \"mul\": 0.6", "\"stat\": \"Heard From\", \"mul\": 0"), "above 0");
     contains(refusal("\"stat\": \"Damage To Plates\", \"mul\": 0.75", "\"stat\": \"Heard From\", \"add\": 1"), "changes \"Heard From\" twice");
     contains(refusal("\"set\": 25", "\"set\": 250"), "outside its limits, 20 to 55");
-    contains(refusal("\"muzzle\": 0.18,", ""), "needs \"muzzle\"");
+    contains(refusal("\"muzzle\": {\"HALYARD\": 0.18, \"GAFF\": 0.204, \"LONGSHORE\": 0.09, \"KEELSON\": 0.106, \"DONKEY\": 0.156},", ""), "needs \"muzzle\"");
+    contains(refusal("\"GAFF\": 0.204, ", ""), "\"GAFF\"");
+    contains(refusal("\"GAFF\": 0.204, ", "\"GAFF\": 0.204, \"FID\": 0.1, "), "FID, which is not one of its guns");
+    contains(refusal("\"guns\": [\"HALYARD\", \"GAFF\"", "\"guns\": [\"HALYARD\", \"HALYARD\""), "HALYARD twice");
+    contains(refusal("\"seconds\": {\"barrel\": 6, ", "\"seconds\": {"), "\"barrel\"");
     contains(refusal("\"eye\": [0, 0.128, -0.272],", ""), "needs \"eye\"");
-    contains(refusal("\"Swap Time\": [0.2, 0.8]", "\"Swap Time\": [0.8, 0.2]"), "low to high");
+    contains(refusal("\"Swap Time\": [0.2, 1]", "\"Swap Time\": [1, 0.2]"), "low to high");
     contains(refusal("\"only\": \"whole reload\"", "\"only\": \"sometimes\""), "\"only\"");
     contains(refusal("\"mul\": 0.6", "\"mul\": 0.6, \"mul\": 6"), "\"mul\" is written twice");
     contains(refusal("\"note\"", "\"mods\": [], \"note\""), "\"mods\" is written twice");
@@ -250,6 +258,11 @@ TEST_CASE("gun mods: every number of the design's table comes out") {
         {"bodkin_barrel_muffled", "Bullet speed", 340, 255}, {"bodkin_barrel_muffled", "Weight", 1, 1.2f},
         {"bodkin_magazine_long", "Magazine", 12, 18}, {"bodkin_magazine_long", "Reload", 1.5f, 2.1f}, {"bodkin_magazine_long", "Reload from empty", 1.5f, 2.1f}, {"bodkin_magazine_long", "Weight", 1, 1.3f},
         {"bodkin_magazine_breaker", "Damage to plates", 50, 110}, {"bodkin_magazine_breaker", "Damage a shot", 20, 17}, {"bodkin_magazine_breaker", "Magazine", 12, 8},
+        // Not in the design: the four that only one of the other nine guns takes.
+        {"windlass_magazine_large", "Magazine", 12, 18}, {"windlass_magazine_large", "Reload", 3.2f, 4.2f}, {"windlass_magazine_large", "Reload from empty", 3.6f, 4.6f}, {"windlass_magazine_large", "Weight", 5.5f, 6.5f},
+        {"donkey_magazine_large", "Magazine", 80, 120}, {"donkey_magazine_large", "Reload", 5, 5.8f}, {"donkey_magazine_large", "Reload from empty", 5, 5.8f}, {"donkey_magazine_large", "Weight", 14, 16},
+        {"sprat_magazine_long", "Magazine", 32, 48}, {"sprat_magazine_long", "Reload", 1.7f, 2.3f}, {"sprat_magazine_long", "Reload from empty", 2, 2.6f}, {"sprat_magazine_long", "Weight", 2.5f, 2.9f},
+        {"kedge_barrel_short", "Time to aim", 0.18f, 0.13f}, {"kedge_barrel_short", "Swap time", 0.32f, 0.26f}, {"kedge_barrel_short", "Heard from", 40, 64}, {"kedge_barrel_short", "Weight", 1.8f, 1.6f},
     };
     size_t changes = 0;
     for (const GunMod& m : guns.catalog().mods) {
@@ -287,20 +300,25 @@ TEST_CASE("gun mods: set, then multiply, then add, then the limits; the order of
     CHECK(a.weapon(kHalyard).aimSpread == doctest::Approx(0.15f * 0.6f + 0.2f));
 
     // The limits catch what goes too far, but only on numbers a mod touches.
-    t.weapons[kHalyard].aimTime = 0.44f;
+    t.weapons[kHalyard].aimTime = 0.59f;
     CHECK(a.fit(kHalyard, GunSlot::Sight, "halyard_sight_magnified"));
-    CHECK(a.weapon(kHalyard).aimTime == doctest::Approx(0.45f));
+    CHECK(a.weapon(kHalyard).aimTime == doctest::Approx(0.6f));
     CHECK(a.fit(kHalyard, GunSlot::Barrel, ""));
     CHECK(a.fit(kHalyard, GunSlot::Sight, ""));
-    CHECK(a.weapon(kHalyard).aimTime == 0.44f);
+    CHECK(a.weapon(kHalyard).aimTime == 0.59f);
 }
 
-TEST_CASE("gun mods: one a slot, and only on its own gun") {
+TEST_CASE("gun mods: one a slot, and only on the guns it is for") {
     Tuning t;
     GunLoadout g(t);
     g.setCatalog(shipped());
     CHECK_FALSE(g.fit(kBodkin, GunSlot::Barrel, "halyard_barrel_long"));
     CHECK_FALSE(g.fit(kHalyard, GunSlot::Sight, "halyard_barrel_long"));
+    CHECK(g.fit(kGaff, GunSlot::Barrel, "halyard_barrel_long")); // the same part on another gun: what it does there is that gun's
+    CHECK(g.weapon(kGaff).falloffStart == doctest::Approx(t.weapons[kGaff].falloffStart + 20.0f));
+    CHECK(g.muzzleAhead(kGaff) == doctest::Approx(0.204f));
+    CHECK(g.muzzleAhead(kHalyard) == 0.0f);
+    CHECK(g.fit(kGaff, GunSlot::Barrel, ""));
     CHECK_FALSE(g.fit(kHalyard, GunSlot::Stock, ""));
     CHECK_FALSE(g.fit(kHalyard, GunSlot::Barrel, "no_such_mod"));
     CHECK(g.fit(kHalyard, GunSlot::Barrel, "halyard_barrel_long"));
@@ -322,7 +340,7 @@ TEST_CASE("gun mods: the numbers follow weapons.json while the game runs") {
     REQUIRE(g.fit(kBodkin, GunSlot::Magazine, "bodkin_magazine_long"));
     CHECK(g.weapon(kBodkin).magazine == 18);
     t.weapons[kBodkin].magazine = 20;
-    CHECK(g.weapon(kBodkin).magazine == 26);
+    CHECK(g.weapon(kBodkin).magazine == 30);
 }
 
 TEST_CASE("gun mods: the game's Scupper swaps its whole cassette, with its own numbers") {
@@ -364,10 +382,8 @@ TEST_CASE("gun mods: standard guns play exactly as without the file") {
     CHECK(with.sim.board().shots > 0);
 }
 
-TEST_CASE("gun mods: the bench fits any part at once, and a magazine empties the gun") {
+TEST_CASE("gun mods: any part goes on anywhere, and a magazine empties the gun") {
     Game g;
-    g.toBench();
-    CHECK(std::find(g.notices.begin(), g.notices.end(), "Gun bench: press G to change parts") != g.notices.end());
     const float standard = glm::length(g.sim.gun(1.0f).muzzle - g.sim.gun(1.0f).grip);
     const vec3 eye = g.sim.eyeAt(1.0f);
     g.fit(kHalyard, GunSlot::Barrel, "halyard_barrel_long");
@@ -401,7 +417,7 @@ TEST_CASE("gun mods: the bench fits any part at once, and a magazine empties the
     g.sim.setGunMods(shipped());
     g.fit(kHalyard, GunSlot::Magazine, "halyard_magazine_long");
     std::string why;
-    CHECK(g.sim.fitPart(kHalyard, GunSlot::Barrel, "halyard_barrel_long", &why) == Sim::FitAnswer::Refused);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Barrel, "halyard_barrel_long", &why) == FitAnswer::Refused);
     CHECK(why == "That part is on the gun already");
     // The parts stay on when the area starts over.
     g.sim.restart();
@@ -409,15 +425,18 @@ TEST_CASE("gun mods: the bench fits any part at once, and a magazine empties the
     CHECK(g.sim.returnedRounds(kHalyard) == 0);
 }
 
-TEST_CASE("gun mods: away from the bench only sights and magazines, standing still for 4 s") {
+TEST_CASE("gun mods: some seconds of standing still, more for a barrel or a stock") {
     Game g;
-    REQUIRE_FALSE(g.sim.atBench());
     std::string why;
-    CHECK(g.sim.fitPart(kHalyard, GunSlot::Barrel, "halyard_barrel_long", &why) == Sim::FitAnswer::Refused);
-    CHECK(why == "Barrels and stocks need the gun bench");
-    CHECK(g.sim.fitPart(kScupper, GunSlot::Stock, "scupper_stock_heavy") == Sim::FitAnswer::Refused);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Barrel, "halyard_barrel_long", &why) == FitAnswer::Started);
+    g.step(358);
+    CHECK(g.sim.partChange().active());
+    g.step(2);
+    CHECK_FALSE(g.sim.partChange().active());
+    CHECK(g.sim.loadout().ids() == std::vector<std::string>{"halyard_barrel_long"});
+    g.fit(kHalyard, GunSlot::Barrel, "");
 
-    CHECK(g.sim.fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_heavy") == Sim::FitAnswer::Started);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_heavy") == FitAnswer::Started);
     g.in.aim = g.in.fireHeld = true; // busy hands
     g.step(238);
     CHECK(g.sim.partChange().active());
@@ -435,7 +454,7 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
 
     // The gun is ready 0.2 s after the hands are free.
     g.step(60);
-    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_magnified") == Sim::FitAnswer::Started);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_magnified") == FitAnswer::Started);
     g.step(240);
     CHECK(g.sim.loadout().fitted(kHalyard, GunSlot::Sight) != nullptr);
     g.in.fireHeld = true;
@@ -445,7 +464,7 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
     CHECK(wait <= 13);
     g.in = {};
     g.step(60);
-    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "") == Sim::FitAnswer::Started); // and off again
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "") == FitAnswer::Started); // and off again
     g.step(240);
     CHECK(g.sim.loadout().fitted(kHalyard, GunSlot::Sight) == nullptr);
 
@@ -454,7 +473,7 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
         CAPTURE(what);
         g.in = {};
         g.step(90);
-        CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == Sim::FitAnswer::Started);
+        CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == FitAnswer::Started);
         g.step(120);
         CHECK(g.sim.partChange().active());
         by();
@@ -471,7 +490,7 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
         g.in.healPressed = true;
     });
     CHECK(g.sim.bandaging());
-    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == Sim::FitAnswer::Refused);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == FitAnswer::Refused);
     CHECK(why == "Finish the bandage first");
     g.step(200);
     stopped("starting over", [&] { g.sim.restart(); });
@@ -483,14 +502,14 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
     g.step(20);
     g.in.move = {0, 1};
     g.step(30);
-    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == Sim::FitAnswer::Refused);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == FitAnswer::Refused);
     CHECK(why == "Stand still to change a part");
 }
 
-TEST_CASE("gun mods: away from the bench the gun comes into the hands first") {
+TEST_CASE("gun mods: the gun comes into the hands first") {
     Game g;
     REQUIRE(g.sim.guns().current() == kHalyard);
-    CHECK(g.sim.fitPart(kBodkin, GunSlot::Magazine, "bodkin_magazine_long") == Sim::FitAnswer::Started);
+    CHECK(g.sim.fitPart(kBodkin, GunSlot::Magazine, "bodkin_magazine_long") == FitAnswer::Started);
     int swap = 0;
     for (; g.sim.partProgress() <= 0.0f && swap < 120; ++swap) g.step();
     CHECK(g.sim.partChange().active());
@@ -506,7 +525,6 @@ TEST_CASE("gun mods: away from the bench the gun comes into the hands first") {
 
 TEST_CASE("gun mods: the fitted numbers are the ones in play") {
     Game g;
-    g.toBench();
     SUBCASE("noise") {
         g.fit(kHalyard, GunSlot::Barrel, "halyard_barrel_muffled");
         g.in.firePressed = true;
@@ -543,7 +561,8 @@ TEST_CASE("gun mods: the fitted numbers are the ones in play") {
         CHECK(g.sim.bullets().size() == 1);
     }
     SUBCASE("swap time") {
-        g.fit(kScupper, GunSlot::Stock, "scupper_stock_folding");
+        g.fit(kScupper, GunSlot::Stock, "scupper_stock_folding"); // which takes it in the hands
+        g.take(kHalyard);
         g.in.selectWeapon = kScupper;
         int steps = 0;
         do g.step(), ++steps;
@@ -593,7 +612,6 @@ TEST_CASE("gun mods: the fitted numbers are the ones in play") {
 
 TEST_CASE("gun mods: no jump in the view when guns are swapped while aiming through a close sight") {
     Game g;
-    g.toBench();
     g.fit(kHalyard, GunSlot::Sight, "halyard_sight_magnified");
     g.in.aim = true;
     g.step(60);

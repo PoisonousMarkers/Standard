@@ -6,6 +6,7 @@
 #include "GadgetTuning.h"
 #include "GantryTuning.h"
 #include "LockerTuning.h"
+#include "MachineTuning.h"
 #include <Standard.h>
 #include <array>
 #include <string>
@@ -49,6 +50,7 @@ struct MovementTuning {
     float noiseMantleLow = 10, noiseMantleHigh = 14, noiseRoll = 20;
     float noiseSplash = 6, noiseWade = 28, noiseSwim = 12, noiseSilt = 8;
     float quietBoots = 0.6f;       // placeholder: share of the distance steps, landings and slides are heard from in quiet boots
+    bool freeClimb = false;        // out of breath you can climb high too. Set by a skill, not by the file
 };
 
 struct CameraTuning {
@@ -116,6 +118,7 @@ struct ReloadTuning {
     bool fresh = true;
     bool seatedCounts = false; // once the new magazine clicks home the rounds are in, whatever comes after
     bool keepsTime = false;    // taken up again it needs the time that was left, not the longer one of an empty gun
+    float practice = 1.0f;     // times every reload, on top of the gun and its parts. Set by a skill, not by the file
 };
 
 struct RobotTuning {
@@ -133,6 +136,7 @@ struct RobotTuning {
     float aimLead = 0.0f;          // 0 aims where you were; 1 also adds the way you were moving
     float robotSpread = 0.6f;      // degrees
     float curiousTime = 8.0f, loseSightTime = 6.0f, searchTime = 20.0f;
+    float chase = 20.0f; // PLACEHOLDER: m it leaves its own ground for, after you; half of that for a Bulwark
     float ramSpeed = 6.0f, ramDamage = 25.0f, ramWarning = 0.6f, ramRest = 1.2f;
     float droverCore = 240, nosePlate = 90, sidePlate = 60, louvrePlate = 60, turretPlate = 60, droverGun = 110, droverMast = 40, droverWheel = 70;
     float oneWheelGone = 0.7f, moreWheelsGone = 0.4f; // share of its speed
@@ -162,6 +166,7 @@ struct HealthTuning {
     int bandagesAtStart = 2, bandagesMost = 4;
     float bandageReturns = 20.0f;  // seconds until a picked up one is back (test yard only)
     float stimTime = 1.5f;         // placeholder: seconds to use one
+    bool bandageAtJog = false;     // else no faster than the aimed walk. Set by a skill, not by the file
 };
 
 // Saves hold these numbers, so a new gun goes at the end.
@@ -183,6 +188,15 @@ struct Tuning {
     RobotTuning robots;
     LockerTuning locker;
     GantryTuning gantry;
+    SkuaTuning skua;
+    RookeryTuning rookery;
+    LurcherTuning lurcher;
+    MantletTuning mantlet;
+    BailiffTuning bailiff;
+    HeronTuning heron;
+    GannetTuning gannet;
+    UrchinTuning urchin;
+    CongerTuning conger;
     HearingTuning hearing; // GadgetTuning.h
     GadgetTuning gadgets;
     Tuning();

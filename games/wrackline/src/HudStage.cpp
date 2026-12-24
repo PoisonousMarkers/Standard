@@ -10,7 +10,7 @@ namespace wl {
 namespace {
 
 constexpr float kStep = 1.0f / 60.0f;
-constexpr int kLast = 49;
+constexpr int kLast = 53;
 // 1 calm: slack water, a machine far off works       2 aiming, one hunts you, hits of every kind one after another
 // 3 low health, broken vest, the last water          4 all ways out while V is held
 // 5 a thing to pick up, things just picked up        6 the magazine empties and is changed
@@ -28,6 +28,7 @@ constexpr int kLast = 49;
 // 30 none     31 a storm, which no map has: only to try the place out     32 the storm is near, out in the open     33 none, the last minutes
 // 34 none, V held     35 the storm, V held     36 a task that gets done     37 the tide's last minute     38 a way out close by and one on its way
 // 39 a long name, everything out of sight
+// What happens in a raid: 50 three are awaited     51 they are there     52 what is dangerous, and the course you set     53 a load that has come down, the course far off
 
 HudState::Watcher watcher(float degrees, float notice, Mood mood, bool warning, RobotKind kind, float metres) {
     HudState::Watcher w{math::radians(degrees), notice, mood, warning};
@@ -203,6 +204,19 @@ RaidHudState raid(int n, float t, vec2 screen) {
     if (n == 10) s.task = RaidHudState::Task{"The way out", "Ring the bell at the buoy", "E", t > 2.5f ? 1 : 0, 3, spot(133, 27, 0, 0), false};
     if (n == 36) s.task = RaidHudState::Task{"First raid", "Take three things home", "", std::min(static_cast<int>(t), 3), 3, spot(133, 27, 0, 0), t > 3.2f};
     if (n == 39) s.task = RaidHudState::Task{"The way out", "Go to the gate at the far end of the causeway and wait for the bell", "", 0, 0, spot(310, 212, 0, 0), false};
+    if (n >= 50 && n <= 53) {
+        const auto angle = [&](float bearing) { return std::remainder(math::radians(bearing) - s.heading, hud::kTurn); };
+        const auto in = [t](const char* words, double from) { return words + hud::clock(from - t); };
+        if (n == 50) s.news = {{.head = "Convoy", .line = "Break its second machine for the load", .when = in("in ", 45.0), .sign = "machine"}, {.head = "Squall", .line = "Machines see and hear less", .when = in("in ", 58.0)},
+                               {.head = "Test car", .line = "Comes to Causeway", .when = in("in ", 31.0), .sign = "exit_skip"}};
+        if (n == 51) s.news = {{.head = "Convoy", .line = "Break its second machine for the load", .when = in("there in ", 105.0), .sign = "machine", .on = true, .distance = 124.0f, .angle = angle(162.0f)},
+                               {.head = "Squall", .line = "Machines see and hear less", .when = in("ends in ", 118.0), .on = true}, {.head = "Test car", .line = "At Causeway: step in to leave", .when = in("leaves in ", 75.0), .sign = "exit_skip", .on = true}};
+        if (n == 52) s.news = {{.head = "Search flight", .line = "Get under a roof", .when = in("past in ", 40.0), .sign = "robot_lark", .on = true, .danger = true, .hostile = true, .distance = 88.0f, .angle = angle(100.0f)},
+                               {.head = "Loose load", .line = "Keep from under it", .when = t > 1.5f ? "now" : in("in ", 12.0), .sign = "case", .on = t > 1.5f, .danger = true, .distance = 31.0f, .angle = angle(140.0f)}};
+        if (n == 53 && t < 2.5f) s.news = {{.head = "Fallen load", .line = "Open it", .sign = "case", .on = true, .distance = 31.0f, .angle = angle(140.0f)}};
+        if (n == 52) s.course = spot(160.0f, 214.0f, 0.0f, 0.0f);
+        if (n == 53) s.course = spot(290.0f, 340.0f, 0.0f, 0.0f), s.lostPack = true, s.packSpot = spot(141, 38, -1.0f, 10), s.packDistance = 38, s.packAngle = s.packSpot.angle;
+    }
     return s;
 }
 

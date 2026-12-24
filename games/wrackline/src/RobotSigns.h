@@ -1,5 +1,6 @@
 #pragma once
-// How the robots show what they are: the lamp that tells their mood (its light, its halo and its rhythm), what
+// How the robots show what they are: the lamp that tells their mood (its light, its halo and its rhythm), the
+// mouth of a gun that is about to fire, what
 // damage does to their skin, and the smoke and sparks of a wreck. Their tracks and scorches are in Marks.h, what
 // their wheels throw up and the smoke of a damaged one in Effects.h.
 // It only looks at the robots. Nothing here has a body, moves a node or draws from the game's random
@@ -47,6 +48,7 @@ public:
 
     size_t lamps() const { return m_lamps.size(); }
     size_t lights() const { return m_lights; }
+    size_t charges() const { return m_charges.size(); }
     const RobotMotes& motes() const { return m_motes; }
     static float smokesFor(int robot); // s
 
@@ -67,9 +69,16 @@ private:
         vec3 at{0.0f}, way{0, 0, -1};
         LampSign sign;
         float away = 0.0f, size = 1.0f; // of the machine
+        float shines = 1.0f; // on what is round it, of the usual
         int id = 0;
+        bool low = false; // so close to the ground that a light all round would shine through the hull onto it
     };
     Record& recordOf(const Robot& robot);
+    // The mouth of a gun that charges up: a red light in it that grows until it fires.
+    struct Charge {
+        vec3 at{0.0f}, way{0, 0, -1};
+        float power = 0.0f, away = 0.0f; // 0..1; m from the camera
+    };
     void lamp(const Robot& robot, Record& r, World& world, const vec3& eye, float alpha, float dt);
     void skin(const Robot& robot, Record& r, World& world, float dt);
     void wreck(const Robot& robot, Record& r, World& world, const SignsGround& ground, float alpha, float dt);
@@ -77,6 +86,7 @@ private:
 
     std::vector<Record> m_records;
     std::vector<Lamp> m_lamps; // the nearest first
+    std::vector<Charge> m_charges;
     size_t m_lights = 0;       // of those, how many light up what is round them
     RobotMotes m_motes;
     TextureRef m_halo, m_soot;

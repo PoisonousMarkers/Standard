@@ -1,4 +1,4 @@
-// Loot in the yard: supply cases, things on the ground, what machines leave, saving, and the weight on your back.
+// Loot in the yard: containers, things on the ground, what machines leave, saving, and the weight on your back.
 #include "HudWords.h"
 #include "Fight.h"
 #include "PadUse.h"
@@ -34,8 +34,9 @@ struct Outing : YardWorld {
     }
     // Before the front of a case, `out` metres from it.
     void standAt(int index, float out = 0.6f) {
-        const Spot& s = loot->cases()[static_cast<size_t>(index)].spot;
-        stand(s.position + yawForward(s.yaw) * (0.4f + out), s.position + vec3(0, 0.4f, 0));
+        const Loot::Case& c = loot->cases()[static_cast<size_t>(index)];
+        const Container* kind = loot->kindOf(c);
+        stand(c.spot.position + yawForward(c.spot.yaw) * ((kind ? kind->half().z : 0.4f) + out), c.spot.position + vec3(0, 0.4f, 0));
     }
     void step(int n = 1) {
         for (int i = 0; i < n; ++i) {
@@ -88,7 +89,7 @@ const vec3 kField(-20, 0, -35); // the empty lane
 
 } // namespace
 
-// --- Supply cases ------------------------------------------------------------------------------
+// --- Containers ---------------------------------------------------------------------------------
 
 TEST_CASE("cases: the same seed gives the same raid, another seed another") {
     Outing a, b;
@@ -144,6 +145,34 @@ TEST_CASE("cases: the same seed gives the same raid, another seed another") {
     }
 }
 
+TEST_CASE("cases: every seed still gives what it gave when there were only white cases") {
+    Outing r;
+    const auto hash = [](const std::string& s) {
+        u64 h = 14695981039346656037ull;
+        for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+        return h;
+    };
+    std::string yard, raids, real;
+    for (u64 seed = 0; seed < 60; ++seed) {
+        r.loot->start(seed, {{"yard", vec3(0.0f)}});
+        yard += contents(*r.loot);
+        std::vector<Loot::Site> all;
+        for (const char* id : {"raid_causeway", "raid_lightship", "raid_pumphouse", "raid_ponds", "raid_cable_halls", "raid_keelyard", "raid_outfall"}) all.push_back({id, vec3(0.0f), {}});
+        r.loot->start(seed, all);
+        raids += contents(*r.loot);
+        Loot::Site site{"cable_halls", vec3(0.0f), {}};
+        for (int i = 0; i < 9; ++i) site.places.push_back({{{3.0f * static_cast<float>(i), 0.0f, 0.0f}, 0.0f}, r.data.containers[static_cast<size_t>(i)].id, "optics", 1 + i % 3, true});
+        site.places.push_back({{{0, 0, 9}, 0.0f}, "crew_locker", "copper, tools", 1}); // was a cabinet
+        site.places.push_back({{{6, 0, 9}, 0.0f}, "cargo_box", "power cells", 3});     // was a crate
+        r.loot->start(seed, {site});
+        real += contents(*r.loot);
+    }
+    // Written down again with the parts for nine more guns, which is all that had changed. They go with items.json and loot.json: other numbers there, others here.
+    CHECK(hash(yard) == 0x7aafd3546bc6498full);
+    CHECK(hash(raids) == 0x29e4e99d6630dbadull);
+    CHECK(hash(real) == 0xd13156091452ced6ull);
+}
+
 TEST_CASE("cases: a tier with no share never turns up, nor one with nothing in it") {
     Outing r;
     r.data.rules.modChance = 1.0f;
@@ -175,20 +204,21 @@ TEST_CASE("cases: each site stands on its own ground and has its own chance") {
         const Loot::Case& c = r.loot->cases()[i];
         CHECK(c.site == "keelyard");
         const auto& places = r.data.sites.at("keelyard").places;
-        CHECK(std::any_of(places.begin(), places.end(), [&](const Spot& p) { return glm::distance(p.position + vec3(1000, 2, -500), c.spot.position) < 0.01f; }));
+        CHECK(std::any_of(places.begin(), places.end(), [&](const LootPlace& p) { return glm::distance(p.spot.position + vec3(1000, 2, -500), c.spot.position) < 0.01f; }));
     }
 }
 
 TEST_CASE("cases: every place in the yard is free, on the ground, and can be opened from its front") {
     Outing r(true);
-    const std::vector<Spot> places = r.data.sites.at("yard").places;
+    const std::vector<LootPlace> places = r.data.sites.at("yard").places;
     for (size_t i = 0; i < places.size(); ++i) {
-        const Spot& p = places[i];
+        const Spot& p = places[i].spot;
+        const vec3 half = r.data.container(places[i].piece)->half();
         const quat turn = glm::angleAxis(p.yaw, math::kUp);
-        INFO("place ", i, " at ", p.position.x, ", ", p.position.z);
-        CHECK(r.physics.overlapBox(p.position + vec3(0, 0.42f, 0), {0.6f, 0.4f, 0.4f}, turn, kLayerWorld).empty());
-        for (const vec3& corner : {vec3(0.55f, 0.5f, 0.35f), vec3(-0.55f, 0.5f, 0.35f), vec3(0.55f, 0.5f, -0.35f), vec3(-0.55f, 0.5f, -0.35f)}) {
-            const RayHit ground = r.physics.raycast(Ray{p.position + turn * corner, vec3(0, -1, 0)}, 2.0f, kLayerWorld);
+        INFO("place ", i, ", a ", places[i].piece, " at ", p.position.x, ", ", p.position.z);
+        CHECK(r.physics.overlapBox(p.position + vec3(0, half.y + 0.02f, 0), half, turn, kLayerWorld).empty());
+        for (const vec3& corner : {vec3(1, 0.5f, 1), vec3(-1, 0.5f, 1), vec3(1, 0.5f, -1), vec3(-1, 0.5f, -1)}) {
+            const RayHit ground = r.physics.raycast(Ray{p.position + turn * (corner * vec3(half.x - 0.05f, 1.0f, half.z - 0.05f)), vec3(0, -1, 0)}, 2.0f, kLayerWorld);
             REQUIRE(ground);
             CHECK(ground.distance == doctest::Approx(0.5f).epsilon(0.02));
         }
@@ -238,7 +268,8 @@ TEST_CASE("cases: solid while they are there, and gone without a trace") {
     r.loot->place({"bolts", 3}, kField + vec3(0, 1, 0));
     r.nav.updateTiles();
     const vec3 at = r.loot->cases()[0].spot.position;
-    CHECK(r.physics.raycast(Ray{at + vec3(0, 3, 0), vec3(0, -1, 0)}, 5.0f, kLayerWorld).distance == doctest::Approx(2.2f).epsilon(0.01));
+    const float tall = r.loot->kindOf(r.loot->cases()[0])->size.y;
+    CHECK(r.physics.raycast(Ray{at + vec3(0, 3, 0), vec3(0, -1, 0)}, 5.0f, kLayerWorld).distance == doctest::Approx(3.0f - tall).epsilon(0.01));
     const auto on = r.nav.nearestPoint(at, {0.3f, 0.3f, 0.3f});
     CHECK((!on || flat(*on, at) > 0.4f)); // machines drive round it
     CHECK(r.entities() > before);
@@ -466,7 +497,7 @@ TEST_CASE("cases: a Drover hears one being opened at 14 m and not at 16") {
     for (const float metres : {14.0f, 16.0f}) {
         Fight f;
         LootData data = shippedLoot();
-        data.sites["lane"].places = {{vec3(0.0f), 0.0f}};
+        data.sites["lane"].places = {{{vec3(0.0f), 0.0f}}};
         data.rules.casesMin = data.rules.casesMax = 1;
         Loot loot(f.world, f.physics, f.art, data);
         loot.start(1, {{"lane", vec3(-10, 0, -35)}});
@@ -746,7 +777,7 @@ TEST_CASE("ground: nothing is reached through a wall") {
     r.step();
     CHECK(r.loot->target().type == Loot::Target::Type::Item);
 
-    r.data.sites["wall"].places = {{vec3(0.0f), 0.5f * math::kPi}};
+    r.data.sites["wall"].places = {{{vec3(0.0f), 0.5f * math::kPi}}};
     r.data.rules.casesMin = r.data.rules.casesMax = 1;
     r.loot->start(1, {{"wall", vec3(-52.85f, 0, -10)}});
     r.stand(inside, r.loot->cases()[0].spot.position + vec3(0, 0.4f, 0));
@@ -1203,9 +1234,7 @@ TEST_CASE("saving: one from before there were wrecks still loads") {
     j["version"] = 2;
     j["machines"] = {"drover/3"};
     for (Json& c : j["cases"]) {
-        c.erase("machine");
-        c.erase("body");
-        c.erase("searched");
+        for (const char* key : {"machine", "body", "searched", "piece", "supply"}) c.erase(key);
     }
     std::string error;
     const bool ok = b.loot->load(j, &error);
@@ -1216,8 +1245,36 @@ TEST_CASE("saving: one from before there were wrecks still loads") {
     CHECK(b.loot->ground().size() == 1);
     CHECK(b.loot->machineBroke({"drover", "drover/3", kField}) == 0); // it left its parts then
     CHECK(b.loot->machineBroke({"drover", "drover/4", kField}) > 0);
-    CHECK(b.loot->save()["version"] == 3);
+    CHECK(b.loot->save()["version"] == 4);
     b.open(0);
+}
+
+TEST_CASE("saving: the four boxes of older saves are containers now, with the same in them") {
+    Outing a, b;
+    a.loot->start(8, {{"cable_halls", vec3(0.0f), {{{{0, 0, 0}, 0.0f}, "sealed_case", "tools", 1, true}, {{{4, 0, 0}, 0.0f}, "crew_locker", "tools", 1}, {{{8, 0, 0}, 0.0f}, "cargo_box", "tools", 1}, {{{12, 0, 0}, 0.0f}, "tool_drawers", "tools", 1}}}});
+    a.data.rules.casesMin = 1;
+    a.loot->leaveBag("Your pack", {kField, 0.0f}, {{"bolts", 2}});
+    a.loot->machineBroke({"drover", "drover/3", kField + vec3(5, 0, 0)});
+    REQUIRE(a.loot->cases().size() == 6);
+    Json j = a.loot->save();
+    j["version"] = 3;
+    const char* was[] = {"", "loot_cabinet", "loot_crate", "loot_drawer"};
+    for (size_t i = 0; i < 6; ++i) { // as that version wrote it
+        Json& c = j["cases"][i];
+        c.erase("supply");
+        c.erase("piece");
+        if (i > 0 && i < 4) c["piece"] = was[i];
+        if (i < 4) c["name"] = "Supply case";
+    }
+    std::string error;
+    REQUIRE_MESSAGE(b.loot->load(j, &error), error);
+    CHECK(contents(*b.loot) == contents(*a.loot));
+    for (size_t i = 0; i < 6; ++i) {
+        CHECK(b.loot->cases()[i].piece == a.loot->cases()[i].piece);
+        CHECK(b.loot->cases()[i].name == a.loot->cases()[i].name);
+        CHECK(b.loot->cases()[i].supply == (i == 0));
+    }
+    b.open(1);
 }
 
 TEST_CASE("saving: a half-opened case starts over") {
@@ -1247,7 +1304,7 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
     const std::pair<const char*, Break> breaks[] = {
         {"nothing", [](Json& j) { j = Json(); }},
         {"a list", [](Json& j) { j = Json::array(); }},
-        {"later version", [](Json& j) { j["version"] = 4; }},
+        {"later version", [](Json& j) { j["version"] = 5; }},
         {"no such version", [](Json& j) { j["version"] = 0; }},
         {"no kit", [](Json& j) { j.erase("kit"); }},
         {"worn", [](Json& j) { j["worn"] = "yes"; }},
@@ -1277,6 +1334,9 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
         {"searched below nothing", [](Json& j) { j["cases"][0]["searched"] = -1; }},
         {"not said how far", [](Json& j) { j["cases"][0].erase("searched"); }},
         {"no body", [](Json& j) { j["cases"][0].erase("body"); }},
+        {"no such container", [](Json& j) { j["cases"][0]["piece"] = "treasure_chest"; }},
+        {"no container", [](Json& j) { j["cases"][0].erase("piece"); }},
+        {"no word on supply", [](Json& j) { j["cases"][0].erase("supply"); }},
         {"last case", [](Json& j) { j["cases"].back().erase("holds"); }},
     };
     for (const auto& [what, spoil] : breaks) {

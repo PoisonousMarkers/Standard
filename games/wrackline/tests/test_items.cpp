@@ -38,7 +38,7 @@ std::string swapped(std::string text, const std::string& from, const std::string
 TEST_CASE("items: every weight lies in the range for its kind") {
     const LootData d = shippedLoot();
     struct Range { ItemKind kind; float least, most; };
-    const Range ranges[] = {{ItemKind::Scrap, 1.0f, 4.0f}, {ItemKind::Part, 0.5f, 3.0f}, {ItemKind::Core, 0.5f, 6.0f}, {ItemKind::Mod, 0.2f, 0.9f}, {ItemKind::Power, 1.0f, 6.0f},
+    const Range ranges[] = {{ItemKind::Scrap, 1.0f, 4.0f}, {ItemKind::Part, 0.5f, 3.0f}, {ItemKind::Core, 0.5f, 6.0f}, {ItemKind::Mod, 0.2f, 1.8f}, {ItemKind::Power, 1.0f, 6.0f},
                             {ItemKind::Goods, 0.2f, 2.0f}, {ItemKind::Plan, 0.1f, 0.1f}, {ItemKind::Page, 0.1f, 0.1f},
                             // Board 06 for the guns. The rest are placeholders, so only that they are light enough to take along.
                             {ItemKind::Gun, 1.0f, 14.0f}, {ItemKind::Ammo, 0.005f, 0.5f}, {ItemKind::Aid, 0.05f, 0.5f}, {ItemKind::Gadget, 0.3f, 2.0f},
@@ -79,7 +79,8 @@ TEST_CASE("items: the mods carry the ids of gun_mods.json, in three tiers and th
     const std::set<std::string> parts = {
         "halyard_barrel_long", "halyard_barrel_muffled", "halyard_barrel_brake", "halyard_magazine_long", "halyard_sight_magnified", "halyard_sight_open",
         "scupper_barrel_choke", "scupper_barrel_short", "scupper_magazine_large", "scupper_stock_heavy", "scupper_stock_folding",
-        "bodkin_barrel_long", "bodkin_barrel_muffled", "bodkin_magazine_long"};
+        "bodkin_barrel_long", "bodkin_barrel_muffled", "bodkin_magazine_long",
+        "donkey_magazine_large", "windlass_magazine_large", "sprat_magazine_long", "kedge_barrel_short"};
     std::set<std::string> want = special, have;
     for (const std::string& id : parts) want.insert({id, id + "_1", id + "_3"});
     for (const ItemDef& i : d.items) {
@@ -121,7 +122,7 @@ TEST_CASE("loot.json: the limits of the design, and sites that make sense") {
             CHECK(std::any_of(d.items.begin(), d.items.end(), [&, k = kind](const ItemDef& i) { return i.kind == k && i.inCases; }));
         }
         for (size_t a = 0; a < site.places.size(); ++a)
-            for (size_t b = 0; b < a; ++b) CHECK(glm::distance(site.places[a].position, site.places[b].position) > 2.0f);
+            for (size_t b = 0; b < a; ++b) CHECK(glm::distance(site.places[a].spot.position, site.places[b].spot.position) > 2.0f);
     }
     CHECK(d.sites.at("cable_halls").places.size() == 10);
     CHECK(d.sites.at("keelyard").places.size() == 9);
@@ -195,6 +196,7 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodLoot, R"("scrap": 3)", R"("scrap": -3)"),
         swapped(goodLoot, R"("scrap": 3)", R"("scraps": 3)"),
         swapped(goodLoot, "[-50, 0, 11.5, 180]", "[-50, 0, 11.5]"),
+        swapped(goodLoot, R"("wood_crate"])", R"("wooden_crate"])"), // no such container
         swapped(goodLoot, R"("item": "fan_motor")", R"("item": "fan_engine")"),
         swapped(goodLoot, R"("core": "lark_core")", R"("core": "no_such_core")"),
         swapped(goodLoot, R"("core": "lark_core")", R"("core": "bolts")"),

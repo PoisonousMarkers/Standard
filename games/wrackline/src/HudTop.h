@@ -20,10 +20,17 @@ private:
     float place(HudInk& ink) const;          // these three: the height of their lower edge
     float ways(HudInk& ink) const;
     float lostPack(HudInk& ink, float y) const;
+    float news(HudInk& ink, float y) const;
     void task(HudInk& ink, float y) const;
     void said(HudInk& ink, const RaidSays& says) const;
     void world(HudInk& ink) const;
 
+    struct Told {                            // what happens, as its plate comes and goes
+        RaidHudState::News news;
+        float shown = 0.0f, on = 0.0f;       // 0 to 1; seconds since it began
+        bool now = true;
+    };
+    std::vector<Told> m_told;
     RaidHudState m;
     std::vector<size_t> m_near;
     std::string m_taskLine;

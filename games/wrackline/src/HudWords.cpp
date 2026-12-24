@@ -27,7 +27,7 @@ Ahead lootAhead(const Loot& loot, const std::string& key) {
     HudPrompt p{.key = key, .verb = opening ? (wreck ? "Getting into" : "Opening") : !c.sealed ? "Look into" : wreck ? "Search" : "Open", .thing = c.name, .sign = wreck ? "machine" : c.bag ? "pack" : "case"};
     if (opening) p.held = std::max(loot.openProgress(), 0.001f);
     else if (!c.sealed) p.more = c.holds.empty() ? "Empty" : loot.searching(c) ? "Not all searched" : "";
-    const float high = wreck ? data.machines.at(c.machine).half.y * 2.0f : c.bag ? 0.5f : Loot::pieceSize(c.piece).y;
+    const float high = wreck ? data.machines.at(c.machine).half.y * 2.0f : c.bag ? 0.5f : loot.kindOf(c)->size.y;
     return {p, c.spot.position + vec3(0.0f, high + 0.15f, 0.0f)};
 }
 

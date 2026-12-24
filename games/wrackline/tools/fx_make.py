@@ -4,7 +4,8 @@
 fx_flashes.png   4 x 4: muzzle flashes seen from the front, four versions a row. Halyard: a tight star. Scupper: wide and
                  ragged. Bodkin: small. The last row is a plain burst, for blasts and hits.
 fx_tongues.png   2 x 2: the flash along the barrel, standing up with the muzzle at the bottom.
-fx_ring.png      a ring on water, or of dust on the ground.
+fx_rings.png     2 x 2: rings on water, broken and pushed out of round.
+fx_gas_mist.png  2 x 2: low mist, lying on its side with the ground to the right, as light and thickness (fx_gas.py).
 fx_case.png      an empty case lying along the picture.
 White or grey, for the game to tint. The same every time.
 """
@@ -77,6 +78,47 @@ def tile(pictures, across):
     return np.concatenate(rows, 0)
 
 
+def rings():
+    rng = np.random.default_rng(41)
+    _, _, r, a = place(192)
+    out = []
+    for _ in range(4):
+        bent = r * (1 + 0.10 * (noise(rng, a, 5) - 0.5) + 0.05 * (noise(rng, a, 11) - 0.5))
+        ring = np.zeros_like(r)
+        for at, thin, strong in ((0.80, 0.030, 1.0), (0.64, 0.028, 0.55), (0.50, 0.026, 0.30)):
+            gaps = smooth(0.30, 0.75, noise(rng, a, 7) * 0.6 + noise(rng, a + 3 * r, 17) * 0.4)  # it does not close
+            wide = thin * (0.5 + noise(rng, a, 9))
+            ring += strong * gaps * np.exp(-(((bent - at) / wide) ** 2))
+        out.append(ring * (1 - smooth(0.90, 0.98, r)))
+    save("fx_rings.png", tile(out, 2))
+
+
+def field(rng, h, w, cells_h, cells_w):
+    """Smooth random numbers, 0 to 1, over a picture."""
+    v = rng.random((cells_h + 2, cells_w + 2))
+    y, x = np.meshgrid(np.linspace(0, cells_h, h, endpoint=False), np.linspace(0, cells_w, w, endpoint=False), indexing="ij")
+    i, j = y.astype(int), x.astype(int)
+    a, b = y - i, x - j
+    a, b = a * a * (3 - 2 * a), b * b * (3 - 2 * b)
+    return (v[i, j] * (1 - b) + v[i, j + 1] * b) * (1 - a) + (v[i + 1, j] * (1 - b) + v[i + 1, j + 1] * b) * a
+
+
+def mist():
+    rng = np.random.default_rng(77)
+    long, high = 512, 128
+    out = []
+    for _ in range(4):
+        n = sum(field(rng, long, high, c, max(c // 3, 2)) * s for c, s in ((5, 0.42), (11, 0.27), (23, 0.18), (47, 0.13)))
+        up = 1 - (np.arange(high) + 0.5) / high  # 0 at the ground
+        along = (np.arange(long) + 0.5) / long * 2 - 1
+        top = 0.40 + 0.55 * (field(rng, long, 1, 7, 1) * 0.65 + field(rng, long, 1, 19, 1) * 0.35)  # tongues reach up
+        body = (1 - smooth(0.15, 1.0, up[None, :] / top)) * smooth(0.0, 0.22, up)[None, :]
+        a = np.clip(body * smooth(0.22, 0.75, n + 0.20 * body), 0, 1) * (1 - smooth(0.35, 0.97, np.abs(along)))[:, None]
+        light = np.clip(0.62 + 0.38 * up[None, :] + 0.25 * (n - 0.5), 0, 1)
+        out.append(np.stack([np.full_like(a, 0.5), np.broadcast_to(light, a.shape), np.zeros_like(a), a], -1))
+    Image.fromarray((255 * tile(out, 2)).round().astype(np.uint8), "RGBA").save(OUT / "fx_gas_mist.png", optimize=True)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(20)
@@ -87,10 +129,8 @@ def main():
     save("fx_flashes.png", tile(flashes, 4))
     save("fx_tongues.png", tile([tongue(rng) for _ in range(4)], 2))
 
-    _, _, r, a = place()
-    lumps = 0.55 + 0.75 * noise(rng, a, 19) * (0.6 + 0.8 * noise(rng, a, 7))
-    ring = np.exp(-(((r - 0.80) / 0.055) ** 2)) * lumps + 0.45 * np.exp(-(((r - 0.62) / 0.05) ** 2)) * noise(rng, a, 13)
-    save("fx_ring.png", ring * (1 - smooth(0.93, 0.98, r)))
+    rings()
+    mist()
 
     x, y, _, _ = place(64)
     case = (np.abs(y) < 0.86) & (np.abs(x) < np.where(y > 0.55, 0.24, np.where(np.abs(y + 0.70) < 0.05, 0.26, 0.34)))

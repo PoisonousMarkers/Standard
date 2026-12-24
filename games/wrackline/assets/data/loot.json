@@ -29,14 +29,16 @@
   // Board 09, and the same as in raid.json: free every time, and handed back after the raid.
   "free kit": [{"item": "bodkin"}, {"item": "bodkin_round", "count": 24}, {"item": "bandage"}, {"item": "small_pack"}],
 
-  // Places are [x, y, z, degrees] on the site's own ground. "kinds" are shares, PLACEHOLDERS throughout;
+  // Places are [x, y, z, degrees, kind of container] on the site's own ground; the kinds are in containers.json, and
+  // where none is named it is a "sealed_case". Some of the places have something in a raid. "kinds" are shares, PLACEHOLDERS throughout;
   // which kinds a site has comes from board 07. Mods are drawn on their own.
   "sites": {
     "yard": {
       "name": "Test yard",
       "kinds": {"scrap": 3, "part": 3, "power": 1, "goods": 3, "plan": 1},
-      "places": [[-50, 0, 11.5, 180], [-38, 0, 4, 180], [-26, 0, 11.5, 180], [-13, 0, 4, 180], [-2, 0, 11, 180],
-                 [5, 0, 1.5, 180], [9, 0, 24, -90], [18, 0, 32.5, 0], [-35.5, 0, 23.5, 180], [-23.3, 0, -26.5, 90]]
+      "places": [[-50, 0, 11.5, 180], [-38, 0, 4, 180, "wood_crate"], [-26, 0, 11.5, 180, "stores_box"], [-13, 0, 4, 180, "steel_drum"],
+                 [-2, 0, 11, 180, "crew_locker"], [5, 0, 1.5, 180, "tool_drawers"], [9, 0, 24, -90], [18, 0, 32.5, 0, "cargo_box"],
+                 [-35.5, 0, 23.5, 180, "switch_cabinet"], [-23.3, 0, -26.5, 90, "safe"]]
     },
     // The ten and nine case spots of the grey layouts of 22 December. The way they face is a placeholder.
     "cable_halls": {
@@ -67,37 +69,45 @@
     "raid_causeway": {
       "name": "Causeway", "cases": [1, 2],
       "kinds": {"scrap": 3, "part": 1, "goods": 3},
-      "places": [[8, 0, -5.5, 0], [-26, 0, -12, 90], [-9.8, 0, -21.8, 0], [23, 0, -21.3, 0], [-43.5, 0, 2, -90]]
+      "places": [[8, 0, -5.5, 0], [-26, 0, -12, 90, "stores_box"], [-9.8, 0, -21.8, 0, "wood_crate"], [23, 0, -21.3, 0, "cargo_box"],
+                 [-43.5, 0, 2, -90, "steel_drum"]]
     },
     "raid_lightship": {
       "name": "Marigold lightship", "cases": [1, 3],
       "kinds": {"scrap": 2, "part": 2, "goods": 4},
-      "places": [[-26.5, 0, 3.5, -90], [2, 0, -3.5, 180], [-7, 3.5, 3, 0], [-30.5, 0, -23, 180], [13.8, 0, 13.8, 0], [-5, 0, -19.4, 0]]
+      "places": [[-26.5, 0, 3.5, -90, "stores_box"], [2, 0, -3.5, 180, "chart_drawers"], [-7, 3.5, 3, 0],
+                 [-30.5, 0, -23, 180, "crew_locker"], [13.8, 0, 13.8, 0, "safe"], [-5, 0, -19.4, 0, "wood_crate"]]
     },
     "raid_pumphouse": {
       "name": "Pumphouse Nine", "cases": [1, 3],
       "kinds": {"scrap": 3, "part": 4},
-      "places": [[7.8, 0, 1.5, 0], [-9.8, 0, -12.5, -90], [-18, 0, 12.5, 0], [-43.5, 0, 6, -90], [17.5, 0, -19, 180], [12.5, 0, 21.5, 180]]
+      "places": [[7.8, 0, 1.5, 0, "tool_drawers"], [-9.8, 0, -12.5, -90, "switch_cabinet"], [-18, 0, 12.5, 0, "steel_drum"],
+                 [-43.5, 0, 6, -90], [17.5, 0, -19, 180, "stores_box"], [12.5, 0, 21.5, 180, "crew_locker"]]
     },
     "raid_ponds": {
       "name": "Settling Ponds", "cases": [1, 3],
       "kinds": {"scrap": 2, "part": 2, "goods": 5},
-      "places": [[-15, 0, 18, 0], [7, 0, 18, 0], [-28, 0, -19, 180], [-5, 0, -19, 180], [21.6, 0, -8, 90], [-42.5, 0, -17, 0]]
+      "places": [[-15, 0, 18, 0, "wood_crate"], [7, 0, 18, 0, "steel_drum"], [-28, 0, -19, 180, "stores_box"], [-5, 0, -19, 180],
+                 [21.6, 0, -8, 90, "switch_cabinet"], [-42.5, 0, -17, 0, "cargo_box"]]
     },
     "raid_cable_halls": {
       "name": "Cable Halls", "cases": [1, 3],
       "kinds": {"scrap": 4, "part": 4, "power": 2},
-      "places": [[-12.5, 0, 17, -90], [12.8, 0, 3.5, 90], [10.4, 0, -21, 90], [-4, 0, -21.8, 180], [22.5, 0, -6, 0], [-43, 0, 8, -90], [-22.5, 0, -17.5, 180]]
+      "places": [[-12.5, 0, 17, -90, "switch_cabinet"], [12.8, 0, 3.5, 90, "tool_drawers"], [10.4, 0, -21, 90],
+                 [-4, 0, -21.8, 180, "crew_locker"], [22.5, 0, -6, 0, "cargo_box"], [-43, 0, 8, -90, "steel_drum"],
+                 [-22.5, 0, -17.5, 180, "stores_box"]]
     },
     "raid_keelyard": {
       "name": "Keelyard", "cases": [2, 3],
       "kinds": {"scrap": 3, "part": 5, "power": 2, "plan": 1},
-      "places": [[-42.6, 0, -22, -90], [-10, 0, -2, 90], [6, 0, 12, -90], [-2, 0, 14.6, 180], [22, 0, -20.5, 0], [-43, 0, 1, -90], [22, 0, 22, 180]]
+      "places": [[-42.6, 0, -22, -90, "cargo_box"], [-10, 0, -2, 90, "tool_drawers"], [6, 0, 12, -90, "steel_drum"], [-2, 0, 14.6, 180],
+                 [22, 0, -20.5, 0, "crew_locker"], [-43, 0, 1, -90, "stores_box"], [22, 0, 22, 180, "wood_crate"]]
     },
     "raid_outfall": {
       "name": "Outfall", "cases": [2, 3],
       "kinds": {"scrap": 2, "part": 5, "plan": 2},
-      "places": [[-28, 0, -24, 180], [-9, 0, -24, 180], [4, 0, -24, 180], [14, 0, -24, 180], [-43.6, 0, -9, -90], [25, 0, 0, 90]]
+      "places": [[-28, 0, -24, 180], [-9, 0, -24, 180, "switch_cabinet"], [4, 0, -24, 180, "stores_box"], [14, 0, -24, 180, "wood_crate"],
+                 [-43.6, 0, -9, -90, "steel_drum"], [25, 0, 0, 90, "cargo_box"]]
     }
   },
 

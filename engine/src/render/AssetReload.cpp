@@ -33,7 +33,7 @@ void RendererHotReload::watchTexture(Renderer& renderer, const std::string& asse
             SD_PROFILE_SCOPE("Reload texture");
             auto bytes = assets::readFileBytes(file);
             if (!bytes) return; // still being written; the next change retries
-            auto image = Image::decode(bytes->data(), bytes->size());
+            auto image = Image::forCard(bytes->data(), bytes->size(), srgb);
             if (!image) {
                 SD_WARN("Hot reload: could not decode texture '{}', keeping the old one", assetPath);
                 return;

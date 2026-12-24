@@ -93,7 +93,7 @@ Stack stackFrom(const Json& j, const LootData& data, int& lost) {
     std::vector<std::string> places;
     std::erase_if(s.mods, [&](const std::string& m) {
         const ItemDef* part = data.find(m);
-        const bool gone = !part || part->kind != ItemKind::Mod || part->gun != s.item;
+        const bool gone = !part || part->kind != ItemKind::Mod || !part->isFor(s.item);
         if (gone) ++lost;
         else if (std::find(places.begin(), places.end(), part->part) != places.end()) throw std::runtime_error("a gun has two parts in one place");
         else places.push_back(part->part);
@@ -247,7 +247,7 @@ bool fitPart(const LootData& data, Store& from, int slot, Store& guns, int gun, 
     Stack &part = from.slots[static_cast<size_t>(slot)], &g = guns.slots[static_cast<size_t>(gun)];
     const ItemDef *p = data.find(part.item), *d = data.find(g.item);
     if (!p || !d || p->kind != ItemKind::Mod || d->kind != ItemKind::Gun || g.count != 1) return no("");
-    if (p->gun != g.item) return no("That part does not fit the " + d->name);
+    if (!p->isFor(g.item)) return no("That part does not fit the " + d->name);
     if (g.free > 0) return no("The free kit's gun keeps its own parts");
     if (part.free > 0) return no("The free kit's parts can't go on your gun");
     const auto old = std::find_if(g.mods.begin(), g.mods.end(), [&](const std::string& m) {

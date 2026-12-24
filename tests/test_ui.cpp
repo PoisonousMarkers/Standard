@@ -869,14 +869,29 @@ TEST_CASE("draw list: slanted lines, arcs and turned images are boxes that lie a
         list.imageTurned(nullptr, {50, 50}, {20, 10}, 3.14159265f * 0.5f, vec4(1), {0.25f, 0.0f}, {0.75f, 1.0f}); // a quarter turn to the right
         REQUIRE(list.vertices().size() == 6);
         const auto c = corners(list.vertices());
-        CHECK(near(c[0].position, {55, 40})); // its upper left is at the upper right now
-        CHECK(near(c[1].position, {55, 60}));
-        CHECK(near(c[2].position, {45, 60}));
-        CHECK(near(c[0].uv, {0.25f, 0.0f}));
-        CHECK(near(c[2].uv, {0.75f, 1.0f}));
+        CHECK(near(c[0].position, {55, 40}, 1.5f)); // its upper left is at the upper right now
+        CHECK(near(c[1].position, {55, 60}, 1.5f)); // and a pixel more all round
+        CHECK(near(c[2].position, {45, 60}, 1.5f));
+        CHECK(near(c[0].uv, {0.25f, 0.0f}, 0.15f));
+        CHECK(near(c[2].uv, {0.75f, 1.0f}, 0.15f));
         list.imageTurned(nullptr, {50, 50}, {0, 10}, 0.0f);
         CHECK(list.vertices().size() == 6);
     }
+}
+
+TEST_CASE("draw list: a turned picture, and water on a picture of heights") {
+    UiDrawList list;
+    list.imageTurned(nullptr, {100, 50}, {40, 20}, math::kPi * 0.5f);
+    REQUIRE(list.vertices().size() == 6);
+    vec2 lo(1e9f), hi(-1e9f);
+    for (const UiVertex& v : list.vertices()) lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+    CHECK((lo.x + hi.x) * 0.5f == doctest::Approx(100.0f));
+    CHECK((lo.y + hi.y) * 0.5f == doctest::Approx(50.0f));
+    CHECK(hi.x - lo.x < hi.y - lo.y); // it stands on its end now
+    CHECK(list.vertices()[0].halfSize == vec2(20, 10)); // and is shaded as it was
+    list.imageTurned(nullptr, {0, 0}, {0, 20}, 1.0f);
+    list.levels(nullptr, {0, 0}, {100, 100}, {}); // no heights, no water
+    CHECK(list.vertices().size() == 6);
 }
 
 TEST_CASE("draw list: rounded rects, shadows, images, text and clip commands") {

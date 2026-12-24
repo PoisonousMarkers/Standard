@@ -59,7 +59,7 @@ void StorageScene::onEnter() {
         save();
     }
 
-    m_screen.build(*this, *m_home, m_tuning);
+    m_screen.build(*this, *m_home, m_tuning, nullptr, &app().renderer());
     m_screen.changed = [this] { save(); };
     m_screen.closed = [this] { m_screen.open(); }; // there is nothing behind it here
     m_screen.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
@@ -71,7 +71,7 @@ void StorageScene::onEnter() {
     m_screen.open();
     app().window().setRelativeMouse(false);
 
-    for (const char* file : {"data/items.json", "data/loot.json"})
+    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData next;
             std::string why;

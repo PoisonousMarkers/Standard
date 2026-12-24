@@ -29,6 +29,7 @@ private:
     void check(bool ok, const std::string& what);
     void press(int key, bool down);
     void tap(int key);
+    void click(vec2 pixel);
     HomeScene* home() const;
     RaidScene* raid() const; // while you play
     YardScene* menu() const; // while it is open
@@ -42,6 +43,7 @@ private:
     bool m_acted = false, m_through = false;
     double m_since = 0.0, m_seconds = 0.0;
     i64 m_money = 0;
+    vec3 m_feet{0.0f};
     Json m_was;
 };
 

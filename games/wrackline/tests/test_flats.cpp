@@ -5,6 +5,7 @@
 #include "LootFiles.h"
 #include "PlayerMotor.h"
 #include "RaidGame.h"
+#include "Roster.h"
 #include "TideGround.h"
 #include "assets/Assets.h"
 #include <chrono>
@@ -35,16 +36,22 @@ const char* const kSmall = R"({
   "turned": [{"kind": "concrete", "at": [12, 0.6, 12], "size": [4, 1.2, 0.6], "yaw": 90}],
   "posts": [{"id": "small drover", "kind": "Drover", "at": [-10, 0, -12], "yaw": 90, "route": [[-10, 0, -12], [-10, 0, 0]]},
             {"id": "small lark", "kind": "Lark", "at": [0, 6, 0]}],
-  "loot": [{"piece": "loot_case", "at": [10, 0, -15], "yaw": 180, "tier": 3, "label": "optics"}, {"piece": "loot_cabinet", "at": [14, 0, -15], "label": "copper, tools"}],
+  "loot": [{"piece": "wood_crate", "supply": true, "at": [10, 0, -15], "yaw": 180, "tier": 3, "label": "optics"}, {"piece": "crew_locker", "at": [14, 0, -15], "label": "copper, tools"},
+           {"piece": "wall_box", "at": [17, 0, -15]}],
   "things": [{"item": "bandage", "count": 2, "at": [-15, 0, 15]}],
   "exits": [{"kind": "Hatch", "name": "Service hatch", "at": [-15, 0, -15]}],
   "shots": [{"name": "yard", "eye": [0, 2, 15], "look": [0, 1, 0], "minute": 9}]
 })";
 
+const std::vector<Container>& kinds() {
+    static const std::vector<Container> all = shippedLoot().containers;
+    return all;
+}
+
 SiteFile small() {
     std::string error;
     std::vector<std::string> wrong;
-    const auto s = readSite(plan("cable-halls"), kSmall, &error, &wrong);
+    const auto s = readSite(plan("cable-halls"), kSmall, kinds(), &error, &wrong);
     REQUIRE_MESSAGE(s, error);
     CHECK(wrong.empty());
     return *s;
@@ -147,7 +154,7 @@ TEST_CASE("site file: a bad entry costs only itself, a bad file is refused with 
     const auto s = readSite(plan("ponds"), R"({"name": "Ponds", "ground": -2, "bounds": [-70, 70, -50, 50],
         "solids": [{"kind": "cheese", "lo": [0, 0, 0], "hi": [1, 1, 1]}, {"kind": "hull", "lo": [0, 0, 0], "hi": [1, 1, 1]}, {"kind": "hull", "lo": [2, 0, 0], "hi": [1, 1, 1]}],
         "posts": [{"id": "a", "kind": "Drover", "at": [0, 0, 0]}, {"id": "a", "kind": "Picker", "at": [1, 0, 0]}, {"kind": "Picker"}],
-        "lamps": [{"at": [0, 4]}], "start": {"at": [1, 0, 2], "yaw": 180}})", &error, &wrong);
+        "lamps": [{"at": [0, 4]}], "start": {"at": [1, 0, 2], "yaw": 180}, "loot": [{"piece": "loot_case", "at": [0, 0, 0]}, {"piece": "safe", "at": [3, 0, 0]}]})", kinds(), &error, &wrong);
     REQUIRE_MESSAGE(s, error);
     CHECK(s->solids.size() == 1);
     REQUIRE(s->machines.size() == 1);
@@ -155,7 +162,9 @@ TEST_CASE("site file: a bad entry costs only itself, a bad file is refused with 
     CHECK(s->lamps.empty());
     REQUIRE(s->start);
     CHECK(s->start->yaw == doctest::Approx(math::kPi));
-    REQUIRE(wrong.size() == 5);
+    REQUIRE(wrong.size() == 6);
+    CHECK(s->loot.size() == 1);
+    CHECK(wrong[5].find("there is no \"loot_case\" in containers.json") != std::string::npos);
     CHECK(wrong[0].starts_with("solids[0]"));
     CHECK(wrong[0].find("cheese") != std::string::npos);
 
@@ -163,7 +172,7 @@ TEST_CASE("site file: a bad entry costs only itself, a bad file is refused with 
                              R"({"name": "x", "ground": 7, "bounds": [-5, 5, 0, 1], "solids": []})", R"({"name": "x", "ground": -2, "bounds": [-5, 5, 0, 1], "solids": 3})"}) {
         CAPTURE(text);
         error.clear();
-        CHECK_FALSE(readSite(plan("ponds"), text, &error));
+        CHECK_FALSE(readSite(plan("ponds"), text, kinds(), &error));
         CHECK_FALSE(error.empty());
     }
 }
@@ -219,7 +228,7 @@ TEST_CASE("flats: the shipped files are sound") {
         CAPTURE(std::string(p.key));
         std::string error;
         std::vector<std::string> wrong;
-        const auto s = readSite(p, *text, &error, &wrong);
+        const auto s = readSite(p, *text, kinds(), &error, &wrong);
         REQUIRE_MESSAGE(s, error);
         for (const std::string& w : wrong) CHECK_MESSAGE(false, w);
         for (const SiteFile::Machine& m : s->machines) CHECK_MESSAGE(++ids[m.id] == 1, m.id);
@@ -462,25 +471,25 @@ TEST_CASE("flats: put down anywhere, you get away and stay above the ground") {
     b.world.destroyImmediate(body);
 }
 
-TEST_CASE("flats: loot of a real site: some supply cases, all the furniture, and the same after a save") {
+TEST_CASE("flats: loot of a real site: some at the supply places, all of the rest, and the same after a save") {
     const LootData data = shippedLoot();
     World world;
     PhysicsWorld physics{world};
     Art art;
     Loot loot(world, physics, art, data);
     Loot::Site site{"cable_halls", vec3(0.0f), {}};
-    for (int i = 0; i < 9; ++i) site.places.push_back({{{3.0f * static_cast<float>(i), 0.0f, 0.0f}, 0.0f}, "loot_case", "optics", 1 + i % 3});
-    site.places.push_back({{{0, 0, 9}, 0.0f}, "loot_cabinet", "copper, tools", 1});
-    site.places.push_back({{{6, 0, 9}, 0.0f}, "loot_crate", "power cells", 3});
-    site.places.push_back({{{9, 0, 9}, 0.0f}, "loot_drawer", "something new", 1});
+    for (int i = 0; i < 9; ++i) site.places.push_back({{{3.0f * static_cast<float>(i), 0.0f, 0.0f}, 0.0f}, i % 2 ? "sealed_case" : "wood_crate", "optics", 1 + i % 3, true});
+    site.places.push_back({{{0, 0, 9}, 0.0f}, "crew_locker", "copper, tools", 1});
+    site.places.push_back({{{6, 0, 9}, 0.0f}, "cargo_box", "power cells", 3});
+    site.places.push_back({{{9, 0, 9}, 0.0f}, "sealed_case", "something new", 1});
     std::map<int, int> tiers;
     for (u64 seed = 1; seed <= 200; ++seed) {
         loot.start(seed, {site});
         int sealed = 0;
         for (const Loot::Case& c : loot.cases()) {
-            const bool supplies = c.piece == "loot_case";
+            const bool supplies = c.supply; // whatever it looks like
             sealed += supplies;
-            CHECK(c.sealed); // furniture opens like a case, but has no light
+            CHECK(c.sealed);
             CHECK(std::any_of(c.holds.slots.begin(), c.holds.slots.end(), [](const Stack& s) { return !s.empty(); }));
             if (supplies) ++tiers[1 + static_cast<int>(std::lround(c.spot.position.x / 3.0f)) % 3];
         }
@@ -494,7 +503,10 @@ TEST_CASE("flats: loot of a real site: some supply cases, all the furniture, and
     std::string error;
     REQUIRE_MESSAGE(again.load(saved, &error), error);
     CHECK(again.save() == saved);
-    CHECK(Loot::pieceSize("loot_cabinet") == vec3(0.8f, 1.8f, 0.5f));
+    const auto cabinet = std::find_if(again.cases().begin(), again.cases().end(), [](const Loot::Case& c) { return c.piece == "crew_locker"; });
+    REQUIRE(cabinet != again.cases().end());
+    CHECK(cabinet->name == "Crew locker");
+    CHECK_FALSE(cabinet->supply);
 }
 
 TEST_CASE("flats: a save knows its ground, and one from before there was another is on the grey one") {
@@ -581,6 +593,70 @@ TEST_CASE("flats: a raid on the whole map, and what a step of it costs") {
     std::string error;
     REQUIRE_MESSAGE(b.game.resume(p, &error), error);
     CHECK(b.game.checkpoint() == saved);
+}
+
+TEST_CASE("flats: the second set of machines goes its rounds out there, and comes for you") {
+    for (const char* names : {"skua,rookery,lurcher,mantlet", "heron,gannet,urchin,bailiff", "conger"}) {
+        const std::vector<RobotKind> guests = guestsIn(names);
+        Play b(withGuests(flats().flats, guests));
+        RaidProfile p;
+        b.game.begin(p, RaidGame::Kit::Free, 3);
+        Sim& sim = b.game.sim();
+        b.game.skipAhead(150.0f); // while the water is up, what drives waits for the ebb
+        const auto guest = [&](const Robot& r) { return std::ranges::count(guests, r.kind()) > 0; };
+        const auto sound = [&](const std::string& when) {
+            for (const auto& r : sim.robots()) {
+                if (!guest(*r)) continue;
+                const vec3 at = r->position();
+                INFO(when, ": ", std::string(robotName(r->kind())), " at ", b.land->siteAt(at), " ", at.x, " ", at.y, " ", at.z);
+                CHECK((std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z)));
+                CHECK(at.y > b.land->height(at.x, at.z) - 1.5f);
+            }
+        };
+        std::map<int, float> went;
+        std::map<int, vec3> was;
+        for (const auto& r : sim.robots()) was[r->id()] = r->position();
+        const auto from = std::chrono::steady_clock::now();
+        for (int i = 0; i < 60; ++i) {
+            b.run(1.0f);
+            for (const auto& r : sim.robots()) went[r->id()] += glm::length(r->position() - was[r->id()]), was[r->id()] = r->position();
+        }
+        std::printf("flats: %s: %.2f ms a step\n", names, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count() / 3600.0);
+        sound("at work");
+        CHECK(sim.health() == 100.0f);
+        for (const auto& r : sim.robots())
+            if (guest(*r)) {
+                INFO(std::string(robotName(r->kind())), " ", r->id(), " at ", b.land->siteAt(r->position()));
+                CHECK(r->mood() == Mood::Working);
+                CHECK(went[r->id()] > 8.0f);
+            }
+        // You stand before one of each, where it can see you.
+        for (const RobotKind k : guests) {
+            const std::string name = robotName(k);
+            CAPTURE(name);
+            const Robot* one = nullptr;
+            std::optional<vec3> place;
+            for (const auto& r : sim.robots())
+                for (int i = 0; i < 8 && !place; ++i) {
+                    if (r->kind() != k || r->dead()) break;
+                    const vec3 off = r->position() - vec3(std::sin(r->yaw() + 0.7f * static_cast<float>(i)), 0, std::cos(r->yaw() + 0.7f * static_cast<float>(i))) * 12.0f;
+                    const std::optional<vec3> at = b.nav.nearestPoint({off.x, b.land->height(off.x, off.z), off.z}, vec3(4.0f, 6.0f, 4.0f));
+                    if (!at) continue;
+                    const vec3 eye = *at + vec3(0, 1.3f, 0), to = r->position() + vec3(0, 0.8f, 0) - eye;
+                    if (!b.physics.raycast(Ray{eye, glm::normalize(to)}, glm::length(to), kLayerWorld)) place = at, one = r.get();
+                }
+            REQUIRE(one);
+            sim.motor().teleport(*place);
+            float hostile = 0.0f;
+            for (float t = 0.0f; t < 20.0f; t += kDt) {
+                sim.setHealth(100.0f);
+                b.step();
+                hostile += one->mood() == Mood::Hostile ? kDt : 0.0f;
+            }
+            CHECK(hostile > 5.0f);
+            sound(name);
+        }
+    }
 }
 
 TEST_CASE("flats: the Gantry walks its whole round over the Keelyard, clear of everything") {

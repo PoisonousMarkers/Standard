@@ -64,6 +64,7 @@ private:
     std::array<std::array<Entity, kTubes>, 2> m_mouths{};
     std::array<int, 2> m_parts{-1, -1};
     std::array<float, 2> m_lift{0.0f, 0.0f}, m_droop{0.0f, 0.0f};
+    float m_raised = 0.0f; // its mount, above where it is on level ground
     std::array<bool, 2> m_loaded{true, true};
     std::array<vec3, kTubes> m_marks{};
     Stage m_stage = Stage::Ready;

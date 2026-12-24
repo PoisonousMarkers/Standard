@@ -685,7 +685,14 @@ TEST_CASE("sim: what lies on a wreck falls down when the wreck is taken away") {
                 CAPTURE(t.position.y);
                 CAPTURE(t.scale.x);
                 const RayHit below = g.physics.raycast(Ray{t.position, vec3(0, -1, 0)}, 5.0f, kLayerWorld);
-                CHECK(t.position.y - (below ? below.point.y : 0.0f) < 0.5f * glm::length(t.scale) + 0.05f);
+                const float reach = 0.5f * glm::length(t.scale) + 0.05f;
+                bool onAnother = false; // a turret's gun or a wheel lies up to a metre high
+                for (int i = 0; i < 64 && !onAnother; ++i) {
+                    const vec3 from = t.position + 0.9f * reach * vec3(static_cast<float>(i % 8) / 3.5f - 1.0f, 0.0f, static_cast<float>(i / 8) / 3.5f - 1.0f);
+                    const RayHit on = g.physics.raycast(Ray{from - vec3(0, 0.01f, 0), vec3(0, -1, 0)}, reach, kLayerDebris);
+                    onAnother = on && on.entity != e;
+                }
+                CHECK((onAnother || t.position.y - (below ? below.point.y : 0.0f) < reach));
                 CHECK_FALSE((high > 0.6f && std::abs(high - t.position.y) < 0.01f && g.physics.sleeping(e)));
             }
         }

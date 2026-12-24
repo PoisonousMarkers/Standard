@@ -1,9 +1,10 @@
 #pragma once
 // The playable test: reads the devices, runs the simulation and shows it.
 #include "Effects.h"
+#include "GroundMist.h"
 #include "GadgetView.h"
 #include "GantryView.h"
-#include "GunBench.h"
+#include "GunSheet.h"
 #include "Graphics.h"
 #include "GunParts.h"
 #include "Hud.h"
@@ -30,13 +31,14 @@ struct Options {
     bool pass02 = false; // the robot models before Stage 03
     bool greyPlayer = false; // boxes instead of the player's model
     bool gadgets = false; // the gadgets, and the rules for what machines hear
-    bool bench = false; // open the gun bench at once
+    bool bench = false; // open the parts of the gun at once
     std::string mods;   // ids of gun mods to start with, with commas between
     std::string swap;   // with bench: the part to put on at once
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
     int weather = -1;   // for pictures: a WeatherKind instead of the raid's own,
     float skyAt = -1.0f; // and the sky as it is at this share of a raid
     std::optional<GraphicsSettings> graphics; // --quality: instead of the player's own, which stay in the file
+    std::string looks;         // --looks: how the player looks, "helmet=runner,plates=rust"
     std::string screen;        // --screen: a screen effect held for a picture (ScreenFx::hold)
     bool graphicsPage = false; // for a picture: the graphics' page is open in the menu
     u64 seed = 0;       // of the next new game; 0: another one each time
@@ -59,11 +61,12 @@ public:
 
     // For the slider panel: the live values once they are loaded, and who has the mouse.
     virtual Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
-    virtual bool wantsMouse() const { return m_sim && !menuOpen() && !m_bench.visible(); }
+    virtual bool wantsMouse() const { return m_sim && !menuOpen() && !m_partsPage.visible(); }
     void setGraphics(const GraphicsSettings& g); // at once; what is in the file stays (GraphicsBench.h)
     bool atMainMenu() const { return m_mainMenu.visible(); }
 
 protected: // for scenes that add to this one
+    virtual Dress looks() const;     // of the player
     virtual Sim& makeSim(u32 seed);  // builds the ground too
     virtual void opened();           // everything is built: what comes first
     virtual bool restarts() const { return true; } // F5 starts the area over
@@ -73,9 +76,8 @@ protected: // for scenes that add to this one
     void watchTuning();
     void loadGunMods(const std::string& text); // gun_mods.json
     void loadGunLevels(const std::string& text);
-    void openBench();
-    virtual std::function<bool(int gun, const std::string& part)> benchHas() { return {}; } // which guns and parts there are; none: all
-    bool padBench() const;
+    virtual bool partsShown() const { return false; } // the pack shows how far a change of a part is
+    virtual void openParts(); // of the gun in your hands
     void openSettings(); // over whatever page is open: the menus' and a raid's
     void loadGraphics();
     void useGraphics(); // m_graphics changed: the renderer and all effects follow
@@ -88,16 +90,16 @@ protected: // for scenes that add to this one
     virtual void closeMenus();
     void takeMouse(); // the game has the devices again, without what was pressed on a page
     virtual Soundscape::Place soundPlace() const { return m_mainMenu.visible() ? Soundscape::Place::Menu : menuOpen() ? Soundscape::Place::Paused : Soundscape::Place::Playing; }
-    virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || benchPauses(); }
-    bool benchPauses() const { return m_bench.visible() && m_bench.atBench(); } // away from the bench the game goes on
+    virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible(); }
     void stepped();     // after a step: what happened is shown, what was pressed is used up
     virtual void draw(float alpha, float dt); // figure, tracers, camera
     virtual void dress(PlayerPose&) const {}       // pack and boots, where there is a kit; the vest is the simulation's
+    virtual void dressPose(PlayerPose&, float) {} // what else the figure is busy with
     virtual void updateHud(float dt);
     virtual void fillHud(HudState&) {}  // what a scene has to add, last: the pack, and what the use key does
     virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
     virtual bool handsFull() const { return false; } // a page of what you carry is open: no aim and no gadgets under it
-    virtual bool keysTaken() const { return false; } // something else is open and has the letters: no gun bench over it
+    virtual bool keysTaken() const { return false; } // something else is open and has the letters: G is not for the parts then
     vec2 toScreen(const vec3& p) const;
     // For the display, all of one moment, the one that is drawn: where you are between two steps, and what you see.
     std::optional<vec2> inFront(const vec3& p) const; // pixels, also past the edges; none: behind the camera
@@ -123,6 +125,7 @@ protected: // for scenes that add to this one
     Weather m_weather;
     ScreenFx m_screenFx;
     Effects m_effects;
+    GroundMist m_mist;
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     float m_healHold = 0.0f; // and D-pad down
@@ -132,13 +135,16 @@ protected: // for scenes that add to this one
     Sounds m_sounds;
     Soundscape m_soundscape;
     Hud m_hud;
+    vec2 m_figureFrom{0.0f}, m_figureTo{0.0f}; // pixels: the box your figure is in, see HudState
     Menu m_mainMenu, m_pauseMenu;
     std::shared_ptr<Campaign> m_campaign; // the game that the main menu offers
     std::string m_gameNote;               // what there was to say when it was read
     SettingsPage m_settings;
-    GunBench m_bench;
+    PartsPage m_partsPage; // the parts of a gun, out of nowhere: where there is no pack
+    PartBar m_partBar;
     GunParts m_parts;
-    float m_benchHealth = 0.0f; // when the page of the parts was opened
+    float m_partsHealth = 0.0f; // when that page was opened
+    int m_partsGun = -1; // named in --mods: its parts can be looked at though it is not carried
 
     PlayerInput m_input;
     u64 m_gathered = ~u64(0); // frame the devices were last read on
@@ -161,7 +167,7 @@ protected: // for scenes that add to this one
     int m_step = 0, m_phase = 0, m_phaseStart = 0, m_failures = 0;
     u64 m_pressFrame = 0, m_heldUntil = 0; // frames
     int m_waited = 0;
-    bool m_fired = false, m_paused = false, m_benched = false, m_benchClosing = false;
+    bool m_fired = false, m_paused = false;
     int m_stageStep = 0; // steps since a staged moment began
     float m_before = 0.0f;
     u32 m_seen = 0;

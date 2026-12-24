@@ -274,7 +274,11 @@ void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3&
 void ParticleEmitter::simulate(float dt, const mat4& emitterWorld, const World* world, PhysicsWorld* physics) {
     // Gravity in the simulation space.
     vec3 g = vec3(0.0f, -kGravity * gravity, 0.0f);
-    if (space == ParticleSpace::Local) g = vec3(glm::inverse(emitterWorld) * vec4(g, 0.0f));
+    vec3 air = wind;
+    if (space == ParticleSpace::Local) {
+        const mat4 inverse = glm::inverse(emitterWorld);
+        g = vec3(inverse * vec4(g, 0.0f)), air = vec3(inverse * vec4(air, 0.0f));
+    }
     const float damping = drag > 0.0f ? std::exp(-drag * dt) : 1.0f;
     const bool collide = collision != ParticleCollision::None && space == ParticleSpace::World;
 
@@ -290,7 +294,7 @@ void ParticleEmitter::simulate(float dt, const mat4& emitterWorld, const World* 
     float* rot = P.rotation.data();
     const float* spin = P.spin.data();
     for (size_t i = 0; i < m_count; ++i) {
-        vel[i] = (vel[i] + g * dt) * damping;
+        vel[i] = air + (vel[i] + g * dt - air) * damping;
         rot[i] += spin[i] * dt;
     }
     if (!collide) {
@@ -450,6 +454,8 @@ void buildParticleInstances(const ParticleEmitter& emitter, const mat4& emitterW
         sizeLut[static_cast<size_t>(i)] = std::max(emitter.sizeOverLife.evaluate(t), 0.0f);
     }
     const int frames = std::max(emitter.flipbookColumns, 1) * std::max(emitter.flipbookRows, 1);
+    const float ease = std::max(emitter.flipbookEase, 0.05f);
+    const auto played = [&](float life) { return ease == 1.0f ? life : std::pow(life, ease); };
     const float localScale = local ? std::max({glm::length(vec3(emitterWorld[0])), glm::length(vec3(emitterWorld[1])),
                                                glm::length(vec3(emitterWorld[2]))})
                                    : 1.0f;
@@ -475,13 +481,13 @@ void buildParticleInstances(const ParticleEmitter& emitter, const mat4& emitterW
         } else if (frames > 1 && emitter.blendFrames) {
             // Once over the life: the last frame is reached as it ends.
             const float end = static_cast<float>(frames - 1), begin = std::min(static_cast<float>(P.picture[i] & 0xffffu), end);
-            const float at = begin + (emitter.flipbookFps > 0.0f ? P.age[i] * emitter.flipbookFps : std::clamp(life, 0.0f, 1.0f) * (end - begin));
+            const float at = begin + (emitter.flipbookFps > 0.0f ? P.age[i] * emitter.flipbookFps : played(std::clamp(life, 0.0f, 1.0f)) * (end - begin));
             frame = std::floor(at);
             next = emitter.flipbookFps > 0.0f ? frame + 1.0f : std::min(frame + 1.0f, static_cast<float>(frames - 1));
             fade = at - frame;
         } else if (frames > 1) {
             frame = emitter.flipbookFps > 0.0f ? std::floor(P.age[i] * emitter.flipbookFps)
-                                               : std::min(std::floor(life * static_cast<float>(frames)), static_cast<float>(frames - 1));
+                                               : std::min(std::floor(played(std::clamp(life, 0.0f, 1.0f)) * static_cast<float>(frames)), static_cast<float>(frames - 1));
         }
         ParticleInstance& g = out[i];
         g.positionSize = vec4(p, P.size[i] * s * localScale);
@@ -526,7 +532,12 @@ void drawParticles(World& world, Renderer& renderer, float alpha) {
     const vec3 forward = cam.forward();
     std::vector<ParticleInstance> instances;
     for (auto [e, emitter] : view.each()) {
-        if (emitter.particleCount() == 0 || world.pendingDestroy(e) || !world.has<Transform>(e)) continue;
+        if (world.pendingDestroy(e) || !world.has<Transform>(e)) continue;
+        if (emitter.texture != emitter.askedTexturePath) { // before there is anything to see: the first blast is no time to read files
+            emitter.askedTexturePath = emitter.texture;
+            emitter.loadedTexture = emitter.texture.empty() ? nullptr : renderer.loadTextureAsync(emitter.texture, !emitter.gas);
+        }
+        if (emitter.particleCount() == 0) continue;
         const mat4 m = world.interpolatedWorldMatrix(e, alpha);
         AABB bounds = emitter.bounds();
         if (emitter.space == ParticleSpace::Local) {
@@ -545,7 +556,7 @@ void drawParticles(World& world, Renderer& renderer, float alpha) {
 
         if (emitter.texture != emitter.loadedTexturePath) {
             emitter.loadedTexturePath = emitter.texture;
-            emitter.loadedTexture = emitter.texture.empty() ? nullptr : renderer.loadTexture(emitter.texture, true);
+            emitter.loadedTexture = emitter.texture.empty() ? nullptr : renderer.loadTexture(emitter.texture, !emitter.gas);
             if (!emitter.texture.empty() && !emitter.loadedTexture)
                 SD_WARN("ParticleEmitter: could not load texture '{}'", emitter.texture);
         }
@@ -562,6 +573,8 @@ void drawParticles(World& world, Renderer& renderer, float alpha) {
         params.pivot = emitter.pivot;
         params.blendFrames = emitter.blendFrames || emitter.randomFrame; // either way no frame shows its neighbour
         params.roundness = emitter.roundness;
+        params.gas = emitter.gas;
+        params.glow = emitter.glow;
         params.bounds = bounds;
         if (emitter.splitDepth <= 0.0f) {
             renderer.drawParticles(instances, params);

@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 
 #include <algorithm>
 #include <cstring>
@@ -49,7 +50,7 @@ void Renderer::createDecalPipeline() {
 
 void Renderer::releaseDecals() {
     SDL_GPUDevice* dev = m_device.handle();
-    if (m_decalBuffer) SDL_ReleaseGPUBuffer(dev, m_decalBuffer);
+    if (m_decalBuffer) releaseGpuBuffer(dev, m_decalBuffer);
     if (m_decalUpload) SDL_ReleaseGPUTransferBuffer(dev, m_decalUpload);
     m_decalBuffer = nullptr;
     m_decalUpload = nullptr;

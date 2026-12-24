@@ -34,6 +34,7 @@ struct Bench {
 
     Bench() {
         std::string why;
+        REQUIRE_MESSAGE(data.parseContainers(file("containers.json"), &why), why);
         REQUIRE_MESSAGE(data.parseItems(file("items.json"), &why), why);
         REQUIRE_MESSAGE(data.parseLoot(file("loot.json"), &why), why);
         const Entity floor = scene.world().create(Transform{vec3(0, -0.5f, 0)});
@@ -556,6 +557,196 @@ TEST_CASE("pack screen: the lines under the slots") {
     b.in.onGamepadButton(kPad, SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
     b.frame();
     check(b.ui().root());
+}
+
+namespace {
+// As in a raid: a part takes its time, and comes out of the pack when it is on.
+struct PartsBench : Bench {
+    PartChange change;
+    float share = 1.0f;
+    int asked = 0;
+    PartsBench() {
+        screen.useParts({nullptr, nullptr,
+                         [this](int gun, GunSlot slot, const std::string& id, std::string*) {
+                             ++asked;
+                             change.start(gun, slot, id);
+                             share = 0.0f;
+                             return FitAnswer::Started;
+                         },
+                         [this]() -> const PartChange& { return change; }, [this] { return share; }});
+        GunModCatalog c;
+        std::string error;
+        REQUIRE_MESSAGE(parseGunMods(c, file("gun_mods.json"), &error), error);
+        screen.parts()->setCatalog(c);
+        loot->pack.worn = true;
+        loot->pack.fit(data);
+        gun(0) = {"halyard", 1};
+        gun(1) = {"gaff", 1};
+        loot->pack.bag.add(data, "halyard_magazine_long", 1);
+        loot->pack.bag.add(data, "scupper_barrel_choke", 1);
+    }
+    Stack& gun(int i) { return loot->pack.kit.slots[static_cast<size_t>(Pack::kGuns + i)]; }
+    void done() { // what the raid does when the time is over
+        Stack part = loot->pack.bag.take(slotOf(change.id()), 1);
+        REQUIRE(part.item == change.id());
+        for (int i = 0; i < 2; ++i)
+            if (weaponOf(gun(i).item) == change.gun()) gun(i).mods = {part.item};
+        change.stop();
+        share = 1.0f;
+        frame();
+    }
+    int slotOf(const std::string& item) {
+        const auto& all = loot->pack.bag.slots;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].item == item) return static_cast<int>(i);
+        return -1;
+    }
+    UiNode* tile(const std::string& id) {
+        UiNode* n = ui().root().find("sheet/" + id);
+        return n && n->visible() ? n : nullptr;
+    }
+    vec2 kit(int i) { // the middle of a gun's place
+        int at = 0;
+        for (UiNode* n : slots())
+            if (n->parent() == slots().front()->parent() && at++ == Pack::kGuns + i) return n->screenRect().center();
+        FAIL("no such place");
+        return {};
+    }
+};
+} // namespace
+
+TEST_CASE("pack screen: the parts of a gun, with the mouse") {
+    PartsBench b;
+    b.openPack();
+    b.click(b.kit(0), MouseButton::Right);
+    b.frame();
+    REQUIRE(b.screen.parts()->visible());
+    CHECK(b.screen.parts()->key() == Pack::kGuns);
+    CHECK(b.reads("Standard barrel"));
+    REQUIRE(b.tile("part/halyard_magazine_long")); // it opens where there is something to choose
+    b.click(b.tile("place/barrel")->screenRect().center());
+    CHECK(b.reads("No other barrel with you"));
+    b.click(b.tile("place/magazine")->screenRect().center());
+    CHECK(b.reads("Takes 4 seconds of standing still"));
+    REQUIRE(b.tile("part/halyard_magazine_long"));
+    CHECK_FALSE(b.tile("part/halyard_magazine_heavy"));
+    b.mouse(b.tile("part/halyard_magazine_long")->screenRect().center());
+    b.frame();
+    CHECK(b.reads("+ Many more rounds"));
+    b.click(b.tile("part/halyard_magazine_long")->screenRect().center());
+    REQUIRE(b.change.active());
+    CHECK(b.change.gun() == kHalyard);
+    CHECK(b.change.slot() == GunSlot::Magazine);
+    CHECK(b.reads("Stand still"));
+    b.click(b.tile("part/halyard_magazine_long")->screenRect().center()); // hands full
+    CHECK(b.asked == 1);
+    b.done();
+    CHECK(b.reads("Long magazine fitted"));
+    // The right button takes it off again.
+    b.click(b.tile("place/magazine")->screenRect().center(), MouseButton::Right);
+    CHECK(b.change.active());
+    CHECK(b.change.id().empty());
+    b.change.stop(); // you walked
+    b.frame();
+    CHECK(b.reads("Stopped: the old part is still on"));
+    // The other gun shares that magazine, and the sheet shuts before the pack does.
+    b.click(b.ui().root().find("sheet/gun/1")->screenRect().center());
+    CHECK(b.screen.parts()->key() == Pack::kGuns + 1);
+    b.key(SDL_SCANCODE_ESCAPE);
+    CHECK_FALSE(b.screen.parts()->visible());
+    CHECK(b.screen.visible());
+}
+
+TEST_CASE("pack screen: a part dragged onto a gun, or onto its sheet") {
+    PartsBench b;
+    b.openPack();
+    const vec2 magazine = b.at({Where::Pack, b.slotOf("halyard_magazine_long")}), choke = b.at({Where::Pack, b.slotOf("scupper_barrel_choke")});
+    b.drag(magazine, b.kit(1));
+    REQUIRE(b.screen.parts()->visible());
+    CHECK(b.screen.parts()->key() == Pack::kGuns + 1);
+    CHECK(b.change.active());
+    CHECK(b.change.gun() == kGaff);
+    b.done();
+    CHECK(b.gun(1).mods == std::vector<std::string>{"halyard_magazine_long"});
+    b.asked = 0;
+    b.frame();
+    b.drag(choke, b.screen.parts()->panel().screenRect().center());
+    CHECK(b.asked == 0);
+    CHECK(b.reads("That does not go on the GAFF"));
+    CHECK(b.loot->pack.count("scupper_barrel_choke") == 1); // and nothing is lost or lies on the ground
+    // Something that is no part.
+    b.loot->pack.bag.add(b.data, "bolts", 3);
+    b.frame();
+    b.drag(b.at({Where::Pack, b.slotOf("bolts")}), b.screen.parts()->panel().screenRect().center());
+    CHECK(b.asked == 0);
+    CHECK(b.loot->pack.count("bolts") == 3);
+    CHECK(b.gun(1).mods.size() == 1); // the standard one did not go on for it
+}
+
+TEST_CASE("pack screen: G opens and closes the parts, and drops nothing") {
+    PartsBench b;
+    b.screen.openParts(kGaff);
+    b.frame();
+    REQUIRE(b.screen.parts()->visible());
+    CHECK(b.screen.parts()->key() == Pack::kGuns + 1);
+    b.mouse(b.at({Where::Pack, b.slotOf("halyard_magazine_long")}));
+    b.key(SDL_SCANCODE_G);
+    CHECK_FALSE(b.screen.visible());
+    CHECK(b.closed == 1);
+    CHECK(b.loot->pack.count("halyard_magazine_long") == 1);
+}
+
+TEST_CASE("pack screen: guns whose parts stay as they are") {
+    PartsBench b;
+    b.gun(0).free = 1;
+    b.loot->pack.bag.add(b.data, "scupper", 1);
+    b.openPack();
+    b.click(b.at({Where::Pack, b.slotOf("scupper")}), MouseButton::Right);
+    CHECK_FALSE(b.screen.parts()->visible());
+    CHECK(b.reads("two gun places first"));
+    b.click(b.kit(0), MouseButton::Right);
+    REQUIRE(b.screen.parts()->visible());
+    CHECK(b.reads("The free kit's gun keeps its own parts"));
+    b.drag(b.at({Where::Pack, b.slotOf("halyard_magazine_long")}), b.kit(0));
+    CHECK(b.asked == 0);
+    // Put away while its sheet is open.
+    b.gun(0) = {};
+    b.frame();
+    CHECK_FALSE(b.screen.parts()->visible());
+}
+
+TEST_CASE("pack screen: the parts of a gun with the pad, and on every window") {
+    PartsBench b;
+    b.openPack();
+    b.focus(kFirst);
+    b.screen.openParts(kHalyard);
+    b.frame();
+    CHECK(b.ui().focused() == b.tile("place/barrel"));
+    b.button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    CHECK(std::string(b.ui().focused()->typeName()) == "gun_part");
+    b.button(SDL_GAMEPAD_BUTTON_EAST);
+    CHECK_FALSE(b.screen.visible());
+    for (const vec2 size : {vec2(1280, 720), vec2(1920, 1080), vec2(1440, 1080), vec2(3440, 1440), vec2(1280, 1024)}) {
+        CAPTURE(size.x);
+        CAPTURE(size.y);
+        b.size = size;
+        b.screen.openParts(kGaff);
+        for (int i = 0; i < 4; ++i) b.frame();
+        const UiRect& r = b.screen.parts()->panel().screenRect();
+        CHECK(r.pos.x >= 0.0f);
+        CHECK(r.pos.y >= 0.0f);
+        CHECK(r.max().x <= b.at(kFirst).x);
+        CHECK(r.max().y <= size.y);
+        for (const char* id : {"place/barrel", "place/magazine", "place/sight", "place/stock", "part/standard"}) {
+            REQUIRE(b.tile(id));
+            const UiRect& t = b.tile(id)->screenRect();
+            CHECK(t.pos.x >= r.pos.x);
+            CHECK(t.max().x <= r.max().x + 0.5f);
+            CHECK(t.max().y <= r.max().y);
+        }
+        b.screen.close();
+        b.frame();
+    }
 }
 
 TEST_CASE("pack screen: Take all during a search takes what turns up, also after something that does not fit") {

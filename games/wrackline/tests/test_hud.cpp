@@ -222,6 +222,15 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
     const RaidHudState::Task task{"The way out", "Ring the bell at the buoy", "E", 1, 3, RaidHudState::Spot{0.4f, 30.0f, 1.0f, vec2(900, 500)}, false};
     CHECK(draw([&](RaidHudState& r) { r.task = task; }) > draw([](RaidHudState&) {}, 120));
     CHECK(draw([&](RaidHudState& r) { r.task = task, r.task->done = true, r.task->where.reset(), r.task->line.clear(), r.task->key.clear(); }) > 0);
+    // What happens in a raid, and a course: more of it than there is room for, and leaving again.
+    const RaidHudState::News convoy{.head = "Convoy", .line = "Break its second machine for the load", .when = "in 0:45", .sign = "machine"}, flight{.head = "Search flight", .line = "Get under a roof", .when = "past in 0:12", .sign = "robot_lark", .on = true, .danger = true, .hostile = true, .distance = 80.0f, .angle = -2.0f};
+    const size_t bare = draw([](RaidHudState&) {}, 120), one = draw([&](RaidHudState& r) { r.news = {convoy}; }, 60);
+    CHECK(one > bare);
+    CHECK(draw([&](RaidHudState& r) { r.news = {convoy, flight}; }, 60) > one);
+    CHECK(draw([&](RaidHudState& r) { r.news.assign(40, flight); }) > 0);
+    CHECK(draw([](RaidHudState&) {}, 60) == bare);
+    CHECK(draw([](RaidHudState& r) { r.course = RaidHudState::Spot{0.6f, 214.0f, 0.0f, {}}; }) > bare);
+    CHECK(draw([](RaidHudState& r) { r.course = RaidHudState::Spot{3.0f, 4.0f, 0.0f, {}}, r.exits.clear(); }) > 0);
     screen.top.say("Slack water: the sea is at its lowest", "tide");
     CHECK(draw([](RaidHudState& r) { r.packOpen = true, r.error = "Not saved: no room"; }) > 0);
     CHECK(draw([](RaidHudState& r) { r.ending = "You went down"; }) > 0);

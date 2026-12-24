@@ -199,6 +199,7 @@ void FxScene::render(Renderer& renderer, float alpha) {
     m_player.pose(pose, kStep);
     m_effects.update(kStep);
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
+    m_effects.seenFrom(camera.position);
     for (const FxEvent& e : m_shown) m_effects.play(e, muzzle);
     m_shown.clear();
     m_effects.follow(*m_sim, -1.0e9f, kStep);

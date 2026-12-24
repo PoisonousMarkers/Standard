@@ -1,6 +1,7 @@
 #include "core/Profile.h"
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace sd {
 
@@ -33,6 +34,8 @@ void ProfileStats::add(const char* name, double seconds) {
 }
 
 void ProfileStats::endFrame() {
+    const auto now = std::chrono::steady_clock::now();
+    m_lastFrameMs = std::chrono::duration<double, std::milli>(now - std::exchange(m_frameStart, now)).count();
     for (Slot& s : m_slots) {
         s.history[s.head] = static_cast<float>(s.current * 1000.0);
         s.head = (s.head + 1) % kHistory;

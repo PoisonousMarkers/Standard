@@ -14,7 +14,7 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
     for (auto& [id, site] : all.sites) {
         if (id == "yard" || id.starts_with("raid_")) continue; // a test area, and the small copies on the grey raid ground
         if (site.places.empty())
-            for (int i = 0; i < 10; ++i) site.places.push_back({vec3(4.0f * static_cast<float>(i), 0.0f, 0.0f), 0.0f});
+            for (int i = 0; i < 10; ++i) site.places.push_back({{vec3(4.0f * static_cast<float>(i), 0.0f, 0.0f), 0.0f}});
         ids.push_back(id);
     }
     std::vector<Loot::Site> sites;
@@ -86,6 +86,20 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
             haul.found.push_back(std::move(s));
         }
     return haul;
+}
+
+Deeds pretendDeeds(const PretendHaul& haul) {
+    const int sites = static_cast<int>(haul.sites.size());
+    Deeds d{};
+    const auto set = [&](Deed of, int n) { d[static_cast<size_t>(of)] = n; };
+    set(Deed::Site, sites);
+    set(Deed::Climb, sites);
+    set(Deed::Search, haul.cases + haul.machines);
+    set(Deed::Reload, haul.machines);
+    set(Deed::Heard, 1 + haul.machines);
+    set(Deed::Past, sites);
+    set(Deed::Quiet, haul.cases / 2);
+    return d;
 }
 
 } // namespace wl

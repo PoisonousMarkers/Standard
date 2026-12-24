@@ -3,6 +3,7 @@
 #include "render/Color.h"
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -65,7 +66,7 @@ void Renderer::createLinePipeline() {
 
 void Renderer::releaseLines() {
     SDL_GPUDevice* dev = m_device.handle();
-    if (m_lineBuffer) SDL_ReleaseGPUBuffer(dev, m_lineBuffer);
+    if (m_lineBuffer) releaseGpuBuffer(dev, m_lineBuffer);
     if (m_lineUpload) SDL_ReleaseGPUTransferBuffer(dev, m_lineUpload);
     m_lineBuffer = nullptr;
     m_lineUpload = nullptr;

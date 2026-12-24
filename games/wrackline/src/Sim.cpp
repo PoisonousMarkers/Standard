@@ -1,4 +1,6 @@
 #include "Sim.h"
+#include "Machine.h"
+#include "core/Profile.h"
 #include "Props.h"
 #include "GunParts.h"
 #include <algorithm>
@@ -43,7 +45,6 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         m_field->build(world, art);
     } else {
         m_yard.build(world, art);
-        buildGunBench(world, art, kBench);
     }
     physics.sync();
     if (m_field && m_field->navigate) {
@@ -88,10 +89,12 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         m_bullets.push_back(b);
     };
     m_context.rail = [this](const vec3& from, const vec3& way, float damage, float reach) { fireRail(from, way, damage, reach); };
-    m_context.lob = [this](const vec3& from, const vec3& to, float flight, float damage, float radius) {
+    const auto shell = [this](const vec3& from, const vec3& to, float flight, float damage, float radius, float high) {
         const RayHit top = m_physics.raycast(Ray{to + vec3(0, 25, 0), vec3(0, -1, 0)}, 30.0f, kLayerWorld);
-        m_shells.push_back({from, top ? top.point : to, 0.0f, std::max(flight, 0.1f), damage, radius});
+        m_shells.push_back({from, top ? top.point : to, 0.0f, std::max(flight, 0.1f), damage, radius, high});
     };
+    m_context.lob = [shell](const vec3& from, const vec3& to, float flight, float damage, float radius) { shell(from, to, flight, damage, radius, 8.0f); };
+    m_context.drop = [shell](const vec3& from, const vec3& to, float flight, float damage, float radius) { shell(from, to, flight, damage, radius, 9.81f * flight * flight / 8.0f); };
     m_context.smoked = [this](const vec3& from, const vec3& to) { return m_smoke.blocks(from, to, m_t.gadgets.seesThrough); };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
     if (m_field) {
@@ -133,9 +136,30 @@ void Sim::spawnPosts() {
     m_physics.sync();
     m_context.taken.clear();
     m_context.attacks.clear();
+    m_context.lastBehind = -1.0e9f;
     m_nextId = 1; // the same numbers every time: a saved raid knows them by these
     for (const Post& p : m_field->posts) spawn(Area::Raid, p.kind, p.at.position, p.at.yaw, p.home, p.route);
 }
+
+void Sim::setGuests(std::vector<RobotKind> kinds) {
+    m_guests = std::move(kinds);
+    spawnArea(Area::Arena);
+    spawnArea(Area::Heavy);
+}
+
+void Sim::plan(const Spot& start, std::vector<Post> posts) {
+    if (!m_field) return;
+    m_field->start = start;
+    m_field->posts = std::move(posts);
+}
+
+int Sim::arrive(const Post& p) {
+    if (!m_field) return -1;
+    m_field->posts.push_back(p);
+    return spawn(Area::Raid, p.kind, p.at.position, p.at.yaw, p.home, p.route).id();
+}
+
+Robot* Sim::robot(int id) { return find(id); }
 
 void Sim::spawnArea(Area area) {
     refreshContext();
@@ -153,9 +177,24 @@ void Sim::spawnArea(Area area) {
         m_board = {};
         break;
     case Area::Pen: spawn(area, RobotKind::Drover, m_yard.penRoute[3], west, m_yard.pen, m_yard.penRoute); break;
-    case Area::Heavy: spawn(area, RobotKind::Bulwark, m_yard.heavyRoute[0], west, m_yard.heavy, m_yard.heavyRoute); break;
+    case Area::Heavy: {
+        size_t n = 0;
+        for (const RobotKind k : m_guests)
+            if (Automaton::heavy(k)) spawn(area, k, m_yard.heavyRoute[(2 * n++) % m_yard.heavyRoute.size()], west, m_yard.heavy, m_yard.heavyRoute);
+        if (n == 0) spawn(area, RobotKind::Bulwark, m_yard.heavyRoute[0], west, m_yard.heavy, m_yard.heavyRoute);
+        break;
+    }
     case Area::Locker: spawn(area, RobotKind::Locker, m_yard.lockerRoute[0], -west, m_yard.locker, m_yard.lockerRoute); break;
     case Area::Arena: {
+        m_arenaTimer = 0.0f;
+        if (!m_guests.empty()) {
+            for (size_t i = 0; i < m_guests.size(); ++i) {
+                if (Automaton::heavy(m_guests[i])) continue;
+                const vec3 at = m_yard.arenaRoute[(2 * i) % m_yard.arenaRoute.size()];
+                spawn(area, m_guests[i], Automaton::airborne(m_guests[i]) ? at + vec3(0, 7.5f, 0) : at, west, m_yard.arena, m_yard.arenaRoute);
+            }
+            break;
+        }
         const auto& s = m_yard.pickerSpots;
         spawn(area, RobotKind::Drover, {48, 0, -14}, west, m_yard.arena, m_yard.arenaRoute);
         spawn(area, RobotKind::Lark, {42, 7.5f, -10}, west, m_yard.arena);
@@ -178,7 +217,6 @@ void Sim::start(Area area) {
     m_change.stop();
     m_sinceChange = 10.0f;
     m_returned = {};
-    m_nearBench = false;
     m_aimBefore = 0.0f;
     m_recoil.clear();
     m_yaw = s.yaw;
@@ -194,6 +232,8 @@ void Sim::start(Area area) {
     m_bullets.clear();
     m_shells.clear();
     m_hearing.clear();
+    m_hearing.muffle(1.0f);
+    m_context.clear = 1.0f;
     m_gadgets.reset();
     m_smoke.clear();
     m_distractions.reset();
@@ -324,7 +364,7 @@ void Sim::stepBandage(PlayerInput& in, float dt) {
         emit(Fx::BandageDone, m_motor->feet() + vec3(0, 1, 0));
     }
     in.aim = in.fireHeld = in.sprint = false;
-    in.walkOnly = true;
+    in.walkOnly = in.walkOnly || !h.bandageAtJog;
 }
 
 void Sim::stepStim(PlayerInput& in, float dt) {
@@ -750,6 +790,8 @@ void Sim::refreshContext() {
     now.crouched = m_motor && m_motor->crouched();
     now.height = now.crouched ? m_t.move.crouchHeight : m_t.move.standHeight;
     now.alive = alive();
+    now.yaw = m_yaw;
+    now.looks = m_field.has_value(); // not in the yard, where the first tests were made
     m_past.push_back(now);
     if (m_past.size() > 90) m_past.erase(m_past.begin());
     m_context.player = now;
@@ -758,6 +800,7 @@ void Sim::refreshContext() {
 }
 
 void Sim::step(PlayerInput in, float dt) {
+    SD_PROFILE_SCOPE("Sim");
     m_time += dt;
     // A finished bullet stays for one step, so its last stretch is drawn.
     std::erase_if(m_bullets, [](const Bullet& b) { return b.life > 4.0f; });
@@ -784,6 +827,7 @@ void Sim::step(PlayerInput in, float dt) {
     const GunEvents g = m_guns->step(in, stance(), dt);
     stepAimedView(dt);
     const Footing footing = m_field ? Footing{m_water, false} : m_yard.footing(m_motor->feet());
+    stepUp.step(in, *m_motor, m_physics, dt);
     const MotorEvents ev = m_motor->step(in, footing, m_guns->aimBlend(), g.fired || in.fireHeld, dt);
     m_camera.step(m_physics, *m_motor, m_guns->aimBlend(), m_yaw, m_pitch, m_t, dt);
     const vec3 feet = m_motor->feet();
@@ -831,10 +875,15 @@ void Sim::step(PlayerInput in, float dt) {
     ++m_steps;
     // With the gadgets a machine that has come after you hears you wherever you are: a bell has to work on it.
     const auto listens = [this](const Robot& r) { return m_homes[r.id()] == m_area || (m_gadgetsOn && r.mood() != Mood::Working); };
+    m_context.crew.clear();
+    for (const auto& r : m_robots)
+        if (m_field) m_context.crew.push_back(r->mate());
+    m_context.chase = m_field ? m_t.robots.chase : 0.0f; // the areas of the yard lie side by side
     m_hearing.practice(m_area == Area::Range);
     m_hearing.step(m_context, m_robots, listens, dt);
     m_noiseShown = std::max(m_hearing.loudest(), m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);
     for (const auto& r : m_robots) {
+        SD_PROFILE_SCOPE("Robots");
         const bool here = m_homes[r->id()] == m_area;
         m_context.noises = listens(*r) ? m_hearing.heardBy(*r) : std::vector<Noise>{};
         if (!here && !r->dead() && r->mood() == Mood::Working) continue;
@@ -844,7 +893,10 @@ void Sim::step(PlayerInput in, float dt) {
         if (!drowsy) r->step(m_context, dt);
         else if ((m_steps + static_cast<u32>(r->id())) % kEvery == 0) r->step(m_context, static_cast<float>(kEvery) * dt);
     }
-    m_rockets.step(m_context, dt);
+    {
+        SD_PROFILE_SCOPE("Rockets");
+        m_rockets.step(m_context, dt);
+    }
     rules(dt);
 }
 

@@ -14,6 +14,8 @@ struct TownFiles {
 inline TownFiles shippedTown() {
     TownFiles f;
     std::string error;
+    const bool containers = f.items.parseContainers(dataText("containers.json"), &error);
+    REQUIRE_MESSAGE(containers, error);
     const bool items = f.items.parseItems(dataText("items.json"), &error);
     REQUIRE_MESSAGE(items, error);
     const bool loot = f.items.parseLoot(dataText("loot.json"), &error);

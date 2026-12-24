@@ -1,7 +1,10 @@
 #pragma once
 // Model files without their pictures: bones and names, nothing on a GPU.
 #include "render/Model.h"
+#include "Contact.h"
+#include "Tuning.h"
 #include <algorithm>
+#include <filesystem>
 #include <doctest/doctest.h>
 
 namespace wl {
@@ -21,6 +24,20 @@ inline ModelRef bonesOf(const ModelData& file, const std::string& name, const st
     for (const ModelData::Part& p : file.parts)
         if (std::find(without.begin(), without.end(), p.name) == without.end()) model->parts.push_back({p.name, nullptr, p.material, p.transform});
     return model;
+}
+
+// The shapes of the figure and the guns: read once for all tests of a run.
+inline std::shared_ptr<const FigureShapes> figureShapes() {
+    static const std::shared_ptr<const FigureShapes> all = [] {
+        std::vector<std::string> names;
+        for (int g = 0; g < kWeaponCount; ++g) names.push_back(weaponItem(g));
+        return FigureShapes::load([](const std::string& name) -> std::optional<ModelData> {
+            for (const char* folder : {"stage-03/", "props/"})
+                if (const std::string file = std::string(WL_DATA_DIR) + "/../models/" + folder + name + ".glb"; std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::Shared);
+            return std::nullopt;
+        }, names);
+    }();
+    return all;
 }
 
 } // namespace wl

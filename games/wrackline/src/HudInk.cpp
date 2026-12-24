@@ -90,7 +90,7 @@ vec2 HudInk::line(const std::string& t, vec2 middle, float points, vec4 colour, 
 float HudInk::figuresWidth(const std::string& t, float points, Face face) {
     const float wide = measure("0", points, face).x;
     float w = 0.0f;
-    for (const char ch : t) w += ch >= '0' && ch <= '9' ? wide : measure(std::string(1, ch), points, face).x;
+    for (const char ch : t) w += ch >= '0' && ch <= '9' ? wide : ch == ' ' ? 0.27f * points : measure(std::string(1, ch), points, face).x;
     return w;
 }
 
@@ -102,7 +102,7 @@ float HudInk::figures(const std::string& t, vec2 middle, float points, vec4 colo
         const std::string one(1, t[i]);
         const bool digit = t[i] >= '0' && t[i] <= '9';
         if (t[i] != '0' || i + 1 == t.size()) leading = false;
-        const float own = measure(one, points, face).x, room = digit ? wide : own;
+        const float own = t[i] == ' ' ? 0.27f * points : measure(one, points, face).x, room = digit ? wide : own;
         line(one, {x + 0.5f * (room - own), middle.y}, points, leading ? fade(colour, 0.30f) : colour, Left, face);
         x += room;
     }

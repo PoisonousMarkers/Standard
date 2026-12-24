@@ -15,6 +15,9 @@ public:
         std::function<void()> closed;  // the player left it, and it is shut already
         std::function<void()> changed; // after anything that alters the town, so the scene can save
         std::string leave = "Close";    // the button for the mouse that does the same as Esc
+        // With a place behind the pages (StaitheView.h): they leave the left of the picture free for it, and Esc only
+        // shuts them, which this hears. The button `leave` still leaves.
+        std::function<void()> back = {};
     };
     // A page that somebody else fills, such as the storage. `parent` is a column as large as the page.
     // Q, W, LT and RT change the page and are not for `update`; it is asked before G and View (the way to
@@ -25,6 +28,7 @@ public:
         std::function<void(bool shown)> show;
         std::function<void(Input&, float)> update;
         bool last = false; // after the pages of this screen
+        std::function<bool()> ownBack; // Esc is the page's own at the moment, and it says so itself
     };
     void addPage(Page page); // before build; these come first among the tabs, unless they are to be last
 
@@ -35,7 +39,12 @@ public:
     void close();                            // does not run `closed`
     bool visible() const;
     const std::string& page() const;
+    bool has(const std::string& page) const;
     bool goingOut() const; // "Go out" is chosen, and by the player
+    float free() const;    // the share of the picture, from the left, that the pages don't cover; 1 when they are shut
+    // What the page is about: the trader whose goods it shows, or the workshop, by its id; "": nothing in particular.
+    std::string about() const;
+    void turnTo(const std::string& id); // on the page that is open: this trader, or this workshop
 
     void update(Input& input, float dt); // each frame, after the UI had its turn
     void say(const std::string& text);   // a line that stays a few seconds

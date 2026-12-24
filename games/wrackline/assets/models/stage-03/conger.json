@@ -1,0 +1,1806 @@
+{
+ "space": "metres, +Y up, front -Z, +X is the right side",
+ "size": [
+  0.5211,
+  0.5875,
+  4.3065
+ ],
+ "box_min": [
+  -0.2606,
+  0.008,
+  -2.3495
+ ],
+ "box_max": [
+  0.2606,
+  0.5955,
+  1.957
+ ],
+ "triangles": 23842,
+ "joints": [
+  {
+   "name": "root",
+   "parent": null,
+   "at": [
+    -0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "body",
+   "parent": "root",
+   "at": [
+    -0.0,
+    0.335,
+    -1.55
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.335,
+    -1.55
+   ]
+  },
+  {
+   "name": "eye",
+   "parent": "head",
+   "at": [
+    -0.0,
+    0.366,
+    -2.13
+   ]
+  },
+  {
+   "name": "lamp",
+   "parent": "head",
+   "at": [
+    -0.0,
+    0.366,
+    -2.13
+   ]
+  },
+  {
+   "name": "muzzle_arc",
+   "parent": "head",
+   "at": [
+    -0.0,
+    0.277,
+    -2.155
+   ]
+  },
+  {
+   "name": "smoke",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.485,
+    -1.65
+   ]
+  },
+  {
+   "name": "jaw_L",
+   "parent": "head",
+   "at": [
+    -0.118,
+    0.28,
+    -1.98
+   ]
+  },
+  {
+   "name": "spark_L",
+   "parent": "jaw_L",
+   "at": [
+    -0.04,
+    0.273,
+    -2.35
+   ]
+  },
+  {
+   "name": "jaw_R",
+   "parent": "head",
+   "at": [
+    0.118,
+    0.28,
+    -1.98
+   ]
+  },
+  {
+   "name": "spark_R",
+   "parent": "jaw_R",
+   "at": [
+    0.04,
+    0.273,
+    -2.35
+   ]
+  },
+  {
+   "name": "seg_1",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.335,
+    -1.55
+   ]
+  },
+  {
+   "name": "torn_1",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.335,
+    -1.61
+   ]
+  },
+  {
+   "name": "screw_1L",
+   "parent": "seg_1",
+   "at": [
+    -0.1332,
+    0.13,
+    -1.18
+   ]
+  },
+  {
+   "name": "screw_1R",
+   "parent": "seg_1",
+   "at": [
+    0.1332,
+    0.13,
+    -1.18
+   ]
+  },
+  {
+   "name": "seg_2",
+   "parent": "seg_1",
+   "at": [
+    -0.0,
+    0.335,
+    -0.81
+   ]
+  },
+  {
+   "name": "torn_2",
+   "parent": "seg_1",
+   "at": [
+    -0.0,
+    0.335,
+    -0.87
+   ]
+  },
+  {
+   "name": "screw_2L",
+   "parent": "seg_2",
+   "at": [
+    -0.1346,
+    0.134,
+    -0.45
+   ]
+  },
+  {
+   "name": "screw_2R",
+   "parent": "seg_2",
+   "at": [
+    0.1346,
+    0.134,
+    -0.45
+   ]
+  },
+  {
+   "name": "seg_3",
+   "parent": "seg_2",
+   "at": [
+    -0.0,
+    0.33,
+    -0.09
+   ]
+  },
+  {
+   "name": "torn_3",
+   "parent": "seg_2",
+   "at": [
+    -0.0,
+    0.33,
+    -0.15
+   ]
+  },
+  {
+   "name": "screw_3L",
+   "parent": "seg_3",
+   "at": [
+    -0.1268,
+    0.124,
+    0.24
+   ]
+  },
+  {
+   "name": "screw_3R",
+   "parent": "seg_3",
+   "at": [
+    0.1268,
+    0.124,
+    0.24
+   ]
+  },
+  {
+   "name": "seg_4",
+   "parent": "seg_3",
+   "at": [
+    -0.0,
+    0.312,
+    0.57
+   ]
+  },
+  {
+   "name": "torn_4",
+   "parent": "seg_3",
+   "at": [
+    -0.0,
+    0.312,
+    0.51
+   ]
+  },
+  {
+   "name": "screw_4L",
+   "parent": "seg_4",
+   "at": [
+    -0.1138,
+    0.112,
+    0.87
+   ]
+  },
+  {
+   "name": "screw_4R",
+   "parent": "seg_4",
+   "at": [
+    0.1138,
+    0.112,
+    0.87
+   ]
+  },
+  {
+   "name": "seg_5",
+   "parent": "seg_4",
+   "at": [
+    -0.0,
+    0.288,
+    1.17
+   ]
+  },
+  {
+   "name": "torn_5",
+   "parent": "seg_4",
+   "at": [
+    -0.0,
+    0.288,
+    1.11
+   ]
+  },
+  {
+   "name": "screw_5L",
+   "parent": "seg_5",
+   "at": [
+    -0.0981,
+    0.098,
+    1.44
+   ]
+  },
+  {
+   "name": "screw_5R",
+   "parent": "seg_5",
+   "at": [
+    0.0981,
+    0.098,
+    1.44
+   ]
+  },
+  {
+   "name": "turret_A",
+   "parent": "seg_2",
+   "at": [
+    -0.0,
+    0.4877,
+    -0.444
+   ]
+  },
+  {
+   "name": "gun_A",
+   "parent": "turret_A",
+   "at": [
+    -0.0,
+    0.5461,
+    -0.444
+   ]
+  },
+  {
+   "name": "muzzle_AL",
+   "parent": "gun_A",
+   "at": [
+    -0.022,
+    0.5495,
+    -0.804
+   ]
+  },
+  {
+   "name": "muzzle_AR",
+   "parent": "gun_A",
+   "at": [
+    0.022,
+    0.5495,
+    -0.804
+   ]
+  },
+  {
+   "name": "turret_B",
+   "parent": "seg_4",
+   "at": [
+    -0.0,
+    0.4313,
+    0.8748
+   ]
+  },
+  {
+   "name": "gun_B",
+   "parent": "turret_B",
+   "at": [
+    -0.0,
+    0.4786,
+    0.8748
+   ]
+  },
+  {
+   "name": "muzzle_B",
+   "parent": "gun_B",
+   "at": [
+    -0.0,
+    0.4846,
+    0.5348
+   ]
+  },
+  {
+   "name": "tail",
+   "parent": "seg_5",
+   "at": [
+    -0.0,
+    0.262,
+    1.648
+   ]
+  },
+  {
+   "name": "prop",
+   "parent": "tail",
+   "at": [
+    -0.0,
+    0.24,
+    1.932
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "body_head",
+   "joint": "head",
+   "material": "Ceramic",
+   "triangles": 774,
+   "box_min": [
+    -0.1925,
+    0.2258,
+    -2.1743
+   ],
+   "box_max": [
+    0.1925,
+    0.5181,
+    -1.612
+   ]
+  },
+  {
+   "name": "body_seg_1",
+   "joint": "seg_1",
+   "material": "Ceramic",
+   "triangles": 1536,
+   "box_min": [
+    -0.2431,
+    0.087,
+    -1.488
+   ],
+   "box_max": [
+    0.2431,
+    0.5406,
+    -0.872
+   ]
+  },
+  {
+   "name": "body_seg_2",
+   "joint": "seg_2",
+   "material": "Ceramic",
+   "triangles": 1276,
+   "box_min": [
+    -0.2379,
+    0.0905,
+    -0.748
+   ],
+   "box_max": [
+    0.2379,
+    0.492,
+    -0.152
+   ]
+  },
+  {
+   "name": "body_seg_3",
+   "joint": "seg_3",
+   "material": "Ceramic",
+   "triangles": 2125,
+   "box_min": [
+    -0.232,
+    0.083,
+    -0.028
+   ],
+   "box_max": [
+    0.232,
+    0.5031,
+    0.508
+   ]
+  },
+  {
+   "name": "body_seg_4",
+   "joint": "seg_4",
+   "material": "Ceramic",
+   "triangles": 1230,
+   "box_min": [
+    -0.2027,
+    0.0752,
+    0.632
+   ],
+   "box_max": [
+    0.2027,
+    0.4428,
+    1.108
+   ]
+  },
+  {
+   "name": "body_seg_5",
+   "joint": "seg_5",
+   "material": "Ceramic",
+   "triangles": 940,
+   "box_min": [
+    -0.1673,
+    0.0663,
+    1.232
+   ],
+   "box_max": [
+    0.1673,
+    0.4249,
+    1.648
+   ]
+  },
+  {
+   "name": "body_turret_A",
+   "joint": "turret_A",
+   "material": "Ceramic",
+   "triangles": 130,
+   "box_min": [
+    -0.0818,
+    0.4184,
+    -0.5267
+   ],
+   "box_max": [
+    0.0818,
+    0.5177,
+    -0.3614
+   ]
+  },
+  {
+   "name": "body_turret_B",
+   "joint": "turret_B",
+   "material": "Ceramic",
+   "triangles": 128,
+   "box_min": [
+    -0.0671,
+    0.3712,
+    0.8077
+   ],
+   "box_max": [
+    0.0671,
+    0.4613,
+    0.9418
+   ]
+  },
+  {
+   "name": "eye_lamp",
+   "joint": "head",
+   "material": "Status",
+   "triangles": 6,
+   "box_min": [
+    -0.0103,
+    0.3549,
+    -2.124
+   ],
+   "box_max": [
+    0.0103,
+    0.3753,
+    -2.122
+   ]
+  },
+  {
+   "name": "glow_arc",
+   "joint": "head",
+   "material": "Emitter",
+   "triangles": 42,
+   "box_min": [
+    -0.029,
+    0.2487,
+    -2.132
+   ],
+   "box_max": [
+    0.029,
+    0.3053,
+    -2.108
+   ]
+  },
+  {
+   "name": "part_gun_A",
+   "joint": "gun_A",
+   "material": "Ceramic",
+   "triangles": 767,
+   "box_min": [
+    -0.084,
+    0.5115,
+    -0.8065
+   ],
+   "box_max": [
+    0.084,
+    0.5955,
+    -0.319
+   ]
+  },
+  {
+   "name": "part_gun_B",
+   "joint": "gun_B",
+   "material": "Ceramic",
+   "triangles": 413,
+   "box_min": [
+    -0.065,
+    0.4526,
+    0.5324
+   ],
+   "box_max": [
+    0.044,
+    0.5226,
+    0.9598
+   ]
+  },
+  {
+   "name": "part_jaw_L",
+   "joint": "jaw_L",
+   "material": "Ceramic",
+   "triangles": 901,
+   "box_min": [
+    -0.1955,
+    0.242,
+    -2.3495
+   ],
+   "box_max": [
+    -0.0161,
+    0.318,
+    -1.8453
+   ]
+  },
+  {
+   "name": "part_jaw_R",
+   "joint": "jaw_R",
+   "material": "Ceramic",
+   "triangles": 901,
+   "box_min": [
+    0.0161,
+    0.242,
+    -2.3495
+   ],
+   "box_max": [
+    0.1955,
+    0.318,
+    -1.8453
+   ]
+  },
+  {
+   "name": "part_joint_1",
+   "joint": "seg_1",
+   "material": "Ceramic",
+   "triangles": 1347,
+   "box_min": [
+    -0.112,
+    0.2238,
+    -1.75
+   ],
+   "box_max": [
+    0.112,
+    0.4462,
+    -1.35
+   ]
+  },
+  {
+   "name": "part_joint_2",
+   "joint": "seg_2",
+   "material": "Ceramic",
+   "triangles": 1347,
+   "box_min": [
+    -0.1176,
+    0.2183,
+    -1.01
+   ],
+   "box_max": [
+    0.1176,
+    0.4517,
+    -0.61
+   ]
+  },
+  {
+   "name": "part_joint_3",
+   "joint": "seg_3",
+   "material": "Ceramic",
+   "triangles": 1347,
+   "box_min": [
+    -0.1142,
+    0.2166,
+    -0.29
+   ],
+   "box_max": [
+    0.1142,
+    0.4434,
+    0.11
+   ]
+  },
+  {
+   "name": "part_joint_4",
+   "joint": "seg_4",
+   "material": "Ceramic",
+   "triangles": 1224,
+   "box_min": [
+    -0.1042,
+    0.2078,
+    0.37
+   ],
+   "box_max": [
+    0.1042,
+    0.4162,
+    0.77
+   ]
+  },
+  {
+   "name": "part_joint_5",
+   "joint": "seg_5",
+   "material": "Ceramic",
+   "triangles": 1224,
+   "box_min": [
+    -0.0918,
+    0.1962,
+    0.97
+   ],
+   "box_max": [
+    0.0918,
+    0.3798,
+    1.37
+   ]
+  },
+  {
+   "name": "part_prop",
+   "joint": "prop",
+   "material": "Ceramic",
+   "triangles": 260,
+   "box_min": [
+    -0.0585,
+    0.178,
+    1.9262
+   ],
+   "box_max": [
+    0.0614,
+    0.2956,
+    1.9378
+   ]
+  },
+  {
+   "name": "part_screw_1L",
+   "joint": "screw_1L",
+   "material": "Ceramic",
+   "triangles": 558,
+   "box_min": [
+    -0.2553,
+    0.008,
+    -1.438
+   ],
+   "box_max": [
+    -0.0112,
+    0.252,
+    -0.922
+   ]
+  },
+  {
+   "name": "part_screw_1R",
+   "joint": "screw_1R",
+   "material": "Ceramic",
+   "triangles": 558,
+   "box_min": [
+    0.0112,
+    0.008,
+    -1.438
+   ],
+   "box_max": [
+    0.2553,
+    0.252,
+    -0.922
+   ]
+  },
+  {
+   "name": "part_screw_2L",
+   "joint": "screw_2L",
+   "material": "Ceramic",
+   "triangles": 547,
+   "box_min": [
+    -0.2606,
+    0.008,
+    -0.698
+   ],
+   "box_max": [
+    -0.0086,
+    0.26,
+    -0.202
+   ]
+  },
+  {
+   "name": "part_screw_2R",
+   "joint": "screw_2R",
+   "material": "Ceramic",
+   "triangles": 547,
+   "box_min": [
+    0.0086,
+    0.008,
+    -0.698
+   ],
+   "box_max": [
+    0.2606,
+    0.26,
+    -0.202
+   ]
+  },
+  {
+   "name": "part_screw_3L",
+   "joint": "screw_3L",
+   "material": "Ceramic",
+   "triangles": 547,
+   "box_min": [
+    -0.2428,
+    0.008,
+    0.022
+   ],
+   "box_max": [
+    -0.0108,
+    0.24,
+    0.458
+   ]
+  },
+  {
+   "name": "part_screw_3R",
+   "joint": "screw_3R",
+   "material": "Ceramic",
+   "triangles": 547,
+   "box_min": [
+    0.0108,
+    0.008,
+    0.022
+   ],
+   "box_max": [
+    0.2428,
+    0.24,
+    0.458
+   ]
+  },
+  {
+   "name": "part_screw_4L",
+   "joint": "screw_4L",
+   "material": "Ceramic",
+   "triangles": 478,
+   "box_min": [
+    -0.2178,
+    0.008,
+    0.682
+   ],
+   "box_max": [
+    -0.0098,
+    0.216,
+    1.058
+   ]
+  },
+  {
+   "name": "part_screw_4R",
+   "joint": "screw_4R",
+   "material": "Ceramic",
+   "triangles": 478,
+   "box_min": [
+    0.0098,
+    0.008,
+    0.682
+   ],
+   "box_max": [
+    0.2178,
+    0.216,
+    1.058
+   ]
+  },
+  {
+   "name": "part_screw_5L",
+   "joint": "screw_5L",
+   "material": "Ceramic",
+   "triangles": 478,
+   "box_min": [
+    -0.1882,
+    0.008,
+    1.282
+   ],
+   "box_max": [
+    -0.0081,
+    0.188,
+    1.598
+   ]
+  },
+  {
+   "name": "part_screw_5R",
+   "joint": "screw_5R",
+   "material": "Ceramic",
+   "triangles": 478,
+   "box_min": [
+    0.0081,
+    0.008,
+    1.282
+   ],
+   "box_max": [
+    0.1882,
+    0.188,
+    1.598
+   ]
+  },
+  {
+   "name": "part_tail",
+   "joint": "tail",
+   "material": "Ceramic",
+   "triangles": 388,
+   "box_min": [
+    -0.08,
+    0.1608,
+    1.6363
+   ],
+   "box_max": [
+    0.08,
+    0.497,
+    1.957
+   ]
+  },
+  {
+   "name": "weak_joint_1",
+   "joint": "seg_1",
+   "material": "Radiator",
+   "triangles": 66,
+   "box_min": [
+    -0.104,
+    0.231,
+    -1.58
+   ],
+   "box_max": [
+    0.104,
+    0.439,
+    -1.52
+   ]
+  },
+  {
+   "name": "weak_joint_2",
+   "joint": "seg_2",
+   "material": "Radiator",
+   "triangles": 66,
+   "box_min": [
+    -0.1092,
+    0.2258,
+    -0.84
+   ],
+   "box_max": [
+    0.1092,
+    0.4442,
+    -0.78
+   ]
+  },
+  {
+   "name": "weak_joint_3",
+   "joint": "seg_3",
+   "material": "Radiator",
+   "triangles": 66,
+   "box_min": [
+    -0.1061,
+    0.2239,
+    -0.12
+   ],
+   "box_max": [
+    0.1061,
+    0.4361,
+    -0.06
+   ]
+  },
+  {
+   "name": "weak_joint_4",
+   "joint": "seg_4",
+   "material": "Radiator",
+   "triangles": 61,
+   "box_min": [
+    -0.0967,
+    0.2153,
+    0.54
+   ],
+   "box_max": [
+    0.0967,
+    0.4087,
+    0.6
+   ]
+  },
+  {
+   "name": "weak_joint_5",
+   "joint": "seg_5",
+   "material": "Radiator",
+   "triangles": 61,
+   "box_min": [
+    -0.0853,
+    0.2027,
+    1.14
+   ],
+   "box_max": [
+    0.0853,
+    0.3733,
+    1.2
+   ]
+  }
+ ],
+ "hits": [
+  {
+   "part": "body",
+   "joint": "head",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.0275,
+    -0.205
+   ],
+   "size": [
+    0.37,
+    0.27,
+    0.29
+   ],
+   "turn": [
+    1.0,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "head",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.015,
+    -0.48
+   ],
+   "size": [
+    0.26,
+    0.19,
+    0.2602
+   ],
+   "turn": [
+    2.2,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_jaw_L",
+   "joint": "jaw_L",
+   "shape": "box",
+   "at": [
+    -0.0275,
+    -0.002,
+    -0.0675
+   ],
+   "size": [
+    0.06,
+    0.06,
+    0.1458
+   ],
+   "turn": [
+    1.7,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_jaw_L",
+   "joint": "jaw_L",
+   "shape": "box",
+   "at": [
+    0.0115,
+    -0.0055,
+    -0.2525
+   ],
+   "size": [
+    0.045,
+    0.045,
+    0.27
+   ],
+   "turn": [
+    0.7,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_jaw_R",
+   "joint": "jaw_R",
+   "shape": "box",
+   "at": [
+    0.0275,
+    -0.002,
+    -0.0675
+   ],
+   "size": [
+    0.06,
+    0.06,
+    0.1458
+   ],
+   "turn": [
+    1.7,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_jaw_R",
+   "joint": "jaw_R",
+   "shape": "box",
+   "at": [
+    -0.0115,
+    -0.0055,
+    -0.2525
+   ],
+   "size": [
+    0.045,
+    0.045,
+    0.27
+   ],
+   "turn": [
+    0.7,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "weak_joint_1",
+   "joint": "seg_1",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.224,
+    0.092,
+    0.224
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "seg_1",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.028,
+    0.37
+   ],
+   "size": [
+    0.3536,
+    0.2511,
+    0.616
+   ],
+   "turn": [
+    -0.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_1L",
+   "joint": "screw_1L",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2342,
+    0.516,
+    0.2342
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_1R",
+   "joint": "screw_1R",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2342,
+    0.516,
+    0.2342
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "weak_joint_2",
+   "joint": "seg_2",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2352,
+    0.092,
+    0.2352
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "seg_2",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.0255,
+    0.36
+   ],
+   "size": [
+    0.3571,
+    0.2536,
+    0.596
+   ],
+   "turn": [
+    0.5,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_2L",
+   "joint": "screw_2L",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "size": [
+    0.2419,
+    0.496,
+    0.2419
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_2R",
+   "joint": "screw_2R",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "size": [
+    0.2419,
+    0.496,
+    0.2419
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "weak_joint_3",
+   "joint": "seg_3",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2285,
+    0.092,
+    0.2285
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "seg_3",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.019,
+    0.33
+   ],
+   "size": [
+    0.3364,
+    0.2389,
+    0.5363
+   ],
+   "turn": [
+    1.9,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_3L",
+   "joint": "screw_3L",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2227,
+    0.436,
+    0.2227
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_3R",
+   "joint": "screw_3R",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2227,
+    0.436,
+    0.2227
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "weak_joint_4",
+   "joint": "seg_4",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.2083,
+    0.092,
+    0.2083
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "seg_4",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.016,
+    0.3
+   ],
+   "size": [
+    0.3019,
+    0.2144,
+    0.4766
+   ],
+   "turn": [
+    2.9,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_4L",
+   "joint": "screw_4L",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.1997,
+    0.376,
+    0.1997
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_4R",
+   "joint": "screw_4R",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.1997,
+    0.376,
+    0.1997
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "weak_joint_5",
+   "joint": "seg_5",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.1837,
+    0.092,
+    0.1837
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "seg_5",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.015,
+    0.27
+   ],
+   "size": [
+    0.2605,
+    0.185,
+    0.4168
+   ],
+   "turn": [
+    3.6,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_5L",
+   "joint": "screw_5L",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.1728,
+    0.316,
+    0.1728
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_screw_5R",
+   "joint": "screw_5R",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.1728,
+    0.316,
+    0.1728
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_gun_A",
+   "joint": "gun_A",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.0074,
+    0.005
+   ],
+   "size": [
+    0.165,
+    0.085,
+    0.245
+   ],
+   "turn": [
+    -0.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_gun_A",
+   "joint": "gun_A",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.0074,
+    -0.23
+   ],
+   "size": [
+    0.08,
+    0.038,
+    0.26
+   ],
+   "turn": [
+    -0.0,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_gun_B",
+   "joint": "gun_B",
+   "shape": "box",
+   "at": [
+    -0.01,
+    0.006,
+    0.0
+   ],
+   "size": [
+    0.115,
+    0.072,
+    0.175
+   ],
+   "turn": [
+    -0.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_gun_B",
+   "joint": "gun_B",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.006,
+    -0.22
+   ],
+   "size": [
+    0.045,
+    0.038,
+    0.24
+   ],
+   "turn": [
+    -0.0,
+    180.0,
+    0.0
+   ]
+  },
+  {
+   "part": "part_tail",
+   "joint": "tail",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.0125,
+    0.122
+   ],
+   "size": [
+    0.11,
+    0.1,
+    0.2405
+   ],
+   "turn": [
+    3.6,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_tail",
+   "joint": "tail",
+   "shape": "disc",
+   "at": [
+    0.0,
+    -0.022,
+    0.277
+   ],
+   "size": [
+    0.16,
+    0.07,
+    0.16
+   ],
+   "turn": [
+    90.0,
+    0.0,
+    180.0
+   ]
+  },
+  {
+   "part": "part_tail",
+   "joint": "tail",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.125,
+    0.177
+   ],
+   "size": [
+    0.03,
+    0.24,
+    0.2
+   ],
+   "turn": [
+    -28.8,
+    0.0,
+    180.0
+   ]
+  }
+ ],
+ "splits": {
+  "weak_joint_1": {
+   "joint": "seg_1",
+   "also_gone": "part_joint_1",
+   "comes_off": [
+    "body_seg_1",
+    "part_screw_1L",
+    "part_screw_1R",
+    "part_joint_2",
+    "weak_joint_2",
+    "body_seg_2",
+    "part_screw_2L",
+    "part_screw_2R",
+    "body_turret_A",
+    "part_gun_A",
+    "part_joint_3",
+    "weak_joint_3",
+    "body_seg_3",
+    "part_screw_3L",
+    "part_screw_3R",
+    "part_joint_4",
+    "weak_joint_4",
+    "body_seg_4",
+    "part_screw_4L",
+    "part_screw_4R",
+    "body_turret_B",
+    "part_gun_B",
+    "part_joint_5",
+    "weak_joint_5",
+    "body_seg_5",
+    "part_screw_5L",
+    "part_screw_5R",
+    "part_tail",
+    "part_prop"
+   ]
+  },
+  "weak_joint_2": {
+   "joint": "seg_2",
+   "also_gone": "part_joint_2",
+   "comes_off": [
+    "body_seg_2",
+    "part_screw_2L",
+    "part_screw_2R",
+    "body_turret_A",
+    "part_gun_A",
+    "part_joint_3",
+    "weak_joint_3",
+    "body_seg_3",
+    "part_screw_3L",
+    "part_screw_3R",
+    "part_joint_4",
+    "weak_joint_4",
+    "body_seg_4",
+    "part_screw_4L",
+    "part_screw_4R",
+    "body_turret_B",
+    "part_gun_B",
+    "part_joint_5",
+    "weak_joint_5",
+    "body_seg_5",
+    "part_screw_5L",
+    "part_screw_5R",
+    "part_tail",
+    "part_prop"
+   ]
+  },
+  "weak_joint_3": {
+   "joint": "seg_3",
+   "also_gone": "part_joint_3",
+   "comes_off": [
+    "body_seg_3",
+    "part_screw_3L",
+    "part_screw_3R",
+    "part_joint_4",
+    "weak_joint_4",
+    "body_seg_4",
+    "part_screw_4L",
+    "part_screw_4R",
+    "body_turret_B",
+    "part_gun_B",
+    "part_joint_5",
+    "weak_joint_5",
+    "body_seg_5",
+    "part_screw_5L",
+    "part_screw_5R",
+    "part_tail",
+    "part_prop"
+   ]
+  },
+  "weak_joint_4": {
+   "joint": "seg_4",
+   "also_gone": "part_joint_4",
+   "comes_off": [
+    "body_seg_4",
+    "part_screw_4L",
+    "part_screw_4R",
+    "body_turret_B",
+    "part_gun_B",
+    "part_joint_5",
+    "weak_joint_5",
+    "body_seg_5",
+    "part_screw_5L",
+    "part_screw_5R",
+    "part_tail",
+    "part_prop"
+   ]
+  },
+  "weak_joint_5": {
+   "joint": "seg_5",
+   "also_gone": "part_joint_5",
+   "comes_off": [
+    "body_seg_5",
+    "part_screw_5L",
+    "part_screw_5R",
+    "part_tail",
+    "part_prop"
+   ]
+  }
+ },
+ "splits_how": "the first section in the list and all joints below it become a body of their own, limp; what is in front of it goes on. The torn mounts on those joints go with it; only the one on torn_N stays",
+ "screws": {
+  "axis": [
+   0,
+   0,
+   1
+  ],
+  "turns": {
+   "L": 1,
+   "R": -1
+  },
+  "lead": [
+   0.176,
+   0.176,
+   0.167,
+   0.157,
+   0.145
+  ],
+  "how": "metres that each pair would bore forwards in one turn, sections 1 to 5"
+ },
+ "jaws": {
+  "axis": [
+   0,
+   1,
+   0
+  ],
+  "open": {
+   "L": 12,
+   "R": -12
+  },
+  "shut": {
+   "L": -8,
+   "R": 8
+  }
+ },
+ "sink": {
+  "depth": 0.088,
+  "neck": 0.045,
+  "how": "metres that the whole stands in the mud; the head is carried `neck` higher"
+ },
+ "damage": {
+  "file": "conger_damage.glb",
+  "triangles": 11010,
+  "meshes": [
+   "scar_part_gun_A",
+   "scar_part_gun_B",
+   "scar_part_jaw_L",
+   "scar_part_jaw_R",
+   "scar_part_screw_1L",
+   "scar_part_screw_1R",
+   "scar_part_screw_2L",
+   "scar_part_screw_2R",
+   "scar_part_screw_3L",
+   "scar_part_screw_3R",
+   "scar_part_screw_4L",
+   "scar_part_screw_4R",
+   "scar_part_screw_5L",
+   "scar_part_screw_5R",
+   "scar_part_tail",
+   "scar_weak_joint_1",
+   "scar_weak_joint_2",
+   "scar_weak_joint_3",
+   "scar_weak_joint_4",
+   "scar_weak_joint_5"
+  ]
+ }
+}
