@@ -51,6 +51,7 @@ class Shape(Mesh):
             pbr = dict(baseColorTexture=tex(f + ".jpg"), metallicRoughnessTexture=tex(f + "_mr.jpg"), metallicFactor=0, roughnessFactor=1)
             if len(q) > 3: pbr["baseColorFactor"] = [*lin(q[3]), 1]
             d = dict(name=m, pbrMetallicRoughness=pbr, normalTexture=tex(f + "_n.jpg"))
+            if f == "shell": d["normalTexture"]["scale"] = .3              # ceramic, not stone
             if m == "sail" or m == "leaf" or m.startswith("cloth_"): d["emissiveFactor"] = [round((.03 if m == "leaf" else .06) * c, 4) for c in lin(q[3])]     # thin: a little of the light behind them comes through
             if m in CLOTH: d["doubleSided"] = True
             if m == "hull_in": d.update(emissiveFactor=[.075, .070, .060], emissiveTexture=tex(f + ".jpg"))      # what the floor sends back to the deck above: no lamp shines upwards
