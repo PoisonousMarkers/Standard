@@ -166,7 +166,7 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     sky *= float3(1.02, 0.93, 1.0);  // one bounce of light makes a low sun's blue too green
     float3 behind = lerp(sky, milk, saturate(0.25 + 0.65 * veil) * saturate(CloudParams.x * 1.4));
     // Round the sun the thin cloud is what shines, in streaks, and not one white hole.
-    behind *= lerp(1.0, 0.34 + 0.42 * veil, pow(towards, 9.0) * saturate(CloudParams.x * 1.4));
+    behind *= lerp(1.0, 0.22 + 0.42 * veil, pow(towards, 9.0) * saturate(CloudParams.x * 1.4));
     float3 open = viewT * lerp(1.0, 0.35, veil * saturate(CloudParams.x * 1.4));
 
     // Through the layer.
@@ -179,7 +179,7 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     float3 light = 0.0;
     float through = 1.0;
     // Droplets throw light forwards: thin cloud glows round the sun, and lights up a little everywhere.
-    float ahead = 0.26 + 0.16 * pow(saturate(-dot(dir, sunDir)), 2.0) + 0.55 * pow(towards, 8.0) + 2.6 * pow(towards, 120.0);
+    float ahead = 0.26 + 0.16 * pow(saturate(-dot(dir, sunDir)), 2.0) + 0.55 * pow(towards, 8.0) + 1.7 * pow(towards, 160.0);
     // The layer is thinner where the sun is, so that it mostly finds a gap to break through and is seldom just a pale spot.
     float thin = 0.42 * pow(towards, 160.0) * saturate(SunColor.w * 4.0);
     // Steps grow with the distance; a fixed half step in, because nothing averages noise in this map.
