@@ -627,7 +627,7 @@ on in the yard, a raid's test and `--fit`.
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `Staithe`: the town you walk in, without a screen: what stands where, what is solid, and which page is in front of you.
   `StaitheView` shows it, with its lamps and people. `assets/town/staithe.json` and the models in `assets/models/town` are
-  written by `tools/town/staithe.py`, the pictures on them by `textures.py`; the people are made by `folk.py` and checked for holes in their clothes by `folk_look.py`, from
+  written by `tools/town/staithe.py` (`parts.py` has the shapes and materials: shell plates, graphite, dark glass, white light; `hall.py`, `stalls.py`, `workshops.py` and `commons.py` what stands where), the pictures on them by `textures.py`, the benches and small things by `props.py`; the people are made by `folk.py` and checked for holes in their clothes by `folk_look.py`, from
   MakeHuman's bodies (CC0; `HUMAN_DATA` says where its data is). `folk.py` can make a child too (`age="child"`, as Cass). New figures go at
   the end of its `FOLK`: each face hangs on its place in that list, so nobody else changes. A place whose page the game does not have is scenery only.
 - `StaitheTalk`: who in the town has a word for you, for how long, and where on the screen it stands, without a screen. The words are

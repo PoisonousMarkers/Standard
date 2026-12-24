@@ -112,7 +112,7 @@ bool SiteMesh::casts(const std::string& material) {
 }
 
 bool SiteMesh::castsInTown(const std::string& material) {
-    static constexpr const char* kNoShadow[] = {"rope", "brass", "zinc", "black", "leaf", "bulb", "day", "ember", "water", "signs", "mirror", "cloth_green", "cloth_blue", "cloth_red", "cloth_straw"};
+    static constexpr const char* kNoShadow[] = {"rope", "brass", "zinc", "black", "leaf", "bulb", "day", "ember", "water", "signs", "mirror", "cloth_green", "cloth_blue", "cloth_red", "cloth_straw", "gunmetal", "light", "mark_light", "mark", "glass"};
     return casts(material) && std::none_of(std::begin(kNoShadow), std::end(kNoShadow), [&](const char* m) { return material == m; });
 }
 
