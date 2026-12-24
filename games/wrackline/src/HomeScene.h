@@ -7,6 +7,7 @@
 #include "FlatsLand.h"
 #include "HomeScreen.h"
 #include "ItemUi.h"
+#include "LookScreen.h"
 #include "RaidHud.h"
 #include "StorageScreen.h"
 #include "TownSounds.h"
@@ -63,6 +64,8 @@ private:
         std::unique_ptr<Home> home;
         std::unique_ptr<HomeHoldings> holdings;
         std::unique_ptr<Town> town;
+        LookData looks;
+        std::unique_ptr<Wardrobe> wardrobe;
         std::unique_ptr<HomeFile> file;
     };
     Own m_own;
@@ -71,6 +74,7 @@ private:
     TownData* m_market = nullptr;
     Home* m_home = nullptr;
     Town* m_town = nullptr;
+    Wardrobe* m_wardrobe = nullptr;
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;
@@ -80,6 +84,7 @@ private:
     LandRef m_land; // where the next raid goes; read when it is first asked about
     StorageScreen m_storage;
     UpgradeScreen m_upgrades;
+    LookScreen m_looks;
     HomeScreen m_screen;
     TownSounds m_rooms;
     UiNode *m_report = nullptr, *m_reportThings = nullptr;

@@ -243,6 +243,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
 | `--bench [--swap ID]` | start at the gun bench with its screen open, and put that part on |
 | `--fit 26 --mods <gun> [--wears BPV]` | the player with any gun, held in a pose; the list of poses, and what `--wears` puts on, are in `FitScene.h` |
+| `--looks SLOT=ID,...` | how the player looks in the yard, the test raid and `--fit`: `helmet`, `arms`, `legs`, `plates`, `cloth`, `marks`, with the ids in `looks.json` |
 | `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
@@ -252,7 +253,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 17; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 19; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loading and memory
@@ -462,6 +463,26 @@ parts need them. They are violet on every page, and nothing else is.
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
 goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
 `--raider slow|usual|good`, `--data DIR`. It is built with the tests.
+
+## How the player looks
+
+The page **Looks**, in the town and in the test town (`--home`), changes how the armour looks and nothing else: no rule asks for it.
+Four other helmets, a light and a heavy set for the arms and for the legs, and colours for the plates, the cloth, and the marks
+and lights, in any mixture. What you go over is tried on at once; what is not yours yet is paid for once with the town's money.
+Looks are not items: they take no room, and going down does not lose them.
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Try on | arrows, or click | stick or D-pad |
+| Put on; for what is not yours, first to its price, then buy | Enter, or click | A |
+| Turn round | A, D, or pull at the picture | right stick |
+
+What there is, and the prices (placeholders), is in `assets/data/looks.json`; the rules are in `Looks`, the page in `LookScreen` with
+its picture in `LookMirror`. `LookArt` changes the models while they are loaded: it takes the plates off the suit that another part
+replaces, and dyes the sheets of the suit, the parts, the packs, the vests and the boots where a mask says so. The parts and
+the masks are in `assets/models/looks`, made by `tools/looks`. A new part needs its model on the player's bones, its mask, and a line in
+`looks.json`. Amber and red are left out of the marks on purpose: amber means a weak point. `--looks helmet=runner,plates=rust` puts looks
+on in the yard, a raid's test and `--fit`.
 
 ## How it is built
 

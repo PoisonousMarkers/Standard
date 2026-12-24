@@ -10,14 +10,15 @@ namespace wl {
 
 bool Campaign::Data::load(std::string* error) {
     loadRaidRules(rules);
-    return items.load(error) && market.load(items, error);
+    return items.load(error) && market.load(items, error) && looks.load(error);
 }
 
 Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
-    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), m_saves(saves), m_slot(slot),
+    : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), wardrobe(data.looks), m_saves(saves), m_slot(slot),
       m_file(saves, std::move(slot), {kVersion, kVersion, kVersion}) {
     m_file.add(home);
     m_file.add(townSection(town, [this] { return seed ? seed : (static_cast<u64>(std::random_device{}()) << 32 | std::random_device{}()); }));
+    m_file.add(wardrobe.section());
     m_file.add({"raid",
                 [this] {
                     Json j = profile.toJson();

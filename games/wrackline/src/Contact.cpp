@@ -227,13 +227,15 @@ int Shape::bone(const vec3& at) const {
     return m_bone[index(c)];
 }
 
-std::shared_ptr<const FigureShapes> FigureShapes::load(const std::function<std::optional<ModelData>(const std::string&)>& read, const std::vector<std::string>& guns) {
+std::shared_ptr<const FigureShapes> FigureShapes::load(const std::function<std::optional<ModelData>(const std::string&)>& read, const std::vector<std::string>& guns, const std::array<std::string, 3>& looks) {
     auto all = std::make_shared<FigureShapes>();
     all->guns.resize(guns.size());
     struct Job { std::string name; float cell; std::shared_ptr<const Shape>* to; };
     std::vector<Job> jobs{{"wracker", 0.010f, &all->body}, {"gear_holster", 0.006f, &all->holster}, {"small_pack", 0.010f, &all->worn[SmallPack]}, {"pack", 0.010f, &all->worn[StandardPack]},
                           {"big_pack", 0.010f, &all->worn[BigPack]}, {"vest_50", 0.010f, &all->worn[Vest50]}, {"vest_75", 0.010f, &all->worn[Vest75]}, {"quiet_boots", 0.010f, &all->worn[QuietBoots]}};
     for (size_t g = 0; g < guns.size(); ++g) jobs.push_back({guns[g], 0.007f, &all->guns[g]});
+    for (size_t i = 0; i < looks.size(); ++i)
+        if (!looks[i].empty()) jobs.push_back({looks[i], 0.010f, &all->worn[LookHelmet + i]});
     std::atomic<size_t> next{0};
     const auto work = [&] {
         for (size_t i = next++; i < jobs.size(); i = next++)

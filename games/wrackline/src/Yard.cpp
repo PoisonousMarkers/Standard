@@ -1,5 +1,6 @@
 #include "Yard.h"
 #include "Contact.h"
+#include "LookArt.h"
 #include "GunArt.h"
 #include "Props.h"
 #include "Rig.h"
@@ -70,19 +71,25 @@ void Art::loadModels(Renderer& r, bool pass02) {
         names.insert(names.end(), {"picker", "locker", "gantry", "wracker", "pack", "small_pack", "big_pack", "vest_50", "vest_75", "quiet_boots"});
         for (int g = 0; g < kWeaponCount; ++g) names.push_back(weaponItem(g));
     }
+    const auto worn = [&](const std::string& name) { return lookEdit(dress, name); };
+    const std::array<std::string, 7> figure{"wracker", "pack", "small_pack", "big_pack", "vest_50", "vest_75", "quiet_boots"};
     std::vector<ModelRef> coming;
     for (const std::string& name : names)
-        if (const std::string file = at + name + ".glb"; std::filesystem::exists(assets::path(file))) coming.push_back(r.loadModelAsync(file));
+        if (const std::string file = at + name + ".glb"; std::filesystem::exists(assets::path(file)))
+            coming.push_back(r.loadModelAsync(file, std::find(figure.begin(), figure.end(), name) != figure.end() ? worn(name) : ModelEdit{}));
+    if (!pass02)
+        for (const std::string& part : dress.parts)
+            if (!part.empty()) coming.push_back(r.loadModelAsync("models/looks/" + part + ".glb", worn(part)));
     // The shapes that keep the gun out of the arms take seconds to work out: they start now, while the models come in.
     std::future<std::shared_ptr<const FigureShapes>> shaped;
-    if (!pass02) shaped = std::async(std::launch::async, [at] {
+    if (!pass02) shaped = std::async(std::launch::async, [at, parts = dress.parts] {
         std::vector<std::string> ownGuns;
         for (int g = 0; g < kWeaponCount; ++g) ownGuns.push_back(weaponItem(g));
         return FigureShapes::load([&](const std::string& name) -> std::optional<ModelData> {
-            for (const std::string& folder : {at, std::string("models/props/")})
+            for (const std::string& folder : {at, std::string("models/props/"), std::string("models/looks/")})
                 if (const std::string file = assets::path(folder + name + ".glb"); std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::Shared);
             return std::nullopt;
-        }, ownGuns);
+        }, ownGuns, parts);
     });
     drover = r.loadModel(at + "drover.glb");
     lark = r.loadModel(at + "lark.glb");
@@ -91,14 +98,15 @@ void Art::loadModels(Renderer& r, bool pass02) {
     picker = r.loadModel(at + "picker.glb");
     locker = r.loadModel(at + "locker.glb");
     gantry = r.loadModel(at + "gantry.glb");
-    player = r.loadModel(at + "wracker.glb");
+    player = r.loadModel(at + "wracker.glb", worn("wracker"));
     if (std::ifstream file(assets::path(at + "wracker.json")); file) playerPlates = readPlates(std::string(std::istreambuf_iterator<char>(file), {}));
-    pack = r.loadModel(at + "pack.glb");
-    smallPack = r.loadModel(at + "small_pack.glb");
-    bigPack = r.loadModel(at + "big_pack.glb");
-    vest50 = r.loadModel(at + "vest_50.glb");
-    vest75 = r.loadModel(at + "vest_75.glb");
-    quietBoots = r.loadModel(at + "quiet_boots.glb");
+    pack = r.loadModel(at + "pack.glb", worn("pack"));
+    smallPack = r.loadModel(at + "small_pack.glb", worn("small_pack"));
+    bigPack = r.loadModel(at + "big_pack.glb", worn("big_pack"));
+    vest50 = r.loadModel(at + "vest_50.glb", worn("vest_50"));
+    vest75 = r.loadModel(at + "vest_75.glb", worn("vest_75"));
+    quietBoots = r.loadModel(at + "quiet_boots.glb", worn("quiet_boots"));
+    for (size_t i = 0; i < kLookParts; ++i) looks[i] = dress.parts[i].empty() ? nullptr : r.loadModel("models/looks/" + dress.parts[i] + ".glb", worn(dress.parts[i]));
     // The first three guns have to be there. Any other gets its own model as soon as there is a file of its name.
     for (int g = 0; g < kWeaponCount; ++g)
         if (const std::string file = at + weaponItem(g) + ".glb"; g < kYardGuns || std::filesystem::exists(assets::path(file))) guns[static_cast<size_t>(g)] = r.loadModel(file);

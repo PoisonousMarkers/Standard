@@ -2,6 +2,7 @@
 // The Slip: a grey-box yard of 120 by 80 metres with a movement course, a water tank, a
 // firing lane, a pen with one Drover and an arena with a mixed group. Built in code from
 // boxes, 1 m to a grid square, so distances can be read off the walls.
+#include "Dress.h"
 #include "Rig.h"
 #include "PlayerMotor.h"
 #include <array>
@@ -20,6 +21,8 @@ struct Art {
     std::shared_ptr<struct GunArt> gunArt;  // the same taken apart, with the parts that can go on
     ModelRef player, pack;                  // the figure, and what it wears on its back
     ModelRef smallPack, bigPack, vest50, vest75, quietBoots; // the rest it can wear, on the same skeleton
+    Dress dress;                                             // how the player looks: set it before loadModels
+    std::array<ModelRef, kLookParts> looks;                  // and what replaces parts of the suit then: helmet, arms, legs
     std::shared_ptr<const struct FigureShapes> shapes; // the real shapes of the figure, its gear and the guns (Contact.h); none: they go through each other
     std::vector<PlateRule> playerPlates; // how the plates of its armour turn with the limbs (Rig.h)
     std::shared_ptr<class Props> props;     // small things: loot, containers, gadgets

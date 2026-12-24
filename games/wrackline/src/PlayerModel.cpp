@@ -339,7 +339,7 @@ struct PlayerModel::Impl {
     Entity body = kNullEntity, spine = kNullEntity;
     std::vector<Bone> bones;
     // What it can wear, on the same skeleton. Only what the pose names is drawn.
-    enum Wear { SmallPack, StandardPack, BigPack, Vest50, Vest75, QuietBoots, kWears };
+    enum Wear { SmallPack, StandardPack, BigPack, Vest50, Vest75, QuietBoots, LookHelmet, LookArms, LookLegs, kWears }; // as in FigureShapes
     std::array<Entity, kWears> worn{};
     static bool wears(const PlayerPose& p, int what) {
         switch (what) {
@@ -348,7 +348,8 @@ struct PlayerModel::Impl {
         case BigPack: return p.pack == PlayerPose::Pack::Big;
         case Vest50: return p.vestMost > 0.0f && p.vestMost < 60.0f;
         case Vest75: return p.vestMost >= 60.0f;
-        default: return p.quietBoots;
+        case QuietBoots: return p.quietBoots;
+        default: return true; // part of the suit
         }
     }
     Rig rig;                                 // the joints beyond the nineteen, if the file has them
@@ -755,7 +756,7 @@ void PlayerModel::build(World& world, const Art& art) {
             add(hand, box, {0, -0.035f, 0}, {0.08f, 0.105f, 0.09f}, kGlove);
         }
     };
-    if (art.player) b.figure(art.player, {art.smallPack, art.pack, art.bigPack, art.vest50, art.vest75, art.quietBoots}, art.playerPlates), b.solids(art.shapes);
+    if (art.player) b.figure(art.player, {art.smallPack, art.pack, art.bigPack, art.vest50, art.vest75, art.quietBoots, art.looks[0], art.looks[1], art.looks[2]}, art.playerPlates), b.solids(art.shapes);
     else boxes();
 
     const auto cloth = [&] {
@@ -1718,7 +1719,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         if (b.flesh.shape()) {
             reach = b.flesh.shape()->bounds.max.z;
             for (int n = 0; n < Impl::kWears; ++n)
-                if (n != Impl::QuietBoots && Impl::wears(p, n) && b.gear[static_cast<size_t>(n)].shape()) reach = std::max(reach, b.gear[static_cast<size_t>(n)].shape()->bounds.max.z);
+                if (n < Impl::QuietBoots && Impl::wears(p, n) && b.gear[static_cast<size_t>(n)].shape()) reach = std::max(reach, b.gear[static_cast<size_t>(n)].shape()->bounds.max.z);
         }
         if (starting) b.nearer.put(kStandardReach - reach);
         const float nearer = b.nearer.to(kStandardReach - reach, 12.0f, 1.0f, dt);
