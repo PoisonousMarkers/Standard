@@ -208,6 +208,28 @@ def stock(p): p.fill([(6, 34), (58, 34), (94, 26), (94, 84), (72, 84), (52, 56),
 @sign
 def health(p): p.box(38, 10, 62, 90, 5); p.box(10, 38, 90, 62, 5)
 
+@sign
+def skills(p):                                   # steps up, and somebody's mark on the last
+    p.fill([(8, 92), (8, 74), (34, 74), (34, 56), (60, 56), (60, 38), (92, 38), (92, 92)]); p.disc(76, 18, 12)
+@sign
+def legs(p):                                     # a stride
+    p.line([(50, 12), (54, 34)], 17); p.line([(54, 34), (74, 50), (64, 76)], 13); p.line([(64, 78), (82, 80)], 12)
+    p.line([(52, 34), (36, 58), (14, 72)], 13); p.line([(12, 70), (8, 86)], 11)
+@sign
+def hands(p):                                    # an open hand
+    p.fill([(30, 48), (78, 48), (76, 74), (64, 92), (40, 92), (28, 76)])
+    for x0, x1, y in ((36, 33, 20), (48.5, 48, 11), (61, 63, 14), (73, 77, 26)): p.line([(x0, 56), (x1, y)], 10)
+    p.line([(36, 80), (10, 52)], 11)
+@sign
+def ears(p):                                     # an ear, and what comes to it
+    p.arc(40, 36, 25, 170, 390, 9); p.line([(62, 48), (54, 64), (48, 82)], 9); p.arc(38, 80, 10, 0, 130, 9)
+    p.arc(40, 38, 10, 180, 380, 7); p.line([(50, 42), (42, 56)], 7)
+    p.arc(54, 38, 26, -38, 38, 7); p.arc(54, 38, 40, -38, 38, 7)
+
+@sign
+def you(p):                                      # seen from above, facing up
+    p.fill([(50, 8), (86, 86), (50, 68), (14, 86)])
+
 
 def main():
     a = argparse.ArgumentParser()

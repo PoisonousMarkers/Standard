@@ -4,6 +4,7 @@
 // in RaidRules.h.
 #include "Campaign.h"
 #include "ChartPage.h"
+#include "Ears.h"
 #include "PackScene.h"
 #include "RaidGame.h"
 #include "RaidHud.h"
@@ -21,6 +22,7 @@ struct RaidOptions {
     bool panel = false; // of the yard, for the way back there
     std::string robots = {}; // "skua,mantlet": these stand on the posts of the raid (Roster.h)
     std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
+    std::string skills = {}; // to try them: "8,8,8" are the steps of legs, hands and ears
     bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
     std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like
     std::string view = {}; // "x y z x y z fov minute, ...": such pictures from anywhere on the Flats, called view_1 and so on
@@ -89,6 +91,7 @@ private:
     bool useTaken() const override { return !m_game->prompt().empty() || m_game->loot().target().type != Loot::Target::Type::None; }
     void draw(float alpha, float dt) override;
     void updateHud(float dt) override;
+    void updateEars(float dt);
 
     // Pages and what their buttons do
     void openStart(bool keepFocus = false);
@@ -118,6 +121,7 @@ private:
     void stageChart();                  // 60 and up: the map
     void stageNews();                   // 70 and up: what happens in a raid (NewsShots.cpp)
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
+    void stageEars();                   // 50 to 53
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them
     void takePictures();
@@ -143,6 +147,8 @@ private:
     int m_raidShot;
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;
+    SkillData m_skillData; // for --skills; the real game has its own
+    std::unique_ptr<Skills> m_tried;
     RaidRules m_rules;
     std::unique_ptr<RaidGame> m_game;
     std::shared_ptr<Campaign> m_campaign; // only in the real game: it has the file, in place of the two below
@@ -158,6 +164,8 @@ private:
     std::vector<RaidHudState::Exit> m_exits; // as the HUD tells of them
     float m_chartHealth = 0.0f; // when it was opened: a hit puts it away
     bool m_viewWas = false;
+    Ears m_ears;         // what you hear, and its marks
+    EarsView m_earsView;
 
     Page m_page = Page::Start;
     bool m_skip = false, m_hurt = false;

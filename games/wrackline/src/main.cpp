@@ -20,6 +20,7 @@
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json; with --fit and --bench also a gun, "longshore"); --bench opens the parts of the gun at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
+//   --skills 8,5,3              for --raid and --flats: with these steps of legs, hands and ears
 //   --guns ID,ID:3              for --raid: with these guns at home, the second one at level III (ids in items.json)
 //   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md); with --selftest, a whole raid
 //                               there on foot and every way out once (FlatsTest.h), with --screenshot FOLDER/ in pictures
@@ -34,7 +35,8 @@
 //                               later, called view_1_shell_003.png: shell, rocket, shots, splash, fall, steps, fog, land
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky, 32..35 the wrecks of 26..29 searched,
-//                               36 a part going on a gun, with --flats 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp), 90..93 the ways out
+//                               36 a part going on a gun, 50..53 what the ears hear, 54, 55 the end of a raid (with --skills),
+//                               with --flats 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp), 90..93 the ways out
 //   --deal N                    --flats as raid N of a game is dealt: its own machines, loot, ways out and happenings (RaidDeal.h)
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
@@ -46,8 +48,8 @@
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..19; from 12 on of the real game, 16 and 17 its map, 18 and 19 the looks,
-//                               20 walking in the town, 21 with all of it built, 22 and 23 the parts of a gun, 30 and on in front of each place, 50 and on its page
+//   --home-shot N               a staged moment of that for screenshots, 1..29; from 12 on of the real game, 16 and 17 its map, 18 and 19 the looks,
+//                               20 walking in the town, 21 with all of it built, 22 and 23 the parts of a gun, 24..29 the skills, 30 and on in front of each place, 50 and on its page
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                with it: the focus blur down the sight, which is off otherwise
@@ -129,7 +131,7 @@ int main(int argc, char** argv) {
     wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
     bool tide = false, raid = false, storage = false, game = false;
-    std::string guns, robots;
+    std::string guns, robots, skills;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
@@ -175,6 +177,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--guns") && more) guns = argv[++i];
         else if (!std::strcmp(a, "--robots") && more) robots = argv[++i];
+        else if (!std::strcmp(a, "--skills") && more) skills = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
         else if (!std::strcmp(a, "--flats")) raid = flats = true;
         else if (!std::strcmp(a, "--set-out")) setOut = true;
@@ -372,7 +375,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming ? 1u : 0u}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

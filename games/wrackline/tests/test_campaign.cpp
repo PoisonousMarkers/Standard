@@ -16,9 +16,10 @@ constexpr float kDt = 1.0f / 60.0f;
 const Campaign::Data& shipped() {
     static const Campaign::Data d = [] {
         TownFiles f = shippedTown();
-        Campaign::Data all{std::move(f.items), std::move(f.data), RaidRules{}};
+        Campaign::Data all{std::move(f.items), std::move(f.data), RaidRules{}, SkillData{}};
         std::string error;
         REQUIRE_MESSAGE(parseRaidRules(all.rules, dataText("raid.json"), &error), error);
+        REQUIRE_MESSAGE(parseSkills(all.skills, dataText("skills.json"), &error), error);
         return all;
     }();
     return d;
@@ -650,4 +651,33 @@ TEST_CASE("campaign: the Radio room's forecast is what the raid then does") {
     CHECK(at("Locker") == "Keelyard");
     CHECK(at("Bulwark") == "Outfall");
     CHECK(at("Gantry") == "Outfall");
+}
+
+TEST_CASE("campaign: skills grow by what you did, also when you go down, and are in the same file") {
+    Folder d("skills");
+    Start a(d);
+    outfit(a.game);
+    a.game.skills.set(Skill::Legs, 3);
+    Ground g(a.game);
+    a.game.goOut(g.raid);
+    CHECK(g.tuning.move.sprintCost == doctest::Approx(8.5f));
+    for (const auto& r : g.raid.sim().robots())
+        if (r->kind() == RobotKind::Drover) {
+            g.raid.sim().motor().teleport(r->position() + vec3(12.0f, 0.5f, 0.0f));
+            break;
+        }
+    g.run(0.5f);
+    REQUIRE(g.raid.work().deeds()[static_cast<size_t>(Deed::Heard)] > 0);
+    g.fall();
+    const RaidReport report = a.game.finish(g.raid);
+    CHECK(report.skills.any);
+    CHECK_FALSE(report.skills.out);
+    CHECK(report.skills.line(Skill::Ears).points > 0.0f);
+    CHECK(a.game.skills.points(Skill::Ears) > 0.0f);
+    CHECK(a.game.skills.step(Skill::Legs) == 3); // going down takes nothing
+    const Json now = a.game.skills.save();
+    a.game.finish(g.raid); // told twice, counted once
+    CHECK(a.game.skills.save() == now);
+    REQUIRE(a.game.save());
+    CHECK(Start(d).game.skills.save() == now);
 }

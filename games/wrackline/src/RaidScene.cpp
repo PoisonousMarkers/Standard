@@ -96,6 +96,16 @@ Sim& RaidScene::makeSim(u32) {
     m_game->expects = [this](RobotKind k) {
         if (Automaton::is(k)) m_art.loadMachine(app().renderer(), Automaton::fileOf(k));
     };
+    if (!m_how.skills.empty() && !real()) {
+        std::string why;
+        if (!m_skillData.load(&why)) throw std::runtime_error(why);
+        m_tried = std::make_unique<Skills>(m_skillData);
+        std::stringstream list(m_how.skills);
+        size_t s = 0;
+        for (std::string one; s < kSkills && std::getline(list, one, ','); ++s) m_tried->set(static_cast<Skill>(s), std::atoi(one.c_str()));
+        m_game->help.skills = m_tried->effects();
+        m_game->help.practice = m_skillData.rules;
+    }
     if (land) {
         m_sites = std::make_unique<SiteView>(world(), app().renderer(), *land);
         m_effects.standing(land->files());
@@ -170,6 +180,7 @@ void RaidScene::opened() {
         m_chart.prepare(ChartSheet::load(map, &why), app().renderer());
         if (!m_chart.ready()) SD_WARN("no map: {}", why);
     }
+    m_earsView.build(*this);
     RaidSounds::prepare(m_soundscape.bank());
     RaidPageActions a;
     a.goOn = [this] { goOn(); };
@@ -407,6 +418,15 @@ void RaidScene::finish() {
     } else {
         m_freeKit = RaidGame::withFreeKit(m_data, m_profile);
         m_profile.finish(*m_result);
+        if (m_tried) { // earned here as in the game, and forgotten with the program
+            Deeds deeds = m_game->work().deeds();
+            if (m_raidShot == 54 || m_raidShot == 55) { // a raid with something to tell, and the hands were nearly there
+                deeds = {4, 2, 0, 1, 7, 2, 1, 3, 1, 1};
+                for (const Skill k : {Skill::Legs, Skill::Hands, Skill::Ears}) m_tried->set(k, m_tried->step(k), (k == Skill::Hands ? 0.95f : 0.4f) * m_tried->needed(k));
+            }
+            m_report.skills = m_tried->earn(deeds, m_result->how == RaidEnd::Left);
+            m_game->help.skills = m_tried->effects(); // for the next raid
+        }
     }
     save();
     if (m_result->how == RaidEnd::Left) {
@@ -465,6 +485,17 @@ void RaidScene::openEnd() {
     if (m_oldPackGone) e.notes.push_back("The pack you lost in raid " + std::to_string(m_oldPackRaid) + " was not fetched. It is gone.");
     for (const std::string& c : m_report.contracts) e.contracts.push_back("You have what a contract asks for: " + c);
     if (m_freeKit) e.notes.push_back("The free kit goes back. You can have it again for every raid.");
+    if (m_report.skills.any)
+        for (size_t i = 0; i < kSkills; ++i) {
+            const Skill skill = static_cast<Skill>(i);
+            const Skills& all = real() ? m_campaign->skills : *m_tried;
+            const SkillReport::Line& l = m_report.skills.lines[i];
+            const bool up = l.after > l.before, top = l.after >= kSkillSteps;
+            const std::string got = "+" + std::to_string(static_cast<int>(l.points + 0.001f)) + " points";
+            const std::string line = up ? "Step " + std::to_string(l.after) + ": " + all.data().step(skill, l.after).name : top ? "All steps are yours" : number("%.0f of ", std::floor(std::min(all.points(skill), all.needed(skill)))) + number("%.0f to step ", all.needed(skill)) + std::to_string(l.after + 1);
+            const float share = all.share(skill), brought = all.needed(skill) > 0.0f ? l.points / all.needed(skill) : 0.0f;
+            e.skills.push_back({all.data().line(skill).name, skillKey(skill), line, top ? "" : got, share, up ? 0.0f : std::max(share - brought, 0.0f), up, up ? all.data().step(skill, l.after).does : ""});
+        }
     e.error = m_saveError;
     m_pages.end(e);
 }
@@ -671,12 +702,29 @@ void RaidScene::draw(float alpha, float dt) {
     }
 }
 
+// The marks for what you hear, on the ring of those who watch you.
+void RaidScene::updateEars(float dt) {
+    const bool shows = m_page == Page::Play && !m_screen.visible() && !m_chart.visible() && !m_siteShot && m_game->raid();
+    m_earsView.setVisible(shows);
+    if (!shows) return;
+    m_ears.update(*m_game, m_game->help.skills, m_game->help.practice, dt);
+    EarsView::State s;
+    s.marks = &m_ears.marks();
+    s.feet = m_sim->motor().feet();
+    s.yaw = m_sim->yaw();
+    s.figureFrom = m_figureFrom, s.figureTo = m_figureTo;
+    for (const auto& r : m_sim->robots())
+        if (!r->dead() && (r->mood() != Mood::Working || r->notice() >= 0.05f)) s.watchers.push_back(angleTo(r->position()));
+    m_earsView.update(s, dt);
+}
+
 void RaidScene::updateHud(float dt) {
     const bool bare = m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
     m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
     PackScene::updateHud(dt);
+    updateEars(dt);
     RaidHudState s;
     s.error = m_saveError;
     if (m_page == Page::Ending) {
@@ -786,7 +834,8 @@ void RaidScene::stage() {
     if (m_sites) m_sites->finish(app().renderer()); // a picture doesn't wait
     if (m_raidShot >= 60 && m_raidShot <= 69) return stageChart();
     if (m_raidShot >= 70 && m_raidShot <= 79) return stageNews();
-    if (m_raidShot >= 40 && m_raidShot < 60) return stageTracks();
+    if (m_raidShot >= 50 && m_raidShot <= 53) return stageEars();
+    if (m_raidShot >= 40 && m_raidShot < 50) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
         m_profile.difficulty = Difficulty::Fair;
@@ -862,6 +911,7 @@ void RaidScene::stage() {
         setOut(RaidGame::Kit::Free);
         stand({1.0f, 5.0f, -4.0f}, up + 0.25f, 0.05f);
         break;
+    case 54: // the same with what it brought your skills, with --skills
     case 7: // got out by the gate with something found
         m_profile.pack = old;
         setOut(RaidGame::Kit::Own);
@@ -872,6 +922,7 @@ void RaidScene::stage() {
         return;
     case 8: // went down, seen as the page after the two seconds
     case 11: // and in them
+    case 55: // 8 with the skills
         setOut(RaidGame::Kit::Own);
         m_game->skipAhead(500.0f);
         give({{"copper_cable", 3}});
@@ -880,7 +931,7 @@ void RaidScene::stage() {
         run(dt);
         finish();
         placeProps(true);
-        if (m_raidShot == 8) openEnd();
+        if (m_raidShot != 11) openEnd();
         return;
     case 9: // paused
         setOut(RaidGame::Kit::Own);
@@ -1012,6 +1063,59 @@ void RaidScene::stageChart() {
     if (n == 5) m_chart.view().look(m_chart.sheet()->toSheet({-180.0f, 0.0f, 100.0f}), ChartView::kClosest);
     if (n == 6) m_chart.preview(21.0 * 60.0);
     if (n == 8) m_notes.load({});
+}
+
+// What the ears hear, with --skills: machines around you, a closed supply container, a wreck with its core, and all of it.
+void RaidScene::stageEars() {
+    setOut(RaidGame::Kit::Own);
+    m_game->skipAhead(400.0f);
+    // For the picture nobody sees or hears you: those who do have other marks.
+    RobotTuning& r = m_tuning.robots;
+    r.droverSightRange = r.droverSenses = r.droverBlind = r.larkSees = r.pickerSees = r.bulwarkSees = m_tuning.locker.sees = 0.01f;
+    m_tuning.move.noiseJog = m_tuning.move.noiseMantleLow = 0.0f;
+    const auto stand = [this](const vec3& at, float yaw) {
+        m_sim->motor().teleport(at + vec3(0, 0.3f, 0));
+        m_sim->setLook(yaw, -0.03f);
+        PlayerInput in;
+        for (int i = 0; i < 90; ++i) in.move = {0.0f, i < 40 ? 1.0f : 0.0f}, m_game->step(in, {}, 1.0f / 60.0f), physics().step(1.0f / 60.0f); // some steps, so that you look where you go
+        m_ears.clear();
+        m_ears.update(*m_game, m_game->help.skills, m_game->help.practice, 1.0f), m_ears.update(*m_game, m_game->help.skills, m_game->help.practice, 1.0f / 60.0f);
+    };
+    // Where most of it can be heard, by trying a grid, and nobody has noticed you.
+    vec3 best{0.0f};
+    int most = -1;
+    const auto& robots = m_sim->robots();
+    const auto& cases = m_loot->cases();
+    if (m_raidShot >= 52)
+        for (const auto& r : robots)
+            if (r->kind() == RobotKind::Drover || r->kind() == RobotKind::Picker) {
+                for (int i = 0; i < 400 && !r->dead(); ++i) r->hit(m_sim->context(), kNullEntity, 0, 1000.0f, 1.0f, r->position() + vec3(0, 0.6f, 0), {1, 0, 0});
+                for (int i = 0; i < 1200; ++i) m_game->step({}, {}, 1.0f / 60.0f), physics().step(1.0f / 60.0f);
+                if (std::any_of(cases.begin(), cases.end(), [&](const Loot::Case& c) { return m_loot->holdsCore(c); })) break;
+            }
+    const vec3 from = m_game->ground().start().position;
+    for (float x = -60.0f; x <= 60.0f; x += 6.0f)
+        for (float z = -40.0f; z >= -400.0f; z -= 6.0f) {
+            const vec3 at(x, m_land->height(x, z), z);
+            if (at.y < m_game->raid()->water() + 0.2f) continue;
+            int n = 0;
+            float close = 1.0e9f;
+            for (const auto& r : robots) {
+                const float away = glm::distance(r->position(), at);
+                if (r->dead()) continue;
+                close = std::min(close, away);
+                n += away < std::min(m_game->help.skills.hearsMachines, soundCarries(m_game->help.practice, r->kind())) ? (m_raidShot == 50 || m_raidShot == 53 ? 3 : 1) : 0;
+            }
+            for (const Loot::Case& c : cases) {
+                const float away = glm::distance(c.spot.position, at);
+                if (m_loot->holdsCore(c) && away < 20.0f && away > 5.0f) n += m_raidShot >= 52 ? 6 : 0;
+                if (c.supply && c.sealed && away < 11.0f && away > 3.0f) n += m_raidShot >= 51 ? 3 : 0;
+            }
+            if (close > 24.0f && n > most) most = n, best = at;
+        }
+    stand(most > 0 ? best : from, m_raidShot == 53 ? 0.0f : math::kPi);
+    m_props.place(m_game->raid(), true);
+    m_shown.clear();
 }
 
 void RaidScene::showPicture() {

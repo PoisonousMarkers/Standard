@@ -17,11 +17,11 @@ SearchView searchView(const Loot& loot, int looking, float alpha) {
     const Loot::Case& c = loot.cases()[static_cast<size_t>(id)];
     v.id = id;
     v.at = c.spot.position, v.yaw = c.spot.yaw;
-    v.openTime = loot.data().rules.openTime;
+    v.openTime = loot.timeFor(c);
     if (c.bag) v.kind = SearchView::Kind::Bag, v.half = {0.275f, 0.12f, 0.19f};
     else if (!c.machine.empty()) {
         v.kind = SearchView::Kind::Wreck;
-        if (const auto m = loot.data().machines.find(c.machine); m != loot.data().machines.end()) v.half = m->second.half, v.openTime = m->second.openTime;
+        if (const auto m = loot.data().machines.find(c.machine); m != loot.data().machines.end()) v.half = m->second.half;
     } else {
         if (const Container* kind = loot.kindOf(c)) v.how = &kind->opening, v.half = kind->half(), v.mount = kind->mount;
     }

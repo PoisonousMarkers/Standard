@@ -39,7 +39,9 @@ std::string HomeScene::testGame() {
     if (!m_own.items.load(&error)) throw std::runtime_error("the loot files: " + error);
     if (!m_own.market.load(m_own.items, &error)) throw std::runtime_error("the town's files: " + error);
     if (!m_own.looks.load(&error)) throw std::runtime_error("the looks: " + error);
+    if (!m_own.skillData.load(&error)) throw std::runtime_error("the skills: " + error);
     m_own.home = std::make_unique<Home>(m_own.items);
+    m_own.skills = std::make_unique<Skills>(m_own.skillData);
     m_own.holdings = std::make_unique<HomeHoldings>(*m_own.home);
     m_own.town = std::make_unique<Town>(m_own.market, m_own.items, *m_own.holdings);
     m_own.wardrobe = std::make_unique<Wardrobe>(m_own.looks);
@@ -49,8 +51,11 @@ std::string HomeScene::testGame() {
     m_home = m_own.home.get();
     m_town = m_own.town.get();
     m_wardrobe = m_own.wardrobe.get();
+    m_skillData = &m_own.skillData;
+    m_skills = m_own.skills.get();
     m_file = m_own.file.get();
     m_file->add(*m_home);
+    m_file->add(skillSection(*m_skills));
     m_file->add(townSection(*m_town, [this] { return m_homeOptions.seed ? m_homeOptions.seed : static_cast<u64>(std::random_device{}()); }));
     m_file->add(m_wardrobe->section());
     if (m_homeOptions.shot > 0 || m_options.selftest) m_homeOptions.seed = 1; // the same every time
@@ -87,6 +92,8 @@ void HomeScene::onEnter() {
         m_home = &g.home;
         m_town = &g.town;
         m_wardrobe = &g.wardrobe;
+        m_skillData = &g.data.skills;
+        m_skills = &g.skills;
     } else {
         notice = testGame();
     }
@@ -104,6 +111,8 @@ void HomeScene::onEnter() {
                       [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }, false, [this] { return m_storage.ownBack(); }});
     m_screen.addPage({"Upgrades", [this](UiNode& parent) { m_upgrades.build(*this, *m_home, *m_town, m_tuning, parent); },
                       [this](bool shown) { m_upgrades.show(shown); }, [this](Input&, float) { m_upgrades.update(); }, true});
+    m_screen.addPage({"Skills", [this](UiNode& parent) { m_skillPage.build(*this, *m_skills, m_tuning, *m_items, parent); },
+                      [this](bool shown) { m_skillPage.show(shown); }, [this](Input&, float) { m_skillPage.update(); }, true});
     m_upgrades.changed = [this] { save(); };
     m_upgrades.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.addPage({"Looks", [this](UiNode& parent) { m_looks.build(*this, *m_home, *m_town, *m_wardrobe, parent, &app().renderer()); },
@@ -180,14 +189,16 @@ void HomeScene::onEnter() {
     m_staithe.there() ? walk() : m_screen.open();
     if (!notice.empty()) tell(notice);
 
-    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json"})
+    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json", "data/skills.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData items;
             TownData town;
+            SkillData skills;
             std::string why;
-            if (!items.load(&why) || !town.load(items, &why)) return tell(std::string(file) + " has a mistake: " + why);
+            if (!items.load(&why) || !town.load(items, &why) || !skills.load(&why)) return tell(std::string(file) + " has a mistake: " + why);
             *m_items = std::move(items);
             *m_market = std::move(town);
+            *m_skillData = std::move(skills);
             m_home->fit();
             m_town->fit();
             m_storage.dataChanged();
@@ -356,6 +367,7 @@ void HomeScene::goOut() {
     const PretendHaul haul = pretendRaid(*m_items, out, seed, {}, worth);
     m_home->comeBack(m_home->raid(), haul.things);
     m_town->raidOver();
+    m_skills->earn(pretendDeeds(haul), haul.home);
     save();
 
     std::string where;
@@ -642,6 +654,24 @@ void HomeScene::stage() {
         m_storage.openParts(place);
         break;
     }
+    // The skills, 24 to 29: a new game, after one raid, half way, on the last step of the ears, at step 4, and all of it.
+    case 24: m_screen.open("Skills"); break;
+    case 25:
+        m_skills->earn({3, 2, 0, 1, 6, 2, 1, 3, 1, 1}, true);
+        m_screen.open("Skills");
+        break;
+    case 26:
+    case 27:
+    case 28:
+        m_skills->set(Skill::Legs, 3, 41.0f), m_skills->set(Skill::Hands, 5, 120.0f), m_skills->set(Skill::Ears, 1, 24.0f);
+        m_skills->earn({4, 1, 1, 0, 9, 3, 0, 4, 2, 2}, false);
+        m_screen.open("Skills");
+        if (n != 26) m_skillPage.choose(Skill::Ears, n == 27 ? 7 : 4);
+        break;
+    case 29:
+        for (const Skill s : {Skill::Legs, Skill::Hands, Skill::Ears}) m_skills->set(s, kSkillSteps);
+        m_screen.open("Skills");
+        break;
     default: break;
     }
 }

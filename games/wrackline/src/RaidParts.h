@@ -55,6 +55,7 @@ struct RaidPart {
     std::string name;
     std::function<Json()> save;
     std::function<bool(const Json&)> load;
+    bool later = false; // came after the first saves: one that has none can still be read
 };
 
 // --- Small helpers for save() and load(). Exact: a float comes back bit for bit. ---

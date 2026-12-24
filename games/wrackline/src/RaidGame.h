@@ -10,6 +10,7 @@
 #include "RaidSave.h"
 #include "RaidSea.h"
 #include "Sim.h"
+#include "SkillWork.h"
 #include <optional>
 
 namespace wl {
@@ -21,11 +22,13 @@ struct RaidUse {
 };
 
 // What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The last two are
-// for the machines: nobody asks for them yet.
+// for the machines: nobody asks for them yet. And your skills, which come from there too.
 struct TownHelp {
     std::string boat;          // the exit where a boat waits for you (Boathouse 3); empty: none
     bool heavyPatrols = false; // you know where heavy machines go (Radio room 2)
     bool hearGantry = false;   // you hear where the Gantry is (Radio room 3)
+    SkillEffects skills;       // what your own three skills give
+    SkillRules practice;       // and what counts towards the next step
 };
 
 class RaidGame {
@@ -71,6 +74,7 @@ public:
     // For the report: how many machines you broke, and how many supply containers you opened.
     int machinesBroken() const;
     int casesOpened() const;
+    const SkillWork& work() const { return m_work; } // what you did for your skills
     // Is one of these parts in the pack? For the page that changes parts.
     bool hasPart(const std::string& id) const { return m_loot.pack.bag.count(id) + m_loot.pack.pouch.count(id) + m_loot.pack.kit.count(id) > 0; }
 
@@ -111,6 +115,7 @@ private:
     PackCarried m_carried;
     std::unique_ptr<RealTide> m_tide;
     std::unique_ptr<Raid> m_raid;
+    SkillWork m_work;
     Sim::Supplies m_given;
 };
 

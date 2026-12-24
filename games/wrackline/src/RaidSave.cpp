@@ -78,12 +78,12 @@ bool loadCheckpoint(const Json& j, Raid& raid, Carried& carried, const std::vect
     if (!j.is_object() || !j.contains("raid") || !j.contains("carried") || !j.contains("parts") || !j["parts"].is_object()) return refuse("it is damaged");
     // Look before touching anything: a part that is missing is known without loading the others.
     for (const RaidPart& p : parts)
-        if (!j["parts"].contains(p.name)) return refuse("\"" + p.name + "\" is missing");
+        if (!p.later && !j["parts"].contains(p.name)) return refuse("\"" + p.name + "\" is missing");
     if (!raid.load(j["raid"])) return refuse("its clock and exits don't fit this map");
     if (!carried.load(j["carried"])) return refuse("the pack can't be read");
     if (raid.lostPack() && !carried.readable(raid.lostPack()->things)) return refuse("your lost pack can't be read");
     for (const RaidPart& p : parts)
-        if (!p.load(j["parts"][p.name])) return refuse("\"" + p.name + "\" can't be read");
+        if (j["parts"].contains(p.name) && !p.load(j["parts"][p.name])) return refuse("\"" + p.name + "\" can't be read");
     return true;
 }
 

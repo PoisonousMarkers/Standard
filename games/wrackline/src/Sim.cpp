@@ -364,7 +364,7 @@ void Sim::stepBandage(PlayerInput& in, float dt) {
         emit(Fx::BandageDone, m_motor->feet() + vec3(0, 1, 0));
     }
     in.aim = in.fireHeld = in.sprint = false;
-    in.walkOnly = true;
+    in.walkOnly = in.walkOnly || !h.bandageAtJog;
 }
 
 void Sim::stepStim(PlayerInput& in, float dt) {

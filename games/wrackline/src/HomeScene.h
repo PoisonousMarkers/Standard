@@ -11,6 +11,7 @@
 #include "ItemUi.h"
 #include "LookScreen.h"
 #include "RaidHud.h"
+#include "SkillScreen.h"
 #include "StaitheView.h"
 #include "StorageScreen.h"
 #include "TownSounds.h"
@@ -22,7 +23,7 @@ namespace wl {
 struct HomeOptions {
     bool on = false;
     u64 seed = 0; // of a new game. 0: another one each time
-    int shot = 0; // a staged moment for screenshots, 1..15; from 20 on: walking in the town
+    int shot = 0; // a staged moment for screenshots, 1..29; 20, 21 and from 30 on: walking in the town
     bool arrived = false; // you come from a raid, so you stand on the ramp
     int part = 0, failures = 0; // the self-test goes through two scenes
     std::function<std::unique_ptr<Scene>()> back; // where "Close" leads. Nothing: out of the game
@@ -78,6 +79,8 @@ private:
     struct Own {
         LootData items;
         TownData market;
+        SkillData skillData;
+        std::unique_ptr<Skills> skills;
         std::unique_ptr<Home> home;
         std::unique_ptr<HomeHoldings> holdings;
         std::unique_ptr<Town> town;
@@ -92,6 +95,8 @@ private:
     Home* m_home = nullptr;
     Town* m_town = nullptr;
     Wardrobe* m_wardrobe = nullptr;
+    SkillData* m_skillData = nullptr;
+    Skills* m_skills = nullptr;
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;
@@ -102,6 +107,7 @@ private:
     StorageScreen m_storage;
     UpgradeScreen m_upgrades;
     LookScreen m_looks;
+    SkillScreen m_skillPage;
     HomeScreen m_screen;
     TownSounds m_rooms;
     StaitheView m_staithe;
