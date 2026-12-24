@@ -44,7 +44,11 @@ void FitScene::onEnter() {
         m_context.shoot = [](const vec3&, const vec3&, float) {};
         m_context.pulse = [](const vec3&, const vec3&, float, float) {};
         m_context.hurtPlayer = [](float, const vec3&) {};
-        m_robot = std::make_unique<Robot>(m_context, 1, m_pose == 61 ? RobotKind::Drover : m_pose == 62 ? RobotKind::Picker : RobotKind::Lark, vec3(0, m_pose == 63 ? 3.0f : 0.0f, 0), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
+        m_context.rail = [](const vec3&, const vec3&, float, float) {};
+        m_context.lob = [](const vec3&, const vec3&, float, float, float) {};
+        m_robot = std::make_unique<Robot>(m_context, 1, m_pose == 61 ? RobotKind::Drover : m_pose == 62 ? RobotKind::Picker : m_pose == 63 ? RobotKind::Lark : RobotKind::Bulwark, vec3(0, m_pose == 63 ? 3.0f : 0.0f, 0), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
+    } else if (locker()) {
+        m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Locker, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     } else if (m_pose >= 26) {
         GunModCatalog catalog;
         std::string error;
@@ -83,9 +87,9 @@ void FitScene::onEnter() {
     if (m_pose == 15 || m_pose == 16) from = {4.6f, 2.0f, -6.0f}, m_look.y = 1.3f;
     if (m_pose >= 17 && m_pose <= 20) from = m_pose == 20 ? vec3(1.8f, 1.1f, 2.4f) : vec3(1.6f, 0.9f, -2.2f), m_look.y = 0.25f;
     if (m_pose >= 21) from = m_pose == 22 || m_pose == 25 ? vec3(5.0f, 3.9f, 6.4f) : vec3(5.4f, 3.0f, -7.4f), m_look.y = 1.0f;
-    if (awake()) from = m_pose == 61 ? vec3(-2.6f, 1.5f, -3.4f) : m_pose == 62 ? vec3(1.6f, 1.1f, -2.0f) : vec3(2.2f, 1.2f, -3.0f), m_look.y = m_pose == 61 ? 0.9f : m_pose == 62 ? 0.3f : 3.0f;
+    if (awake()) from = m_pose == 61 ? vec3(-2.6f, 1.5f, -3.4f) : m_pose == 62 ? vec3(1.6f, 1.1f, -2.0f) : m_pose == 63 ? vec3(2.2f, 1.2f, -3.0f) : vec3(4.6f, 4.2f, 6.6f), m_look.y = m_pose == 61 ? 0.9f : m_pose == 62 ? 0.3f : m_pose == 63 ? 3.0f : 1.2f;
     else if (m_pose >= 26) from = m_pose >= 35 ? vec3(-2.4f, 1.5f, -2.4f) : m_pose >= 32 ? vec3(2.4f, 1.7f, 2.6f) : vec3(3.4f, 1.6f, -1.6f), m_look.y = 1.15f;
-    if (m_pose >= 41 && !awake()) from = {3.6f, 1.5f, -2.6f}, m_look.y = 0.85f;
+    if (m_pose >= 41 && !awake()) from = locker() ? vec3(m_pose == 66 ? -1.9f : 1.9f, 1.4f, m_pose == 66 ? 2.7f : -2.7f) : vec3(3.6f, 1.5f, -2.6f), m_look.y = locker() ? 0.4f : 0.85f;
     camera.position = from;
     camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
     if (m_view.fov > 0.0f) {
@@ -239,7 +243,7 @@ void FitScene::fixedUpdate(float dt) {
     if (awake()) { // to the moment asked for in one go too
         for (;; ++m_steps) {
             const float t = static_cast<float>(m_steps) / 60.0f;
-            m_context.player.feet = m_pose == 62 ? 4.0f * vec3(std::sin(1.1f * t), 0, -std::cos(1.1f * t)) : m_pose == 61 ? vec3(-3.0f, 0, -14.0f) : vec3(0, 0, -9.0f);
+            m_context.player.feet = m_pose == 62 ? 4.0f * vec3(std::sin(1.1f * t), 0, -std::cos(1.1f * t)) : m_pose == 61 ? vec3(-3.0f, 0, -14.0f) : m_pose == 63 ? vec3(0, 0, -9.0f) : m_pose == 67 ? vec3(-10.0f, 0, -14.0f) : 17.0f * vec3(std::sin(0.25f * t), 0, -std::cos(0.25f * t));
             m_context.player.alive = true;
             m_context.playerThen = m_context.player;
             m_context.time = t;
@@ -250,7 +254,7 @@ void FitScene::fixedUpdate(float dt) {
             if (m_steps >= m_until) return;
         }
     }
-    if (m_pose >= 26) { // to the moment asked for in one go
+    if (m_pose >= 26 && !locker()) { // to the moment asked for in one go
         for (player(dt); m_steps < m_until; ++m_steps) player(dt);
         return;
     }
@@ -277,6 +281,10 @@ void FitScene::fixedUpdate(float dt) {
         for (const char* name : {"plate_front", "plate_side_R", "part_gun", "part_sight", "part_wheel_FR"}) shoot(name, {0.5f, 1.3f, -1.0f}, {-0.3f, 0, 1});
     if (m_steps == 20 && m_pose == 24) m_robot->hit(m_context, kNullEntity, 0, 5000.0f, 1.0f, {0.6f, 1.2f, -1.0f}, {-0.3f, 0, 1});
     if (m_steps == 20 && m_pose == 25) shoot("weak_radiator_rear", {0.1f, 1.2f, 1.6f}, {0, 0, -1});
+    if (m_steps == 20 && m_pose == 64)
+        for (const char* name : {"part_pod_R", "part_wheel_FR"}) shoot(name, {0.5f, 0.6f, -0.4f}, {-0.3f, 0, 1});
+    if (m_steps == 20 && m_pose == 65) m_robot->hit(m_context, kNullEntity, 0, 5000.0f, 1.0f, {0.3f, 0.5f, -0.4f}, {-0.3f, 0, 1});
+    if (m_steps == 20 && m_pose == 66) shoot("weak_core", {0, 0.62f, 0.3f}, {0, 0, -1});
     if (m_pose >= 14 && m_pose <= 16 && m_steps > 1 && m_steps < 20) return; // hangs there until then
     m_fx.clear();
     m_robot->step(m_context, dt);

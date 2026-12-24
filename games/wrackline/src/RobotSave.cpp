@@ -106,6 +106,7 @@ template <class Self, class Visitor> void Locker::visit(Self& s, Visitor& v) {
         v(numbered("droop", kSides, i).c_str(), s.m_droop[i]);
         v(numbered("loaded", kSides, i).c_str(), s.m_loaded[i]);
     }
+    v.later("raised", s.m_raised, 1.0);
 }
 
 Json Locker::save() const {
@@ -436,7 +437,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
     std::erase_if(m_tiles, [&](const Tile& t) {
         if (std::find(tiles.begin(), tiles.end(), t.mesh) != tiles.end()) return false;
         hide({t.mesh});
-        takeOff(c, [&](const Piece& p) { return p.entity == t.entity; });
+        takeOff(c, [&](const Piece& p) { return t.is(p.entity); });
         return true;
     });
     if (m_turretOff) {

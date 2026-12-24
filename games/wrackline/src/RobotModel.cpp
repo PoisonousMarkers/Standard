@@ -107,7 +107,7 @@ std::vector<RobotModel::Ruin> ruinsOf(const RobotModel& robot, const std::vector
     const std::vector<ModelPart>& parts = robot.model->parts;
     // Everything but its legs: those stay on a wreck.
     const auto leg = [](const std::string& name) {
-        constexpr std::array kLegs{"body_arm", "body_shin", "body_steer", "body_strut"};
+        constexpr std::array kLegs{"body_arm", "body_shin", "body_steer", "body_strut", "body_fold"};
         return std::any_of(kLegs.begin(), kLegs.end(), [&](const char* l) { return name.starts_with(l); });
     };
     std::vector<RobotModel::Ruin> ruins;
@@ -117,6 +117,7 @@ std::vector<RobotModel::Ruin> ruinsOf(const RobotModel& robot, const std::vector
         else if (names[k] == "wreck_turret") r.is = RobotModel::Ruin::Is::Turret;
         else if (names[k].starts_with("scar_")) r.of = robot.partsOf(names[k].substr(5));
         for (size_t i = 0; i < parts.size(); ++i) {
+            if (r.is == RobotModel::Ruin::Is::Hull && parts[i].name == "eye_lamp") r.of.push_back(static_cast<int>(i)); // it may look elsewhere
             if (!parts[i].name.starts_with("body_")) continue;
             if (on[i] == damageOn[k]) r.body.push_back(static_cast<int>(i));
             if (r.is == RobotModel::Ruin::Is::Hull && !leg(parts[i].name)) r.of.push_back(static_cast<int>(i));

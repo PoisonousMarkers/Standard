@@ -399,7 +399,7 @@ TEST_CASE("robots: a damaged save is refused, and the robot left as it is") {
         });
         CHECK_MESSAGE(accepted == 0, which);
         // Anything missing, but for what came after the first saves.
-        const auto later = [](const std::string& key) { return key == "headUp" || key == "headYaw" || key == "look"; };
+        const auto later = [](const std::string& key) { return key == "headUp" || key == "headYaw" || key == "look" || key == "raised"; };
         for (const auto& [key, value] : good.items()) {
             j = good;
             j.erase(key);
@@ -435,6 +435,7 @@ TEST_CASE("robots: a damaged save is refused, and the robot left as it is") {
         Pit three(kind);
         j = good, j.erase("headUp"), j.erase("headYaw");
         if (j.contains("gantry")) j["gantry"].erase("look");
+        if (j.contains("locker")) j["locker"].erase("raised");
         CHECK(three.it().load(three.ctx, j));
         // And the good one is taken all the same.
         CHECK(two.it().load(two.ctx, good));
