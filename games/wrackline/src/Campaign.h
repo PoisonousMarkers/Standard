@@ -19,6 +19,7 @@ struct RaidReport {
     bool freeKit = false;               // you had it with you
     SkillReport skills;
     int pages = 0;                      // of the register, new on your table
+    std::vector<Stack> lostGuns;        // raised ones that are gone for good; the town remembers their levels
 };
 
 class Campaign {

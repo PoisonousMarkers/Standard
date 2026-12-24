@@ -176,8 +176,13 @@ RaidReport Campaign::finish(const RaidGame& game) {
     count(gone, read(profile.packThen), 1);
     count(gone, read(r.pack), -1);
     count(gone, things.value_or(Things{}), -1);
-    for (const auto& [gun, n] : gone)
+    for (const auto& [gun, n] : gone) {
+        if (n <= 0) continue;
         for (int i = 0; i < n; ++i) town.gunLost(gun.first, gun.second);
+        Stack s{gun.first, n};
+        s.level = gun.second;
+        report.lostGuns.push_back(s);
+    }
 
     home.comeBack(home.raid(), things.value_or(Things{}));
     profile.finish(r);

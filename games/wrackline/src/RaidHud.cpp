@@ -748,6 +748,7 @@ void RaidPages::end(const RaidEndInfo& info) {
         label(row, text, 21.0f, strong ? kWhite : kSoft, strong).setWidth(fill());
     };
     if (!info.pack.empty()) line("pack", info.pack, true);
+    if (!info.guns.empty()) line("kit", info.guns, true);
     for (const std::string& c : info.contracts) line("contracts", c, true);
     if (!info.notes.empty()) {
         UiNode& notes = panel.add<UiNode>();

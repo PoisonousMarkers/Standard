@@ -334,7 +334,10 @@ TEST_CASE("campaign: a raised gun that is lost for good leaves its level behind"
         Ground g(a.game);
         a.game.goOut(g.raid);
         end(g);
-        a.game.finish(g.raid);
+        const int before = lost();
+        const RaidReport r = a.game.finish(g.raid); // it tells of those, and of no other
+        CHECK(r.lostGuns.size() == (lost() > before ? 1u : 0u));
+        for (const Stack& s : r.lostGuns) CHECK((s.item == "halyard" && s.count == 1 && s.level == 3));
     };
     const auto fall = [](Ground& g) { g.fall(); };
     const auto leave = [](Ground& g) { g.leave(); };
@@ -395,7 +398,7 @@ TEST_CASE("campaign: a raised gun that is lost for good leaves its level behind"
                 a.game.goOut(g.raid);
                 g.leave();
                 a.game.finish(g.raid);
-                a.game.finish(g.raid); // told twice
+                CHECK(a.game.finish(g.raid).lostGuns.empty()); // told twice
             }
             CHECK(a.game.town.save()["lost guns"] == Json{{"halyard", {3}}});
             REQUIRE(a.game.save());
