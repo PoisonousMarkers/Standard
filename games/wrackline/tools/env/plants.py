@@ -21,8 +21,8 @@ hexa = lambda s: np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], float) / 255
 # field: (column, row), then colours from the root to the tip, how much its streaks differ, roughness
 FIELDS = dict(straw=((0, 0), ("29251d", "544a36", "7c7052", "938566"), .22, .85), olive=((1, 0), ("24231b", "40402d", "5b5a40", "7a7152"), .20, .80), reed=((2, 0), ("453d30", "766a50", "948569", "9c8d70"), .20, .80), plume=((3, 0), ("4d3f34", "655347", "7d6858", "94806c"), .30, .95),
               marram=((4, 0), ("302b20", "615b45", "7c795e", "968a6c"), .20, .80), glass=((5, 0), ("39322a", "4b3a33", "573d3b", "67504a"), .24, .60), leaf=((6, 0), ("2f3227", "4e5442", "6f735f", "80806a"), .20, .70), lavender=((7, 0), ("4a3d2e", "6d5b48", "857365", "948078"), .26, .92),
-              eel=((0, 1), ("1c1d14", "28291a", "333420", "3c3823"), .30, .38), wrack=((1, 1), ("1d1a10", "332c17", "4b3f1f", "655126"), .24, .40), litter=((2, 1), ("3a3123", "5d4f38", "7d6c4c", "8a7854"), .30, .90), twig=((3, 1), ("1f1b14", "332c21", "453c2d", "4d4433"), .30, .95),
-              shell=((4, 1), ("6b655d", "827b70", "938c80", "9a9385"), .16, .60), pebble=((5, 1), ("33322f", "403f3b", "4b4945", "54514b"), .20, .70), pale=((6, 1), ("4a463f", "5a564d", "68635a", "726c60"), .18, .75), warm=((7, 1), ("3a342e", "49423b", "565048", "605950"), .20, .70))
+              eel=((0, 1), ("1c1d14", "28291a", "333420", "3c3823"), .30, .38), wrack=((1, 1), ("1a1910", "2a2717", "3a341f", "4c4229"), .24, .40), litter=((2, 1), ("3a3123", "5d4f38", "7d6c4c", "8a7854"), .30, .90), twig=((3, 1), ("1f1b14", "332c21", "453c2d", "4d4433"), .30, .95),
+              shell=((4, 1), ("6b655d", "827b70", "938c80", "9a9385"), .16, .60), pebble=((5, 1), ("33322f", "403f3b", "4b4945", "54514b"), .20, .70), pale=((6, 1), ("3f3c36", "4c4841", "57534b", "605b51"), .18, .75), warm=((7, 1), ("3a342e", "49423b", "565048", "605950"), .20, .70))
 CARPET = (0, 512, 512, 512)                                           # x, y, w, h: mussels side by side, 1.5 m across
 
 
@@ -190,11 +190,15 @@ def glasswort(q, v, l):
 
 
 def purslane(q, v, l):
-    g = q.g; r = (.46, .36, .56)[v]; h = (.27, .22, .30)[v]; q.dome(0, 0, r * .72, r * .60, h * .55, "twig", (9, 7, 6, 5)[l], (2, 2, 1, 1)[l], .3)
-    for i in range((270, 80, 24, 9)[l]):
-        a = g.uniform(0, math.tau); f = g.uniform(0, 1) ** .55; y = h * (1 - f ** 2.6) * g.uniform(.72, 1.12); p = np.array([math.cos(a) * r * f * .98, y, math.sin(a) * r * f * .84]); d = unit((math.cos(a) * f + g.normal(0, .55), g.uniform(.0, .8), math.sin(a) * f + g.normal(0, .55))); L = (.056, .095, .17, .28)[l] * g.uniform(.7, 1.25)
-        q.blade([p - d * L * .4, p + d * L * .2, p + d * L] if l == 0 else [p - d * L * .3, p + d * L], (.019, .044, .09, .16)[l], "leaf", side=unit(np.cross(d, (g.normal(), 1, g.normal()))), shape=(0, 1, 0) if l == 0 else (1, 0), t=(.2 + .4 * min(1, y / h), 1), up=.55)
-    for i in range((12, 4, 0, 0)[l]): a = g.uniform(0, 6.28); p = np.array([math.cos(a) * r * .5, h * .7, math.sin(a) * r * .45]); q.blade(p + arc((0, 0, 0), a, .5, g.uniform(.10, .18), .3, 2), .006 * (1 + l), "lavender", shape=(1, .4))
+    """A sprawling bush: brown stems that lie outward and turn up at their ends, mealy grey-green leaves all along them."""
+    g = q.g; r = (.46, .36, .56)[v]; h = (.27, .22, .30)[v]; m, k, w, L0 = ((30, 11, .021, .062), (15, 6, .046, .10), (8, 3, .10, .18), (4, 2, .19, .30))[l]
+    for i in range(m):
+        a = i * 2.4 + g.normal(0, .3); f = (i + .7) / m; e = np.array([math.cos(a), 0, math.sin(a)]); R = r * f * g.uniform(.75, 1.05); top = h * (1.05 - .62 * f * f) * g.uniform(.75, 1.1); P = np.array([e * r * .10 + (0, -.03, 0), e * R * .62 + (0, top * .42, 0), e * R + (0, top, 0)])
+        if l < 2: q.blade(P, .009 * (1 + l), "twig", shape=(1, .5))
+        for n in range(k):
+            t = (n + g.random()) / k; t = .22 + .78 * t; c = np.array([np.interp(t, (0, .5, 1), P[:, x]) for x in range(3)]) + g.normal(0, .016, 3); b = a + g.normal(0, 1.3); d = unit((math.cos(b), g.uniform(.1, .95), math.sin(b))); L = L0 * g.uniform(.7, 1.25)
+            q.blade([c - d * L * .3, c + d * L * .25, c + d * L * .8] if l == 0 else [c - d * L * .4, c + d * L * .7], w, "leaf", side=unit(np.cross(d, (g.normal(), 1, g.normal()))), shape=(0, 1, 0) if l == 0 else (1, 0), t=(.05 + .55 * t, .35 + .65 * t), up=.55)
+    for i in range((9, 4, 0, 0)[l]): a = g.uniform(0, 6.28); p = np.array([math.cos(a) * r * .5, h * .7, math.sin(a) * r * .45]); q.blade(p + arc((0, 0, 0), a, .5, g.uniform(.10, .18), .3, 2), .006 * (1 + l), "lavender", shape=(1, .4))
 
 
 def lavender(q, v, l):
@@ -242,7 +246,7 @@ def mussels(q, v, l):
 def cobbles(q, v, l):
     g = q.g; R = (.95, .75, 1.15)[v]
     for i in range((44, 20, 9, 4)[l]):
-        a, p = spot(g, R, .62); big = g.uniform(0, 1) ** 2.6; r = (.024 + .105 * big) * (1, 1.2, 1.6, 2.2)[l]
+        a, p = spot(g, R, .62); big = g.uniform(0, 1) ** 2.6; r = (.018 + .090 * big) * (1, 1.2, 1.6, 2.2)[l]
         q.stone(p[0], p[2], r, ("pebble", "pale", "warm", "pebble")[int(g.integers(0, 4))], g.uniform(.45, .75), ((6 if big > .15 else 5), 5, 4, 3)[l])
 
 
