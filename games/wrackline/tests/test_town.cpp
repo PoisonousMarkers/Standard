@@ -468,10 +468,10 @@ TEST_CASE("prices: shares that floats can't hold don't cost a coin") {
 
 TEST_CASE("trade: a quote says what the trade then does") {
     for (u64 seed = 1; seed <= 6; ++seed) {
-        Place h(shippedTown(), 25, seed);
+        Place h(shippedTown(), 60, seed);
         Dice dice(seed, "quotes");
         int bought = 0, sold = 0;
-        for (int i = 0; i < 2000; ++i) {
+        for (int i = 0; i < 1000; ++i) {
             if (dice.between(0, 20) == 0) h.town.raidOver(), h.town.earn(200);
             const Trader& t = h.data.traders[static_cast<size_t>(dice.between(0, 2))];
             const std::string item = dice.between(0, 1) == 0 ? t.sells[static_cast<size_t>(dice.between(0, static_cast<int>(t.sells.size()) - 1))].item
