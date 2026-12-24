@@ -1,5 +1,6 @@
 // The file a raid is kept in. Robots in it: test_robot_save.cpp.
 #include "Fight.h"
+#include "OwnTemp.h"
 #include "RaidMachines.h"
 #include "RaidSave.h"
 #include "save/SaveSystem.h"
@@ -15,7 +16,7 @@ using Item = StandInPack::Item;
 using From = StandInPack::From;
 
 struct TempDir {
-    fs::path path = fs::temp_directory_path() / "wrackline_test_raid_save";
+    fs::path path = ownTemp() / "wrackline_test_raid_save";
     TempDir() { fs::remove_all(path); }
     ~TempDir() { fs::remove_all(path); }
     std::string file() const { return (path / (std::string(RaidStore::kSlot) + ".save")).string(); }

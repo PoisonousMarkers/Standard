@@ -3,6 +3,7 @@
 #include "Campaign.h"
 #include "FlatsLand.h"
 #include "GunMods.h"
+#include "OwnTemp.h"
 #include "TownFiles.h"
 #include "assets/Assets.h"
 #include "save/SaveSystem.h"
@@ -34,7 +35,7 @@ const FirstRaid& raidOf(int n) { return shipped().firsts.raids.at(static_cast<si
 std::shared_ptr<const FlatsLand> land() {
     static const std::shared_ptr<const FlatsLand> l = [] {
         assets::setRoot(std::string(WL_DATA_DIR) + "/../");
-        return FlatsLand::load((fs::temp_directory_path() / "wrackline-test-first-ways").string());
+        return FlatsLand::load((ownTemp() / "wrackline-test-first-ways").string());
     }();
     return l;
 }
@@ -47,7 +48,7 @@ float across(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, 
 
 struct Folder {
     fs::path dir;
-    explicit Folder(const char* name) : dir(fs::temp_directory_path() / (std::string("wrackline-first-") + name)) { fs::remove_all(dir); }
+    explicit Folder(const char* name) : dir(ownTemp() / (std::string("wrackline-first-") + name)) { fs::remove_all(dir); }
     ~Folder() { fs::remove_all(dir); }
 };
 

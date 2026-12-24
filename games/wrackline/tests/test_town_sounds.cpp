@@ -1,6 +1,7 @@
 // The sounds of the pages and of the town. Every recording is a steady level of its own here, so what comes
 // out of the mixer says which sounds were started, and how often.
 #include "HomeScreen.h"
+#include "OwnTemp.h"
 #include "PackScreen.h"
 #include "Recordings.h"
 #include "StorageScreen.h"
@@ -22,7 +23,7 @@ constexpr u32 kPad = 5;
 const char* const kRooms[] = {"amb_town", "amb_workshop", "amb_net_loft", "amb_radio_room", "amb_winch_room"};
 
 struct Folder {
-    fs::path dir = fs::temp_directory_path() / ("wl_town_" + std::to_string(SDL_GetTicksNS()));
+    fs::path dir = ownTemp() / ("wl_town_" + std::to_string(SDL_GetTicksNS()));
     Folder() { fs::create_directories(dir); }
     ~Folder() {
         std::error_code ignored;
