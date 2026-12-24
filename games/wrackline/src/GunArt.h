@@ -67,7 +67,7 @@ struct GunArt {
     bool load(int gun, const ModelRef& model); // cuts it up; false: there is no such file
     // For a menu, so that it never stands still: these read in the background, and what is needed before it is there is waited for.
     bool soon(int gun); // true: the gun is there
-    void soon(int gun, const GunMod& mod);
+    bool soon(int gun, const GunMod& mod);
     void need(int gun);                        // the same from its file, unless it is there: for a menu, which has no guns loaded
 
     Renderer* renderer = nullptr;   // null: nothing can be read later
@@ -85,23 +85,26 @@ std::shared_ptr<GunArt> emptyGunArt(Renderer& r); // only the places; every gun 
 class GunPictures {
 public:
     void build(Renderer& r, std::shared_ptr<GunArt> art) { m_r = &r, m_art = std::move(art); }
-    void leaveRoom(int gun, float ahead) { m_ahead[static_cast<size_t>(gun)] = ahead; } // metres before the standard muzzle, for its longest barrel
+    // Metres before the standard muzzle, for its longest barrel, and below the place of the magazine, for the longest one.
+    void leaveRoom(int gun, float ahead, float below) { m_ahead[static_cast<size_t>(gun)] = ahead, m_below[static_cast<size_t>(gun)] = below; }
     bool ready() const { return m_r && m_art; }
     // The whole gun; `without` leaves a slot empty. All pictures of one gun lie on top of each other.
     TextureRef gun(const GunLoadout& loadout, int gun, std::optional<GunSlot> without = {});
     TextureRef onGun(int gun, GunSlot slot, const GunMod* mod); // that part alone, where it sits in gun()
     vec2 moved(int gun, GunSlot slot, float out) const;         // what `out` of PartSwap is in gun(), in shares of the picture
     vec2 where(int gun, GunSlot slot, const GunMod* mod);       // the middle of that part in gun(), in shares of the picture from its middle
+    bool has(int gun, GunSlot slot, const GunMod* mod) const; // whether that one was taken before
     TextureRef part(int gun, GunSlot slot, const GunMod* mod);  // filling the picture; kept
     static constexpr float kBand = 0.42f; // of a gun picture's height that has anything in it, about the middle
 
 private:
     struct Shot { const GunPieces* pieces; mat4 at; };
     Camera camera(int gun) const;
-    std::array<float, kWeaponCount> m_ahead{};
+    std::array<float, kWeaponCount> m_ahead{}, m_below{};
     TextureRef take(const std::vector<Shot>& shots, const Camera& camera, u32 size, float light = 1.0f);
     Renderer* m_r = nullptr;
     std::shared_ptr<GunArt> m_art;
+    std::string keyOf(int gun, GunSlot slot, const GunMod* mod) const;
     std::map<std::string, TextureRef> m_kept;
 };
 

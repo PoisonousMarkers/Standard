@@ -141,9 +141,10 @@ struct SlotBox : UiButton {
     // `out` of them are in the hand. `use` names an empty slot that is for something: "Gun".
     void show(const LootData& data, const Stack& s, int out = 0, const std::string& use = {});
     // A place that has what it always has: a picture that is not one of items.json. `on` as below.
-    void showPlain(TextureRef picture, const std::string& name);
+    void showPlain(TextureRef picture, const std::string& name, int tier = 0, int count = 1);
     bool lit = false; // what is in the hand goes here
-    bool on = false;  // a small lamp: this is the one in use
+    bool on = false;  // says "On": this is the one in use
+    bool bare = false; // without a name: the picture gets its room
     void setHigh(float units);
     void applyTheme(const UiTheme& theme) override;
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override;
@@ -154,6 +155,7 @@ private:
     int m_tier = 0; // of a gun's part, 1 to 3
     vec4 m_colour{1.0f}; // of its kind
     float m_seen = 1.0f; // of the picture: less while all of it is in the hand
+    bool m_plain = false; // the picture has air above and below, which may go past the slot's
     bool m_core = false; // it stands out: a violet edge and a stronger light
     OneLine* m_name;
     UiLabel *m_count, *m_kg;

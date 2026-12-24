@@ -52,7 +52,7 @@
     "magazine": {"at": [0, -0.115, 0.03]}
   },
   "FID": {
-    "barrel": {"at": [0, 0.044, -0.062], "models": {"bodkin_barrel_long": "fid"}},
+    "barrel": {"at": [0, 0.044, -0.062], "models": {"bodkin_barrel_long": "fid", "bodkin_barrel_muffled": "fid"}},
     "magazine": {"at": [0, -0.115, 0.03]}
   },
   "KEDGE": {

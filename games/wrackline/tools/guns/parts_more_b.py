@@ -1,7 +1,8 @@
-"""The Kedge's short muffler, and the shapes some parts have on one gun alone (part@gun): the Fid's long barrel, long barrels for rifles whose own is
+"""The Kedge's short muffler, and the shapes some parts have on one gun alone (part@gun): the Fid's long and muffled barrels, long barrels for rifles whose own is
 long, short barrels for shotguns with a fixed hand plate, and the Scupper's stocks on a tube of their own (@tube) for guns whose whole stock comes off."""
 import bpy
 
+import parts_bodkin
 import parts_halyard
 import parts_scupper
 import parts_scupper_b
@@ -150,6 +151,32 @@ def fid_long(tier):
     bars(tier, .0291, -.1590, .0030, step=(0, -.0070), size=(.0030, .0110)) if tier == 2 else bars(tier, .0298, -.2008, .0070, step=(-.0068, 0), size=(.0046, .0028))
 
 
+FID_FRONT = .0560
+
+
+def fid_muffled(tier):
+    """The pistols' suppressor on a short square front of the Fid's own slide, so that no thin neck stands in the open slide."""
+    ye = -FID_FRONT
+    m = "bare" if tier == 1 else "shell"
+    box((.0500, .0140, .0480), (0, .0000, 0), "graphite", bevel=.0010)
+    cs = []
+    if tier == 1:
+        cs = [kit.rod((s * .0325, -.0100, .0030), (s * .0325, ye + .0120, .0030), .0090, m, seg=48) for s in (-1, 1)]
+    elif tier == 2:
+        cs = [capsule((s * .0290, -.0160, .0030), (s * .0290, ye + .0150, .0030), (s, 0, 0), .0078, .01, .0048, m) for s in (-1, 1)]
+    else:
+        cs = [parts_scupper_b.tri(q, .0040, m=m) for q in ([(-.0120, .0170), (-.0120, -.0165), (-.0400, .0170)], [(-.0200, -.0170), (-.0450, .0130), (-.0450, -.0170)])]
+        cs.append(kit.box((.0480, FID_FRONT - .0200, .0490), (0, ye / 2, 0), m, bevel=0))
+        turned([(.001, .0165), (ye - .001, .0165)], "titan", bevel=0)
+    side(m, [(.0010, -.0295), (.0010, .0295), (ye + .0040, .0295), (ye, .0255), (ye, -.0255), (ye + .0040, -.0295)], .0580, cs, ch=.008, deep=.010, bevel=.0018)
+    if tier == 2:
+        box((.0500, FID_FRONT - .003, .0480), (0, ye / 2, 0), "graphite", bevel=0)
+    box((.0100, FID_FRONT - .010, .0060), (0, ye / 2, .0310), "graphite" if tier > 1 else "gunmetal", bevel=.001)
+    turned([(ye + .0020, .0245), (ye - .0040, .0245), (ye - .0055, .0230)], "graphite" if tier < 3 else "titan", bevel=.0006)  # a flange where the suppressor meets it
+    pins([(-.0100, -.0225), (ye + .0100, -.0225)], .0288 if tier > 1 else .0263, .0026)
+    onto(lambda: parts_bodkin.barrel_muffled(tier), ye - .0030, 0)
+
+
 # ------------------------------------------------------------------------------------------------ the Halyard's and the Scupper's, longer
 def scupper_short(tier, more):
     """The Scupper's fish mouth, pushed forward to the end of a fixed hand plate; between it and the nut a slotted jacket."""
@@ -193,6 +220,7 @@ def add(name, gun, fn):
 for t_ in (1, 2, 3):
     add(f"kedge_barrel_short_{t_}", "kedge", lambda t=t_: kedge_short(t))
     add(f"bodkin_barrel_long_{t_}@fid", "fid", lambda t=t_: fid_long(t))
+    add(f"bodkin_barrel_muffled_{t_}@fid", "fid", lambda t=t_: fid_muffled(t))
     add(f"halyard_barrel_long_{t_}@longshore", "longshore", lambda t=t_: parts_halyard.barrel_long(t, .210 if t == 1 else .170))
     add(f"scupper_barrel_short_{t_}@windlass", "windlass", lambda t=t_: scupper_short(t, .080 if t == 1 else .146))
     # the slot is at the back of the receiver, 40 mm up; the drawings have the Scupper's: its rear face at FACE, heights from the middle of the gun

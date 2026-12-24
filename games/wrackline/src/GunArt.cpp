@@ -223,11 +223,12 @@ bool GunArt::soon(int gun) {
     return true;
 }
 
-void GunArt::soon(int gun, const GunMod& mod) {
+bool GunArt::soon(int gun, const GunMod& mod) {
     const std::string name = partModel(places, gun, mod);
-    if (!renderer || models.contains(name)) return;
+    if (!renderer || models.contains(name)) return true;
     ModelRef& model = m_coming["models/gun-parts/" + name + ".glb"];
     if (!model) model = renderer->loadModelAsync("models/gun-parts/" + name + ".glb");
+    return !model || !model->loading;
 }
 
 std::shared_ptr<GunArt> emptyGunArt(Renderer& r) {
@@ -279,7 +280,10 @@ Camera GunPictures::camera(int gun) const {
         for (const GunPiece& p : cut) least = glm::min(least, p.mesh->bounds().min), most = glm::max(most, p.mesh->bounds().max);
     if (least.z > most.z) return looking(vec3(0.0f), 1.4f);
     least.z -= std::max(m_ahead[static_cast<size_t>(gun)], 0.0f);
-    const float across = std::max(0.96f * (most.z - least.z) + 0.10f, (most.y - least.y + 0.06f) / kBand);
+    if (const float below = m_below[static_cast<size_t>(gun)]; below > 0.0f)
+        least.y = std::min(least.y, m_art->places[static_cast<size_t>(gun)][static_cast<size_t>(GunSlot::Magazine)].at.y - below);
+    if (m_art->places[static_cast<size_t>(gun)][static_cast<size_t>(GunSlot::Sight)].at != vec3(0.0f)) most.y += 0.03f; // the largest sight
+    const float across = std::max(0.96f * (most.z - least.z) + 0.10f, (most.y - least.y + 0.09f) / kBand);
     return looking({0.0f, 0.5f * (least.y + most.y), 0.5f * (least.z + most.z)}, across);
 }
 
@@ -335,13 +339,18 @@ vec2 GunPictures::where(int gun, GunSlot slot, const GunMod* mod) {
     vec3 least(1.0e9f), most(-1.0e9f);
     for (const GunPiece& p : pieces) least = glm::min(least, p.mesh->bounds().min), most = glm::max(most, p.mesh->bounds().max);
     const Camera c = camera(gun);
-    const vec4 v = c.projection(1.0f) * c.view() * m_art->at(gun, slot, mod) * vec4(0.5f * (least + most), 1.0f);
+    const vec4 v = c.projection(1.0f) * c.view() * m_art->at(gun, slot, mod) * vec4(glm::mix(least, most, vec3(0.5f, slot == GunSlot::Sight ? 0.3f : 0.5f, 0.5f)), 1.0f); // open sights are empty in the middle
     return vec2(v.x, -v.y) / v.w * 0.5f;
 }
 
+std::string GunPictures::keyOf(int gun, GunSlot slot, const GunMod* mod) const {
+    return mod ? partModel(m_art->places, gun, *mod) : std::string(weaponName(gun)) + "/" + slotName(slot);
+}
+bool GunPictures::has(int gun, GunSlot slot, const GunMod* mod) const { return m_art && m_kept.contains(keyOf(gun, slot, mod)); }
+
 TextureRef GunPictures::part(int gun, GunSlot slot, const GunMod* mod) {
     if (!ready()) return nullptr;
-    const std::string key = mod ? partModel(m_art->places, gun, *mod) : std::string(weaponName(gun)) + "/" + slotName(slot);
+    const std::string key = keyOf(gun, slot, mod);
     if (const auto kept = m_kept.find(key); kept != m_kept.end()) return kept->second;
     const GunPieces& pieces = m_art->part(gun, slot, mod);
     if (pieces.empty()) return m_kept[key] = nullptr;
@@ -355,7 +364,7 @@ TextureRef GunPictures::part(int gun, GunSlot slot, const GunMod* mod) {
         most = glm::max(most, glm::abs(vec2(glm::dot(corner, c.right()), glm::dot(corner, c.up()))));
     }
     c = looking(0.5f * (box.min + box.max), 2.1f * std::max(most.x, 1.6f * most.y)); // the cards are wider than they are high
-    return m_kept[key] = take({{&pieces, mat4(1.0f)}}, c, 256, 1.45f); // the dark ones are on a dark tile
+    return m_kept[key] = take({{&pieces, mat4(1.0f)}}, c, 256, mod ? 1.15f : 1.45f); // the dark ones are on a dark tile
 }
 
 } // namespace wl

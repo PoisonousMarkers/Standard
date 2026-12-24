@@ -12,11 +12,14 @@ namespace wl {
 namespace {
 
 const vec4 kGain = color::hex(0x9fd3a0, 1.0f), kCost = color::hex(0xe0a597, 1.0f);
-constexpr float kInset = 20.0f, kSwapTime = 1.1f; // units; seconds in the picture, where it takes no time in the game
+constexpr float kInset = 20.0f, kSwapTime = 0.75f; // units; seconds in the picture, where it takes no time in the game
+// How far the long magazines reach below the place they sit in (m), as modelled.
+constexpr std::pair<const char*, float> kDeep[] = {{"halyard_magazine_long", 0.235f}, {"scupper_magazine_large", 0.167f}, {"bodkin_magazine_long", 0.088f},
+                                                   {"windlass_magazine_large", 0.221f}, {"donkey_magazine_large", 0.193f}, {"sprat_magazine_long", 0.226f}};
 constexpr float kMessageTime = 4.0f;              // s
 const vec2 kPart(116.0f, 100.0f);
-constexpr float kRest = 548.0f;   // units: all of the sheet but the picture, with two rows of parts
-constexpr float kBarRoom = 14.0f; // for the scroll bar
+constexpr float kLow = 62.0f;     // units: a part in the list, whose name is above its column
+constexpr float kRest = 566.0f;   // all of the sheet but the picture, with three parts one above the other
 
 std::string partName(GunSlot slot, const GunMod* mod) { return mod ? mod->name : std::string("Standard ") + slotName(slot); }
 bool under(const UiNode* n, const UiNode* parent) {
@@ -30,12 +33,23 @@ std::string seconds(float s) {
     return b;
 }
 
+// Off and on again without the pause in which the hands in the game reach into the pack.
+PartSwap quickSwap(float t) {
+    const float from = std::abs(2.0f * t - 1.0f); // 1 at both ends, 0 in the middle
+    PartSwap s;
+    s.fresh = t >= 0.5f;
+    s.out = 1.0f - glm::smoothstep(0.1f, 1.0f, from);
+    s.away = 1.0f - glm::smoothstep(0.0f, 0.55f, from);
+    return s;
+}
+
 // The gun, on top of it or behind it the one part that is on its way, and a line from each part to its place below.
 struct GunView : UiNode {
-    TextureRef gun, part, well = art("well.png"), chart = art("chart.png"), light = art("glow.png");
+    TextureRef gun, part, ghost, well = art("well.png"), chart = art("chart.png"), light = art("glow.png");
     bool over = false; // the part is in front of the gun
     vec2 moved{0.0f};  // of the part, in shares of the whole picture
     float seen = 1.0f; // of the part
+    float ghostSeen = 0.0f; // of the one that is still to come, in its place
     struct Lead {
         vec2 at{0.0f};               // in shares of the picture, from its middle
         const UiNode* to = nullptr;  // the tile
@@ -48,37 +62,42 @@ struct GunView : UiNode {
         const float whole = std::min(p.rect.size.x, p.rect.size.y / band); // the picture is a square
         const vec2 at = p.rect.pos + 0.5f * (p.rect.size - vec2(whole));
         mat(list, p);
+        list.pushClip(p.rect.pos, p.rect.size); // a part on its way out goes past the edge
         const auto put = [&](const TextureRef& t, const vec2& by, float alpha) {
             if (t && alpha > 0.0f) list.image(t.get(), at + by * whole, vec2(whole), {1.0f, 1.0f, 1.0f, alpha * p.opacity});
         };
-        if (!over) put(part, moved, seen);
+        if (gun) lead(list, p, whole); // it goes behind the gun
+        if (!over) put(ghost, vec2(0.0f), ghostSeen), put(part, moved, seen);
         put(gun, vec2(0.0f), 1.0f);
-        if (over) put(part, moved, seen);
+        if (over) put(ghost, vec2(0.0f), ghostSeen), put(part, moved, seen);
+        list.popClip();
         if (well) drawSlice(list, "frame.png", 40.0f, 0.62f * p.scale, p.rect, {1.0f, 1.0f, 1.0f, p.opacity}, vec4(0.0f));
-        if (gun) lines(list, p, whole);
+        if (gun) dots(list, p, whole);
     }
 
 private:
-    void lines(UiDrawList& list, const UiPaint& p, float whole) const {
-        for (const bool chosen : {false, true}) // the chosen one on top
-            for (const Lead& l : leads) {
-                if (l.chosen != chosen || !l.to) continue;
-                const UiRect& tile = l.to->screenRect();
-                const vec2 from = p.rect.center() + l.at * whole, to(tile.center().x, p.rect.max().y);
-                const vec4 colour(vec3(kCream), (chosen ? 0.95f : 0.38f) * p.opacity), dark(vec3(kInk), 0.55f * p.opacity);
-                const float w = std::max(1.0f, (chosen ? 2.0f : 1.25f) * p.scale), r = (chosen ? 5.0f : 3.5f) * p.scale;
-                // Down from the part at a slant, then straight into its tile.
-                const float drop = to.y - from.y;
-                const vec2 knee(to.x, std::min(from.y + std::min(std::abs(to.x - from.x) * 0.55f, 0.72f * drop), to.y));
-                for (const bool back : {true, false}) {
-                    const vec4& c = back ? dark : colour;
-                    const float wide = back ? w + 2.0f * p.scale : w;
-                    list.line(from, knee, c, wide);
-                    list.line(knee, to, c, wide);
-                }
-                list.rect(from - vec2(r + p.scale), vec2(2.0f * (r + p.scale)), dark, r + p.scale);
-                list.rect(from - vec2(r), vec2(2.0f * r), colour, r);
+    // From the chosen part down to its place below.
+    void lead(UiDrawList& list, const UiPaint& p, float whole) const {
+        for (const Lead& l : leads) {
+            if (!l.chosen || !l.to) continue;
+            const vec2 from = p.rect.center() + l.at * whole, to(l.to->screenRect().center().x, p.rect.max().y);
+            // At a slant, then straight into its tile.
+            const vec2 knee(to.x, from.y + std::min(std::abs(to.x - from.x) * 0.55f, 0.72f * (to.y - from.y)));
+            for (const bool back : {true, false}) {
+                const vec4 c = back ? vec4(vec3(kInk), 0.55f * p.opacity) : vec4(vec3(kCream), 0.95f * p.opacity);
+                const float wide = std::max(1.0f, 2.0f * p.scale) + (back ? 2.0f * p.scale : 0.0f);
+                list.line(from, knee, c, wide);
+                list.line(knee, to, c, wide);
             }
+        }
+    }
+    void dots(UiDrawList& list, const UiPaint& p, float whole) const {
+        for (const Lead& l : leads) {
+            const vec2 at = p.rect.center() + l.at * whole;
+            const float r = (l.chosen ? 5.5f : 3.5f) * p.scale;
+            list.rect(at - vec2(r + 1.5f * p.scale), vec2(2.0f * (r + 1.5f * p.scale)), {vec3(kInk), 0.7f * p.opacity}, r + 1.5f * p.scale);
+            list.rect(at - vec2(r), vec2(2.0f * r), {vec3(kCream), (l.chosen ? 1.0f : 0.7f) * p.opacity}, r);
+        }
     }
     // The cutting mat of a bench under it, with a lamp above.
     void mat(UiDrawList& list, const UiPaint& p) const {
@@ -102,13 +121,28 @@ struct GunSheet::Impl {
         Impl* m;
         GunSlot slot = GunSlot::Barrel;
         std::string part; // "": the standard one, or, for a place, whatever is on
-        bool place;
-        Tile(Impl& owner, bool isPlace) : SlotBox(kPart), m(&owner), place(isPlace) {}
+        bool place, chosen = false;
+        float share = 0.0f; // of the way on
+        Tile(Impl& owner, bool isPlace) : SlotBox(isPlace ? kPart : vec2(kPart.x, kLow)), m(&owner), place(isPlace) { bare = !isPlace; }
         const char* typeName() const override { return place ? "gun_place" : "gun_part"; }
         void activate(UiContext&) override { m->press(*this); }
         void pointerUp(UiContext&, vec2, bool inside) override {
             if (inside) m->press(*this);
         }
+        void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
+            SlotBox::draw(ctx, list, p);
+            const float s = p.scale, bar = 6.0f * s, wide = p.rect.size.x - 6.0f * s;
+            const vec2 at(p.rect.pos.x + 3.0f * s, p.rect.max().y - bar - 2.0f * s);
+            // The open place stands on a thick line; the frame says only where the cursor is.
+            if (share > 0.0f) list.rect(at, {wide, bar}, {vec3(kInk), 0.9f * p.opacity}), list.rect(at, {wide * share, bar}, {vec3(kCream), p.opacity});
+            else if (chosen) list.rect(at, {wide, bar}, {vec3(kCream), p.opacity});
+        }
+    };
+    // The parts of one kind, the best on top.
+    struct Column {
+        UiNode* node = nullptr;
+        UiLabel* name = nullptr;
+        std::vector<Tile*> tiles;
     };
 
     UiContext* ui = nullptr;
@@ -135,7 +169,8 @@ struct GunSheet::Impl {
     Bar* bar = nullptr;
     GunView* view = nullptr;
     std::array<Tile*, kSlotCount> placeTiles{};
-    std::vector<Tile*> partTiles;
+    std::vector<Column> columns;
+    int toPhotograph = 0; // pictures that may still be taken in this frame
     std::vector<UiButton*> gunTabs;
     std::vector<int> tabKeys;
     int tabShown = -2;
@@ -284,7 +319,12 @@ struct GunSheet::Impl {
         tabShown = key;
     }
 
-    TextureRef standard(GunSlot s) { return pictures.ready() && art->soon(now.gun) ? pictures.part(now.gun, s, nullptr) : nullptr; }
+    // Of the part by itself, seen from where the gun is seen from. Not many in one frame.
+    TextureRef picture(GunSlot s, const GunMod* mod) {
+        if (!pictures.ready() || !art->soon(now.gun) || (mod && !art->soon(now.gun, *mod))) return nullptr;
+        if (!pictures.has(now.gun, s, mod) && toPhotograph-- <= 0) return nullptr;
+        return pictures.part(now.gun, s, mod);
+    }
 
     void showPlaces() {
         const auto& all = catalog().slots[static_cast<size_t>(now.gun)];
@@ -300,16 +340,28 @@ struct GunSheet::Impl {
             if (i >= order.size()) continue;
             t.slot = order[i].second;
             t.setId(std::string("sheet/place/") + slotName(t.slot));
+            const bool going = swap.on && swap.live && swap.slot == t.slot;
             const GunMod* mod = on(t.slot);
-            if (mod && data->find(mod->id)) t.show(*data, {mod->id, 1});
-            else t.showPlain(standard(t.slot), partName(t.slot, mod));
-            const bool chosen = t.slot == slot;
-            if (chosen) markedLook(t.style);
-            else t.applyTheme(ui->theme());
+            const GunMod* shown = going ? catalog().find(swap.to) : mod;
+            t.showPlain(picture(t.slot, shown), partName(t.slot, shown), shown && shown->tier < kSpecialTier ? shown->tier : 0);
+            t.chosen = t.slot == slot;
+            t.share = going ? std::max(swap.t, 0.01f) : 0.0f;
             const GunMod* hand = catalog().find(held);
             t.lit = hand && hand->isFor(now.gun) && hand->slot == t.slot && now.fixed.empty();
-            if (there) view->leads.push_back({pictures.where(now.gun, t.slot, mod), &t, chosen});
+            if (there) view->leads.push_back({pictures.where(now.gun, t.slot, shown), &t, t.chosen});
         }
+    }
+
+    // Of the longest column this gun has in any of its places, so the picture keeps its size from place to place.
+    int mostRows() const {
+        int most = 1;
+        for (const GunMod& mod : catalog().mods) {
+            if (!mod.isFor(now.gun) || mod.family.empty()) continue;
+            most = std::max(most, static_cast<int>(std::count_if(catalog().mods.begin(), catalog().mods.end(), [&](const GunMod& m) {
+                return m.isFor(now.gun) && m.family == mod.family && (!actions.count || actions.count(m.id) != 0 || onId(m.slot) == m.id);
+            })));
+        }
+        return std::min(most, 3);
     }
 
     void showParts() {
@@ -317,26 +369,46 @@ struct GunSheet::Impl {
         const std::string fitted = onId(slot);
         for (const GunMod& mod : catalog().mods)
             if (mod.isFor(now.gun) && mod.slot == slot && (mod.id == fitted || !actions.count || actions.count(mod.id) != 0)) have.push_back(&mod);
-        // One kind beside the other, each from its best.
-        std::stable_sort(have.begin(), have.end(), [](const GunMod* a, const GunMod* b) { return a->family != b->family ? a->family < b->family : a->tier > b->tier; });
+        // A column for each kind, in the order of the file, and in it the best on top.
         const bool some = !catalog().slots[static_cast<size_t>(now.gun)].empty();
-        const size_t want = some ? have.size() + 1 : 0;
-        while (partTiles.size() < want) partTiles.push_back(&parts->add<Tile>(*this, false));
-        for (size_t i = 0; i < partTiles.size(); ++i) {
-            Tile& t = *partTiles[i];
-            t.setVisible(i < want);
-            if (i >= want) continue;
-            const GunMod* mod = i > 0 ? have[i - 1] : nullptr;
-            t.slot = slot;
-            t.part = mod ? mod->id : std::string();
-            t.setId("sheet/part/" + (mod ? mod->id : std::string("standard")));
-            t.on = t.part == fitted;
-            if (mod) {
-                const int n = actions.count ? actions.count(mod->id) : -1;
-                t.show(*data, {mod->id, std::max(n, 1)});
-                if (open && art) art->soon(now.gun, *mod);
-            } else t.showPlain(standard(slot), "Standard");
-            t.setEnabled(now.fixed.empty() || t.on);
+        std::vector<std::vector<const GunMod*>> kinds;
+        if (some) kinds.push_back({nullptr});
+        for (const GunMod* mod : have) {
+            const auto same = std::find_if(kinds.begin(), kinds.end(), [&](const auto& k) { return k[0] && !mod->family.empty() && k[0]->family == mod->family; });
+            if (same == kinds.end()) kinds.push_back({mod});
+            else same->push_back(mod);
+        }
+        for (auto& k : kinds) std::stable_sort(k.begin(), k.end(), [](const GunMod* a, const GunMod* b) { return a && b && a->tier > b->tier; });
+        while (columns.size() < kinds.size()) {
+            Column c;
+            c.node = &parts->add<UiNode>();
+            c.node->setGap(6.0f);
+            c.name = &label(*c.node, "", 18.0f, kCream, true);
+            c.name->setAlign(TextAlign::Center).setHeight(px(23.0f)).setWidth(percent(100));
+            c.name->wrap = false;
+            columns.push_back(std::move(c));
+        }
+        for (size_t i = 0; i < columns.size(); ++i) {
+            Column& c = columns[i];
+            c.node->setVisible(i < kinds.size());
+            if (i >= kinds.size()) continue;
+            std::string kind = kinds[i][0] ? kinds[i][0]->name : "Standard";
+            if (const std::string last = std::string(" ") + slotName(slot); kind.ends_with(last)) kind.resize(kind.size() - last.size()); // "Long"
+            setText(*c.name, kind);
+            while (c.tiles.size() < kinds[i].size()) c.tiles.push_back(&c.node->add<Tile>(*this, false)), c.tiles.back()->setWidth(percent(100));
+            for (size_t j = 0; j < c.tiles.size(); ++j) {
+                Tile& t = *c.tiles[j];
+                t.setVisible(j < kinds[i].size());
+                if (j >= kinds[i].size()) continue;
+                const GunMod* mod = kinds[i][j];
+                t.slot = slot;
+                t.part = mod ? mod->id : std::string();
+                t.setId("sheet/part/" + (mod ? mod->id : std::string("standard")));
+                t.on = t.part == fitted;
+                t.showPlain(picture(slot, mod), "", mod && mod->tier < kSpecialTier ? mod->tier : 0, mod && actions.count ? actions.count(mod->id) : 1);
+                t.share = swap.on && swap.live && swap.slot == slot && swap.to == t.part ? std::max(swap.t, 0.01f) : 0.0f;
+                t.setEnabled(now.fixed.empty() || t.on);
+            }
         }
         // The line below says what the part you look at is good and bad for.
         const bool going = swap.on && swap.live; // then it is the one going on
@@ -346,8 +418,11 @@ struct GunSheet::Impl {
         setText(*name, partName(of, mod));
         const std::string tier = !mod ? "" : mod->tier == kSpecialTier ? "Special, only for this gun" : "Tier " + std::to_string(mod->tier);
         const std::string state = going ? "going on" : (mod ? mod->id : std::string()) == onId(of) ? "on the gun" : "";
-        setText(*what, tier.empty() && !state.empty() ? (going ? "Going on" : "On the gun") : tier + (state.empty() ? "" : ", " + state));
-        setText(*gain, mod ? "+ " + mod->gain : "Nothing special");
+        const ItemDef* item = mod ? data->find(mod->id) : nullptr;
+        char kg[24] = "";
+        if (item) std::snprintf(kg, sizeof(kg), ", %.1f kg", static_cast<double>(item->kg));
+        setText(*what, !mod ? (going ? "Going on" : state.empty() ? "" : "On the gun") : tier + kg + (state.empty() ? "" : ", " + state));
+        setText(*gain, mod ? "+ " + mod->gain : "The one this gun comes with");
         gain->setColor(mod ? kGain : kSoft);
         setText(*cost, !mod ? "" : mod->cost.empty() ? "No downside" : "\u2212 " + mod->cost);
         cost->setColor(mod && !mod->cost.empty() ? kCost : kSoft);
@@ -355,7 +430,11 @@ struct GunSheet::Impl {
         const bool told = messageLeft > 0.0f;
         std::string text;
         if (told) text = message;
-        else if (swap.on && swap.live) text = "Stand still";
+        else if (swap.on && swap.live) {
+            char left[64];
+            std::snprintf(left, sizeof(left), "Stand still, %d s. Moving stops it.", std::max(1, static_cast<int>(std::ceil((1.0f - swap.t) * catalog().secondsFor(swap.slot)))));
+            text = left;
+        }
         else if (!now.fixed.empty()) text = now.fixed;
         else if (!some) text = "There are no parts for this gun";
         else if (have.empty() || (have.size() == 1 && !fitted.empty())) text = std::string("No other ") + slotName(slot) + " " + actions.where;
@@ -365,6 +444,7 @@ struct GunSheet::Impl {
     }
 
     void refresh() {
+        toPhotograph = 3;
         showTabs();
         showPlaces();
         showParts();
@@ -375,25 +455,28 @@ struct GunSheet::Impl {
         }
         // The picture gets what two whole rows of parts and the rest leave.
         const float high = panel->rect().size.y, width = panel->rect().size.x - 2.0f * kInset;
-        if (high > 0.0f) view->setHeight(px(math::clamp(high - kRest, 130.0f, std::max(GunPictures::kBand * width, 130.0f))));
-        const float across = list->rect().size.x - kBarRoom;
-        const float five = across > 0.0f ? std::floor((across - 4.0f * kGap) / 5.0f) : kPart.x;
-        for (Tile* t : partTiles) t->setWidth(px(math::clamp(five, 96.0f, 140.0f)));
-        const bool one = places->rect().size.x > 0.0f;
-        const float tile = one ? std::min((places->rect().size.x - 3.0f * kGap) / 4.0f, 168.0f) : kPart.x;
-        for (Tile* t : placeTiles) t->setWidth(px(std::floor(tile)));
+        if (high > 0.0f) view->setHeight(px(math::clamp(high - kRest + static_cast<float>(3 - mostRows()) * (kLow + 6.0f), 130.0f, std::max(GunPictures::kBand * width, 130.0f))));
+        // Both rows end where the picture does.
+        const float across = list->rect().size.x;
+        if (across <= 0.0f) return;
+        const auto part = [&](float n) { return px(std::floor((across - (n - 1.0f) * kGap) / n)); };
+        for (const Column& c : columns) c.node->setWidth(part(4.0f));
+        const size_t n = std::max<size_t>(catalog().slots[static_cast<size_t>(now.gun)].size(), 2);
+        for (Tile* t : placeTiles) t->setWidth(part(static_cast<float>(n)));
     }
 
     void animate() {
+        view->ghost = nullptr;
         bar->opacity = swap.on && swap.live ? 1.0f : 0.0f;
         bar->share = swap.t;
         if (!swap.on || !swap.body) return;
-        const PartSwap s = partSwap(swap.live ? swap.t : 0.10f + 0.80f * swap.t);
+        const PartSwap s = swap.live ? partSwap(swap.t) : quickSwap(swap.t);
         view->gun = swap.body;
         view->part = s.fresh ? swap.after : swap.before;
         view->over = swap.slot == GunSlot::Stock || swap.slot == GunSlot::Sight || (swap.slot == GunSlot::Magazine && gunLike(now.gun) == kScupper);
-        view->moved = pictures.moved(now.gun, swap.slot, s.out + 0.5f * s.away);
+        view->moved = pictures.moved(now.gun, swap.slot, (swap.slot == GunSlot::Sight ? 0.45f : 0.75f) * (s.out + 0.4f * s.away)); // it stays in the picture
         view->seen = 1.0f - s.away;
+        if (swap.live) view->ghost = swap.after, view->ghostSeen = 0.38f * s.away; // what it will be
     }
 
     void update(const PartChange& change, float share, float dt) {
@@ -455,8 +538,8 @@ void GunSheet::build(UiNode& parent, const LootData& data, Renderer* renderer, s
 
     m->list = &p.add<UiScrollView>();
     flat(*m->list, vec4(0.0f), 0.0f);
-    m->list->setPadding(UiEdges(0.0f, 4.0f, kBarRoom, 0.0f)).setHeight(fill());
-    m->list->wheelSpeed = kPart.y + kGap;
+    m->list->setPadding(UiEdges(0.0f)).setHeight(fill());
+    m->list->wheelSpeed = kLow + kGap;
     m->parts = &m->list->add<UiNode>();
     m->parts->row().setWrap().setGap(kGap);
 
@@ -491,12 +574,16 @@ void GunSheet::build(UiNode& parent, const LootData& data, Renderer* renderer, s
 void GunSheet::setCatalog(GunModCatalog catalog) {
     if (!m) return;
     m->loadout.setCatalog(std::move(catalog));
-    // Room before each gun for the longest barrel it can have.
+    // Room for the longest barrel and the longest magazine it can have, so that no change moves the gun.
     for (int g = 0; g < kWeaponCount; ++g) {
-        float ahead = 0.0f;
-        for (const GunMod& mod : m->catalog().mods)
-            if (mod.slot == GunSlot::Barrel && mod.isFor(g)) ahead = std::max(ahead, mod.muzzle[static_cast<size_t>(g)]);
-        m->pictures.leaveRoom(g, ahead);
+        float ahead = 0.0f, below = 0.0f;
+        for (const GunMod& mod : m->catalog().mods) {
+            if (!mod.isFor(g)) continue;
+            if (mod.slot == GunSlot::Barrel) ahead = std::max(ahead, mod.muzzle[static_cast<size_t>(g)]);
+            for (const auto& [family, deep] : kDeep)
+                if (mod.family == family) below = std::max(below, deep);
+        }
+        m->pictures.leaveRoom(g, ahead, below);
     }
     m->now = {}; // looked at again
     m->now.key = -1;

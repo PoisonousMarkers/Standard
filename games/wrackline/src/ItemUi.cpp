@@ -470,25 +470,30 @@ void SlotBox::applyTheme(const UiTheme& theme) {
 void SlotBox::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     UiButton::draw(ctx, list, p);
     const vec2 inset(6.0f * p.scale, 5.0f * p.scale);
-    const UiRect room{p.rect.pos + inset, p.rect.size - vec2(2.0f * inset.x, inset.y + (kSlotFoot + 2.0f) * p.scale)};
+    const float foot = bare ? 5.0f : kSlotFoot;
+    const UiRect room{p.rect.pos + inset, p.rect.size - vec2(2.0f * inset.x, inset.y + (foot + 2.0f) * p.scale)};
     if (m_picture || m_core) {
         // It lies in a light of the colour of its kind.
         const vec2 light(room.size.x * 1.05f, room.size.y * 1.25f);
         if (m_glow) list.image(m_glow.get(), room.center() - light * 0.5f + vec2(0.0f, 0.10f * light.y), light, {vec3(m_colour), 0.42f * m_seen * p.opacity});
         if (m_core) drawCore(list, m_picture, room, p.opacity * m_seen);
-        else drawPicture(list, m_picture, room, vec4(1.0f), p.opacity * m_seen);
+        else if (m_plain && m_picture) {
+            const vec2 side(std::min(room.size.x, room.size.y / 0.66f));
+            list.image(m_picture.get(), room.center() - 0.5f * side, side, {1.0f, 1.0f, 1.0f, p.opacity * m_seen});
+        } else drawPicture(list, m_picture, room, vec4(1.0f), p.opacity * m_seen);
         // The name has a strip of its own, and the numbers above lie on something dark.
         const float high = (kSlotFoot + 9.0f) * p.scale, edge = 3.0f * p.scale;
-        if (m_shade) list.image(m_shade.get(), p.rect.pos + vec2(edge, p.rect.size.y - high - edge), {p.rect.size.x - 2.0f * edge, high}, {vec3(kInk), 0.85f * p.opacity});
-        list.rect(p.rect.pos + vec2(edge), {p.rect.size.x - 2.0f * edge, 23.0f * p.scale}, {vec3(kInk), 0.42f * p.opacity});
+        if (m_shade && !bare) list.image(m_shade.get(), p.rect.pos + vec2(edge, p.rect.size.y - high - edge), {p.rect.size.x - 2.0f * edge, high}, {vec3(kInk), 0.85f * p.opacity});
+        if (!bare) list.rect(p.rect.pos + vec2(edge), {p.rect.size.x - 2.0f * edge, 23.0f * p.scale}, {vec3(kInk), 0.42f * p.opacity});
         if (m_tier > 0) {
             // How good a part is: one to three marks on a small plate.
             const vec2 pip(5.0f * p.scale, 10.0f * p.scale);
             const float gap = 3.0f * p.scale, wide = static_cast<float>(m_tier) * (pip.x + gap) + 7.0f * p.scale, tall = 18.0f * p.scale;
-            const vec2 at = glm::round(vec2(p.rect.max().x - wide - 7.0f * p.scale, p.rect.max().y - (kSlotFoot + 3.0f) * p.scale - tall));
+            const vec2 at = glm::round(vec2(p.rect.max().x - wide - 7.0f * p.scale, p.rect.max().y - (foot + 3.0f) * p.scale - tall));
             list.rect(at, {wide, tall}, {vec3(kCeramic), 0.95f * m_seen * p.opacity}, 3.0f * p.scale);
             for (int i = 0; i < m_tier; ++i) list.rect(at + vec2(5.0f * p.scale + static_cast<float>(i) * (pip.x + gap), 4.0f * p.scale), pip, {vec3(kInk), m_seen * p.opacity}, 1.0f);
         }
+        if (on) list.rect(p.rect.pos + vec2(edge), vec2(32.0f, 25.0f) * p.scale, {vec3(kCeramic), p.opacity}, 3.0f * p.scale);
         const float bar = std::max(1.0f, std::round(3.0f * p.scale));
         list.rect({p.rect.pos.x + 8.0f * p.scale, p.rect.max().y - bar - edge}, {p.rect.size.x - 16.0f * p.scale, bar}, {vec3(m_colour), 0.9f * m_seen * p.opacity});
     } else if (m_use) {
@@ -501,16 +506,11 @@ void SlotBox::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
         list.rect(p.rect.pos, p.rect.size, {vec3(kCream), 0.10f * p.opacity}, 5.0f * p.scale);
         drawEdge(list, p.rect, p.scale, {vec3(kCream), 0.95f * p.opacity});
     }
-    if (on) {
-        const vec2 size(18.0f * p.scale);
-        const vec2 at = p.rect.pos + vec2(6.0f, 5.0f) * p.scale;
-        if (const TextureRef lamp = art("lamp_on.png")) list.image(lamp.get(), at, size, vec4(1.0f, 1.0f, 1.0f, p.opacity));
-        else list.rect(at, size, {vec3(kCream), p.opacity}, 9.0f * p.scale);
-    }
 }
-void SlotBox::showPlain(TextureRef picture, const std::string& name) {
+void SlotBox::showPlain(TextureRef picture, const std::string& name, int tier, int count) {
     m_name->say(name, name);
-    wl::setText(*m_count, "");
+    wl::setText(*m_count, on ? "On" : count > 1 ? "x" + std::to_string(count) : "");
+    m_count->setColor(on ? vec4(vec3(kInk), 1.0f) : kCream);
     wl::setText(*m_kg, "");
     m_item.clear();
     m_picture = std::move(picture);
@@ -519,7 +519,8 @@ void SlotBox::showPlain(TextureRef picture, const std::string& name) {
     m_colour = kindColour(ItemKind::Mod);
     m_seen = 1.0f;
     m_core = false;
-    m_tier = 0;
+    m_tier = tier;
+    m_plain = true;
     for (const auto& c : children()) c->opacity = 1.0f;
 }
 void SlotBox::show(const LootData& data, const Stack& s, int out, const std::string& use) {
@@ -554,6 +555,7 @@ void SlotBox::show(const LootData& data, const Stack& s, int out, const std::str
     }
     m_seen = left > 0 ? 1.0f : 0.35f;
     m_core = some && isCore(d);
+    m_plain = false;
     if (some) m_colour = kindColour(d->kind);
     if (!some && use != m_useName) m_useName = use, m_use = sign(signFor(use));
     for (const auto& c : children()) c->opacity = some ? (left > 0 ? 1.0f : 0.35f) : 0.5f;
