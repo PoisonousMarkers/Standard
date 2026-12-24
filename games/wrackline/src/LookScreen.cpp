@@ -186,7 +186,11 @@ void LookScreen::update(Input& in, float dt) {
     const float keys = (in.held(SDL_SCANCODE_D) ? 1.0f : 0.0f) - (in.held(SDL_SCANCODE_A) ? 1.0f : 0.0f), stick = in.rightStick().x;
     i.mirror.turn((keys + (std::abs(stick) > 0.15f ? stick : 0.0f)) * kTurn * dt + std::exchange(i.picture->pulled, 0.0f) * kDrag);
     i.refresh();
-    i.mirror.update(dt);
+    // In a panel that is taller than wide its sides are cut off, or the figure would be small.
+    const vec2 room = i.picture->rect().size;
+    const bool tall = room.x > 0.0f && room.x < room.y;
+    i.picture->fit = tall ? Picture::Fit::Cover : Picture::Fit::Whole;
+    i.mirror.update(dt, tall ? room.x / room.y : 1.0f);
     i.picture->image = i.mirror.picture();
     if (std::exchange(i.wantFocus, false) && !i.buttons.empty()) {
         const LookChoice* first = &i.wardrobe->worn(LookSlot::Helmet);

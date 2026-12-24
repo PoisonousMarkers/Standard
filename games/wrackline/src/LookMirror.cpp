@@ -153,6 +153,7 @@ struct LookMirror::Impl {
         }
         fresh = true;
     }
+    float seen = 1.0f;
     TextureRef take(u32 size) const {
         PreviewScene s;
         for (const Drawn& d : drawn) s.draws.push_back({d.mesh.get(), mat4(1.0f), d.material});
@@ -175,7 +176,7 @@ struct LookMirror::Impl {
         for (u32 y = 0; y < image.height && close > 0.0f; ++y)
             for (u32 x = 0; x < image.width; ++x) {
                 const auto of = [&](u32 pixels, float share) { return math::saturate(static_cast<float>(pixels) / (share * static_cast<float>(size))); };
-                const float in = of(image.height - 1 - y, 0.16f) * of(std::min(x, image.width - 1 - x), 0.05f);
+                const float in = of(image.height - 1 - y, 0.16f) * math::saturate((static_cast<float>(std::min(x, image.width - 1 - x)) / static_cast<float>(size) - 0.5f * (1.0f - seen)) / 0.05f);
                 u8& alpha = image.pixels[(static_cast<size_t>(y) * image.width + x) * 4 + 3];
                 alpha = static_cast<u8>(static_cast<float>(alpha) * math::lerp(1.0f, in * in * (3.0f - 2.0f * in), close));
             }
@@ -196,12 +197,17 @@ void LookMirror::show(const Dress& dress, const Wears& wears) {
     m->want(dress, wears);
 }
 
-void LookMirror::update(float dt) {
+void LookMirror::update(float dt, float seen) {
     if (!m) return;
     if (m->next && m->arrived()) m->stand();
     if (m->drawn.empty()) return;
-    const Frame3 to = frameOf(m_near);
+    Frame3 to = frameOf(m_near);
+    // Of a narrow strip the shoulders and the helmet still have to fit in.
+    const float least = m_near == Near::Head ? 0.46f : m_near == Near::Arms ? 0.80f : 0.70f; // m
+    seen = math::clamp(seen, 0.3f, 1.0f);
+    to.across = std::max(to.across, least / seen);
     Impl& i = *m;
+    i.fresh |= std::exchange(i.seen, seen) != seen;
     const bool first = !m_picture;
     const float k = first ? 1.0f : 1.0f - std::exp(-kEase * dt);
     const auto ease = [&](float& v, float goal, float close) {

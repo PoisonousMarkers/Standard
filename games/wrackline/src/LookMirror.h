@@ -20,7 +20,7 @@ public:
     void show(const Dress& dress, const Wears& wears); // loads what is missing; what was there stays until all of it is
     void look(Near what) { m_near = what; }
     void turn(float radians) { m_yaw += radians; } // to the right on the picture
-    void update(float dt); // each frame while it is seen
+    void update(float dt, float seen = 1.0f); // each frame while it is seen, and this share of its width, about the middle
     const TextureRef& picture() const { return m_picture; } // square, on nothing; none before the first is ready
     void leave(); // forgets the models, not the way it stood
 
