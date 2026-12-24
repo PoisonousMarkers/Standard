@@ -600,11 +600,16 @@ class Mesh:
         if s.ground_at is None or mat not in ("silt", "sand"): return mat
         q = s.ground_at(x, z); return mat if q is not None and abs(q[0]) < .01 and abs(y) < .06 and q[1] in ("silt", "sand", "deep", "road") else "drift"
 
+    def _pool(s, c, mat, h):
+        """On a cast floor a pool is the floor itself, wet: black mud would end in a hard line there."""
+        q = s.ground_at(c[0], c[2]) if s.ground_at is not None else None
+        return "floor" if h < .1 and q is not None and abs(q[0] - c[1]) < .06 and q[1] in ("floor", "floor_in") else mat
+
     def heap(s, x, z, rx, rz, h, y=0.0, mat="silt", yaw=0.0, sides=16, rings=4, near=False):
         """A low drift with an uneven edge. It thins out to nothing, in tongues, with crumbs round it."""
-        ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._soft(c[0], c[2], c[1], mat); near = near or (mat == "drift" and h < .3)
+        ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._pool(c, mat, h) if mat == "deep" else s._soft(c[0], c[2], c[1], mat); near = near or (mat == "drift" and h < .3)
         w, k0 = MATERIALS[mat]; ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); big = max(rx, rz); hem = mat not in ("weed", "deep") and big > .3
-        sides = int(np.clip(math.tau * (rx + rz) / 2 / .5, 9, 22)) if hem else sides; rings = 3 if big < 1.2 else rings; pool = mat == "deep" and big > .8 and h < .1
+        sides = int(np.clip(math.tau * (rx + rz) / 2 / .5, 9, 22)) if hem else sides; rings = 3 if big < 1.2 else rings; pool = mat in ("deep", "floor") and big > .8 and h < .1
         if pool: sides, rings, q = max(sides, 44), 3, g.uniform(0, 6.28, 4)
         shape = lambda a, f: 1 + .16 * math.sin(2 * a + ph[0]) + .11 * math.sin(3 * a + ph[1]) + .09 * f * math.sin(5 * a + ph[2])
         put = lambda a, f: (lambda px, pz: (x + px * ca - pz * sa, z + px * sa + pz * ca))(rx * f * math.cos(a), rz * f * math.sin(a))
