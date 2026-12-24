@@ -191,8 +191,10 @@ TEST_CASE("shots at a Bulwark's turret from the front meet its tiles, and what i
     Fitted f(RobotKind::Bulwark, "bulwark");
     f.robot->hold(0.0f, 0.0f, false);
     f.physics.sync();
-    const auto at = [&](const vec3& from, const vec3& way) -> std::string {
-        const RayHit hit = f.physics.raycast(Ray{f.robot->position() + from, way}, 12.0f, kLayerRobotPart);
+    const size_t turret = static_cast<size_t>(f.file.skeleton.find("turret"));
+    const auto at = [&](const vec3& from, const vec3& way) -> std::string { // seen from the turret, which looks round once it is hit
+        const mat4 turned = f.world.worldMatrix(f.world.get<RobotModel>(f.root).joints[turret]) * glm::inverse(f.rest[turret]);
+        const RayHit hit = f.physics.raycast(Ray{vec3(turned * vec4(from, 1.0f)), mat3(turned) * way}, 12.0f, kLayerRobotPart);
         const auto* shape = hit ? f.world.tryGet<HitShape>(hit.entity) : nullptr;
         return shape ? f.robot->body().parts[static_cast<size_t>(shape->part)].name : "nothing";
     };
@@ -335,6 +337,7 @@ TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount s
         Row{RobotKind::Lark, "lark", "part_fan_L", ""},
         Row{RobotKind::Picker, "picker", "part_emitter_R", "weak_battery"},
         Row{RobotKind::Gantry, "gantry", "part_leg_FR", "weak_core"},
+        Row{RobotKind::Bulwark, "bulwark", "part_gun", "body_turret"},
     };
     for (const Row& row : rows) {
         CAPTURE(row.name);
@@ -366,9 +369,33 @@ TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount s
             model.hide("part_mast"); // its wreck has one
             CHECK(shows(true) == std::vector<std::string>{"scar_part_gun", "scar_part_mast"});
         }
+        if (row.kind == RobotKind::Bulwark) CHECK(shows(true) == std::vector<std::string>{"wreck_turret"});
         model.hide(row.blows);
         const std::vector<std::string> wreck = shows(false);
         CHECK(std::count(wreck.begin(), wreck.end(), "wreck_hull") == 1);
         for (const std::string& name : wreck) CHECK((name == "wreck_hull" || name.starts_with("scar_part_leg") || name.starts_with("scar_part_wheel")));
     }
+}
+
+TEST_CASE("a Bulwark's roof louvre stays out of the turret, and shut while the gun is over it") {
+    Fitted f(RobotKind::Bulwark, "bulwark");
+    const std::vector<Entity> joints = f.world.get<RobotModel>(f.root).joints;
+    const auto on = [&](const char* name) {
+        const mat4 m = glm::inverse(f.world.worldMatrix(joints[static_cast<size_t>(f.file.skeleton.find("hull"))])) * f.world.worldMatrix(joints[static_cast<size_t>(f.file.skeleton.find(name))]);
+        return glm::degrees(std::acos(math::clamp(glm::normalize(vec3(m[2])).z, -1.0f, 1.0f)));
+    };
+    float most = 0.0f, over = 0.0f, back = 0.0f;
+    for (int i = 0; i < 90 * 60; ++i) { // you run round it
+        const float a = 0.012f * static_cast<float>(i);
+        f.me.feet = f.robot->position() + 14.0f * vec3(std::sin(a), 0.0f, -std::cos(a));
+        f.run(1.0f / 60.0f);
+        const float roof = on("louvre_roof"), turret = on("turret");
+        most = std::max(most, roof);
+        back = std::max(back, turret);
+        if (turret > 150.5f) over = std::max(over, roof);
+    }
+    MESSAGE("opens to " << most << " degrees, " << over << " with the gun over it; the turret turns up to " << back);
+    CHECK(most > 55.0f);
+    CHECK(most < 60.1f);
+    CHECK(over < 0.5f);
 }

@@ -349,6 +349,8 @@ private:
         Entity entity = kNullEntity;
         int part = -1;
         const char* mesh = "";
+        std::vector<Entity> more; // boxes, where one does not follow its shape
+        bool is(Entity e) const { return e == entity || std::find(more.begin(), more.end(), e) != more.end(); }
     };
     std::vector<Tile> m_tiles; // still on it
     std::vector<int> m_tilesOf; // how many each part had
