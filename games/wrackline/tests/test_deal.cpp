@@ -188,7 +188,7 @@ TEST_CASE("deal: every raid is fair, and says what is different") {
     }
 }
 
-TEST_CASE("deal: machines of the second set come out from the second raid on, all nine within four raids") {
+TEST_CASE("deal: machines of the second set come out from the second raid on, all nine by the ninth") {
     REQUIRE(pool().visitors.size() == 3);
     for (u32 game = 1; game <= 20; ++game) {
         std::set<RobotKind> met;

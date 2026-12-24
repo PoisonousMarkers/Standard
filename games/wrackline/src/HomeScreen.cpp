@@ -824,7 +824,7 @@ struct HomeScreen::Impl {
     struct Card {
         UiPanel* box = nullptr;
         std::string id;
-        UiLabel *name = nullptr, *about = nullptr, *head = nullptr, *text = nullptr, *why = nullptr, *level = nullptr;
+        UiLabel *name = nullptr, *about = nullptr, *head = nullptr, *text = nullptr, *why = nullptr, *level = nullptr, *from = nullptr;
         Picture* scene = nullptr;         // a workshop's
         UiNode* tray = nullptr;           // a contract's: what it asks for, large
         std::vector<Picture*> wanted;
@@ -913,6 +913,7 @@ struct HomeScreen::Impl {
             if (!k) continue;
             c.box->setWidth(px(width > 200.0f ? width : 580.0f)); // the first time there is no layout yet
             setText(*c.name, k->name);
+            setLine(*c.from, actions.nameOf ? actions.nameOf(k->from) : "");
             setLine(*c.about, k->about);
             if (c.shown != k->id) {
                 c.shown = k->id;
@@ -940,7 +941,8 @@ struct HomeScreen::Impl {
         }
         std::string note;
         if (ids.empty()) note = "The town asks for nothing now.";
-        if (static_cast<int>(ids.size()) < town->data().rules.contractsOpen) note += (note.empty() ? "" : " ") + std::string("New contracts come up after a raid.");
+        const auto ordinary = std::count_if(ids.begin(), ids.end(), [&](const std::string& id) { const Contract* k = town->data().contract(id); return k && !k->story; }); // the story's come by themselves
+        if (ordinary < town->data().rules.contractsOpen) note += (note.empty() ? "" : " ") + std::string("New contracts come up after a raid.");
         setLine(*contractNote, note);
         // One that is done makes way for the next beside it.
         if (had >= 0 && (static_cast<size_t>(had) >= ids.size() || contracts[static_cast<size_t>(had)]->id != hadId)) {
@@ -969,6 +971,8 @@ struct HomeScreen::Impl {
         c.level = &label(marks, "", 18.0f, kSoft);
         c.level->setWidth(fill()).setMargin(UiEdges(6.0f, 0.0f, 0.0f, 0.0f));
         marks.setVisible(false);
+        c.from = &label(*c.box, "", 19.0f, kCream, true); // who asks for a contract
+        c.from->setVisible(false);
         c.about = &label(*c.box, "", 18.0f, kSoft);
         // What it brings stands above the bill for a workshop and below it for a contract; see buildWorkshops.
         c.bill.build(*c.box);

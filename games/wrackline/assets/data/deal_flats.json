@@ -7,7 +7,7 @@
   "danger": {"Picker": 2, "Lark": 2, "Drover": 4, "Locker": 6, "Bulwark": 9, "Gantry": 20,
              "Skua": 8, "Rookery": 6, "Heron": 6, "Gannet": 4, "Lurcher": 6, "Urchin": 5, "Conger": 9, "Mantlet": 10, "Bailiff": 13},
   // From this raid of a game on, one machine of each line takes over a post that suits it: a Lark's, a Drover's or a Locker's,
-  // a Bulwark's. All nine have been out after four raids. Without this entry none of them come.
+  // a Bulwark's. All nine have been out by the ninth raid, most of them sooner. Without this entry none of them come.
   "visitors": {"from": 2, "one of each": [["Skua", "Rookery", "Heron", "Gannet"], ["Lurcher", "Urchin", "Conger"], ["Mantlet", "Bailiff"]]},
   "stays": ["keelyard gantry"],
   "never busy": ["causeway"],
