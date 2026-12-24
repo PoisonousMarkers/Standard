@@ -1251,7 +1251,8 @@ def layout():
     for q in s.turned:                                               # stood on the lowest ground, but as high as it says over the ground at its middle
         x, y, z = map(float, q["at"]); q["at"] = (x, y, z)
         if q.get("rise"): w, h, d = q["size"]; q["size"] = (w, h + max(0.0, G(x, z) - y), d)
-    shots(s); FAR.place(s); return s
+    import growth, relics                                            # they ask this module for heights, so not at the top
+    relics.layout(s); growth.layout(s); shots(s); FAR.place(s); return s
 
 
 def shots(s):
@@ -1346,6 +1347,7 @@ def ruts(m, line):
 
 def extras(s, m):
     """Everything that is more than a box with a look."""
+    import growth, relics; relics.extras(s, m); growth.extras(s, m)
     GW.soft_textures(GAME / "assets/textures/env"); GW.soft_look(m); FAR.dam(m); FAR.edges(m); FAR.bank(m); draw_lines(m); roads(m); tongues(m)
     for w in wrecks().values(): w.draw(m)
     for q in s.turned:
