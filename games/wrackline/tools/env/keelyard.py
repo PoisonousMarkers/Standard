@@ -210,7 +210,7 @@ def upturned(m, x, z, w, d):
 def dock_service(m, y):
     """What feeds a dock where machines did the work: pale floor pads in graphite rims, sealed conduits from one to the next, a rail for the
     crawlers that cleaned the hull. All of it flat enough to run over."""
-    pads = ((-6.35, -11.0), (-6.3, 1.0), (-6.4, 13.0), (6.35, -5.0), (6.3, 8.0), (6.35, 20.0), (0.2, 31.6))
+    pads = ((-6.35, -11.0), (-6.3, 1.0), (-6.4, 13.0), (6.35, -5.0), (6.3, 8.0), (0.2, 31.6))
     with W.Clean(m, 17, near=False) as k:
         for i, (x, z) in enumerate(pads):
             o = lambda a, h, c=.2: [(x + u * a, y + h, z + v * a) for u, v in ((-1 + c, -1), (1 - c, -1), (1, -1 + c), (1, 1 - c), (1 - c, 1), (-1 + c, 1), (-1, 1 - c), (-1, -1 + c))]
@@ -220,7 +220,7 @@ def dock_service(m, y):
             for a, b in ((-15.0, -2.6), (-2.2, 9.6), (10.0, 24.2)):
                 if sg > 0 and a > 9: continue
                 for e in (4.25, 4.55): k.box((sg * e - .035, y - .01, a), (sg * e + .035, y + .035, b), .008, "steel", "y-")
-                for z in np.arange(a + .4, b, 1.6): k.box((sg * 4.4 - .24, y - .01, z - .06), (sg * 4.4 + .24, y + .018, z + .06), .005, "mech", "y-")
+                for z in np.arange(a + .4, b, 2.6): k.box((sg * 4.4 - .24, y - .01, z - .06), (sg * 4.4 + .24, y + .018, z + .06), .005, "mech", "y-")
     for x, zs in ((-6.95, (-15.6, -11.0, 1.0, 13.0, 26.0)), (6.95, (-15.6, -5.0, 8.0, 20.0, 29.5))):
         for a, b in zip(zs, zs[1:]): W.conduit_run(m, [(x, y + .05, a + .3), (x + .06, y + .05, a + (b - a) * .3), (x - .05, y + .05, a + (b - a) * .7), (x, y + .05, b - .3)], .042, 2, 18)
         with W.Clean(m, 19) as k: [k.box((x - .12, y - .01, z - .3), (x + .12, y + .15, z + .3), .03, "shell", "y-") for z in zs]
@@ -246,7 +246,7 @@ def side_pieces(m, s):
             for p, q in zip(P, P[1:]):
                 for d in (-1, 1): m.face([(p[0] + d * .02, p[1], p[2]), (q[0] + d * .02, q[1], q[2]), (q[0] + d * .02, q[1], q[2] + .3), (p[0] + d * .02, p[1], p[2] + .3)], (d, 0, 0), "steel")
                 m.face([(p[0] - .09, p[1], p[2] + .3), (p[0] + .09, p[1], p[2] + .3), (q[0] + .09, q[1], q[2] + .3), (q[0] - .09, q[1], q[2] + .3)], (0, 0, 1), "steel")
-        m.box((-a, 2.9, -.27), (a, 3.02, .32), .01, "steel", skip=""); m.box((-a * .7, 4.35, -.27), (a * .86, 4.43, .95), .01, "steel", skip=""); torn(m, -a * .7, a * .86, 4.35, 4.43, .95, 1, .7)      # a stringer, and what is left of a deck
+        m.box((-a, 2.9, -.27), (a, 3.02, .32), .01, "steel", skip=""); m.box((-a * .7, 4.35, -.27), (a * .86, 4.43, .93), .01, "steel", skip=""); torn(m, -a * .7, a * .86, 4.35, 4.43, .95, 1, .7)      # a stringer, and what is left of a deck
         for y in (1.62, 3.4): m.box((-a, y, -.37), (a, y + .09, -.3), .02, "steel", skip="s")
         for u in (-L * .32, L * .32):                        # the shores
             m.tube([(u, .1, 3.3), (u, 3.85, .15)], .14, 8, "steel"); m.box((u - .35, -.05, 3.05), (u + .35, .34, 3.7), .06, base=0); m.tube([(u, 1.4, 2.2), (u, 1.4, .1)], .06, 6, "steel"); m.box((u - .3, 3.62, .02), (u + .3, 4.05, .2), .03, "steel", skip="")
@@ -288,9 +288,9 @@ def skin(m, axis, at, side, u0, u1, y0, y1, holes=(), mat="hull", base=0.0, step
 
 def grate(m, x, z0, z1, y=0.0, w=.26):
     """A covered drain along z, flush with the floor."""
-    m.face([(x - w, y + .006, z0), (x + w, y + .006, z0), (x + w, y + .006, z1), (x - w, y + .006, z1)], (0, 1, 0), "seal")
-    for e in (-w - .06, w): bar(m, (x + e, y - .01, z0), (x + e + .06, y + .022, z1), skip="b")
-    for z in np.arange(z0, z1 - .07, .17): m.face([(x - w, y + .016, z), (x + w, y + .016, z), (x + w, y + .016, z + .07), (x - w, y + .016, z + .07)], (0, 1, 0), "steel", near=True)
+    m.face([(x - w, y + .016, z0), (x + w, y + .016, z0), (x + w, y + .016, z1), (x - w, y + .016, z1)], (0, 1, 0), "seal")
+    for e in (-w - .06, w): bar(m, (x + e, y - .01, z0), (x + e + .06, y + .034, z1), skip="b")
+    for z in np.arange(z0, z1 - .07, .17): m.face([(x - w, y + .027, z), (x + w, y + .027, z), (x + w, y + .027, z + .07), (x - w, y + .027, z + .07)], (0, 1, 0), "steel", near=True)
 
 
 def bar(m, lo, hi, mat="steel", near=False, skip=""): m.box(lo, hi, 0, mat, style="clean", skip=skip, near=near)
@@ -331,7 +331,7 @@ def rut(m, pts, w, shift=0.0, y=0.0, lip=.05, lips="silt", bed="deep"):
             seg = range(i, min(i + 13, len(c))); pos, nrm, uv, idx = [], [], [], []; k = len(part)
             for j in seg:
                 for e, (o, h) in enumerate(part):
-                    p = c[j] + side[j] * w * (o + .05 * math.sin(L[j] * 1.3 + 9 * o)); pos.append((p[0], y + (h * lip if h > 0 else -.02) * (.8 + .4 * math.sin(L[j] * .9 + o)), p[1]))
+                    p = c[j] + side[j] * w * (o + .05 * math.sin(L[j] * 1.3 + 9 * o)); pos.append((p[0], y + (h * lip + .014 if h > 0 else -.02) * (.8 + .4 * math.sin(L[j] * .9 + o)), p[1]))
                     g = -np.sign(o) * (0 if k == 2 else (.35, 0, -.35)[e] if o < 0 else (-.35, 0, .35)[e]); nrm.append(unit((side[j][0] * -g, 1, side[j][1] * -g))); uv.append((p[0] / 8, -p[1] / 8))
             for a in range(len(seg) - 1):
                 for e in range(k - 1): q = a * k + e; idx += [q, q + 1, q + k + 1, q, q + k + 1, q + k]
@@ -345,9 +345,9 @@ def turntable(m, x, z, r):
     """A round steel plate in the apron, flush, where the heavy machines are turned."""
     n = 40; P = lambda k, q, y: (x + q * math.cos(k * math.tau / n), y, z + q * math.sin(k * math.tau / n))
     for k in range(n):
-        for a, b, y, mat in ((0, r, .012, "steel"), (r, r + .1, .008, "seal"), (r + .1, r + .4, .016, "steel")): m.face([P(k, a, y), P(k, b, y), P(k + 1, b, y), P(k + 1, a, y)] if a else [P(k, b, y), P(k + 1, b, y), P(k, 0, y)], (0, 1, 0), mat)
-    for k in range(0, n, 5): c, s_ = math.cos(k * math.tau / n), math.sin(k * math.tau / n); m.face([(x + c * a - s_ * w, .017, z + s_ * a + c * w) for a, w in ((.5, -.03), (r - .1, -.03), (r - .1, .03), (.5, .03))], (0, 1, 0), "seal")
-    m.lathe((x, 0, z), "y", [(.0, .5), (.03, .46), (.03, 0)], 20, "steel")
+        for a, b, y, mat in ((0, r, .028, "steel"), (r, r + .1, .020, "seal"), (r + .1, r + .4, .032, "steel")): m.face([P(k, a, y), P(k, b, y), P(k + 1, b, y), P(k + 1, a, y)] if a else [P(k, b, y), P(k + 1, b, y), P(k, 0, y)], (0, 1, 0), mat)
+    for k in range(0, n, 5): c, s_ = math.cos(k * math.tau / n), math.sin(k * math.tau / n); m.face([(x + c * a - s_ * w, .044, z + s_ * a + c * w) for a, w in ((.5, -.03), (r - .1, -.03), (r - .1, .03), (.5, .03))], (0, 1, 0), "seal")
+    m.lathe((x, 0, z), "y", [(.0, .5), (.045, .46), (.045, 0)], 20, "steel")
 
 
 def puddle(m, x, z, rx, rz, yaw=0.0, y=0.0, lip="silt"):
@@ -359,8 +359,8 @@ def puddle(m, x, z, rx, rz, yaw=0.0, y=0.0, lip="silt"):
         a = i * math.tau / n; e = 1 + .2 * math.sin(2 * a + ph[0]) + .12 * math.sin(3 * a + ph[1]) + .07 * math.sin(5 * a + ph[2]) + .03 * math.sin(9 * a + ph[0]); px, pz = rx * e * math.cos(a), rz * e * math.sin(a); ring.append((px * ca - pz * sa, px * sa + pz * ca))
     at = lambda p, k, h: (x + p[0] * k, y + h, z + p[1] * k)
     for a, b in zip(ring, ring[1:] + ring[:1]):
-        m.face([at(a, 0, .014), at(a, 1, .014), at(b, 1, .014)], (0, 1, 0), "deep")
-        m.face([at(a, 1, .014), at(b, 1, .014), at(b, 1.16, .022), at(a, 1.16, .022)], (0, 1, 0), lip); m.face([at(a, 1.16, .022), at(b, 1.16, .022), at(b, 1.7, -.004), at(a, 1.7, -.004)], (0, 1, 0), lip)
+        m.face([at(a, 0, .030), at(a, 1, .030), at(b, 1, .030)], (0, 1, 0), "deep")
+        m.face([at(a, 1, .030), at(b, 1, .030), at(b, 1.16, .042), at(a, 1.16, .042)], (0, 1, 0), lip); m.face([at(a, 1.16, .042), at(b, 1.16, .042), at(b, 1.7, -.004), at(a, 1.7, -.004)], (0, 1, 0), lip)
 
 
 # --- Dry dock --------------------------------------------------------------------------------------------------------
@@ -392,7 +392,7 @@ def dock_floor(m):
     for x in (-7.45, 7.45):
         grate(m, x, -15, 33, y)
     for z in (36.25, 36.7): bar(m, (-2, -2, z), (4, y + .02, z + .08), skip="b")
-    for z in (26.2, -16.2): m.push(0, 0, z, 90); grate(m, 0, -7.1, 7.1, y, .2); m.pop()      # across, into the two long ones
+    for z in (26.2, -16.2): m.push(0, 0, z, 90); grate(m, 0, -7.1, 7.1, y + .011, .2); m.pop()      # across, into the two long ones
     for x in (-3.6, 0, 3.6):                                 # where more keel blocks stood: their beds in the floor, bolts cut off
         for z in ((28.6, 32.4) if x else (28.6,)):
             m.box((x - .72, y - .02, z - .92), (x + .72, y + .05, z + .92), .02, style="clean", skip="b")
@@ -776,7 +776,7 @@ def stowage(m, s):
     r = m.rng; H = {(-1 if w["at"] < 0 else 1): [(h[0], h[1]) for h in w["holes"] if h[2] < 1] for w in s.hull if w["name"] == "barge_side"}
     K.sparring(m, H, -15.4, -3.4); K.sparring(m, H, -2.6, 8.6); K.sparring(m, H, 9.4, 23.4)
     for k in range(3):                                       # the cable that ran off it, in loops, then away through the port side
-        c = np.array([(.4, 19.4)]); t = np.linspace(0, math.tau * 1.9, 72); R = 1.25 + .16 * k + .06 * t; P = [(.4 + a * math.cos(q + k) * 1.12, .05 + .012 * k + .004 * math.sin(3 * q), 19.4 - a * math.sin(q + k) * .95) for a, q in zip(R, t)]; m.tube([p for p in P if p[0] < 3.55 and p[2] < 22.6], .042, 6, "cable") if k == 0 else None
+        c = np.array([(.4, 19.4)]); t = np.linspace(0, math.tau * 1.9, 48); R = 1.25 + .16 * k + .06 * t; P = [(.4 + a * math.cos(q + k) * 1.12, .05 + .012 * k + .004 * math.sin(3 * q), 19.4 - a * math.sin(q + k) * .95) for a, q in zip(R, t)]; m.tube([p for p in P if p[0] < 3.55 and p[2] < 22.6], .042, 6, "cable") if k == 0 else None
     soft = lambda P, n=5: [tuple(.5 * (2 * np.array(b) + (np.array(c) - a) * u + (2 * np.array(a) - 5 * np.array(b) + 4 * np.array(c) - d) * u * u + (3 * np.array(b) - a - 3 * np.array(c) + d) * u ** 3)) for a, b, c, d in zip([P[0], *P], P, P[1:], [*P[2:], P[-1]]) for u in np.arange(n) / n] + [P[-1]]
     m.tube(soft([(-1.1, .05, 18.6), (-1.6, .05, 17.2), (-.6, .05, 15.9), (-1.9, .05, 14.6), (-3.4, .05, 14.0), (-4.2, .05, 12.6), (-5.4, .05, 12.0), (-6.4, .04, 11.8), (-8.4, .03, 11.4), (-9.6, .03, 11.2)]), .042, 6, "cable")
     m.tube(soft([(-1.3, .05, 19.8), (-2.3, .05, 18.2), (-1.4, .05, 16.4), (.2, .05, 15.7), (1.0, .05, 16.8), (.0, .05, 17.7), (-1.0, .05, 16.9), (-.7, .05, 15.4), (.7, .05, 13.2), (.2, .05, 11.4)]), .042, 6, "cable")
@@ -786,14 +786,18 @@ def stowage(m, s):
         m.pop()
     for x, z in ((3.45, 18.55), (3.45, 20.85), (3.45, 23.1), (-2.9, 16.6), (2.9, 14.0)):      # ring bolts in the floor, and chain that parted
         m.lathe((x, 0, z), "y", [(0, .13), (.03, .13), (.035, 0)], 12, "steel"); m.tube([(x + .08 * math.cos(t), .05, z + .08 * math.sin(t)) for t in np.linspace(0, math.tau, 11)[:-1]], .016, 5, "iron", closed=True)
-        d = r.uniform(-.8, .8); n = 9; m.tube([(x - .08 * i, .03 + .015 * (i % 2), z + d * i / n + .05 * math.sin(i)) for i in range(n)], .022, 4, "iron", True)
+        d = r.uniform(-.8, .8); n = 6; m.tube([(x - .12 * i, .03 + .015 * (i % 2), z + d * i / n + .05 * math.sin(i)) for i in range(n)], .022, 4, "iron", True)
     for z in (18.5, 20.7, 23.2): m.tube([(5.5, 2.55, z), (3.65, 2.42, z), (3.55, .05, z - .05)], .014, 5, "cable", True)      # what still lashes the other two
     K.chains_from(m, .55, 6.9, -9.0, 3.1); m.tube([(-2.2, 6.94, -9.0), (2.2, 6.94, -9.0)], .07, 8, "steel"); m.lathe((.55, 6.86, -9.0), "z", [(-.09, 0), (-.09, .16), (.09, .16), (.09, 0)], 12, "steel")
-    for x, z, R, k in ((4.85, -8.0, .46, 5), (4.9, -3.9, .40, 4)): [m.tube([(x + (R - .03 * i) * math.cos(t), 3.05 + .07 * i, z + (R - .03 * i) * math.sin(t)) for t in np.linspace(0, math.tau, 19)[:-1]], .04, 6, "rubber" if k > 4 else "cable", closed=True) for i in range(k)]      # hawsers on the middle deck, a folded sail, boards
+    for x, z, R, k in ((4.85, -8.0, .46, 5), (4.9, -3.9, .40, 4)): [m.tube([(x + (R - .03 * i) * math.cos(t), 3.05 + .07 * i, z + (R - .03 * i) * math.sin(t)) for t in np.linspace(0, math.tau, 17)[:-1]], .04, 5, "rubber" if k > 4 else "cable", closed=True) for i in range(k)]      # hawsers on the middle deck, a folded sail, boards
     K.blanket(m, (4.1, -11.6), (5.4, -9.6), 3.02, .16); m.push(3.4, 3.0, -6.6, 80)
     with W.Clean(m, 15) as k: [k.box((-1.3 + .1 * i, .05 * i, -.15 + .05 * i), (1.3 + .13 * i, .05 * i + .045, .15 + .05 * i), .01, ("shell", "slate", "shell")[i]) for i in range(3)]
     m.pop()
     m.heap(.1, -8.9, 2.1, 1.8, .26, 0, "sand", 20); [m.heap(x, z, a, b, .05, 0, "deep", q) for x, z, a, b, q in ((-2.0, 11.6, 1.7, 1.1, 20), (1.6, 22.6, 1.5, .85, 0), (2.4, 9.9, 1.3, 1.0, 0), (-.8, 6.9, 1.2, .9, 30), (-1.6, 16.6, 1.0, .9, 0))]
+    with W.Clean(m, 22) as k:                                # pale liners bolted over the bulkheads, where somebody made rooms of her holds
+        for z, sd, spans in ((-3.2, -1, ((-2.55, -.7, .35, 2.45), (-.6, 1.3, .35, 2.45), (1.45, 5.0, .35, 1.7), (-5.0, -3.1, 3.3, 5.5), (-3.0, -.2, 3.3, 5.5), (-.1, 2.6, 3.3, 5.5))), (-2.8, 1, ((-2.55, -.5, .35, 2.45), (-.4, 2.6, .35, 2.45), (-5.0, -1.6, 3.4, 5.5), (-1.5, 2.6, 3.4, 5.5))), (8.8, -1, ((-2.55, 0, .35, 2.45), (.1, 2.6, .35, 2.45), (-2.6, 2.6, 3.3, 5.4))), (9.2, 1, ((-2.6, 0, .35, 2.45), (.1, 2.7, .35, 2.45), (-2.7, 0, 3.0, 5.2), (.1, 5.0, 3.0, 5.2)))):
+            for i, (a, b, y0, y1) in enumerate(spans):
+                for u, v in D.segments(a, b, 1.4): e = .12; k.plate([(u + .01, y0, z + sd * .015), (v - .01, y0, z + sd * .015), (v - .01, y1 - e, z + sd * .015), (v - .01 - e, y1, z + sd * .015), (u + .01, y1, z + sd * .015)], (0, 0, sd), .05, .02, "slate" if (i * 5 + int(u * 3)) % 6 == 1 else "shell")
     with W.On(m, -2.8, "S") as o:                             # the forehold's far side is what you see from the middle deck: a rack of long gear on the bulkhead
         for y in (4.1, 5.0): [m.box((o.u(x) - .03, y - .05, -.15), (o.u(x) + .03, y, .0), 0, "steel", skip="s") for x in (-4.6, -2.8, -1.0)]
         for y, q in ((4.13, .05), (4.13, .035), (5.03, .045)): m.tube([(o.u(-5.0), y, -.08), (o.u(-.6), y + .01, -.08)], q, 7, "steel")
@@ -819,7 +823,7 @@ def tide_foot(m):
         if np.cross(P_[I[1]] - P_[I[0]], P_[I[2]] - P_[I[0]])[1] < 0: I = [v for q in range(0, len(I), 3) for v in (I[q], I[q + 2], I[q + 1])]
         for c in range(0, len(I), 6 * (k - 1) * 40): J = np.array(I[c:c + 6 * (k - 1) * 40]); lo = J.min(); hi = J.max() + 1; m.raw(P[lo:hi], N[lo:hi], U[lo:hi], list(J - lo), "silt")
         for a, b in D.segments(z0 + .3, z1 - .3, 6.0): m.weed((x0, a), (x0, b), (-sg, 0), y0, .34, 4)      # wrack hangs thick in the corner
-        W.crusts_on(m, (x0, y0, z0 + .4), (x0, y0, z1 - .4), (-sg, 0, 0), 11, .1, .72, .34, 11, (.016, .040))
+        W.crusts_on(m, (x0, y0, z0 + .4), (x0, y0, z1 - .4), (-sg, 0, 0), 9, .1, .72, .34, 9, (.016, .040))
         for i, (at, top) in enumerate(((9.6, 0), (10.4, 1.0))): W.crusts_on(m, (sg * at, top - 1.0, -16), (sg * at, top - 1.0, 32.6), (-sg, 0, 0), 9 - 5 * i, .03, .5, .3, 10, (.016, .036))
 
 
@@ -828,7 +832,7 @@ def gate_sand(m):
     at = K.fan(m, 1.0, 36.6, -1.985, 9.5, .34, 1.9); r = m.rng; st = []; wr = []
     for _ in range(70): a, f = -math.pi / 2 + r.normal(0, .5), r.uniform(.2, 1.05); x, y, z = at(a, min(f, .99)); st.append((x, max(y, -1.985), z, .05 + .24 * r.random() ** 3))
     for _ in range(150): a = -math.pi / 2 + r.uniform(-1.1, 1.1); f = .80 + .05 * math.sin(5 * a) + r.normal(0, .02); x, y, z = at(a, f); wr.append(((x, y + .03, z), (r.normal(0, .4), 1, r.normal(0, .4)), r.uniform(.3, 1)))
-    W.cobbles(m, st); W.tress(m, wr, (.16, .46), (.03, .07), 3)
+    W.cobbles(m, st); W.tress(m, wr, (.16, .46), (.04, .09), 2)
     for x, z, yaw, l, w in ((-1.6, 33.6, 28, 3.1, .13), (3.4, 31.0, -52, 2.2, .11), (.6, 30.2, 8, 1.3, .15), (4.8, 34.6, 74, 1.7, .12)): lean(m, x, -1.93, z, yaw, 0, r.uniform(1, 4)); [m.box((-l / 2, 0, -w), (l / 2, .13, w), .02, "rubber", skip="")]; m.pop()
 
 
@@ -849,7 +853,7 @@ def trench(m):
     for z0 in (-41.5, -36.0, -31.5, -27.5, -22.0, -15.0, -11.0):
         x0 = r.choice((-26.2, -24.9)); st += [(x0 + r.normal(0, .35), -.80, z0 + r.normal(0, .9), .05 + .22 * r.random() ** 2.5) for _ in range(9)]
         a = r.uniform(0, 3); wr += [((np.clip(x0 + .5 * math.sin(a + 5 * k / 60) + r.normal(0, .08), -26.8, -24.2), -.76, z0 + 1.6 * (k / 60 - .5) + r.normal(0, .05)), (r.normal(0, .4), 1, r.normal(0, .4)), r.uniform(.3, 1)) for k in range(0, 60, 2)]
-    W.cobbles(m, st); W.tress(m, wr, (.18, .5), (.035, .08), 3)
+    W.cobbles(m, st); W.tress(m, wr, (.18, .5), (.045, .10), 2)
     for x, z, yaw, l in ((-25.0, -43.2, 80, 2.6), (-26.0, -29.0, 100, 1.9), (-25.4, -20.2, 62, 1.5)): lean(m, x, -.77, z, yaw, 0, 2); m.box((-l / 2, 0, -.11), (l / 2, .07, .11), .01, "steel", skip=""); m.pop()
 
 
@@ -912,13 +916,13 @@ def extras(s, m):
     for x, z, rx, rz, h, a in ((30, -10, 5, 3, .06, 20), (44, -24, 4, 6, .07, 0), (24, 20, 5, 3.4, .06, -15), (43, 28, 6, 3, .07, 10), (20.5, -10, 2, 6, .07, 0), (36, 37, 5, 2.4, .06, 0), (-38, 3, 4, 3, .05, 0), (-44, -20, 3, 5, .06, 0), (-22, 28, 3, 4, .06, 20)): m.heap(x, z, rx, rz, h, 0, "silt", a, 20)
     # hollows that hold water, silt drifts, rubble
     for x, z, rx, rz, a in ((-37, 10.5, 1.7, 1.0, 20), (-43, 30, 2.2, 1.2, 70), (-20, 1, 1.0, 2.4, 0), (-33, -26, 1.2, 2.2, 10), (24, -31, 2.6, 1.2, 15), (36, 2.5, 1.6, 1.0, 40), (29, 27, 1.6, 2.4, 0), (44, 34, 2.2, 1.2, 0), (56, -8, 1.8, 3.2, 10), (53, 34, 2.4, 1.3, 40), (73, -9, 2.4, 1.5, 30), (96, 8, 2.8, 1.8, 60), (70, 9, 1.7, 2.6, 0), (84, 16, 1.8, 3, 0), (12, -40, 2.6, 1.2, 0)): puddle(m, x, z, rx, rz, a)
-    for x, z, rx, rz, a in ((-4.8, 27.4, 1.4, .9, 0), (1.2, 26.0, 1.6, .8, 10), (7.6, 6, .6, 2.6, 0), (6.4, 33, 1.6, .9, 0), (-7.6, -6, .6, 2.0, 0)): puddle(m, x, z, rx, rz, a, -1.985)
+    for x, z, rx, rz, a in ((-4.8, 27.4, 1.4, .9, 0), (1.2, 26.0, 1.6, .8, 10), (8.25, 6, .3, 2.6, 0), (6.4, 33, 1.6, .9, 0), (-8.25, -6, .3, 2.0, 0)): puddle(m, x, z, rx, rz, a, -1.985)
     for x, z, rx, rz, h, a, y in ((-17.2, -24, 1.0, 5, .2, 0, 0), (-17.2, 12, 1.1, 5, .18, 0, 0), (17.3, 2, 1.2, 6, .2, 0, 0), (17.2, 31, 1.1, 4, .18, 0, 0), (0, -31.2, 9, 1.2, .2, 0, 0), (-65.2, -12, 1.2, 14, .2, 0, 0), (-56, 13.4, 7, 1.3, .2, 0, 0), (-62.4, -34.6, 2, 1.2, .16, 0, 0),
                                 (-62.6, 1, 1.2, 3, .14, 0, 0), (-58, -18.6, 4, 1.2, .12, 0, 0), (-49, -34, 2.2, 1.4, .14, 30, 0), (-34, 20, 7, 1.3, .16, 4, 0), (-46.2, 28, 1.0, 5, .14, 0, 0), (-28, 40, 9, 2.4, .2, 0, 0), (-60, 30, 4, 2.2, .18, 20, 0), (-34, -45, 5, 2, .2, 0, 0),
                                 (30, 41.6, 8, 1.6, .2, 0, 0), (48.8, -30, 1.4, 5, .2, 0, 0), (50.5, 14, 1.4, 7, .2, 0, 0), (28, -41, 9, 1.6, .2, 0, 0), (66, 0, 2, 9, .2, 0, 0), (103, 6, 2, 8, .2, 0, 0), (70, -23, 6, 1.6, .2, 0, 0), (97, 23, 6, 1.6, .2, 0, 0), (60, -36, 6, 3, .2, 20, 0), (95, -33, 7, 2.4, .2, -10, 0), (74, 33, 5, 2.2, .2, 10, 0),
                                 (-10.7, 34.7, 1.1, 1.1, .2, 0, -2), (9.4, 34.9, 2.4, 1.3, .22, 0, -2), (5.6, 39.6, 1.0, 2.0, .01, 0, 0), (0, -17.0, 6, 1.0, .16, 0, -2), (-3.4, 6, 1.6, 5, .1, 0, -2), (3.2, 17, 1.8, 4, .1, 0, -2), (8.0, 21, .8, 6, .12, 0, -2), (-8.1, 9, .7, 7, .12, 0, -2),
                                 (-25.5, -30, 1.2, 3, .1, 0, -.8), (-25.5, -13, 1.2, 3, .1, 0, -.8), (-13.2, 26, .7, 3, .06, 0, 3), (13.2, -22, .8, 3, .06, 0, 3), (8.4, -28.6, 2.4, 1, .08, 0, 3), (-9, -21.4, 2.4, .9, .07, 0, 3)): (by_way(s, (x, 0, z), 13) or -40 < x < -20 and z > 10 or x > 60) and m.heap(x, z, rx, rz, h, y, "silt", a, 10, 2)
-    for x, z, r, n, y in ((-30, 21, 3, 30, 0), (-46, 24, 2.5, 26, 0), (2, 12, 4, 40, 0), (0, 7.4, 3, 24, 0), (6, 34, 3, 26, -2), (-9.4, 30, 1.8, 14, -2), (-57, 5, 5, 24, 0), (-54, -9, 3, 18, 0), (18.4, 26, 2, 14, 0), (31, -28, 3, 16, 0), (46, 26, 3, 16, 0), (65, 5, 2.4, 14, 0), (99, 21, 3, 14, 0)): m.rubble(x, z, r, int(n * .18), y)
+    for x, z, r, n, y in ((-30, 21, 3, 30, 0), (-46, 24, 2.5, 26, 0), (2, 12, 4, 40, 0), (0, 7.4, 3, 24, 0), (6, 34, 3, 26, -2), (-9.4, 30, 1.8, 14, -2), (-57, 5, 5, 24, 0), (-54, -9, 3, 18, 0), (18.4, 26, 2, 14, 0), (31, -28, 3, 16, 0), (46, 26, 3, 16, 0), (65, 5, 2.4, 14, 0), (99, 21, 3, 14, 0)): m.rubble(x, z, r, int(n * .10), y)
     for x, z, y in ((-57.4, -8.4, 0), (-32, 15.9, 0), (1.4, 10.2, 0), (-24.5, 20.3, 0)):       # sheets that lie about, walked over
         m.push(x, y + .012, z, m.rng.uniform(0, 90)); m.box((-.8, 0, -.5), (.8, .03, .5), .008, "steel", near=True); m.pop()
     W.by_the_way(m, [*s.routes, ("", "", [(-8, -16), (-8, 32)]), ("", "", [(8, -16), (8, 32)])], 4.0, .03, 2200)

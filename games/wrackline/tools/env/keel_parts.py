@@ -140,18 +140,18 @@ def hull(m, s):
     S = []; shut = lambda q, y: any(a - .12 < q < b + .12 and c - .1 < y < d + .1 for a, b, c, d in holes)
     for a, b, n in ((west(-14.6), west(-1), 14), (west(-1), west(11), 15), (west(11), west(22.6), 32), (ENDS[1], ENDS[3], 38), (east(22.2), east(10), 16), (east(10), east(-3), 14), (east(-3), east(-14.8), 34), (stern(4.8), stern(-4.8), 8)):
         a, b = sorted((a, b))
-        for _ in range(round(n * .30)):                       # a colony: a thick heart, daughters crowded round it, most of them below it
+        for _ in range(round(n * .25)):                       # a colony: a thick heart, daughters crowded round it, most of them below it
             q0, y0 = r.uniform(a + .5, b - .5), -.02 + 1.75 * r.uniform(0, 1) ** 1.5; big = r.uniform(.6, 1.25)
             for c in range(int(r.integers(4, 9))):
                 q, y = q0 + r.normal(0, .30 * big), y0 + r.normal(-.04, .17 * big); w = r.uniform(.16, .30) * big * (1.0 if c else 1.35); S.append(((lambda u, v, q=q, y=y: None if y + v < FOOT + .12 or shut(q + u, y + v) else skin_at(q + u, y + v, .002)), w, w * r.uniform(.6, .95), int(7 * (w / .25) ** 1.3 * r.uniform(.8, 1.3)) + 3))
-        for _ in range(round(n * .22)):
+        for _ in range(round(n * .14)):
             q = r.uniform(a, b); y = -.22 + 2.3 * r.uniform(0, 1) ** 1.9; w = r.uniform(.14, .40) * (1.25 - .3 * max(y, 0)); S.append(((lambda u, v, q=q, y=y: None if y + v < FOOT + .12 or shut(q + u, y + v) else skin_at(q + u, y + v, .002)), w, w * r.uniform(.45, .9), int(11 * (w / .4) ** 1.3 * r.uniform(.7, 1.4)) + 4))
-    W.crust(m, S, (.018, .052), hollow=.040)
+    W.crust(m, S, (.017, .046), hollow=.038)
     mouths = [(q, y, 6, .17, .36, .40, 2.9) for q, y in good] + [((a + b) / 2 + f * (b - a) / 2, c, 4, .12, .30, .02, 2.2) for a, b, c, d in holes if c > 1.5 for f in (-.8, -.1, .7)] + [(q, 4.40, 3, .10, .2, .02, 2.6) for q in np.arange(1.7, L, 4.3) if not any(a - .6 < q < b + .6 for a, b, c, d in holes)]
     for q, y, many, spread, far, drop, longest in mouths:
         for k in range(many):
             u = q + float(np.clip(r.normal(0, spread), -far, far)); w0 = r.uniform(.010, .024) * (1.5 if k < 2 else 1); y0 = y - drop - r.uniform(0, .05); y1 = max(y0 - r.choice((.5, 1.1, 1.9, 2.9)) / 2.9 * longest * r.uniform(.7, 1.3), .9); ph = r.uniform(0, 6)
-            hs = sorted({y0, y1, *[v for v in (4.61, 4.59, 4.41, 4.39) if y1 < v < y0], *np.linspace(y0, y1, 5)}, reverse=True); out = lambda v: .106 if 4.40 < v < 4.60 else .004; side_ = lambda v: u + .012 * math.sin(v * 2.2 + ph)
+            hs = sorted({y0, y1, *[v for v in (4.61, 4.59, 4.41, 4.39) if y1 < v < y0], *np.linspace(y0, y1, 5)}, reverse=True); out = lambda v: .106 if 4.40 < v < 4.60 else .009; side_ = lambda v: u + .012 * math.sin(v * 2.2 + ph)
             wd = lambda v: w0 * (.55 + .45 * math.sin(v * 5 + ph) ** 2) * (1 - .8 * ((y0 - v) / (y0 - y1)) ** 2)
             for v0, v1 in zip(hs, hs[1:]):
                 (A, n0), (B, _), (C, _), (E, _) = skin_at(side_(v0) - wd(v0), v0, out(v0)), skin_at(side_(v0) + wd(v0), v0, out(v0)), skin_at(side_(v1) + wd(v1), v1, out(v1)), skin_at(side_(v1) - wd(v1), v1, out(v1)); m.face([A, B, C, E], n0, "salt")
@@ -195,7 +195,7 @@ def altar(m, STEPS):
         for j, n in enumerate(outs):
             p, q, pb, qb = [np.array(v, float) for v in (f[j], f[j + 1], back[j], back[j + 1])]; L = np.linalg.norm(q - p); d = (q - p) / L; o = unit((*n, 0))[:2]; V = lambda u, y: (u[0], y, u[1])
             for s0, s1 in D.segments(0, L, 4.0):
-                k = max(1, round((s1 - s0) / (1.0 if L > 5 else .6))); k = max(1, round(k * .6)); ss = np.linspace(s0 + (.014 if s0 > .1 else 0), s1 - (.014 if s1 < L - .1 else 0), k + 1); add = []
+                k = max(1, round((s1 - s0) / (1.0 if L > 5 else .6))); k = max(1, round(k * .4)); ss = np.linspace(s0 + (.014 if s0 > .1 else 0), s1 - (.014 if s1 < L - .1 else 0), k + 1); add = []
                 for z in np.arange(s0 + .4, s1 - .3, .9):        # a chip as wide as a hand or two, round at its bottom
                     if r.uniform() < .10: l, dp, z = r.uniform(.10, .22), r.uniform(.012, .034), z + r.uniform(-.2, .2); add += [(z - l, 0), (z - l * .55, dp * .7), (z + l * r.uniform(-.1, .2), dp), (z + l * .6, dp * .6), (z + l, 0)]
                 ss = np.array(sorted([*[q for q in ss if not any(abs(q - a[0]) < .10 for a in add)], *[a[0] for a in add]])); k = len(ss) - 1; wear = .080 + .022 * np.sin(ss * .9 + i * 2 + j) + .010 * np.sin(ss * 2.7 + i); wear = wear + [dict(add).get(q, 0) for q in ss]
@@ -216,7 +216,7 @@ def altar(m, STEPS):
             with W.On(m, sg * (12 - .8 * (i + 1)), f) as o:
                 for z in (-6.6, 26.4) if i % 2 else (9.4, 26.4) if i else (-6.6, 9.4, 26.4): W.rungs(m, o.u(z), STEPS[i] - 1.0, STEPS[i] - .12, .46, .13, mat="rubber")
         with W.On(m, sg * 11.94, f) as o:
-            for z in (-15, 4.6, 13, 21, 29): W.ring_plate(m, o.u(z), 2.55)
+            for z in (-15, 4.6, 21): W.ring_plate(m, o.u(z), 2.55)
         with W.On(m, sg * 12, f) as o:
             u = o.u(34.4); low = .55
             for e in (-.23, .23): m.tube([(u + e, 3.35, .35), (u + e, 3.42, .05), (u + e, 3.2, -.13), (u + e, low + .9, -.13), (u + e * 1.1, low + (.1 if e < 0 else -.25), -.2)], .03, 6, "iron")
@@ -405,7 +405,7 @@ def drape(m, x, z0, z1, y, long, mat="canvas"):
 
 def chains_from(m, x, y, z, low, link=.19):
     """A chain that hangs from a beam to `low`, a hook at its end."""
-    n = int((y - low) / (link * 1.5))
+    link *= 1.35; n = int((y - low) / (link * 1.5))
     for i in range(n):
         yy = y - i * link * 1.5; q = [(-.035, 0), (.035, 0), (.04, -link), (.0, -link * 1.6), (-.04, -link)]; m.tube([(x + (a if i % 2 else 0), yy + b, z + (0 if i % 2 else a)) for a, b in q], .010, 4, "iron", True, closed=True)
     m.tube([(x, y, z), (x, low, z)], .012, 4, "iron"); m.tube([(x + .10 * math.sin(t), low - .14 + .10 * math.cos(t), z) for t in np.linspace(0, 4.4, 9)], .018, 5, "iron")

@@ -239,13 +239,13 @@ def crusts_on(m, a, b, out, n, low=.05, high=.6, big=.4, each=20, size=(.012, .0
 
 def drain(m, x, z0, z1, y=0.0, w=.17, gone=()):
     """A slot drain along z between cast kerb stones, its grid in lengths of 1.5 m, flush with the floor; `gone`: lengths that are missing."""
-    m.face([(x - w, y + .004, z0), (x + w, y + .004, z0), (x + w, y + .004, z1), (x - w, y + .004, z1)], (0, 1, 0), "seal")
+    m.face([(x - w, y + .014, z0), (x + w, y + .014, z0), (x + w, y + .014, z1), (x - w, y + .014, z1)], (0, 1, 0), "seal")
     for a, b in D.segments(z0, z1, 3.0):
-        for e in (-1, 1): m.box((x + e * w, y - .04, a + .006), (x + e * (w + .16), y + .014 + m.rng.uniform(0, .006), b - .006), 0, "cast", skip="b")
+        for e in (-1, 1): m.box((x + e * w, y - .04, a + .006), (x + e * (w + .16), y + .026 + m.rng.uniform(0, .006), b - .006), 0, "cast", skip="b")
     for i, (a, b) in enumerate(D.segments(z0, z1, 1.5)):
         if i in gone: continue
-        for e in (-w + .02, 0, w - .02): m.box((x + e - .018, y - .01, a + .01), (x + e + .018, y + .015, b - .01), 0, "steel", skip="b", near=True)
-        for z in np.arange(a + .06, b - .05, .125): m.face([(x - w, y + .013, z), (x + w, y + .013, z), (x + w, y + .013, z + .055), (x - w, y + .013, z + .055)], (0, 1, 0), "steel", near=True)
+        for e in (-w + .02, 0, w - .02): m.box((x + e - .018, y - .01, a + .01), (x + e + .018, y + .028, b - .01), 0, "steel", skip="b", near=True)
+        for z in np.arange(a + .06, b - .05, .125): m.face([(x - w, y + .024, z), (x + w, y + .024, z), (x + w, y + .024, z + .055), (x - w, y + .024, z + .055)], (0, 1, 0), "steel", near=True)
 
 
 # --- What broke -----------------------------------------------------------------------------------------------------------
