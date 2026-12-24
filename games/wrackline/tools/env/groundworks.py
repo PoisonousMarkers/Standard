@@ -12,16 +12,14 @@ def hang(m, x0, x1, z0, z1, h, thick=4.0, near=True, seed=0):
     """Weed on the four sides of a block: from about two thirds of its height down, ragged along its upper rim."""
     r = m.rng; spots = []
     for (ax, az), (bx, bz), n in (((x0, z0), (x1, z0), (0, 0, -1)), ((x1, z0), (x1, z1), (1, 0, 0)), ((x1, z1), (x0, z1), (0, 0, 1)), ((x0, z1), (x0, z0), (-1, 0, 0))):
-        L = math.hypot(bx - ax, bz - az); ph = r.uniform(0, 6.28); k = int(L * thick * .55)
+        L = math.hypot(bx - ax, bz - az); ph = r.uniform(0, 6.28); k = int(L * thick * .30)
         for i in range(k): f = r.uniform(0, 1); rim = h * (.56 + .16 * math.sin(f * L * 1.9 + ph) + .08 * math.sin(f * L * 4.7 + ph)); y = rim * r.uniform(.45, 1.0); spots.append(((ax + (bx - ax) * f, y, az + (bz - az) * f), n, .35 + .4 * (1 - y / h)))
-    K.skirt(m, spots, (.4, .95), near=near)
+    K.skirt(m, spots, (.45, 1.05), near=near)
 
 
 def eye(m, x, y, z, r=.19, yaw=0):
     """A mooring eye: a bar bent over, on a plate with four bolts."""
-    m.push(x, y, z, yaw); m.box((-.30, -.02, -.17), (.30, .035, .17), .0, "steel", near=True); m.tube([(-r, .02, 0), (-r * .95, r * 1.1, 0), (0, r * 1.75, 0), (r * .95, r * 1.1, 0), (r, .02, 0)], .05, 5, "steel", True)
-    for a in (-.24, .24): m.lathe((a, .03, .0), "y", [(0, .04), (.04, .03), (.04, 0)], 5, "steel", True)
-    m.pop()
+    m.push(x, y, z, yaw); m.box((-.30, -.02, -.17), (.30, .035, .17), .0, "steel", near=True); m.tube([(-r, .02, 0), (-r * .9, r * 1.2, 0), (0, r * 1.75, 0), (r * .9, r * 1.2, 0), (r, .02, 0)], .055, 4, "steel", True); m.pop()
 
 
 def chain(m, path, size=.42, r=.045):
@@ -43,7 +41,7 @@ def clump(m, lo, hi, q):
             for j in range(8):
                 e = (j + 1) % 8; c = np.add(A[j], A[e]) / 2; m.face([A[j], A[e], B[e], B[j]], (c[0] / a, .35, c[2] / b), base=-y, style="block")
         m.face(P[-1], (0, 1, 0), "cast"); m.face(P[0], (0, -1, 0), style="clean") if i else None
-        for z in (-b2 * .955 - .004, b2 * .955 + .004): [m.box((x - .05, .5, z - .012), (x + .05, .62, z + .012), .004, "seal", skip="", near=True) for x in (-a2 * .5, a2 * .5)]      # where the shutter's ties went through
+        for z in (-b2 * .955 - .004, b2 * .955 + .004): [m.face([(x - .05, .5, z + .006 * np.sign(z)), (x + .05, .5, z + .006 * np.sign(z)), (x + .05, .62, z + .006 * np.sign(z)), (x - .05, .62, z + .006 * np.sign(z))], (0, 0, z), "seal", near=True) for x in (-a2 * .5, a2 * .5)]      # where the shutter's ties went through
         if i == n - 1: eye(m, g.uniform(-.1, .1), h, 0, .19, g.uniform(0, 180))
         m.pop(); y += h
     hang(m, -a, a, -b, b, min(H, 1.35), 4.2)
@@ -63,7 +61,7 @@ def caisson(m, lo, hi, q):
         for i in range(a, b):
             u = us[i] + .5
             for sg in (-1, 1): m.box((u - .15, .2, sg * (W - .09) - .05), (u + .15, H - .36, sg * (W - .09) + .05), 0, base=0, style="block", skip="bts" if sg < 0 else "btn")
-            if i > a: m.box((us[i] - .012, H - .38, -W - .004), (us[i] + .012, top + .004, W + .004), 0, "seal", near=True)
+            if i > a: x = us[i]; m.face([(x - .014, top + .005, -W), (x + .014, top + .005, -W), (x + .014, top + .005, W), (x - .014, top + .005, W)], (0, 1, 0), "seal", near=True); [m.face([(x - .014, H - .38, sg * (W + .005)), (x + .014, H - .38, sg * (W + .005)), (x + .014, top, sg * (W + .005)), (x - .014, top, sg * (W + .005))], (0, 0, sg), "seal", near=True) for sg in (-1, 1)]
             u = (us[i] + us[i + 1]) / 2
             if i % 2 == g.integers(2): m.box((u - .42, top - .01, -.42), (u + .42, top + .06, .42), .0, "steel")
             else: eye(m, u, top, g.choice((-1, 1)) * W * .5, .14, 90)
@@ -77,7 +75,7 @@ def caisson(m, lo, hi, q):
 @D.look("sheetpile")
 def sheetpile(m, lo, hi, q):
     """A length of old groyne: two rows of folded steel pile with stone between, a walings' bar outside, the top rusted ragged."""
-    g = np.random.default_rng(q["seed"]); L, W, H = hi[0], hi[2], hi[1]; p = .62; n = max(2, round(2 * L / p)); us = np.linspace(-L, L, n + 1); low = H < 1; tops = H - np.abs(g.normal(0, .10 if H > 1 else .03, n)); tops[int(g.integers(n))] = H
+    g = np.random.default_rng(q["seed"]); L, W, H = hi[0], hi[2], hi[1]; p = .78; n = max(2, round(2 * L / p)); us = np.linspace(-L, L, n + 1); low = H < 1; tops = H - np.abs(g.normal(0, .10 if H > 1 else .03, n)); tops[int(g.integers(n))] = H
     if H > 2: tops -= .5 * np.clip((np.arange(n) / n - g.uniform(.5, .9)) * 3, 0, 1) * g.uniform(.2, 1, n)
     lean = g.uniform(-2.2, 2.2); spin(m, 0, 0, 0, 0, lean, 0); a, inn = K.Pile(), K.Pile()
     for sg in (-1, 1):
@@ -92,7 +90,7 @@ def sheetpile(m, lo, hi, q):
     for u, d in ((-L, -1), (L, 1)): m.face([(u - d * .06, -.4, -W + .08), (u - d * .06, -.4, W - .08), (u - d * .06, fill, W - .08), (u - d * .06, fill, -W + .08)], (d, 0, 0), "concrete", base=0, style="block")
     if H > 1:
         for sg in (-1, 1): m.box((-L + .05, H * .56, sg * W - .06), (L - .05, H * .56 + .2, sg * W + .06), .02, "steel", base=0, skip="")
-        for u in np.arange(-L + .5, L, 1.9): m.tube([(u, H * .56 + .1, -W - .1), (u, H * .56 + .1, W + .1)], .035, 6, "steel", True)
+        for u in np.arange(-L + .5, L, 1.9): [m.box((u - .05, H * .56 + .05, sg * W - .1), (u + .05, H * .56 + .15, sg * W + .1), 0, "steel", skip="b", near=True) for sg in (-1, 1)]
     m.pop(); hang(m, -L, L, -W, W, min(H, 1.5), 2.6 if H > 1 else 1.2)
 
 

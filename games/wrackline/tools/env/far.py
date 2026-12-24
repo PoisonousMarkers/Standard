@@ -88,9 +88,9 @@ def rail(k, pts, h=1.05, post=2.0, w=.05, near=True, mat="steel", rows=2):
 def ladder(k, x, z, y0, y1, w=.5, out=.16, cage=True):
     """Against a face at z that looks to -z."""
     for sg in (-1, 1): bar(k, (x + sg * w / 2, y0, z - out), (x + sg * w / 2, y1 + 1.0, z - out), .06, near=True)
-    for y in np.arange(y0 + .3, y1, .3): bar(k, (x - w / 2, y, z - out), (x + w / 2, y, z - out), .032, near=True)
+    for y in np.arange(y0 + .3, y1, .3): k.face([(x - w / 2, y, z - out), (x + w / 2, y, z - out), (x + w / 2, y + .036, z - out), (x - w / 2, y + .036, z - out)], (0, 0, -1), "steel", near=True); k.face([(x - w / 2, y + .036, z - out), (x + w / 2, y + .036, z - out), (x + w / 2, y, z - out + .04), (x - w / 2, y, z - out + .04)], (0, 1, 0), "steel", near=True)
     if not cage: return
-    ys = np.arange(max(y0 + 2.5, y0), y1 + .9, 1.2); a = np.linspace(0, math.pi, 6); ring = [(x + .42 * math.cos(t), z - out - .62 * math.sin(t)) for t in a]
+    ys = np.arange(max(y0 + 2.5, y0), y1 + .9, 1.5); a = np.linspace(0, math.pi, 5); ring = [(x + .42 * math.cos(t), z - out - .62 * math.sin(t)) for t in a]
     for y in ys:
         for p, q in zip(ring, ring[1:]): bar(k, (p[0], y, p[1]), (q[0], y, q[1]), .05, near=True)
     for p in ring[1:-1]: bar(k, (p[0], ys[0], p[1]), (p[0], ys[-1], p[1]), .04, near=True)
@@ -148,7 +148,7 @@ def head(k, f, a, b, base, rng, under=10.3):
     for i in range(n):
         x = a + (b - a) * (i + .5) / n; k.prism([(f - .75, 10.9), (f + 1.2, 9.2), (f + 1.2, 11.2), (f - .75, 12.6)], "x", x - .35, x + .35, mat="wall", base=base)
         if i % 2: lampbox(k, x + .9, 11.45, f + .55) if rng.uniform() < .3 else None
-    for x in np.arange(a + 1.5, b - 1, 4.5): bx(k, x - .11, x + .11, 12.55, 12.77, f - 1.25, f - .9, "steel", c=.02); streak(k, x, f - .9, 11.9 + .55, 12.55, .24, rng, True)      # scuppers
+    for x in np.arange(a + 1.5, b - 1, 4.5): bx(k, x - .11, x + .11, 12.55, 12.77, f - 1.25, f - .9, "steel", skip="bs"); streak(k, x, f - .9, 11.9 + .55, 12.55, .24, rng, True)      # scuppers
 
 
 def bay_wall(k, f, a, b, base, rng, stair=0):
@@ -316,10 +316,10 @@ def caisson(k, L, g, y0, top, rng, i, ends):
     for x in (L * .25, L * .75):                                      # timbers for ships that no longer come
         if rng.uniform() < .8: t0 = g + 2.1 + (rng.uniform(1, 3) if rng.uniform() < .3 else 0); bx(k, x - .19, x + .19, t0, top - 1.7, .42, .8, "plate", base=t0 - 3, c=.04, skip="s")
     for j in range(4):                                                # where the box was filled: round covers
-        x = 2.4 + j * 4.4; k.lathe((x, top - 2.5, .76), "z", [(-.02, .36), (-.10, .36), (-.10, .46), (0, .46)], 12, "far_steel"); k.lathe((x, top - 2.5, .73), "z", [(0, 0), (0, .37)], 12, "seal")
+        x = 2.4 + j * 4.4; a_ = [(math.cos(t), math.sin(t)) for t in np.arange(8) * math.tau / 8 + .39]; k.lathe((x, top - 2.5, .76), "z", [(-.10, .36), (-.10, .46), (0, .46)], 8, "far_steel"); k.face([(x + .37 * c, top - 2.5 + .37 * d, .74) for c, d in a_], (0, 0, -1), "seal")
         if rng.uniform() < .55: streak(k, x + rng.uniform(-.15, .15), .75, max(g + 2, top - rng.uniform(4, 7)), top - 2.85, rng.uniform(.2, .5), rng)
     if i % 2: ladder(k, L * .5, .75, g + 2.0, top, cage=False); k.face([(L * .5 - .45, g + 2, .738), (L * .5 + .45, g + 2, .738), (L * .5 + .45, top - 1.5, .738), (L * .5 - .45, top - 1.5, .738)], (0, 0, -1), "seal")
-    for x in (1.6, L - 1.6): k.tube([(x + .15 * math.cos(t), g + 3.4 + .19 * math.sin(t), .66) for t in np.linspace(0, math.tau, 9)], .03, 4, "steel", True); bx(k, x - .12, x + .12, g + 3.5, g + 3.72, .62, .75, "far_steel", near=True)
+    for x in (1.6, L - 1.6): k.tube([(x + .15 * math.cos(t), g + 3.4 + .19 * math.sin(t), .66) for t in np.linspace(0, math.tau, 6, endpoint=False)], .03, 3, "steel", True, closed=True); bx(k, x - .12, x + .12, g + 3.5, g + 3.72, .62, .75, "far_steel", near=True)
     # the wave wall at the back of the crest, bollards and what else was left up there
     h = 1.15; w0, w1 = a, e
     if rng.uniform() < .4: (w0, w1) = (a, e - rng.uniform(4, 11)) if rng.uniform() < .5 else (a + rng.uniform(4, 11), e)
@@ -330,13 +330,13 @@ def caisson(k, L, g, y0, top, rng, i, ends):
     if rng.uniform() < .22: x = rng.uniform(3, 12); bx(k, x, x + 2.6, top, top + 2.0, 4, 6.2, "wall", base=b - 9, c=.15)
 
 
-def wrack(k, a, b, over, rng, density=4.0, high=.95):
+def wrack(k, a, b, over, rng, density=2.0, high=.95):
     """Bladderwrack that grows on a ledge and hangs over its edge. over: (z, y) on the ledge, at the edge, and down the face."""
     P, N, U, I = [], [], [], []; (z0, y0), (z1, y1), (z2, y2) = over; x = a + .1; run = y1 - y2
     while x < b - .1:
         if rng.uniform() < .16: x += rng.uniform(.3, 1.3)              # where the sea keeps it clean
         for _ in range(int(rng.integers(3, 6))):
-            f = rng.uniform(.0, .8); q = x + rng.normal(0, .10); w = rng.uniform(.028, .062); l = min(run, high * rng.uniform(.25, 1.0)); dx = rng.normal(0, .06); out = rng.uniform(.01, .05); u = rng.uniform(0, 1); o = len(P)
+            f = rng.uniform(.0, .8); q = x + rng.normal(0, .10); w = rng.uniform(.042, .092); l = min(run, high * rng.uniform(.25, 1.0)); dx = rng.normal(0, .06); out = rng.uniform(.01, .05); u = rng.uniform(0, 1); o = len(P)
             row = [(q, y0 + (y1 - y0) * f + .015, z0 + (z1 - z0) * f), (q + dx * .3, y1 + .02, z1 - out), (q + dx, y1 - l * .55, z1 + (z2 - z1) * l * .55 / run - out * .8), (q + dx * 1.6, y1 - l, z1 + (z2 - z1) * l / run - .006)]
             for i, c in enumerate(row): ww = w * (.7, 1, 1.15, .25)[i]; P += [(c[0] - ww, c[1], c[2]), (c[0] + ww, c[1], c[2])]; N += [(0, .75, -.66) if i < 2 else (0, .25, -.97)] * 2; U += [(u, .125 - i * .022), (u + w / 8, .125 - i * .022)]
             for i in range(3): j = o + 2 * i; I += [j, j + 2, j + 1, j + 1, j + 2, j + 3]
@@ -654,13 +654,37 @@ def fort(k, x, y, z, yaw, w, h=17.0, rng=None):
     bar(k, (2.5, h + 6.4, 1), (2.5, h + 13, 1), w * 1.4, "steel"); k.pop()
 
 
-def cooling(k, x, y, z, r, h, broken=False):
-    """A cooling tower, by its curve."""
-    q = np.linspace(0, 1, 9); R = r * np.sqrt(.34 + .66 * ((q - .78) / .78) ** 2) * 1.0; a = np.linspace(0, math.tau, 25)
-    for i in range(8):
-        for j in range(24):
-            top = lambda t: h * (1 - (.20 * max(0, math.cos(t - 1.0)) ** 3 if broken else 0)); p = lambda i, t: (x + R[i] * math.cos(t), y + (4 + (top(t) - 4) * q[i]), z + R[i] * math.sin(t)); f = [p(i, a[j]), p(i, a[j + 1]), p(i + 1, a[j + 1]), p(i + 1, a[j])]; c = np.mean(f, 0) - (x, y, z); k.face(f, (c[0], 0, c[2]), "far_hill"); k.face(f, (-c[0], 0, -c[2]), "far_hill") if i == 7 else None
-    for t in a[:-1:2]: bar(k, (x + R[0] * 1.03 * math.cos(t), y - 3, z + R[0] * 1.03 * math.sin(t)), (x + R[0] * math.cos(t + .13), y + 4.2, z + R[0] * math.sin(t + .13)), 1.0, "far_hill")
+def lift_bridge(k, x, y, z, span, h, mat="far_hill"):
+    """A railway bridge whose middle was lifted for ships: two lattice towers, wheels and counterweights at their heads, and the span that
+    jammed on its way down with one end lower. It runs along z; its middle is at z."""
+    d = 13.0; half = span / 2; at = lambda u, v, q: np.array([x + u, y + v, z + q]); low, high = .50 * h, .60 * h
+    def truss(a, b, deep, n, w, t):                                  # two sides and their feet: chords, posts, one brace in each field
+        a, b = np.asarray(a, float), np.asarray(b, float); up = np.array([0, deep, 0]); f = np.linspace(0, 1, n + 1)
+        for u in (-4.2, 4.2):
+            o = np.array([u, 0, 0]); P = [a + (b - a) * q + o for q in f]; T = [p + up * (.62 + .38 * math.sin(math.pi * q)) for p, q in zip(P, f)]
+            bar(k, P[0], P[-1], w, mat); [bar(k, p, q, w, mat) for p, q in zip(T, T[1:])]; [bar(k, p, q, t, mat) for p, q in zip(P, T)]; [bar(k, P[i] if i % 2 else T[i], T[i + 1] if i % 2 else P[i + 1], t, mat) for i in range(n)]
+        k.face([a + (-5, 0, 0), a + (5, 0, 0), b + (5, 0, 0), b + (-5, 0, 0)], (0, -1, 0), mat); k.face([a + (-5, .8, 0), a + (5, .8, 0), b + (5, .8, 0), b + (-5, .8, 0)], (0, 1, 0), mat); [k.face([a + (u, -.6, 0), b + (u, -.6, 0), b + (u, 1.2, 0), a + (u, 1.2, 0)], (u, 0, 0), mat) for u in (-5, 5)]
+    for s, end in ((-1, low), (1, high)):
+        c = s * (half + d / 2)
+        for u in (-5.5, 5.5):                                        # a tower: upright toward the span, raking behind
+            f0, f1, b0, b1 = at(u, -4, s * half), at(u, h, s * half), at(u, -4, s * (half + d * 1.35)), at(u * .9, h, s * (half + d * .8)); bar(k, f0, f1, 2.5, mat); bar(k, b0, b1, 2.3, mat); n = 7
+            for i in range(n): p, q = i / n, (i + 1) / n; bar(k, f0 + (f1 - f0) * p, b0 + (b1 - b0) * q, 1.25, mat) if i % 2 else bar(k, b0 + (b1 - b0) * p, f0 + (f1 - f0) * q, 1.25, mat); bar(k, f0 + (f1 - f0) * q, b0 + (b1 - b0) * q, 1.35, mat)
+        bx(k, x - 7.5, x + 7.5, y + h, y + h + 2.6, z + c - 9, z + c + 9, mat, skip=""); bx(k, x - 3, x + 3, y + h + 2.6, y + h + 7, z + c + s * 2 - 3, z + c + s * 2 + 3, mat)
+        for u in (-6.4, 6.4): k.lathe((x + u - .6, y + h + 3.4, z + s * (half + 1.0)), "x", [(0, 0), (0, 4.6), (1.2, 4.6), (1.2, 0)], 18, mat)
+        w0 = h - (end - 16) - 13; bx(k, x - 5, x + 5, y + w0, y + w0 + 11, z + s * (half + 4.2) - 2.6, z + s * (half + 4.2) + 2.6, "seal", skip=""); bar(k, at(0, w0 + 11, s * (half + 4.2)), at(0, h, s * (half + 4.2)), 1.3, mat); bar(k, at(0, end + 9, s * (half - 1.5)), at(0, h, s * (half - 1.5)), 1.3, mat)
+        for j in range(3): a = half + d * 1.35 + j * 46; truss(at(0, 15 - 1.2 * j, s * a), at(0, 13.8 - 1.2 * j, s * (a + 45)), 8.5, 6, 1.7, 1.2); bx(k, x - 5, x + 5, y - 5, y + 14 - 1.2 * j, z + s * (a + 45) - 1.8, z + s * (a + 45) + 1.8, mat)
+        bx(k, x - 9, x + 9, y - 6, y + 4, z + min(s * (half - 4), s * (half + d * 1.5)), z + max(s * (half - 4), s * (half + d * 1.5)), mat)
+    truss(at(0, low, -half + 1), at(0, high, half - 1), 14.0, 10, 2.0, 1.35); bx(k, x - 4, x + 4, y + (low + high) / 2 + 14.6, y + (low + high) / 2 + 20, z - 4, z + 4, mat)
+
+
+def grain_terminal(k, x, y, z, side, mat="far_hill"):
+    """Cells in a row with a gallery and a head house, and the conveyor that ran down to a ship that lay at the bank."""
+    for i in range(9): k.lathe((x, y - 4, z + i * 13.0), "y", [(0, 7.0), (50, 7.0), (50.6, 6), (50.6, 0)], 14, mat)
+    a, b = z - 7, z + 111; bx(k, x - 4, x + 4, y + 46.6, y + 55, a, b, mat, skip=""); bx(k, x - 7.5, x + 7.5, y - 4, y + 74, b - 2, b + 15, mat); bx(k, x - 4, x + 4, y + 74, y + 79, b + 2, b + 9, mat)
+    for i in range(5): bx(k, x - side * 7.6 - .1, x - side * 7.6 + .1, y + 57 + (i % 2) * 7, y + 60 + (i % 2) * 7, b + i * 2.6, b + 1.5 + i * 2.6, "seal", skip="")
+    p, q = np.array([x, y + 62, z + 118.0]), np.array([x - side * 92, y + 17, z + 150.0]); lattice(k, p, q, 5.5, 5.5, 12, 1.5, 1.05, mat); bar(k, p + (0, 1, 0), q + (0, 1, 0), 4.2, mat, d=4.0)
+    for t in (.3, .58, .84): c = p + (q - p) * t; [bar(k, (c[0] + s * 1.5, y - 8, c[2] + s * 5), c - (0, 2, 0), 1.3, mat) for s in (-1, 1)]
+    bx(k, q[0] - 5, q[0] + 5, y - 8, y + 24, q[2] - 6, q[2] + 6, mat, skip="")
 
 
 # --- The four sides ------------------------------------------------------------------------------------------------------------------
@@ -790,9 +814,8 @@ def beyond(k, far, side):
         for i in range(m):
             if rng.uniform() < .28: continue
             f = i / m; e, z = a[0] + (b[0] - a[0]) * f + rng.normal(0, .3), a[1] + (b[1] - a[1]) * f; y = Y(e, z); bar(k, (X(e), y - .5, z), (X(e) + rng.normal(0, .3), y + rng.uniform(1.6, 3.6), z + rng.normal(0, .3)), w * 1.1, "steel")
-    if side < 0:                                                      # a power station on the west shore
-        for z, br in ((-120, False), (-30, True), (62, False)): cooling(k, X(1050 if z else 1050), 22, z, 34, 88, br)
-        stack(k, X(1010), 14, 128, 104, 3.4); bx(k, X(1075), X(1015), 10, 44, 150, 215, "far_hill"); bx(k, X(1060), X(1030), 44, 58, 160, 195, "far_hill")
+    if side < 0:                                                      # a railway bridge with its span stuck half way up, and a grain terminal north of it
+        lift_bridge(k, X(1000), 11, -52, 118, 92); grain_terminal(k, X(1050), 14, 128, side)
     else:                                                             # a works with columns, tanks and flares on the east shore, and its jetty
         for i in range(9): z = 60 + i * 17 + rng.uniform(-4, 4); h = rng.uniform(18, 52); k.lathe((X(1000 + rng.uniform(-14, 14)), 10, z), "y", [(0, rng.uniform(1.6, 3.2)), (h, rng.uniform(1.2, 2.2)), (h + 1.5, 0)], 8, "far_hill")
         for i in range(5): z = -160 + i * 36; k.lathe((X(995), 10, z), "y", [(0, 13), (13, 13), (16, 0)], 16, "far_hill")
