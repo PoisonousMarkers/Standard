@@ -25,6 +25,15 @@ SD_TEXTURE2D(MetalRoughMap, 2);
 SD_TEXTURE2D(OcclusionMap, 3);
 SD_TEXTURE2D(EmissiveMap, 4);
 #endif
+// What stands on a terrain takes on its sand: the ground's height, in the passes that draw the picture.
+#if !defined(TERRAIN) && !defined(FOLIAGE) && !defined(PROBE) && (!defined(PREPASS) || defined(GBUFFER))
+#define SILTS 1
+#ifdef PREPASS
+SD_TEXTURE2D(StandHeight, 5);
+#else
+SD_TEXTURE2D(StandHeight, 15);
+#endif
+#endif
 #if defined(PROBE)
 // Reflection probe capture (probe.frag.hlsl): no screen-space inputs.
 SD_TEXTURECUBEARRAY(ShadowMaps, 5);
@@ -137,6 +146,34 @@ struct TileSample {
     float w;
 };
 
+#ifdef SILTS
+// Sand lies against the foot of what stands on it, in uneven tongues, and a dark band of wet over that. There is no seam then.
+// reach: how high it can get (m).
+void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
+    float2 t = (P.xz - StandOrigin.xz) * StandGrid.xy;
+    if (any(t < 0.0) || any(t > 1.0)) return;
+    float texel = StandGrid.z;
+    float2 uv = t * (1.0 - texel) + 0.5 * texel;
+    float up = P.y - (StandOrigin.y + StandHeight.SampleLevel(StandHeightSampler, uv, 0).r * StandOrigin.w);
+    if (up > reach * 2.4 || up < -1.0) return;
+    float wide = valueNoise(float3(P.xz * 0.9, 2.3)), fine = valueNoise(P * float3(7.0, 5.0, 7.0)), grain = valueNoise(P * 41.0);
+    float upward = saturate(geomN.y);
+    float top = reach * (0.12 + 1.05 * wide * wide + 0.22 * fine) * lerp(0.75, 1.5, upward);
+    float sand = 1.0 - smoothstep(top * 0.45, top, up + (grain - 0.5) * 0.05);
+    float band = (1.0 - smoothstep(top, top + reach * (0.5 + 0.9 * fine), up)) * (1.0 - s.metallic * 0.5);
+    s.albedo *= lerp(1.0, 0.62, band * (1.0 - sand));          // soaked, and slime
+    s.roughness = lerp(s.roughness, min(s.roughness, 0.45), band * (1.0 - sand) * 0.7);
+    float3 ground = lerp(StandLow.rgb, StandHigh.rgb, saturate(wide * 1.3 - 0.1)) * (0.72 + 0.42 * fine + 0.16 * grain);
+    float foot = sand * (1.0 - smoothstep(0.0, 0.10, up));      // at the very bottom it lies nearly level
+    s.albedo = lerp(s.albedo, ground, sand);
+    s.metallic *= 1.0 - sand;
+    s.roughness = lerp(s.roughness, 0.82, sand);
+    s.occlusion = lerp(s.occlusion, 0.85, sand);
+    float2 bump = float2(valueNoise(P * 13.0 + 3.1), valueNoise(P * 13.0 + 9.7)) - 0.5;
+    s.normal = normalize(lerp(s.normal, normalize(geomN * (1.0 - 0.6 * foot) + float3(0.0, 0.35 + 1.2 * foot, 0.0) + float3(bump.x, 0.0, bump.y) * 0.35), sand));
+}
+#endif
+
 float noise2(float2 p) { return valueNoise(float3(p, 0.37)); }
 
 TileSample makeTileSample(float2 uv, float amount) {
@@ -240,6 +277,10 @@ Surface readSurface(PSInput input) {
         s.normal = normalize(lerp(s.normal, geomN, puddle));
         s.occlusion = lerp(s.occlusion, 1.0, puddle);
     }
+
+#ifdef SILTS
+    if (input.seam.w < 0.0 && StandGrid.w > 0.0) siltUp(s, input.worldPos, normalize(input.frontFace ? input.normal : -input.normal), -input.seam.w);
+#endif
 
 #ifdef WEATHER
     {

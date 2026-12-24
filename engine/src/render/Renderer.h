@@ -113,6 +113,7 @@ struct Material {
     // The mesh moves: brush strokes are laid out on it instead of on the world it moves through.
     // World::render sets it for entities that have moved; skinned meshes always count as moving.
     bool paintMoves = false;
+    float silts = 0.0f; // m up from a terrain that its sand and wet cling to the surface, for what stands on it and never moves
 };
 
 // The texture maps of a Material as scene files save them (MeshRenderer): JSON key, member, and
@@ -637,7 +638,7 @@ private:
         vec4 wet;       // wetness, puddles, puddle scale, local probe and volumes (resolveLocalLighting)
         vec4 paint;     // paint loss, flakes per metre, seed, grid on the bare surface
         vec4 under;     // linear colour under the paint, its roughness
-        vec4 seam;      // linear glow along the flake edges * intensity, 1 = the mesh moves (Material::paintMoves)
+        vec4 seam;      // linear glow along the flake edges * intensity, 1 = the mesh moves (Material::paintMoves), below 0: metres that it silts up
     };
     static_assert(sizeof(InstanceData) == 272);
 
@@ -716,6 +717,7 @@ private:
     void collectGpuTimings();
     void bindMaterialTextures(SDL_GPURenderPass* pass, const TextureSet& textures, u32 firstSlot);
     void bindMeshBuffers(SDL_GPURenderPass* pass, bool skinned, bool motion);
+    SDL_GPUTextureSamplerBinding standHeight() const; // heights of the terrain that things stand on, or plain white
     // Draws with pipelines.base, which the caller has bound together with the instance
     // buffer; switches to pipelines.skinned (and back) for skinned batches.
     void drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<const Batch*>& batches,

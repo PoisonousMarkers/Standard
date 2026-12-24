@@ -704,6 +704,13 @@ void TerrainRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
     m_transfers.clear();
 }
 
+TerrainRenderer::Ground TerrainRenderer::ground() const {
+    if (m_draws.empty() || !m_draws.front().gpu || !m_draws.front().gpu->albedo) return {};
+    const Draw& d = m_draws.front();
+    const auto color = [&](size_t i) { return i < d.settings.layers.size() ? d.gpu->layerMean[i] * color::toLinear(d.settings.layers[i].color) : vec3(0.1f); };
+    return {d.gpu->height, d.origin, d.data->heightScale(), 1.0f / static_cast<float>(d.data->resolution()), d.data->size(), color(0), color(1)};
+}
+
 bool TerrainRenderer::casterBounds(AABB& out) const {
     bool any = false;
     for (const Draw& d : m_draws) {

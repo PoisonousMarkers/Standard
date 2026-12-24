@@ -58,6 +58,10 @@ cbuffer FrameFS : SD_FRAME_REGISTER {
     float4 FogSun;            // rgb linear colour of the haze towards the sun, w how narrow (0 = off)
     float4 RoomGrid[MAX_DARK_ROOMS]; // points of its daylight along x, y, z (rooms.hlsli), w 1 = it has some
     float4 Sea;               // x world height of the open sea (far below everything: none)
+    float4 StandOrigin;       // xyz corner of the terrain that things stand on, w its height scale (m)
+    float4 StandGrid;         // xy 1 / size (m), z 1 / resolution, w 1 = there is one
+    float4 StandHigh;         // rgb linear, its sand
+    float4 StandLow;          // rgb linear, its silt
     Light Lights[MAX_POINT_LIGHTS];
 };
 

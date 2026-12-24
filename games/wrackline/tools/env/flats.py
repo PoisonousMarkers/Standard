@@ -30,14 +30,24 @@ SITES = dict(causeway=(450, 75, 5), marigold=(690, 215, 3), pumphouse=(215, 290,
 BOUNDS = dict(causeway=(-60, 60, -30, 30), marigold=(-45, 45, -40, 40), pumphouse=(-45, 45, -40, 40), ponds=(-70, 70, -50, 50), cable_halls=(-60, 60, -48, 48), keelyard=(-70, 106, -50, 50), outfall=(-80, 80, -45, 45))
 SKIPS = [(350, 200), (600, 310), (420, 610)]
 BELLS = [(590, 650), (200, 560), (140, 330)]
-CREEKS = [[(330, 262), (395, 330), (430, 420), (408, 520), (470, 610), (520, 690), (470, 745)],
+CREEKS = [[(330, 262), (395, 330), (438, 415), (456, 438), (450, 461), (441, 478), (440, 494), (448, 509), (446, 527), (441, 545), (452, 568), (474, 612), (520, 690), (470, 745)],
           [(130, 385), (165, 480), (185, 590), (290, 640), (390, 690), (470, 745)],
           [(800, 320), (835, 450), (800, 560), (790, 670), (640, 700), (520, 690)]]
-ROADS = [[(450, 75), (400, 150), (290, 235), (235, 262)], [(235, 312), (270, 400), (345, 468), (352, 560), (400, 690), (430, 735)],
-         [(450, 75), (520, 200), (545, 330)], [(560, 430), (600, 500), (600, 530)], [(480, 92), (620, 165), (668, 190)]]
+ROADS = [[(450, 75), (400, 150), (290, 235), (235, 262)], [(235, 312), (270, 400), (345, 452), (388, 455), (408, 459), (421, 467), (426.5, 479), (429, 495), (430, 525), (432, 600), (424, 690), (430, 735)],
+         [(450, 75), (520, 200), (545, 330)], [(560, 430), (600, 500), (600, 530)], [(480, 92), (620, 165), (668, 190)], [(388, 455), (356, 486), (350, 540)]]
 SHIPS = [(120, 170, 20, 70, 11), (760, 400, -35, 90, 16), (321, 744, 60, 60, 13), (560, 545, 15, 45, 9), (120, 680, -20, 75, 14)]     # x, z, turn (clockwise), length, beam
 
-HULK = (447, 523, -152, 34, 8.4)                                     # the sixth, that the plan does not know: the ground was not made for her
+HULK = (463, 517, -122, 40, 9.6)                                     # the sixth, that the plan does not know: the ground was not made for her
+
+
+# The place the whole map is measured by: from beside the works' road to the Barrage, the wreck to the left, the water winding away before you. Low
+# banks, open water, and nothing there that was not set down on purpose
+STAGE = (441, 524, 58, 104)                                          # its middle, and half its width and length
+
+
+def staged(x, z, soft=.35):
+    """1 in that place, 0 outside it, for places in the plan."""
+    a, b, c, d = STAGE; return smooth((1 - np.hypot((x - a) / c, (z - b) / d)) / soft)
 
 
 def W(x, z): return x - SIZE / 2, z - SIZE / 2
@@ -82,6 +92,7 @@ def land():
     """Everything about the ground on the 1025 x 1025 grid, [z, x]: height and the amounts of sand, silt, deep and road."""
     g = np.linspace(0, SIZE, N); X, Z = np.meshgrid(g, g)
     warp = noise(11, 64) * 13 + noise(12, 24) * 3.5, noise(13, 64) * 13 + noise(14, 24) * 3.5
+    stage = staged(X, Z); warp = warp[0] * (1 - stage), warp[1] * (1 - stage)
     h = np.interp(Z + 14 * np.sin(X / 95) + 9 * np.sin(X / 41 + 1), [0, 30, 75, 150, 215, 310, 385, 464, 520, 590, 656, 775, 880], [9, 7.6, 5, 3, 1.9, 0, -1.8, -3.4, -4.3, -5.6, -6.8, -7.8, -8.4])
     h = h + .22 * np.sin(X / 23 + Z / 61) * np.sin(Z / 19 - X / 77) + .16 * noise(1, 34) + .05 * noise(2, 9)
     away = np.min([outside(X, Z, k, 4) for k in SITES], 0)          # from the level ground of the nearest site
@@ -90,18 +101,17 @@ def land():
     quiet = smooth(away / 14) * (1 - onroad)                        # where the ground may be rough
 
     # creeks: the plan's three, wandering, and the small gullies that feed them
-    creek = np.full(X.shape, 1e9); wide = 1 + .25 * noise(17, 70)
-    run = np.full(X.shape, 1e9); wander = 2.1 * np.sin(X / 9.5 + Z / 12 + 1.6 * noise(41, 45)) + .8 * noise(42, 17)      # in its bed the water swings from side to side
+    creek = np.full(X.shape, 1e9); wide = 1 + .25 * noise(17, 70);     run = np.full(X.shape, 1e9); wander = 2.1 * np.sin(X / 9.5 + Z / 12 + 1.6 * noise(41, 45)) + .8 * noise(42, 17)      # in its bed the water swings from side to side
     for p in CREEKS:
         q = curve(p, 6); d = dseg(X + warp[0], Z + warp[1], q); side = np.zeros_like(d); best = np.full(d.shape, 1e9)
         for (ax, az), (bx, bz) in zip(q, q[1:]):
             near = np.hypot(X + warp[0] - (ax + bx) / 2, Z + warp[1] - (az + bz) / 2); side = np.where(near < best, np.sign((bx - ax) * (Z + warp[1] - az) - (bz - az) * (X + warp[0] - ax)), side); best = np.minimum(best, near)
         run = np.where(d < creek, np.abs(d * side - wander), run); creek = np.minimum(creek, d)
-    c = smooth(1.35 - creek / wide / 8) * smooth((away + 2) / 12)
+    c = smooth(1.35 - creek / wide / (8 - 2.6 * stage)) * smooth((away + 2) / 12)
     c *= 1 - .55 * onroad
     near = smooth(1.5 - creek / 60)
-    vein = np.abs(noise(18, 42) + .35 * noise(19, 15)); g1 = smooth(1 - vein / .10) * near * quiet * smooth(creek / 14)
-    vein2 = np.abs(noise(20, 26)); g2 = smooth(1 - vein2 / .10) * smooth(1.2 - creek / 26) * quiet
+    vein = np.abs(noise(18, 42) + .35 * noise(19, 15)); g1 = smooth(1 - vein / .10) * near * quiet * smooth(creek / 14) * (1 - stage)
+    vein2 = np.abs(noise(20, 26)); g2 = smooth(1 - vein2 / .10) * smooth(1.2 - creek / 26) * quiet * (1 - stage)
 
     # sand ribs: long crests across the way the water runs, only where the ground is high and free
     sandy = smooth(.5 + .9 * noise(21, 70) + smooth(creek / 50) * .5 - .15)
@@ -110,8 +120,8 @@ def land():
     ribs = wave * .075 * (.4 + .6 * smooth(noise(24, 40) + .6)) * sandy * quiet * (1 - c)
     bars = .28 * smooth(noise(25, 28) * 1.6 - .25) * sandy * quiet * (1 - c)      # low sandbanks
 
-    h = h + ribs + bars + .6 * onroad * smooth((away + 6) / 10)
-    h = np.maximum(h - 1.7 * c - .38 * g1 - .28 * g2, -9 + .1 * (c < .1) + .04 * noise(26, 12))
+    h = h + ribs + bars + .6 * onroad * smooth((away + 6) / 10) * (1 - .7 * stage)
+    h = np.maximum(h - 1.7 * c * (1 - .78 * stage) - .38 * g1 - .28 * g2, -9 + .1 * (c < .1) + .04 * noise(26, 12))
 
     # the sea digs round what stands in its way, and leaves the sand behind it
     scour = np.zeros_like(h)
@@ -123,7 +133,7 @@ def land():
     h -= .5 * scour * (1 - .7 * c)
     x, z, a, L, b = HULK; ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a)); u, v = (X - x) * ca + (Z - z) * sa, -(X - x) * sa + (Z - z) * ca; ragged = .7 * noise(43, 7) + .35 * noise(44, 3)
     d = np.hypot(np.maximum(np.abs(u) - b * .40, 0), np.maximum(np.abs(v) - L * .44, 0)) + ragged; moat = np.exp(-((np.maximum(d, 1.2) - 1.2) / 1.9) ** 2) * smooth(away / 6) * (1 - onroad); lee = np.exp(-((u - b * 1.05) / 3.6) ** 2 - ((v - 3) / (L * .42)) ** 2) * (1 - c)
-    h += .13 * lee * (1 - moat) - .13 * moat * (1 - .7 * c); scour = np.maximum(scour, moat)
+    h += .40 * lee * (1 - moat) - .13 * moat * (1 - .7 * c); scour = np.maximum(scour, moat)
 
     for key, (x, z, y) in SITES.items():
         w = smooth(1 - outside(X, Z, key, 4) / 28); ok = 1 - smooth(c * 1.2) * (outside(X, Z, key, 4) > 0) * .85
@@ -137,19 +147,19 @@ def land():
         q = curve(p, 5.0); x = q.copy(); at_ = lambda a, e: float(a[int(np.clip(round(e[1] / STEP), 0, N - 1)), int(np.clip(round(e[0] / STEP), 0, N - 1))])
         for _ in range(14): x = x * .4 + .6 * (q - np.array([(at_(warp[0], e), at_(warp[1], e)) for e in x]))
         real.append(x)
-    cut, bed, bank_ = LF.carve(X, Z, LF.rills(X, Z, creek, real, k, STEP), STEP)
+    cut, bed, bank_ = LF.carve(X, Z, LF.rills(X, Z, creek, real, k, STEP), STEP); cut, bed = cut * (1 - stage), bed * (1 - stage)
     where = noise(61, 120); bold = .68 + .32 * smooth(where * 1.4 + .75); n1 = LF.stretched(62, X + warp[0] * .8, Z + warp[1] * .8, 52, 21, .16, STEP) + .10 * noise(63, 8)
     bar = smooth((n1 - .06) / .40) * (.80 + .20 * smooth((n1 - .3) / .8)); bar_h = bar * 1.45 * bold * (.85 + .3 * noise(64, 45))      # sand and shell
     n2 = noise(65, 40) + .16 * noise(66, 7); mud = smooth((noise(67, 105) + .15 - .1 * bar) / .30); ledge = (.50 * smooth((n2 - .02) / .085) + .55 * smooth((n2 - .40) / .10)) * mud      # old mud, worn back in steps
     levee = .75 * np.exp(-((creek / wide - 15.5) / 4.2) ** 2) * smooth(noise(68, 38) * 1.4 + .35)
     hollow = smooth((noise(69, 25) - .34) / .34) * (1 - smooth(bar * 2)) * (1 - smooth(ledge * 2))
     more = LF.fill(X, Z, (np.maximum(bar_h, np.maximum(ledge, levee)) * k > .55) | (cut > .6) | (c > .3), k, STEP, .34 * noise(72, 24) + .14 * noise(73, 8)) * (1 + .18 * noise(71, 11)); bar = np.maximum(bar, np.clip(more, 0, 1)); bar_h = np.maximum(bar_h, 1.3 * more)
-    k = k * (1 - smooth(c * 1.5)); raised = np.maximum(np.maximum(bar_h, ledge), levee) * (1 - .92 * smooth(1 - bank_ / 3.2) * (cut < 2) * (cut > .02))
+    k = k * (1 - smooth(c * 1.5)); raised = np.maximum(np.maximum(bar_h, ledge), levee) * (1 - .78 * stage) * (1 - .92 * smooth(1 - bank_ / 3.2) * (cut < 2) * (cut > .02))
     deeper = np.maximum(cut - 1.9 * c, 0) * np.minimum(1, k + (c > .05) * smooth((away - 5) / 12) * (1 - onroad))
     h = h + k * (raised - .50 * hollow) - deeper; h = np.maximum(h, np.minimum(-9 + .04 * noise(26, 12), h + 1))
     bar, ledge, hollow, bed = bar * bold * k, smooth(ledge * 2) * k, hollow * k, bed * smooth(deeper / .25)
     # what the ebb left standing where the sand is nearly level: round pools, long ones between the ribs, and small ones, 5 to 15 cm deep
-    lie = np.hypot(*np.gradient(gaussian_filter(h, 4), STEP)); level = smooth(1.2 - lie / .11) * smooth((away - 5) / 6) * (1 - onroad) * (1 - smooth(c * 4))
+    lie = np.hypot(*np.gradient(gaussian_filter(h, 4), STEP)); level = (1 - .88 * stage) * smooth(1.2 - lie / .11) * smooth((away - 5) / 6) * (1 - onroad) * (1 - smooth(c * 4))
     zone = noise(30, 90); wetland = .45 * zone + .25 * smooth(1.4 - creek / 70)      # more of them in some parts of the flats, and near the creeks
     soaked = smooth((zone + .35 * smooth(1.3 - creek / 60) + .15 * noise(45, 22) + .02) / .30)      # where water stays at all: whole reaches of it, and whole reaches without
     pool = np.maximum(smooth((noise(28, 13) + wetland - .66) / .30), smooth((hollow - .45) / .4)) * level * (1 - smooth(bar * 3)) * (1 - bed)
@@ -168,13 +178,14 @@ def land():
     slope = np.hypot(*np.gradient(h, STEP))
 
     flat = lambda k: smooth(1.6 - slope / k)                        # water does not lie on a slope
-    stream = smooth((c - .22) / .3) * smooth((3.4 * wide - run) / 1.1) * flat(.12); spit = smooth((c - .6) / .3) * (1 - stream)      # the creek itself, and the spits it leaves on its inner bends
+    stream = smooth((c - .22) / .3) * smooth((3.4 * wide * (1 + stage * (.10 + .55 * noise(82, 15))) - run) / 1.1) * flat(.12); spit = smooth((c - .6) / .3) * (1 - stream)      # the creek itself, and the spits it leaves on its inner bends
     pools = smooth(pool * 1.9 - .35) * soaked; gully = .8 * smooth(g1 * 1.6 - .4) + .55 * smooth(g2 * 1.6 - .5)
     deep = np.maximum(np.maximum(pools, gully) * flat(.075) * (1 - onroad), stream); deep = np.maximum(deep, smooth(scour * 1.7 - .75) * flat(.11) * .95); deep = np.maximum(deep, smooth((bed - .35) / .4) * flat(.16) * (1 - onroad)); deep = np.maximum(deep, smooth(hollow * 2.2 - .9) * flat(.10))
     silt = np.clip(smooth((c - .05) / .3) * (1 - .75 * spit) + .8 * g1 + .6 * g2 + .9 * scour + smooth(1 - sandy * 1.6) + .5 * smooth(pool * 3) * soaked + .85 * ledge + .9 * smooth(cut / .35) * k, 0, 1)
     tides = (h + .10 * noise(33, 9)) / .62                          # each tide left a band of mud along its line
     silt = np.maximum(silt, .8 * smooth(np.sin(tides * math.tau) * 1.6 - .5) * smooth(noise(34, 60) + .5))
     silt = np.maximum(silt, .85 * smooth(1 - (away + 5 * noise(29, 16)) / 12)); silt = np.maximum(silt, .9 * smooth((noise(46, 80) + .2 * noise(47, 14) - .28) / .22))      # and reaches of smooth mud, whole
+    ebb = smooth(1.2 - creek / 9); silt = silt * (1 - stage) + stage * np.maximum(.9 * ebb, .55 * smooth(noise(80, 26) * 1.5 - .35)); deep = deep * (1 - stage) + stage * np.maximum(stream, deep * smooth(moat * 2) * smooth(noise(81, 6) * 1.6 + .3))      # one water to follow, and firm sand on both sides of it
     # what dries first: the backs of the banks, pale and full of broken shell. The road's ground, thin enough to stay soft underfoot
     dry = smooth((bars / .28 - .35) / .5) * (1 - soaked) + .8 * smooth((noise(48, 95) + .3 * noise(49, 20) - .45) / .3) * (1 - soaked); dry = np.clip(dry, 0, 1) * smooth((creek - 9) / 8) * (1 - scour) * smooth(away / 10); dry = np.maximum(dry, smooth((bar - .42) / .35) * (.45 + .55 * smooth(noise(70, 30) + .5)) * (1 - ledge)); silt = silt * (1 - .8 * dry) * (1 - .75 * smooth(bar * 2.2) * (1 - ledge))
     # the road: two wheel tracks in packed ground, with water in long stretches of them, and shoulders that the tide has frayed
@@ -197,7 +208,7 @@ def land():
     #   open    quiet reaches meant to stay empty (> .5): ripples, water, one large thing at most
     #   creek, road, away (from the places' bounds): metres. slope: rise over run. sandy, dry, soaked as before
     bank = smooth((slope - .16) / .16) * (away > 2); open_ = smooth((.12 - np.maximum(gaussian_filter(np.maximum(bar, ledge), 9), gaussian_filter(bank, 9))) / .06) * smooth((creek - 14) / 8) * smooth((away - 8) / 8)
-    return dict(h=h, layers=layers, bar=bar, ledge=ledge, bank=bank, bed=bed, pool=np.clip(pool, 0, 1) * soaked, fresh=fresh, calm=k, open=open_, dry=dry, soaked=soaked, warp=warp, wander=wander, wide=wide, stands=stands, creek=creek, c=c, road=road, away=away, slope=slope, sandy=sandy)
+    return dict(h=h, layers=layers, stage=stage, bar=bar, ledge=ledge, bank=bank, bed=bed, pool=np.clip(pool, 0, 1) * soaked, fresh=fresh, calm=k, open=open_, dry=dry, soaked=soaked, warp=warp, wander=wander, wide=wide, stands=stands, creek=creek, c=c, road=road, away=away, slope=slope, sandy=sandy)
 
 
 def height(x, z):
@@ -733,10 +744,15 @@ def wrecks():
     for t in (.12, .22, .34, .48, .60, .72): w.bar([(-b / 2 + .4, 7.4, (t - .5) * L), (0, 7.7, (t - .5) * L), (b / 2 - .4, 7.3, (t - .5) * L)], .14, shape="beam")
     out["bones"] = w
     # a small collier on the creek's bank, thirty paces from the works' road: her bow still stands, the rest is frames that sink into the sand
-    x, z, a, L, b = HULK; w = Wreck(6, (x, z), a, Hull(L, b, 6.6, sheer=2.0, rake=3.6, bow=.40), -11, -5.0, 1.7); w.tide, w.weedy = 1.2, 1.3
-    w.skin(0, 1, [(0, .30, -1, -.30), (0, .22, .30, 1), (0, .10, -1, 1), (.22, .46, .44, 1), (.46, .62, .66, 1), (.30, .50, -1, -.42), (.50, .66, -1, -.60), (.62, .68, .86, 1), (.66, .70, -1, -.82)], .03, girth=18)
-    w.ribs(.05, .72, 1.5, (.72, 1.0), .13, True, lost=.06); w.extra = [e for e in w.extra if e[0] != "transom"]; w.rail(.40, .70, 1, .985); w.rail(.30, .66, -1, .985); w.rail(.12, .66, 1, .74); w.rail(.2, .66, -1, .72)
+    x, z, a, L, b = HULK; w = Wreck(6, (x, z), a, Hull(L, b, 7.8, sheer=2.3, rake=4.2, bow=.40), -10, -5.2, 1.7); w.tide, w.weedy = 1.2, 1.3
+    w.skin(0, 1, [(0, .30, -1, -.30), (0, .22, .46, 1), (0, .10, -1, 1), (.22, .46, .56, 1), (.46, .62, .72, 1), (.30, .50, -1, -.42), (.50, .66, -1, -.60), (.62, .68, .86, 1), (.66, .70, -1, -.82)], .03, girth=18)
+    w.ribs(.05, .72, 1.5, (.88, 1.0), .16, True, lost=.04); w.extra = [e for e in w.extra if e[0] != "transom"]; w.rail(.40, .70, 1, .985); w.rail(.30, .66, -1, .985); w.rail(.12, .66, 1, .74); w.rail(.2, .66, -1, .72)
     w.bar([(0, .25 + w.hull.keel(t), (t - .5) * L) for t in np.linspace(.04, .72, 8)], .26); w.deck(.74, .97, .8)
+    for i, t in enumerate(np.arange(.09, .72, 1.5 / L)):              # and the frames that carried her deck, bent over the hold; the sea has broken some of them
+        e = w.hull.half(t) - .1; y = w.hull.top(t) - .05; u = np.linspace(-1, 1, 11); arch = np.stack([u * e, y + 1.9 * np.cos(u * math.pi / 2) ** .8 - .15 * u, np.full(11, (t - .5) * L)], 1)
+        if i % 5 == 3: arch = arch[:4]
+        elif i % 7 == 5: arch = arch[6:]
+        w.bar(arch, .14, True)
     for t in (.40, .56, .68): w.bar([(-b / 2 + .3, w.hull.top(t) - .5, (t - .5) * L), (0, w.hull.top(t) - .3, (t - .5) * L), (b / 2 - .3, w.hull.top(t) - .5, (t - .5) * L)], .12, shape="beam")
     fit(w, .72, .985, w.lie, hawse=.45); w.peels(w.lie, [(.465, .56, "f", 1.6, 1.6, 1.2), (.625, .74, "f", 1.4, 1.6, 1.0), (.505, -.52, "f", 1.6, 1.8, 1.4), (.665, -.70, "f", 1.4, 1.5, .8)])
     out["hulk"] = w
@@ -953,7 +969,8 @@ ALONG = [("site_causeway_barrier", "prop_concrete_a", "relic_pod", "prop_bollard
          ("prop_pipe_straight", "block", "hall_cable_coil", "relic_barrier", "hall_duct_covers", "prop_concrete_a", "prop_sinker_c", "prop_valve", "block", "prop_pipe_broken", "site_outfall_head", "prop_slab"),
          ("site_causeway_barrier", "prop_concrete_b", "prop_bollard", "block", "prop_slab", "prop_junction_box", "site_ponds_tank", "prop_pipe_bend"),
          ("site_keel_shores", "prop_concrete_f", "site_keel_shaft"),
-         ("site_causeway_barrier", "prop_channel_buoy", "prop_concrete_a", "prop_sinker_a", "prop_sinker_b", "block")]
+         ("site_causeway_barrier", "prop_channel_buoy", "prop_concrete_a", "prop_sinker_a", "prop_sinker_b", "block"),
+         ("prop_concrete_a", "relic_barrier", "prop_slab")]
 
 
 @lru_cache(None)
@@ -1025,7 +1042,6 @@ def stories(s):
     go = group(s, 306, 326, 20)
     for q in (("old_drover_hull", 0, 0, 0), ("old_bulwark_wheels", 3.4, 2.2, 40), ("trace_tool_cart", -4.6, -2.0, 160), ("trace_lamp_stand", 1.2, -2.7, 180), ("prop_slab", 6.5, -4.5, 30), ("relic_pod_open", -9, 5, 14), ("old_picker", 5.6, -1.0, 20)): go(*q)
     for q in (("old_shells", 2.0, -1.0, 10), ("old_shells", -1.4, 2.8, 120), ("trace_meal", -3.6, 4.0, 10), ("trace_plate_tally", -5.4, 2.6, 160)): go(*q, .02, False)
-    s.ruts.append([(347, 468), (368, 462), (384, 462), (393, 470), (394.5, 484), (395, 503), (402, 527), (414, 552), (430, 578), (446, 604)])      # along the creek, where somebody still goes
     s.ruts.append([(302, 325), (292, 322), (276, 318), (262, 312)])
     # 6. The anchor field between the Marigold and the big wreck: every chain leads from a sinker to what it held
     hub = (655, 338); stand(s, "prop_sinker_c", *hub, 20, .05)
@@ -1036,9 +1052,9 @@ def stories(s):
     for q in (("prop_rudder", 717, 340, 40, .1), ("prop_propeller", 707, 326, 130), ("prop_ship_engine", 721, 328, 65, .1), ("prop_boiler", 700, 344, 20, .25), ("site_keel_shaft", 712, 350, 62, .06), ("prop_boiler", 729, 308, 100, .1), ): stand(s, *q)
     # 8. Moorings between the Ponds and the Keelyard: a double row of sinkers, what still hangs on them, and one boat that sank at its place
     for i, (a, b) in enumerate((("prop_sinker_a", "prop_channel_buoy"), ("prop_sinker_b", None), ("prop_sinker_c", None), ("prop_sinker_a", None), ("prop_sinker_b", "prop_channel_buoy"))):
-        x, z = 462 + i * 13.5, 470 + i * 21; stand(s, a, x, z, 40 * i, .06)
+        x, z = 496 + i * 10, 458 + i * 18; stand(s, a, x, z, 40 * i, .06)
         if b: chain(s, (x + 1.2, z), (x + 13.6, z - 4.4)); stand(s, b, x + 16, z - 5.4, 150 + 20 * i, .08)
-    for q in (("prop_anchor", 505, 505, 100), ): stand(s, *q)
+    for q in (("prop_anchor", 500, 522, 100), ): stand(s, *q)
     # 9. A row of old mooring posts for ships at the eastern edge, with a boat that broke loose
     for i in range(6): x, z = 868 + 4 * math.sin(i * 1.9), 560 + i * 21; s.turn("dolphin", "concrete", *W(x, z), 1.7, 1.7, 2.6, 17 * i, G(*W(x, z)))
     for q in (("prop_sinker_a", 875, 650, 0), ("prop_anchor", 850, 617, 210)): stand(s, *q)
@@ -1074,7 +1090,9 @@ def stories(s):
     v = (811, 449, 768, 414); front(*v, 8.5, -3.6, "prop_anchor", 50, .15); front(*v, 6.6, -1.8, "prop_chain_pile", 0, .05, False)
     v = (541, 507, 560, 545); front(*v, 8, -3.4, "prop_sinker_a", 20, .15); front(*v, 6.4, -1.9, "prop_chain_pile", 40, .05, False)
     v = (560, 830, 430, 884); front(*v, 9.5, -4.6, "prop_pipe_broken", 54, .2); front(*v, 12, 4.5, "prop_junction_box", 24, .15)
-    x, z = W(390.6, 477.6); s.turn("clump", "concrete", x, z, 3.4, 2.3, 1.2, -14, foot(x, z, 3.4, 2.3, -14), rise=1, seed=77, chain=0)      # the block in front of the view down the creek
+    # 17. The place the map is measured by (STAGE): mooring blocks along the works' road, the nearest of them the one you look over
+    for i, (x, z, w, d, h, a) in enumerate(((430.6, 464.2, 6.0, 4.2, 1.15, 24), (418.6, 480, 3.4, 2.8, 1.35, 12), (422.4, 496, 2.5, 2.2, 1.2, -8), (424.6, 547, 2.5, 2.2, 1.2, 5), (441.6, 571, 2.2, 2.0, 1.1, -12), (425.6, 583, 2.5, 2.2, 1.2, 9))): s.turn("clump", "concrete", *W(x, z), w, d, h, a, foot(*W(x, z), w, d, a), rise=1, seed=81 + 2 * i, chain=0)
+    for i, (x, z, w, a) in enumerate(((398, 541, 13, 4), (381, 552, 10.5, 9))): s.turn("caisson", "concrete", *W(x, z), w, 2.7, 1.3, a, foot(*W(x, z), w, 2.7, a), rise=1, seed=31 + i)
     v = (583, 668, 596, 648); front(*v, 6.5, 3.0, "prop_sinker_c", 30, .15); front(*v, 5.2, 1.7, "prop_chain_pile", 0, .05, False)
     v = (372, 662, 420, 740); front(*v, 9, 4.2, "prop_channel_buoy", 65, .1); front(*v, 7, 2.6, "prop_chain_pile", 20, .05, False)
     v = (120, 520, 280, 520); front(*v, 8.5, -3.6, "prop_boiler", 38, .2); front(*v, 11, 4.4, "prop_sinker_b", 10, .15)
@@ -1108,7 +1126,7 @@ def footprint(q):
 def allowed(s, points):
     """Where cover off the roads may stand, for an array of places [n, 2] in the file's coordinates."""
     i = np.clip(np.round((points + 450) / STEP), 0, N - 1).astype(int); L = land(); at = lambda k: L[k][i[:, 1], i[:, 0]]; x, z = points.T
-    ok = (at("away") > 9) & (at("road") > 9) & (at("c") < .5) & (at("bed") < .15) & (at("slope") < .30) & (np.abs(x) < 431) & (z > -434) & (z < DAM["face"] - 14) & (convoy_way(x, z) > 11)
+    ok = (at("away") > 9) & (at("road") > 9) & (at("c") < .5) & (at("bed") < .15) & (at("slope") < .30) & (np.abs(x) < 431) & (z > -434) & (z < DAM["face"] - 14) & (convoy_way(x, z) > 11) & (staged(x + 450, z + 450) < .05)
     for a, b, c, d in clear(): ok &= (np.abs(x - a) > c) | (np.abs(z - b) > d)
     return ok
 
@@ -1223,17 +1241,18 @@ def layout():
             L = math.hypot(bx - ax, bz - az); d = left; yaw = -math.degrees(math.atan2(bz - az, bx - ax))
             while d < L:
                 k += 1; sg = 1 if k % 2 else -1; ux, uz = (bx - ax) / L, (bz - az) / L; px, pz = ax + ux * d - sg * uz * 6.4, az + uz * d + sg * ux * 6.4; x, z = W(px, pz)
-                if field("away", x, z) > 4:
+                if field("away", x, z) > 4 and not staged(px, pz):
                     if not taken(s, x, z, 7):
                         name = own[turn % len(own)]; turn += 1
                         if name == "block": s.turn("clump", "concrete", x, z, 2.5, 2.2, 2.5, yaw + rng.uniform(-9, 9), foot(x, z, 2.5, 2.2, yaw), rise=1, seed=int(rng.integers(1, 1 << 30)))
                         else: stand(s, name, px, pz, yaw + rng.uniform(-24, 24) + 180 * (k % 3 == 0), .05)
                     if k % 2 == 0:
                         x, z = W(ax + ux * (d + 9) + sg * uz * 5.6, az + uz * (d + 9) - sg * ux * 5.6)
-                        if field("away", x, z) > 4 and not taken(s, x, z, 3): marks.append((x, z, yaw + 90))
+                        if field("away", x, z) > 4 and not staged(x + 450, z + 450) and not taken(s, x, z, 3): marks.append((x, z, yaw + 90))
                 d += 20
             left = d - L
-    for r, d in ((1, 424),):                                         # where a creek goes under a road: the ends of a culvert
+    d = max(np.arange(380, 520), key=lambda d: float(field("c", *W(*road_at(1, d, 1, 0)[:2]))))
+    for r, d in ((1, d),):                                           # where a creek goes under a road: the ends of a culvert
         for sg in (-1, 1): px, pz, yaw = road_at(r, d, sg, 4.6); x, z = W(px, pz); s.turn("headwall", "concrete", x, z, 5.2, .7, 1.25, yaw + (0 if sg < 0 else 180), field("h", x, z) + .55, seed=1)
     for x, z, yaw in marks: s.turn("marker", "thin", x, z, .3, .3, 3.4, yaw, G(x, z))
     # --- Shelters: two walls and a slab, open at both ends, something to find in each ---
@@ -1286,7 +1305,7 @@ def shots(s):
         w = wrecks()[ship]; a, b = w.world((e[0], 0, e[1])), w.world((q[0], 0, q[1])); at(name, a[0] + 450, a[2] + 450, b[0] + 450, b[2] + 450, up, to, fov, minute)
     at("down the road", 484, 130, 526, 230, to=1.4, fov=62, minute=9); at("groyne", 774, 104, 812, 108, to=1.6, minute=9)
     at("road to the dam", 372, 172, 300, 300, to=2.5, minute=5); at("skip", 381, 238, 351, 200, to=8.6, fov=66, minute=8); by("giant", "giant", (13, 66), (-1, 40), to=6.4, fov=72); at("mouth", 505, 862, 484, 890, to=3, fov=70, minute=9); by("inside the giant", "giant", (0, -8), (0, 30), to=5, fov=75)
-    by("coaster", "coaster", (25, -25), (0, 3), minute=4.4); by("sleeper", "sleeper", (-26, 14), (0, -4), to=5, fov=66, minute=10); by("ferry", "ferry", (13, 37), (0, 2), to=2.4); by("bones", "bones", (33, 24), (0, -4), to=3.2, minute=14); at("barrage", 560, 830, 430, 884, to=8, fov=70, minute=11); at("creek", 402, 484, 424, 560, up=2.7, to=.2, fov=62, minute=12)
+    by("coaster", "coaster", (25, -25), (0, 3), minute=4.4); by("sleeper", "sleeper", (-26, 14), (0, -4), to=5, fov=66, minute=10); by("ferry", "ferry", (13, 37), (0, 2), to=2.4); by("bones", "bones", (33, 24), (0, -4), to=3.2, minute=14); at("barrage", 560, 830, 430, 884, to=8, fov=70, minute=11); at("spot", 437, 457, 445, 560, up=2.6, to=2.0, fov=50); at("creek", 402, 484, 424, 560, up=2.7, to=.2, fov=62, minute=12)
     at("bell", 576, 672, 595, 648, to=4, fov=64, minute=16); at("high from the bank", 450, 14, 450, 500, up=34, to=0, fov=62, minute=9)
     walk = ((845, 380, 893, 420), (420, 545, 455, 600), (424, 470, 405, 540), (425, 505, 447, 523), (868, 520, 893, 470), (455, 500, 452, 523), (150, 455, 190, 600), (835, 480, 800, 600), (380, 300, 432, 420), (650, 320, 760, 400), (820, 700, 895, 640), (300, 850, 450, 880))
     for i, q in enumerate(walk): at(f"walk {i}", *q, to=1.2, fov=64, minute=9)
