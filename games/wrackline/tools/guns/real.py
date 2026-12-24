@@ -35,12 +35,12 @@ LIB = {
     "castiron": dict(col="#3A3937", rough=.7, metal=.7, wear=.35, under="#77726B", dust=.45, streak=.5, grain=.006, bump=.35, rv=.2),
     "rust": dict(col="#5B3A28", rough=.9, metal=.15, dust=.3, streak=.5, grain=.008, bump=.4, rv=.1),
     "chrome": dict(col="#C9CBCC", rough=.08, metal=1, dust=.08, rv=.06),
-    "brass": dict(col="#A07F45", rough=.35, metal=1, dust=.2, grain=.002, bump=.03, rv=.15),
-    "copper": dict(col="#9A5B3C", rough=.4, metal=1, dust=.25, rv=.15),
+    "brass": dict(col="#A98F5E", rough=.30, metal=1, dust=.2, grain=.002, bump=.03, rv=.15),
+    "copper": dict(col="#86705A", rough=.4, metal=1, dust=.25, rv=.15),
     # soft and dark
-    "rubber": dict(col="#141414", rough=.78, dust=.55, grain=.002, bump=.08, rv=.1),
+    "rubber": dict(col="#141414", rough=.78, dust=.12, grain=.002, bump=.08, rv=.1),
     "cablejacket": dict(col="#101112", rough=.5, dust=.3, rv=.1),
-    "polymer": dict(col="#1B1C1D", rough=.58, wear=.2, under="#3A3B3C", dust=.3, grain=.0007, bump=.12, rv=.08),
+    "polymer": dict(col="#1B1C1D", rough=.58, wear=.2, under="#3A3B3C", dust=.2, grain=.0007, bump=.12, rv=.08),
     "carbon": dict(col="#15171A", rough=.3, dust=.2, coat=.6, rv=.08),
     "glass": dict(col="#07090B", rough=.05, coat=1.0, dust=.06, rv=.03),
     "lensblue": dict(col="#0A1220", rough=.04, coat=1.0, film=420, rv=.0),
@@ -125,13 +125,13 @@ def _build(m, scale):
     if p.get("wear"):
         bev = N("ShaderNodeBevel")
         bev.samples = 4
-        bev.inputs[0].default_value = .006 * s
+        bev.inputs[0].default_value = .0036 * s
         d = N("ShaderNodeVectorMath")
         d.operation = "DOT_PRODUCT"
         L(bev.outputs[0], d.inputs[0])
         L(geo.outputs["Normal"], d.inputs[1])
         edge = step(mth("SUBTRACT", 1, d.outputs["Value"]), .02, .14)
-        chip = mth("MULTIPLY", edge, step(noise(.03 * s, 8, rough=.7), .60 - .22 * p["wear"], .66 - .2 * p["wear"]))
+        chip = mth("MULTIPLY", edge, step(noise(.014 * s, 8, rough=.7), .66 - .22 * p["wear"], .72 - .2 * p["wear"]))
         spots = mth("MULTIPLY", step(noise(.045 * s, 10, rough=.75), .74 - .06 * p["wear"], .755 - .06 * p["wear"]), .9)
         scr = mth("MULTIPLY", step(noise(.02 * s, 3, (1, .06, 1)), .74, .78), .35 * p["wear"])
         chip = mth("MAXIMUM", mth("MAXIMUM", chip, spots), scr)
@@ -139,7 +139,7 @@ def _build(m, scale):
         rough = mix(chip, rough, .42, True)
         metal = mix(chip, float(metal), .85, True)
     if p.get("streak"):
-        n = step(noise(.03 * s, 5, (1, 1, .07)), .5, .8)
+        n = mth("MULTIPLY", step(noise(.022 * s, 5, (1, 1, .16)), .5, .8), step(noise(.11 * s, 3), .55, .72))      # runs only here and there, otherwise it looks like wood
         sep = N("ShaderNodeSeparateXYZ")
         L(geo.outputs["Normal"], sep.inputs[0])
         side = mth("SUBTRACT", 1, mth("ABSOLUTE", sep.outputs[2]))
@@ -187,6 +187,8 @@ def finish(ob, bevel=.003, seg=2, angle=32):
         m.width, m.segments, m.limit_method, m.angle_limit = bevel, seg, "ANGLE", math.radians(angle)
         m.harden_normals = True
         m.use_clamp_overlap = True
+        t = ob.modifiers.new("t", "TRIANGULATE")         # large concave faces came out with black slits otherwise
+        t.min_vertices, t.ngon_method, t.keep_custom_normals = 5, "BEAUTY", True
     return _apply(ob)
 
 
@@ -242,18 +244,22 @@ def disc(loc, axis, r, w, material, seg=40, bevel=.002):
 
 # ------------------------------------------------------------------------------------------------ machine parts
 def screw(loc, normal, r=.006, material="gunmetal"):
-    """Socket-head screw with a real hex recess."""
-    lathe([(r, 0), (r, r * .8), (r * .9, r * .95), (r * .55, r * .95)], loc, normal, material, seg=16)
+    """Low socket-head screw with a real hex recess."""
     n = Vector(normal).normalized()
     m = frame(Vector(loc), Vector(loc) + n)
-    bm = bmesh.new()
-    ring = [(bm.verts.new(m @ V(r * .56 * math.cos(a), r * .56 * math.sin(a), r * .95)),
-             bm.verts.new(m @ V(r * .5 * math.cos(a), r * .5 * math.sin(a), r * .35))) for a in [k * math.pi / 3 for k in range(6)]]
-    for i in range(6):
-        a, b = ring[i], ring[(i + 1) % 6]
-        bm.faces.new((a[0], b[0], b[1], a[1]))
-    bm.faces.new([q[1] for q in ring])
+    bm, inner = bmesh.new(), bmesh.new()
+    a = [k * math.pi / 12 for k in range(24)]
+    hx = [.64 * r * math.cos(math.pi / 6) / math.cos((q % (math.pi / 3)) - math.pi / 6) for q in a]          # distance to a hexagon's side
+    at = lambda b, rad, z: [b.verts.new(m @ V(q * math.cos(t), q * math.sin(t), z * r)) for q, t in zip(rad, a)]  # noqa: E731
+    rings = [at(bm, [r] * 24, -.1), at(bm, [r] * 24, .62), at(bm, [r * .90] * 24, .75), at(bm, hx, .75)]
+    sock = [at(inner, hx, .75), at(inner, hx, .40)]
+    for b, rr in ((bm, rings), (inner, sock)):
+        for p, q in zip(rr, rr[1:]):
+            for k in range(24):
+                f = b.faces.new((p[k], p[(k + 1) % 24], q[(k + 1) % 24], q[k]))
+    inner.faces.new(sock[1])
     kit._finish(bm, material)
+    kit._finish(inner, "polymer")
 
 
 def hexbolt(loc, normal, r=.012, material="steel"):

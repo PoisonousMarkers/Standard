@@ -21,7 +21,7 @@ public:
 private:
     static constexpr size_t kMost = 3; // meshes to a piece
     void make(size_t gun); // what it is drawn with, once it is first seen
-    void draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4& at, float opacity);
+    void draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4& at, float opacity, bool tip = true);
 
     World* m_world = nullptr;
     std::shared_ptr<GunArt> m_art;

@@ -118,9 +118,10 @@ whole, and the message says where it is.
 
 `assets/models/gun-parts/<id>.glb` is the model of a part. Its origin is where it meets the gun and the barrel runs along
 -Z; without one the standard part is shown. `assets/data/gun_pieces.json` says where each slot is on a gun and which
-loose pieces of the gun's model are its standard part. The Halyard's file comes in pieces: meshes called `body`, `bolt` and
-after the slots are taken as they are, without those boxes. The models there now are stand-ins made by
-`tools/gun_parts.py` (needs Blender's `bpy`), which also checks the pieces; `--pictures <folder>` takes pictures.
+loose pieces of the gun's model are its standard part. The guns' files come in pieces: meshes called `body`, `bolt` or
+`slide` and after the slots are taken as they are, without those boxes. `foretip` is the front end of a body, such as the
+Scupper's magazine cap and barrel clamp, that isn't drawn with a barrel 5 cm or more shorter than the standard one. The
+models are made by `tools/guns/export_guns.py --parts all` from the drawings in `parts_*.py`.
 
 Every `set` comes first, then every `mul`, then every `add`, then the limits. `wrackline_mod_table <data folder>`
 prints kill times for every gun, level, mod and combination. Weight and the eye position are worked out, but nothing uses them yet.
@@ -144,7 +145,7 @@ key 2 the second. `wrackline --raid --guns gaff,donkey:3` puts a Gaff and a leve
   every level up to its own, its parts, the limits in `gun_mods.json`. They are raised at the upgrade table, the last
   page of `--home`, which is bought first. A raised gun can't be sold or used up, and the free kit's can't be raised.
 - **Models**: all twelve are drawn by `tools/guns/guns_c.py`, the source of the approved weapon sheet, and made into
-  `assets/models/stage-03/<item id>.glb` by `tools/guns/export_guns.py` (it needs `pip install bpy`). A gun without a file
+  `assets/models/stage-03/<item id>.glb` by `tools/guns/export_guns.py` (it needs `pip install bpy numpy scipy pillow xatlas`). A gun without a file
   borrows the nearest one's model (`GunKinds.h`). A file needs the bones `grip`, `support`, `muzzle`, `magazine`, `slide` or
   `bolt`, and `handle` where the free hand cocks it. What the hands do on each is in `Arms.cpp`. For a sound of its own add `MuzzleFlash:<number>`
   to `sounds.json`; the number is the gun's place in `WeaponId`. The nine have no gun parts.
