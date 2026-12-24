@@ -20,6 +20,7 @@ constexpr float kPairs = 1.0f;       // metres of ground from one pair of shots 
 constexpr float kMostBank = 25.0f;   // degrees
 constexpr float kCircle = 25.0f;     // middle of 20 to 30 m
 constexpr float kShortest = kLead + 7.0f; // a run needs this much room before you
+constexpr float kEdgeCircle = 9.0f; // m
 constexpr float kPastEdge = 14.0f; // m a dive may take it out of its range
 constexpr float kSearchCircle = 6.0f; // PLACEHOLDER: m round a place it looks at
 constexpr float kWide = 0.75f;        // m, from its middle to the end of a duct, with some room
@@ -134,11 +135,17 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         // Looking for you it goes low round one place after the other.
         const Search::Spot* place = m_mood == Mood::Searching ? m_wits.search.next(m_position) : nullptr;
         vec3 centre = working ? m_home.centre() : place ? place->at : m_lastSeen;
-        const float radius = working ? 12.0f : m_mood == Mood::Hostile ? kCircle : place ? kSearchCircle : 10.0f;
+        float radius = working ? 12.0f : m_mood == Mood::Hostile ? kCircle : place ? kSearchCircle : 10.0f;
         const float pace = working ? 3.5f : t.larkSpeed;
         // Round it only as fast as it gets round: what stands in its way must not leave it behind.
         // Where the edge of its range cuts the circle off it follows the edge.
         const Zone zone = range(c);
+        if (flat(zone.clamp(centre, 1.0f) - centre) != vec3(0.0f)) { // out there it can't get at you: rounds at its edge, never a target that hangs still
+            const float room = std::max(0.5f * std::min(zone.max.x - zone.min.x, zone.max.y - zone.min.y) - 1.0f, 1.0f);
+            radius = std::min(kEdgeCircle, room);
+            const vec3 near = zone.clamp(centre, radius + 1.0f);
+            centre = {near.x, centre.y, near.z};
+        }
         const float behind = glm::length(flat(zone.clamp(centre + vec3(std::cos(m_angle), 0.0f, std::sin(m_angle)) * radius, 1.0f) - m_position));
         if (behind < 7.0f) m_angle += pace / radius * dt * (m_id % 2 ? m_side : -m_side) * (behind > 4.0f ? 0.4f : 1.0f);
         m_turnTime = behind > 5.0f ? m_turnTime + dt : 0.0f;

@@ -142,7 +142,7 @@ bool Robot::looksForYou(RobotContext& c, float dt, float speed, int places) {
         return true;
     }
     const float most = s == w.search.spots().data() ? 20.0f : 9.0f; // s; a shot can be far off
-    if (flatDistance(m_position, s->at) < 1.6f || arrived() || m_moveTime > most) { // or as near as it comes
+    if (flatDistance(m_position, s->at) < 1.6f || arrived() || m_moveTime > most || m_chassis->held() > 2.5f) { // or as near as it comes, or as others let it
         w.search.done();
         m_moving = false;
         w.stop = kStops;
