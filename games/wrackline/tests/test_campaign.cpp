@@ -531,6 +531,39 @@ TEST_CASE("campaign: the report says what the raid was worth, and to whom") {
     CHECK(a.game.town.deliver(id));
 }
 
+TEST_CASE("campaign: the goal is in the file, in a raid too, and the report says what came closer") {
+    Folder d("goal");
+    {
+        Start a(d);
+        outfit(a.game); // with 30 bolts at home
+        a.game.goals.toggle({Goal::Kind::Level, "gun_bench", 2});
+        Ground g(a.game);
+        a.game.goOut(g.raid);
+        REQUIRE(a.game.save());
+    }
+    Start b(d);
+    REQUIRE(b.file == Campaign::File::Read);
+    CHECK(b.game.goals.goal() == Goal{Goal::Kind::Level, "gun_bench", 2});
+    Ground g(b.game);
+    REQUIRE(b.game.resume(g.raid));
+    g.find("wheel_motor", 1);
+    g.find("bolts", 3);
+    SUBCASE("home with it") {
+        g.leave();
+        const RaidReport r = b.game.finish(g.raid);
+        REQUIRE_FALSE(r.progress.empty());
+        CHECK(r.progress.size() <= 3);
+        CHECK(r.progress.front() == "Your goal, Gun bench level 2: Wheel motor 1 of 2"); // there were bolts enough before
+        CHECK(b.game.finish(g.raid).progress.empty()); // told twice
+    }
+    SUBCASE("lost") {
+        b.game.profile.difficulty = Difficulty::Fair;
+        g.fall();
+        CHECK(b.game.finish(g.raid).progress.empty());
+    }
+    CHECK(b.game.goals.goal());
+}
+
 TEST_CASE("campaign: a broken machine and an open case are counted") {
     Folder d("counted");
     Start a(d);
@@ -710,11 +743,12 @@ TEST_CASE("campaign: a file from before the story, the skills and the looks open
         a.saves.setGameVersion(Campaign::kVersion, Campaign::kVersion);
         SaveData s;
         REQUIRE(a.saves.read(Campaign::kSlot, s).ok());
-        for (const char* later : {"story", "skills", "looks"}) CHECK_MESSAGE(s.game["sections"].erase(later) == 1, later);
+        for (const char* later : {"story", "skills", "looks", "goals"}) CHECK_MESSAGE(s.game["sections"].erase(later) == 1, later);
         REQUIRE(a.saves.write(Campaign::kSlot, s).ok());
     }
     Start b(d);
     CHECK_MESSAGE(b.file == Campaign::File::Read, b.note);
+    CHECK_FALSE(b.game.goals.goal());
     CHECK(b.game.story.pages() == 3);
     CHECK(b.game.story.unread() >= 3);
     CHECK(owned(b.game)["bolts"] == 30);

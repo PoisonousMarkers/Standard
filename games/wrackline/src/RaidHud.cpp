@@ -664,6 +664,17 @@ void things(UiNode& parent, const char* icon, const std::string& head, std::vect
     }
 }
 
+// What the raid brought you closer to, together in one box: each by itself took more height than a full page has.
+void closer(UiNode& panel, const std::vector<std::string>& progress) {
+    UiNode& row = panel.add<UiNode>();
+    wellLook(row);
+    row.row().setAlign(UiAlign::Center).setGap(14.0f).setPadding(UiEdges(14.0f, 8.0f));
+    roundel(row, "workshops", 34.0f);
+    UiNode& lines = row.add<UiNode>();
+    lines.setWidth(fill()).setGap(3.0f);
+    for (const std::string& p : progress) label(lines, p, 20.0f, kWhite).setWidth(fill());
+}
+
 } // namespace
 
 void RaidPages::end(const RaidEndInfo& info) {
@@ -749,6 +760,7 @@ void RaidPages::end(const RaidEndInfo& info) {
     };
     if (!info.pack.empty()) line("pack", info.pack, true);
     for (const std::string& c : info.contracts) line("contracts", c, true);
+    if (!info.progress.empty()) closer(panel, info.progress);
     if (!info.notes.empty()) {
         UiNode& notes = panel.add<UiNode>();
         notes.setGap(4.0f);
@@ -816,6 +828,10 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     if (!info.pack.empty()) {
         heading(*right, "pack", "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));
+    }
+    if (!info.goal.empty()) {
+        heading(*right, "workshops", "Your goal: " + info.goal);
+        label(*right, info.goalNeeds, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
     }
     if (!info.word.empty()) {
         heading(*right, "contracts", "Word from the flats");

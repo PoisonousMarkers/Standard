@@ -1,4 +1,5 @@
 #include "Campaign.h"
+#include "Uses.h"
 #include "save/SaveSystem.h"
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,7 @@ Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
     m_file.add(storySection(story));
     m_file.add(wardrobe.section());
     m_file.add(skillSection(skills));
+    m_file.add(goalsSection(goals));
     m_file.add({"raid",
                 [this] {
                     Json j = profile.toJson();
@@ -51,6 +53,7 @@ Campaign::File Campaign::open(std::string* note) {
 }
 
 void Campaign::settle() {
+    goals.fit(town); // the game's data may have changed since
     // Every save writes both, so they agree. Should they ever not, what is at home counts, and it counts once.
     if (home.out() == profile.inRaid()) return;
     SD_WARN("the game's file has {}", home.out() ? "you out without a raid" : "a raid while you are at home");
@@ -159,6 +162,9 @@ RaidReport Campaign::finish(const RaidGame& game) {
     const std::optional<Things> things = game.carried().read(r.home);
     if (!things) SD_ERROR("what came home from the raid can't be read");
 
+    std::map<std::string, int> had;
+    for (const ItemDef& d : data.items.items)
+        if (const int n = holdings.count(d.id); n > 0) had[d.id] = n;
     home.comeBack(home.raid(), things.value_or(Things{}));
     profile.finish(r);
     profile.home = Json::array();
@@ -180,6 +186,8 @@ RaidReport Campaign::finish(const RaidGame& game) {
         const Contract* c = data.market.contract(id);
         if (c && town.canDeliver(id) && std::any_of(c->wants.begin(), c->wants.end(), [&](const Amount& a) { return found.count(a.item) > 0; })) report.contracts.push_back(c->name);
     }
+    report.progress = progress(town, goals, had, found);
+    goals.fit(town);
     return report;
 }
 

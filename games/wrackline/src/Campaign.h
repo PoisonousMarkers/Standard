@@ -3,6 +3,7 @@
 // are in, all in one file. So a thing is at home or out with you, never both and never neither, whenever the game
 // stops: you are out exactly as long as the file has a raid to go on with.
 #include "Forecast.h"
+#include "Goals.h"
 #include "Looks.h"
 #include "RaidGame.h"
 #include "Story.h"
@@ -19,6 +20,7 @@ struct RaidReport {
     bool freeKit = false;               // you had it with you
     SkillReport skills;
     int pages = 0;                      // of the register, new on your table
+    std::vector<std::string> progress;  // what else it brought you closer to, your goal first (Uses.h)
 };
 
 class Campaign {
@@ -44,6 +46,7 @@ public:
     Home home;
     HomeHoldings holdings;
     Town town;
+    Goals goals;         // what you work towards
     Story story;         // what you have read, and how it ended
     Wardrobe wardrobe;   // how you look, and what you have bought for it
     Skills skills;

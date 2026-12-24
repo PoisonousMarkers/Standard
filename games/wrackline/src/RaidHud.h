@@ -108,6 +108,7 @@ struct RaidOutInfo {
     std::string packNote;                // where, and that it is not there on this difficulty, say
     std::vector<std::pair<std::string, std::string>> forecast; // what, when; empty: no Radio room yet
     std::vector<std::string> word;       // what is different this time, a line each (RaidDeal::word)
+    std::string goal, goalNeeds;         // "Gun bench level 2", "Still needs 3 Bolts."; empty: none
     std::string patrols;                 // empty: you don't know
     std::vector<std::string> boats;      // where one can wait for you; empty: the Boathouse can't do that yet
     std::string boat;                    // the one chosen
@@ -127,6 +128,7 @@ struct RaidEndInfo {
     std::string coins = "chits";
     std::string pack;                   // where your pack waits for you; empty: it does not
     std::vector<std::string> contracts; // that can be delivered now
+    std::vector<std::string> progress;  // what else it brought you closer to
     std::vector<std::string> notes;
     struct Skill { // of the three: how far it is now, and what this raid brought it
         std::string name, sign, line, got; // "Legs", "legs", "Step 3: Quick over" or "34 of 48 to step 3", "+18 points"
