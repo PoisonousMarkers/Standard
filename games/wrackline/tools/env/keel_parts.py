@@ -138,7 +138,7 @@ def hull(m, s):
         p, n = skin_at(q, 3.75, .0); m.push(*p, math.degrees(math.atan2(-n[0], -n[2]))); m.box((-.13, -.12, -.03), (.13, .12, .01), .01, "steel", skip="s", near=True); m.tube([(-.07, .02, -.02), (-.07, .02, -.11), (.07, .02, -.11), (.07, .02, -.02)], .02, 5, "iron", True); m.pop()
     # the belt: shells and wrack on the lower side
     for a, b, n in ((west(-14), west(-10), 90), (west(-6), west(2), 130), (west(2), west(10), 190), (west(14), west(22), 330), (bow(-4.2), bow(4.2), 520), (east(22), east(18), 170), (east(14), east(2), 170), (east(-1), east(-14), 160)):
-        a, b = sorted((a, b)); (p, n0), (q, _) = skin_at(a, .16), skin_at(b, .16); W.barnacles(m, p, q + (0, 1.35, 0) + (skin_at(b, 1.5)[0] - skin_at(b, .16)[0]) * (1, 0, 1), n0 * (1, 0, 1), n // 3, (.009, .024), .12)
+        a, b = sorted((a, b)); (p, n0), (q, _) = skin_at(a, .16), skin_at(b, .16); W.barnacles(m, p, q + (0, 1.35, 0) + (skin_at(b, 1.5)[0] - skin_at(b, .16)[0]) * (1, 0, 1), n0 * (1, 0, 1), n // 4, (.011, .027), .12)
     for i, (a, b) in enumerate(((west(13.6), west(22.3)), (bow(-4.3), bow(4.3)), (east(22.3), east(14)), (west(-6), west(10)), (east(-7), east(-15)), (stern(4.8), stern(-4.8)))):
         (p, n), (q, _) = skin_at(a, FOOT + .18), skin_at(b, FOOT + .18); W.hanging(m, (p[0], p[2]), (q[0], q[2]), (n[0], n[2]), FOOT + .2, .34, 5)
     bulwarks(m)
@@ -179,7 +179,7 @@ def altar(m, STEPS):
         for j, n in enumerate(outs):
             p, q, pb, qb = [np.array(v, float) for v in (f[j], f[j + 1], back[j], back[j + 1])]; L = np.linalg.norm(q - p); d = (q - p) / L; o = unit((*n, 0))[:2]; V = lambda u, y: (u[0], y, u[1])
             for s0, s1 in D.segments(0, L, 4.0):
-                k = max(1, round((s1 - s0) / (.5 if L > 5 else .6))); ss = np.linspace(s0 + (.014 if s0 > .1 else 0), s1 - (.014 if s1 < L - .1 else 0), k + 1); wear = .085 + .05 * np.sin(ss * .9 + i * 2 + j) + r.uniform(-.02, .02, k + 1)
+                k = max(1, round((s1 - s0) / (.8 if L > 5 else .6))); ss = np.linspace(s0 + (.014 if s0 > .1 else 0), s1 - (.014 if s1 < L - .1 else 0), k + 1); wear = .085 + .05 * np.sin(ss * .9 + i * 2 + j) + r.uniform(-.02, .02, k + 1)
                 for z in range(1, k):
                     if r.uniform() < .10: wear[z] += r.uniform(.07, .16)         # a chip
                 wear = np.maximum(wear, .05); back_ = [pb + (qb - pb) * (s / L) for s in ss]; at = [p + d * s for s in ss]
@@ -191,13 +191,13 @@ def altar(m, STEPS):
                 if s1 < L - .1: g = p + d * s1; e = d * .22; m.face([V(g - e - o * .05, y0), V(g + e - o * .05, y0), V(g + e - o * .05, top - .02), V(g - e - o * .05, top - .02)], (n[0], 0, n[1]), "frond"); m.face([V(g - e - o * .05, top - .02), V(g + e - o * .05, top - .02), V(g + e - o * .8, top - .02), V(g - e - o * .8, top - .02)], (0, 1, 0), "frond")
             if L < 5: W.hanging(m, p, q, n, y0 + .6, .45, 8); continue
             for s0, s1 in D.segments(0, L, 8.0):
-                a_, b_ = p + d * s0, p + d * s1; W.hanging(m, a_, b_, n, (y0 + .45, y0 + .55, y0 + .62, y0 + .66)[i], (.3, .4, .45, .5)[i], (3, 5, 8, 9)[i])
-                if i: W.barnacles(m, V(a_, y0 + .02), V(b_, y0 + (.35, .35, .5, .6)[i]), (n[0], 0, n[1]), (0, 8, 18, 22)[i], (.010, .024), .10)
+                a_, b_ = p + d * s0, p + d * s1; W.hanging(m, a_, b_, n, (y0 + .45, y0 + .55, y0 + .62, y0 + .66)[i], (.3, .4, .45, .5)[i], (1.4, 2.8, 4.4, 5)[i])
+                if i: W.barnacles(m, V(a_, y0 + .02), V(b_, y0 + (.35, .35, .5, .6)[i]), (n[0], 0, n[1]), (0, 4, 9, 12)[i], (.013, .032), .10)
         for sg in (-1, 1): m.face([(sg * a, -2, 33), (sg * (a + .8), -2, 33), (sg * (a + .8), top, 33), (sg * (a + .12), top, 33), (sg * a, top - .12, 33)], (0, 0, 1), base=-2)
     for sg, f in ((-1, "E"), (1, "W")):                      # irons in the risers, rings, and by the gate a ladder whose foot is gone
         for i in range(4):
             with W.On(m, sg * (12 - .8 * (i + 1)), f) as o:
-                for z in (-6.6, 9.4, 26.4): W.rungs(m, o.u(z), STEPS[i] - 1.0, STEPS[i] - .12, .46, .13)
+                for z in (-6.6, 26.4) if i % 2 else (9.4, 26.4) if i else (-6.6, 9.4, 26.4): W.rungs(m, o.u(z), STEPS[i] - 1.0, STEPS[i] - .12, .46, .13)
         with W.On(m, sg * 11.94, f) as o:
             for z in (-15, 4.6, 13, 21, 29): W.ring_plate(m, o.u(z), 2.55)
         with W.On(m, sg * 12, f) as o:
@@ -218,7 +218,7 @@ def brink(m, x, sg, z0, z1):
         if r.uniform() < .12: continue
         c = x - sg * 1.0; m.box((c - .035, 3.05, a + .01), (c + .035, 3.11, b - .01), .012, "steel"); m.box((c - .02, 3.0, a + .01), (c + .02, 3.06, b - .01), 0, "steel", skip="b"); m.box((c - .075, 3.0, a + .01), (c + .075, 3.018, b - .01), 0, "steel", skip="b")
         for z in np.arange(a + .75, b, 1.5):
-            for d in (-.1, .1): m.box((c + d - .03, 3.0, z - .05), (c + d + .03, 3.04, z + .05), .01, "iron", near=True)
+            for d in (-.1, .1): m.box((c + d - .03, 3.0, z - .05), (c + d + .03, 3.04, z + .05), 0, "iron", near=True)
     for z in np.arange(z0 + 1.2, z1, 4.0): W.hanging(m, (x + sg * .05, z), (x + sg * .05, z + 2.4), (sg, 0), 2.72, .3, 5)
 
 
@@ -291,7 +291,7 @@ def keel_block(m, lo, hi, q):
     """A cast block, two courses of baulks across each other on it, and a pair of wedges driven from both sides."""
     x0, y0, z0 = lo; x1, y1, z1 = hi; r = m.rng; j = r.uniform(-.03, .03, 4)
     m.box((x0, y0, z0), (x1, y0 + 1.0, z1), .07, base=y0); y = y0 + 1.0
-    for a, b in D.segments(z0 + .02, z1 - .02, .4): e = r.uniform(-.05, .05); m.box((x0 - .06 + e, y, a + .008), (x1 + .06 + e, y + .22, b - .008), .025, "timber", skip="")
+    for a, b in D.segments(z0 + .02, z1 - .02, .4): e = r.uniform(-.05, .05); m.box((x0 - .06 + e, y, a + .008), (x1 + .06 + e, y + .22, b - .008), 0, "timber", skip="")
     y += .22; k = r.uniform(-.07, .07)
     for w0, w1, d in ((z0 + .12, z1 - .5, 1), (z0 + .5, z1 - .12, -1)):          # the wedges
         h0, h1 = (.05, .18) if d > 0 else (.18, .05); x = (x0 + x1) / 2 + d * .001
@@ -368,12 +368,12 @@ def rigging(m, at, z0, z1):
             if i % 5 == 4:                                   # a block on a strop
                 m.tube([(u, 2.78, -.14), (u - .05, 2.5, -.12), (u, 2.35, -.12)], .02, 5, "cable"); m.lathe((u, 2.2, -.10), "z", [(-.07, 0), (-.07, .15), (.07, .15), (.07, 0)], 12, "timber"); m.tube([(u, 2.08, -.1), (u, 1.98, -.1), (u + .06, 1.92, -.1), (u + .02, 1.86, -.1)], .02, 5, "iron"); continue
             mat = "cable" if i % 3 else "canvas"; R = r.uniform(.2, .3); H = r.uniform(.42, .62)
-            for k in range(4): e = r.uniform(-.05, .05); m.tube([(u + (R + e) * math.sin(t), 2.78 - H - .02 * k + (H + e) * math.cos(t), -.06 - .03 * k) for t in np.linspace(0, math.tau, 13)[:-1]], .024 if i % 3 else .03, 4, mat, k > 0, closed=True)
+            for k in range(3): e = r.uniform(-.05, .05); m.tube([(u + (R + e) * math.sin(t), 2.78 - H - .02 * k + (H + e) * math.cos(t), -.06 - .03 * k) for t in np.linspace(0, math.tau, 12)[:-1]], .028 if i % 3 else .034, 4, mat, k > 0, closed=True)
 
 
 def drape(m, x, z0, z1, y, long, mat="canvas"):
     """A sail thrown over a beam that runs along z: both ends hang down in folds, not to the same height."""
-    r = m.rng; n = max(6, int((z1 - z0) / .16)); zs = np.linspace(z0, z1, n + 1); ph = r.uniform(0, 6, 4); low = [long * (r.uniform(.75, 1.0) + .08 * math.sin(k * .5 + ph[0])) for k in range(2)]
+    r = m.rng; n = max(6, int((z1 - z0) / .24)); zs = np.linspace(z0, z1, n + 1); ph = r.uniform(0, 6, 4); low = [long * (r.uniform(.75, 1.0) + .08 * math.sin(k * .5 + ph[0])) for k in range(2)]
     rows = [(-1, 1.0), (-1, .66), (-1, .33), (-1, .02), (0, 0), (1, .02), (1, .33), (1, .66), (1, 1.0)]; pos, idx = [], []
     for z, k in zip(zs, range(n + 1)):
         for sg, f in rows:
@@ -386,7 +386,7 @@ def drape(m, x, z0, z1, y, long, mat="canvas"):
     N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; uv = P[:, [2, 1]]; m.raw(P, N, uv, idx, mat); m.raw(P - N * .012, -N, uv, idx[::-1], mat)
 
 
-def chains_from(m, x, y, z, low, link=.13):
+def chains_from(m, x, y, z, low, link=.19):
     """A chain that hangs from a beam to `low`, a hook at its end."""
     n = int((y - low) / (link * 1.5))
     for i in range(n):
@@ -466,3 +466,137 @@ def stove(m, lo, hi, q):
     for t in (.5, 2.6, 4.7): m.tube([(x + .2 * math.cos(t), y + .2, z + .2 * math.sin(t)), (x + .27 * math.cos(t), y, z + .27 * math.sin(t))], .02, 5, "iron")
     m.tube([(x - .1, y + 1.0, z - .1), (x - .1, y + 4.0, z - .1), (x - .1, 6.98, z - .1)], .07, 9, "iron"); m.box((x - .16, y + .32, z + r - .02), (x + .16, y + .58, z + r + .02), .015, "iron", skip="n"); m.lathe((x - .1, 6.86, z - .1), "y", [(0, 0), (0, .16), (.1, .16)], 12, "steel")
     m.lathe((x + .1, y + 1.05, z + .08), "y", [(0, .10), (.14, .11), (.16, .08), (.17, 0)], 12, "iron", True)
+
+
+# --- Cover that a dock has lying about ----------------------------------------------------------------------------------
+@D.look("high_crib", "low_crib")
+def crib(m, lo, hi, q):
+    """Baulks piled crosswise, as a dock keeps them to stand a ship on: the courses along it, the short ones across, all of them
+    weathered, some with their ends split off, iron dogs that hold them."""
+    from causeway import foot, lengthwise
+    L, H, W = lengthwise(m, lo, hi); r = m.rng; n = max(3, round(H / .36)); h = H / n; m.box((-L / 2 + .18, 0, -W / 2 + .2), (L / 2 - .18, H - .1, W / 2 - .2), 0, "seal", skip="b")
+    for i in range(n):
+        y0, y1 = i * h + (.012 if i else -.12), (i + 1) * h - .006
+        if i % 2 == 0:
+            k = 2; w = .33
+            for j in range(k):
+                z = -W / 2 + w / 2 + (W - w) * j / (k - 1) + r.uniform(-.012, .012); a, b = -L / 2 + r.uniform(-.03, .16), L / 2 - r.uniform(-.03, .16); cut = r.uniform(-.25, .25) * L if L > 2.6 else None
+                for u0, u1 in (((a, cut - .008), (cut + .008, b)) if cut is not None else ((a, b),)): m.box((u0, y0, z - w / 2), (u1, y1, z + w / 2), 0, "timber", skip="" if i else "b")
+        else:
+            for u in np.linspace(-L / 2 + .2, L / 2 - .2, max(2, round(L / 1.0) + 1)): u += r.uniform(-.06, .06); e = r.uniform(-.02, .07, 2); m.box((u - .165, y0, -W / 2 - e[0]), (u + .165, y1, W / 2 + e[1]), 0, "timber", skip="")
+    for u in (-L * .28, L * .33):
+        for z in (-W / 2 - .02, W / 2 + .02): y = h * r.integers(1, max(2, n - 1)); m.tube([(u - .16, y - .06, z * .97), (u - .16, y - .06, z), (u + .16, y + h * .8, z), (u + .16, y + h * .8, z * .97)], .014, 4, "iron", True)
+    m.pop(); foot(m, lo, hi)
+
+
+@D.look("high_section", "low_section", "high_section_turned")
+def section(m, lo, hi, q):
+    """A piece out of a ship's double bottom, stood up: skin behind, floors with their lightening holes, girders, burnt edges."""
+    from causeway import foot, lengthwise
+    L, H, W = lengthwise(m, lo, hi); r = m.rng; a, w = L / 2, W / 2; m.push(0, 0, 0, 180 if q["name"].endswith("turned") else 0); rows = 1 if H < 2 else 2; back = -w + min(.34, W * .42); t = .022
+    m.box((-a + .03, -.1, back), (a - .03, H - .05, w), .05, "hull", base=0); us = np.linspace(-a + .05, a - .05, max(3, round(L / .72) + 1)); us[1:-1] += r.uniform(-.05, .05, len(us) - 2); ys = [.0, H] if rows == 1 else [.0, H * .5, H]
+    for i, u in enumerate(us):                               # the floors: you look at their edges, and between them into the dark
+        top = H - (0 if i % 3 else r.uniform(.0, .22)); m.box((u - t, -.05, -w + .03), (u + t, top, back + .02), 0, "steel", skip="s"); m.box((u - .075, -.05, -w), (u + .075, top - .02, -w + .035), 0, "steel", skip="")
+    for y in ys: m.box((-a, y - .03 if y else .02, -w + .015), (a - (r.uniform(.0, .3) if y == H else 0), y + .012 if y else .10, back + .03), 0, "steel", skip="s")
+    for i, (u0, u1) in enumerate(zip(us, us[1:])):
+        for y0, y1 in zip(ys, ys[1:]):
+            c, y = (u0 + u1) / 2, (y0 + y1) / 2 + .02; k = min(u1 - u0, y1 - y0) * .29; kind = r.uniform()
+            if kind < .34:                                   # a tight floor: no hole, a stiffener down its middle, sometimes a doubling plate
+                m.box((c - .02, y0 + .1, back - .09), (c + .02, y1 - .06, back + .01), 0, "steel", skip="s")
+                if kind < .15: m.box((u0 + .08, y - .3, back - .03), (u1 - .08, y + .22, back + .01), .008, "hull", skip="s")
+                continue
+            if kind < .52: k *= .55; y += (.24 if kind < .43 else -.22)
+            m.lathe((c, y, back - .012), "z", [(-.03, k * .94), (-.03, k * 1.14), (.02, k * 1.16)], 14, "steel"); m.lathe((c, y, back - .004), "z", [(-.004, 0), (-.004, k)], 14, "seal")
+            if (i + rows) % 3 == 1: m.prism([(u0 + .02, y0 + .1), (u0 + .26, y0 + .1), (u0 + .02, y0 + .42)], "z", -w + .05, -w + .075, "steel")
+    n = max(5, round(L / .4)); x = np.linspace(-a, a, n + 1); up = r.uniform(.0, .09, n + 1)      # what the burner left of the skin
+    for i in range(n):
+        for z, sg in ((w - .012, -1), (w, 1)): m.face([(x[i], H - .06, z), (x[i + 1], H - .06, z), (x[i + 1], H + up[i + 1], z), (x[i], H + up[i], z)], (0, 0, sg), "steel")
+    if H > 2:                                                # the end where it was torn, not burnt: skin and one floor stand up over the rest
+        X = np.linspace(a - 1.15, a - .03, 6); Y = H + np.array([0, .10, .34, .62, .55, .78]); Z = w + np.array([0, -.02, -.05, -.14, -.12, -.24])
+        for i in range(5):
+            for e, sg in ((0, 1), (-.02, -1)): m.face([(X[i], H - .1, w + e), (X[i + 1], H - .1, w + e), (X[i + 1], Y[i + 1], Z[i + 1] + e), (X[i], Y[i], Z[i] + e)], (0, 0, sg), "hull")
+        u = us[-3]; m.prism([(-w + .1, H - .1), (back, H - .1), (back, H + .30), (-w + .22, H + .46), (-w + .16, H + .2)], "x", u - .02, u + .02, "steel")
+        m.tube([(-a * .55, H * .5, w * .1), (-a * .55, H + .30, w * .1), (-a * .55 + .06, H + .52, w * .05)], .06, 8, "iron"); m.lathe((-a * .55, H + .12, w * .1), "y", [(0, .06), (0, .12), (.03, .12), (.03, .06)], 10, "iron")
+    for u in (-a * .5, a * .45): m.tube([(u, H - .02, w * .4), (u, H + .13, w * .4), (u + .16, H + .13, w * .4), (u + .16, H - .02, w * .4)], .025, 5, "iron")
+    for u in (-a * .8, a * .8): m.box((u - .16, -.04, -w - .12), (u + .16, .12, w + .1), .02, "timber", skip="b")
+    m.pop(); m.pop(); foot(m, lo, hi)
+
+
+@D.look("low_pigs")
+def pigs(m, lo, hi, q):
+    """Ballast: bars of cast iron, piled course on course."""
+    from causeway import foot, lengthwise
+    L, H, W = lengthwise(m, lo, hi); r = m.rng; n = round(H / .15); h = H / n; m.box((-L / 2 + .1, 0, -W / 2 + .1), (L / 2 - .1, H - .08, W / 2 - .1), 0, "seal", skip="b")
+    for i in range(n):
+        y = i * h
+        if i % 2: k = round(W / .17); cells = [(-L / 2 + (L / 3) * a + .01, -L / 2 + (L / 3) * (a + 1) - .01, -W / 2 + W * b / k + .008, -W / 2 + W * (b + 1) / k - .008) for a in range(3) for b in ((0, k - 1) if i < n - 1 else range(k))]
+        else: k = round(L / .17); cells = [(-L / 2 + L * a / k + .008, -L / 2 + L * (a + 1) / k - .008, -W / 2, W / 2) for a in range(k)]
+        for x0, x1, z0, z1 in cells:
+            if i == n - 1 and r.uniform() < .3: continue
+            d = r.uniform(-.012, .012, 2); m.box((x0 + d[0], y + .004, z0 + d[1]), (x1 + d[0], y + h, z1 + d[1]), .0, "steel" if r.uniform() < .8 else "iron", skip="b")
+    m.pop(); foot(m, lo, hi)
+    for _ in range(5): c = (lo + hi) / 2; m.push(c[0] + r.uniform(-1, 1) * (hi[0] - lo[0] + .8) * .7, lo[1], c[2] + r.uniform(-1, 1) * (hi[2] - lo[2] + .8) * .7, r.uniform(0, 180)); m.box((-.3, -.02, -.07), (.3, .10, .07), .01, "steel"); m.pop()
+
+
+@D.look("cargo_cases")
+def cases(m, lo, hi, q):
+    """Cargo as it was stowed: cases of planks on dunnage, two high, lashed down over their tops; one was forced and is empty."""
+    r = m.rng; ax = 0 if hi[0] - lo[0] >= hi[2] - lo[2] else 2; c = (lo + hi) / 2; m.push(c[0], lo[1], c[2], 0 if ax == 0 else 90); L, H, W = hi[ax] - lo[ax], hi[1] - lo[1], hi[2 - ax] - lo[2 - ax]; n = max(1, round(L / 1.35)); rows = 2 if H > 1.7 else 1; h = (H - .1) / rows
+    for u in np.linspace(-L / 2 + .25, L / 2 - .25, n + 1): m.box((u - .06, -.02, -W / 2), (u + .06, .1, W / 2), 0, "timber", skip="b")
+    for i in range(n):
+        for k in range(rows):
+            x0, x1 = -L / 2 + L * i / n + r.uniform(.01, .05), -L / 2 + L * (i + 1) / n - r.uniform(.01, .05); y0, y1 = .1 + k * h, .1 + (k + 1) * h - .01; z0, z1 = -W / 2 + r.uniform(.03, .09), W / 2 - r.uniform(.03, .09); m.box((x0 + .02, y0, z0 + .02), (x1 - .02, y1, z1 - .02), 0, "seal")
+            open_ = i == n - 1 and k == rows - 1 and n > 1; b = 5
+            for j in range(b):
+                a_, b_ = y0 + (y1 - y0) * j / b + .005, y0 + (y1 - y0) * (j + 1) / b - .005
+                if open_ and j in (2, 3): continue
+                for z, d in ((z0, 1), (z1, -1)): m.box((x0, a_, min(z, z + d * .02)), (x1, b_, max(z, z + d * .02)), 0, "timber", skip="n" if d < 0 else "s")
+                for x, d in ((x0, 1), (x1, -1)): m.box((min(x, x + d * .02), a_, z0), (max(x, x + d * .02), b_, z1), 0, "timber", skip="e" if d > 0 else "w")
+            for x in (x0 + .07, x1 - .07):
+                for z in (z0 - .022, z1): m.box((x - .055, y0, z), (x + .055, y1, z + .022), 0, "timber", skip="tb")
+            for z in (z0 - .022, z1): m.box((x0 + .12, y1 - .11, z), (x1 - .12, y1, z + .022), 0, "timber", skip="")
+            for j in range(4): zz = z0 + (z1 - z0) * j / 4; m.box((x0, y1 - .015, zz + .006), (x1, y1 + .008, zz + (z1 - z0) / 4 - .006), 0, "timber", skip="b")
+    for u in np.linspace(-L / 2 + .4, L / 2 - .4, max(2, n)): m.tube([(u, .0, -W / 2 - .02), (u + .02, H + .01, -W / 2 + .02), (u - .02, H + .01, W / 2 - .02), (u, .0, W / 2 + .02)], .014, 5, "cable")
+    m.pop(); D.fringe(m, lo, hi, .25, 1.2)
+
+
+@D.look("drum_flat")
+def drum_flat(m, lo, hi, q):
+    """A drum of cable that went over on its side: its upper rim, the turns under it, the end that ran out over the floor."""
+    c = (lo + hi) / 2; r, h = (hi[0] - lo[0]) / 2, hi[1] - lo[1]; y = lo[1]; g = [(.0, 0), (.0, r), (.10, r), (.10, r * .84)]
+    for i in range(6): a = .11 + (h - .22) * i / 6; d = (h - .22) / 6; g += [(a + d * .2, r * .87), (a + d * .8, r * .87), (a + d, r * .84)]
+    m.lathe((c[0], y, c[2]), "y", g[4:], 26, "cable"); m.lathe((c[0], y, c[2]), "y", g[:4], 26, "steel"); m.lathe((c[0], y, c[2]), "y", [(h - .10, r * .8), (h - .10, r), (h, r), (h, r - .15), (h - .05, r - .15)], 26, "steel"); m.lathe((c[0], y, c[2]), "y", [(h - .05, r - .1), (h - .05, .1)], 22, "seal"); m.lathe((c[0], y, c[2]), "y", [(h - .06, .24), (h + .02, .24), (h + .02, .12), (h - .3, .11)], 14, "steel")
+    for k in range(6): t = k * math.tau / 6 + .4; m.tube([(c[0] + .2 * math.cos(t), y + h - .035, c[2] + .2 * math.sin(t)), (c[0] + (r - .1) * math.cos(t), y + h - .035, c[2] + (r - .1) * math.sin(t))], .045, 4, "steel")
+    D.fringe(m, lo + (.3, 0, .3), hi - (.3, 0, .3), .3, 1.6)
+
+
+def sparring(m, holes, z0, z1, X=5.6, skip=()):
+    """The battens that kept the cargo off a hold's frames: rows of boards along both sides, some gone, some hanging by one end."""
+    r = m.rng
+    for sg in (-1, 1):
+        for y in (.62, 1.06, 1.50, 1.94, 2.38):
+            z = z0
+            while z < z1 - .5:
+                e = min(z + 2.96, z1)
+                if not any(h[0] - .3 < e and z < h[1] + .3 for h in holes[sg]) and r.uniform() > .22:
+                    d = r.uniform(.25, .5) if r.uniform() < .10 else 0; a, b = sorted((sg * (X - .15), sg * (X - .125))); k = [(a, y - .085, z + .03), (b, y - .085, z + .03)]
+                    P = [(x, yy + (-d if zz > z + 1 else 0), zz) for zz in (z + .03, e - .03) for x in (a, b) for yy in (y - .085, y + .085)]; f = ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (1, 5, 7, 3), (0, 2, 6, 4)); mid = np.mean(P, 0)
+                    for q in f: m.face([P[i] for i in q], np.mean([P[i] for i in q], 0) - mid, "timber")
+                z = e
+
+
+def fan(m, x, z, y, R, h, spread=2.0, mat="sand"):
+    """Sand that every tide carries in through an opening at (x, z) and drops in a fan toward -z."""
+    from marigold import patch as sheet
+    g = np.random.default_rng(3); ph = g.uniform(0, 6.28, 6); an = np.linspace(-math.pi / 2 - spread / 2 - .5, -math.pi / 2 + spread / 2 + .5, 61); rs = np.r_[np.linspace(0, .7, 8), .8, .88, .94, 1.0]
+    def at(a, f):
+        k = (a + math.pi / 2) / (spread / 2 + .5); e = R * (1 - .45 * k * k) * (1 + .10 * math.sin(5 * k + ph[0]) + .07 * math.sin(11 * k + ph[1]) + .035 * math.sin(27 * k + ph[2])) * f; u, v = math.cos(a) * e, math.sin(a) * e
+        ch = .5 + .5 * math.sin(7 * k + ph[3] + 2 * f); return x + u, y + h * (1 - f) ** .8 * (1 - .55 * k ** 4) * (.72 + .28 * ch) * (1 - .0 * f) + .004 - .012 * (f == 1.0), z + v
+    sheet(m, [[at(a, f) for a in an] for f in rs], mat); return lambda a, f: at(a, f)
+
+
+def paddle(m, u, y0, y1, top, r=.42):
+    """A sluice in a gate's face, drawn on it: the frame, its plate, the spindle up to the wheel."""
+    m.box((u - r - .1, y0, -.09), (u + r + .1, y0 + 2 * r + .2, .02), .03, "steel", skip="s"); m.lathe((u, y0 + r + .1, -.09), "z", [(-.035, 0), (-.035, r * .55), (.0, r * .9), (.02, r)], 20, "steel")
+    for d in (-.5, .5): m.box((u - r * .8, y0 + r + .1 + d * r - .025, -.135), (u + r * .8, y0 + r + .1 + d * r + .025, -.09), 0, "steel", skip="s")
+    m.tube([(u, y0 + 2 * r, -.10), (u, top - .25, -.10)], .03, 8, "steel"); [m.box((u - .10, y - .05, -.145), (u + .10, y + .05, 0), .01, "steel", skip="s") for y in np.arange(y0 + 2 * r + .5, top - .4, .8)]; m.box((u - .16, top - .42, -.15), (u + .16, top - .14, 0), .04, "steel", skip="s")
