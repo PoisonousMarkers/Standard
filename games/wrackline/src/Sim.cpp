@@ -138,6 +138,20 @@ void Sim::spawnPosts() {
     for (const Post& p : m_field->posts) spawn(Area::Raid, p.kind, p.at.position, p.at.yaw, p.home, p.route);
 }
 
+void Sim::plan(const Spot& start, std::vector<Post> posts) {
+    if (!m_field) return;
+    m_field->start = start;
+    m_field->posts = std::move(posts);
+}
+
+int Sim::arrive(const Post& p) {
+    if (!m_field) return -1;
+    m_field->posts.push_back(p);
+    return spawn(Area::Raid, p.kind, p.at.position, p.at.yaw, p.home, p.route).id();
+}
+
+Robot* Sim::robot(int id) { return find(id); }
+
 void Sim::spawnArea(Area area) {
     refreshContext();
     if (m_field) {
@@ -195,6 +209,8 @@ void Sim::start(Area area) {
     m_bullets.clear();
     m_shells.clear();
     m_hearing.clear();
+    m_hearing.muffle(1.0f);
+    m_context.clear = 1.0f;
     m_gadgets.reset();
     m_smoke.clear();
     m_distractions.reset();

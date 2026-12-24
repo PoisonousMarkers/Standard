@@ -174,6 +174,19 @@ SkyLook skyLook(const SkyClock& clock, WeatherKind kind) {
         s.wetLine = std::max(clock.water, TideChart::kStart - kDryRate * ago) + 0.25f; // + what the waves reach
         s.wetLineStrength = kMostWet;
     }
+    // What comes over a raid takes the sky of its kind at its worst, whatever the day was like. The sun stays where it is.
+    const auto over = [&](WeatherKind k, float strength, float SkyLook::* const* keep, size_t count) {
+        if (strength <= 0.0f) return;
+        const SkyLook was = s;
+        s = mix(s, kindOf(k).rough, strength);
+        for (size_t i = 0; i < count; ++i) s.*keep[i] = was.*keep[i];
+    };
+    static constexpr float SkyLook::* kStays[] = {&SkyLook::sunHeight, &SkyLook::sunSide, &SkyLook::wetLine, &SkyLook::wetLineStrength, &SkyLook::wet, &SkyLook::puddles};
+    over(WeatherKind::SeaMist, clock.bank, kStays, std::size(kStays));
+    s.fogDensity *= 1.0f + 1.2f * clock.bank; // thicker than a day of mist
+    over(WeatherKind::Squall, clock.squall, kStays, std::size(kStays));
+    s.wet = std::min(std::max(s.wet, kMostWet * math::saturate(1.4f * clock.soaked)), kMostWet);
+    s.puddles = std::max(s.puddles, 0.6f * math::saturate(1.2f * clock.soaked));
     return s;
 }
 

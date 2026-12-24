@@ -77,7 +77,7 @@ private:
     ChartPage m_chart;
     ChartNotes m_notes; // what is drawn on it
     std::unique_ptr<RaidTide> m_tide; // of the difficulty chosen
-    LandRef m_land; // where the next raid goes; read when it is first asked about
+    LandRef m_written, m_land; // where the next raid goes; read when it is first asked about. The second is as it is in that raid
     StorageScreen m_storage;
     UpgradeScreen m_upgrades;
     HomeScreen m_screen;

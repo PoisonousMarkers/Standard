@@ -46,4 +46,9 @@ if(SD_BUILD_TESTS)
   add_executable(wrackline_market_sim tools/market_sim.cpp)
   target_link_libraries(wrackline_market_sim PRIVATE wrackline_game)
   target_compile_definitions(wrackline_market_sim PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
+
+  # Checks and tries out what raids are dealt from (assets/data/deal_flats.json). Run by hand, not a test.
+  add_executable(wrackline_deal_lab tools/deal_lab.cpp)
+  target_link_libraries(wrackline_deal_lab PRIVATE wrackline_game)
+  target_compile_definitions(wrackline_deal_lab PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
 endif()

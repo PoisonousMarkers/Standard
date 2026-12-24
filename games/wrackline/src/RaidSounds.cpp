@@ -277,6 +277,12 @@ void RaidSounds::events(Audio& audio, Soundscape& scape, const RaidGame& game) {
         case RaidFx::PhaseBegins:
             if (e.text == phaseName(Phase::Slack)) scape.radio().sayOnce("radio_slack");
             break;
+        case RaidFx::News: // PLACEHOLDER: only the radio's click; nobody has spoken the lines yet
+            if (e.noise > 0.0f) {
+                play(audio, scape, "crate_tip", e.at, How::Thing);
+                play(audio, scape, "debris_fall", e.at, How::Thing);
+            } else play(audio, scape, "radio_open", e.at, How::Page);
+            break;
         case RaidFx::Horn: horn = true; break;
         case RaidFx::SkipCalled: play(audio, scape, "skip_call", e.at + vec3(0.0f, 1.3f, 0.0f), How::Thing); break;
         case RaidFx::Winch: break; // for the machines; you hear it run all the time

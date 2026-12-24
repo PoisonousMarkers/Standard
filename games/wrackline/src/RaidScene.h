@@ -65,6 +65,7 @@ private:
     // What the yard's scene asks
     Sim& makeSim(u32 seed) override;
     SkyClock skyClock() const override;
+    void buildProps(); // once the raid is there: its ways out are its own
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
     bool testKeys() const override { return !real(); }

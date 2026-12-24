@@ -432,6 +432,8 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         look(m_yaw + 1.05f * std::sin(m_clock * 0.9f), 0.8f);
         if (waits()) { // for the ebb
             if (flatDistance(m_position, m_tide.goal()) > 2.0f) drive(m_tide.goal(), n.patrol);
+        } else if (m_marches > 0.0f && !stranded()) {
+            drive(m_marchTo, m_marches);
         } else if (!m_route.empty() && !stranded()) {
             if (m_wait > 0.0f) {
                 m_wait -= dt;

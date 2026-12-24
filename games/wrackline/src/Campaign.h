@@ -60,6 +60,10 @@ public:
     RaidRules rules() const;           // with what the workshops change
     TownHelp help() const;
     u32 raidSeed() const;              // the same raid however often you try it by loading
+    // What the next raid is dealt, or the one you are out in (RaidDeal.h): for the page before it and for goOut(). None on
+    // ground that has nothing to deal, and when `deals` is off.
+    std::optional<RaidDeal> deal(const RaidLand& land) const;
+    bool deals = true;                 // off: every raid is as the ground is written down
     void goOut(RaidGame& game);        // begins it; save() after that
     // Goes on where the file was made. False: it can't, and you are at home with all you set out with.
     bool resume(RaidGame& game, std::string* error = nullptr);

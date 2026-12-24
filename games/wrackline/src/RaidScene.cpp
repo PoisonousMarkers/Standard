@@ -107,13 +107,20 @@ std::string RaidScene::where(const vec3& p) const {
     return site.empty() ? "Between two sites" : site;
 }
 
+void RaidScene::buildProps() {
+    m_props.build(world(), m_art, m_game->map(), m_rules, m_game->ground());
+    m_props.place(nullptr, true);
+}
+
 SkyClock RaidScene::skyClock() const {
     SkyClock c;
-    c.seed = static_cast<u32>(m_profile.raids) + 1u;
+    c.seed = real() ? static_cast<u32>(std::max(m_campaign->profile.raids, 1)) : static_cast<u32>(m_profile.raids) + 1u; // raid 1 is overcast
     if (const Raid* raid = m_game ? m_game->raid() : nullptr) {
         c.seconds = raid->seconds();
         c.length = raid->times().length;
         c.water = raid->water();
+        const Happenings& h = m_game->happenings();
+        c.squall = h.squall(c.seconds), c.soaked = h.soaked(c.seconds), c.bank = h.fog(c.seconds);
     }
     return c;
 }
@@ -124,8 +131,7 @@ void RaidScene::opened() {
     camera.farPlane = m_sites ? 1800.0f : 600.0f; // the grey ground is 442 m long, the Flats 900
     environment.probePosition = vec3(0.0f, 9.0f, -30.0f);
     buildPack(m_game->loot());
-    m_props.build(world(), m_art, m_game->map(), m_rules, *m_land);
-    m_props.place(nullptr, true);
+    if (!real()) buildProps(); // there it is known only then where the ways out are
     m_raidHud.build(*this, !real());
     m_chart.build(*this, m_notes, [this] { handsBack(); }, {}); // it is saved with the raid
     if (const std::string map = m_land->chart(); !map.empty()) {
@@ -193,6 +199,7 @@ void RaidScene::opened() {
 void RaidScene::begin() {
     if (m_campaign->out()) return goOn();
     m_campaign->goOut(*m_game);
+    buildProps();
     started();
 }
 
@@ -333,6 +340,7 @@ void RaidScene::goOn() {
             save();
             return leaveTo(error + ". You have everything back that you set out with.");
         }
+        buildProps();
     } else if (!m_game->resume(m_profile, &error)) {
         m_game->undo(m_profile);
         m_error = error + ". You have everything back that you set out with.";
@@ -443,7 +451,7 @@ void RaidScene::takeEvents() {
             const auto is = [&](Phase p) { return e.text == phaseName(p); };
             line += is(Phase::Slack) ? ": the sea is at its lowest" : is(Phase::Flood) ? ": the water is rising" : is(Phase::LastWater) ? ": time to get out" : "";
         }
-        m_raidHud.say(line, e.type == RaidFx::PhaseBegins ? "tide" : "");
+        m_raidHud.say(line, e.type == RaidFx::PhaseBegins ? "tide" : "", e.type == RaidFx::News);
     }
     m_game->events.clear();
 }
@@ -560,10 +568,17 @@ ChartState RaidScene::chartState() const {
     for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
     if (raid.lostPack()) s.pack = vec2(raid.lostPack()->at.x, raid.lostPack()->at.z);
     if (m_game->help.heavyPatrols)
-        for (const HeavyPatrol& h : heavyPatrols(*m_land))
+        for (const HeavyPatrol& h : heavyPatrols(m_game->ground()))
             if (!m_game->help.hearGantry || h.machine != robotName(RobotKind::Gantry)) s.machines.push_back({h.machine, {h.at.x, h.at.z}});
     if (m_game->help.hearGantry)
         if (const auto at = m_game->gantryAt()) s.machines.push_back({robotName(RobotKind::Gantry), glm::round(vec2(at->x, at->z) / 40.0f) * 40.0f, true}); // about there
+    for (const Happenings::News& n : m_game->happenings().news(*m_sim, raid.seconds())) {
+        if (n.way.empty() && !n.at) continue; // the weather is everywhere
+        ChartState::News w{.name = n.head, .line = n.on ? n.line : n.line + ", in " + clockText(std::ceil(n.left)), .on = n.on};
+        for (const vec3& p : n.way) w.way.push_back({p.x, p.z});
+        if (n.at) w.at = vec2(n.at->x, n.at->z);
+        s.news.push_back(std::move(w));
+    }
     return s;
 }
 
@@ -672,6 +687,11 @@ void RaidScene::updateHud(float dt) {
         s.exits.push_back({place.name, status, place.kind, glm::length(raid.afloat(place.at) - feet), now, open, waits ? opens : kNever});
     }
     m_exits = s.exits;
+    for (const Happenings::News& n : m_game->happenings().news(*m_sim, raid.seconds())) {
+        RaidHudState::News w{.head = n.head, .line = n.line, .when = (n.on ? "" : "in ") + clockText(std::ceil(n.left)), .on = n.on};
+        if (n.at) w.distance = glm::length(vec2(n.at->x - feet.x, n.at->z - feet.z)), w.angle = angleTo(*n.at);
+        s.news.push_back(std::move(w));
+    }
     const Input& in = app().input();
     s.all = in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) || m_showAll;
     if (in.lastDevice() == InputDevice::Gamepad) s.allKey = "LB";

@@ -456,6 +456,23 @@ struct ChartPage::Impl::Canvas : UiNode {
             icon(wl::sign("machine"), p, 18.0f * big, kPaper);
             if (names || found || a.heard) slip(a.heard ? a.name + " heard" : a.name, p, 15.0f * big, kRust, found || a.heard);
         }
+        for (const ChartState::News& n : s.news) {
+            for (size_t i = 1; i < n.way.size(); ++i) dashed(m->at(n.way[i - 1]), m->at(n.way[i]), 9.0f * k, 6.0f * k, 3.0f * k, kRust);
+            const vec2 p = m->at(n.at ? *n.at : n.way.front());
+            const float r = 13.0f * big, beat = std::fmod(m->time * 0.7f, 1.0f);
+            ring(p, r * (1.0f + 1.2f * beat), 2.4f * k, fade(kRust, 1.0f - beat));
+            ring(p, r, 4.5f * k, kPaper);
+            ring(p, r, 2.6f * k, kRust);
+            slip(n.name + ": " + n.line, p, r, kRust, true);
+            if (n.way.size() > 1) { // which way it goes
+                const vec2 end = m->at(n.way.back()), before = m->at(n.way[n.way.size() - 2]);
+                if (const float far = glm::length(end - before); far > 1.0f) {
+                    const vec2 d = (end - before) / far, side(-d.y, d.x);
+                    l->line(end, end - (d * 11.0f + side * 7.0f) * k, fade(kRust, alpha), 3.0f * k);
+                    l->line(end, end - (d * 11.0f - side * 7.0f) * k, fade(kRust, alpha), 3.0f * k);
+                }
+            }
+        }
         const int nearest = m->nearest();
         for (size_t i = 0; i < s.ways.size(); ++i) {
             const ChartState::Way& w = s.ways[i];

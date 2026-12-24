@@ -112,11 +112,22 @@ TownHelp Campaign::help() const {
 
 u32 Campaign::raidSeed() const { return static_cast<u32>(Dice(town.save()["seed"].get<u64>(), "raid " + std::to_string(home.raid() + (home.out() ? 0 : 1))).next()); }
 
+std::optional<RaidDeal> Campaign::deal(const RaidLand& land) const {
+    if (!deals) return {};
+    std::string error;
+    const auto pool = DealPool::load(land, &error);
+    if (!error.empty()) SD_WARN("what raids are dealt from can't be read: {}", error);
+    if (!pool) return {};
+    const int number = home.raid() + (home.out() ? 0 : 1);
+    return dealRaid(land, *pool, {.seed = raidSeed(), .game = town.save()["seed"].get<u64>(), .number = number, .length = 60.0 * static_cast<double>(data.rules.rules(profile.difficulty).minutes)});
+}
+
 void Campaign::goOut(RaidGame& game) {
     if (home.pack.empty()) home.freeKit(); // nobody goes out with nothing
     const u32 raid = raidSeed();
     game.help = help();
-    game.begin(profile, home.setOut(), raid);
+    const std::optional<RaidDeal> today = deal(game.written());
+    game.begin(profile, home.setOut(), raid, today ? &*today : nullptr);
     keep(game);
 }
 
