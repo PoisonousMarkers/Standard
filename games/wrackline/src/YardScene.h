@@ -37,6 +37,7 @@ struct Options {
     int weather = -1;   // for pictures: a WeatherKind instead of the raid's own,
     float skyAt = -1.0f; // and the sky as it is at this share of a raid
     std::optional<GraphicsSettings> graphics; // --quality: instead of the player's own, which stay in the file
+    std::string looks;         // --looks: how the player looks, "helmet=runner,plates=rust"
     std::string screen;        // --screen: a screen effect held for a picture (ScreenFx::hold)
     bool graphicsPage = false; // for a picture: the graphics' page is open in the menu
     u64 seed = 0;       // of the next new game; 0: another one each time
@@ -64,6 +65,7 @@ public:
     bool atMainMenu() const { return m_mainMenu.visible(); }
 
 protected: // for scenes that add to this one
+    virtual Dress looks() const;     // of the player
     virtual Sim& makeSim(u32 seed);  // builds the ground too
     virtual void opened();           // everything is built: what comes first
     virtual bool restarts() const { return true; } // F5 starts the area over

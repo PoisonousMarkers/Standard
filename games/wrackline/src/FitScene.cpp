@@ -1,4 +1,5 @@
 #include "FitScene.h"
+#include "Looks.h"
 #include <algorithm>
 #include <cmath>
 
@@ -11,6 +12,7 @@ void FitScene::onEnter() {
     m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
+    m_art.dress = dressFrom(m_view.looks);
     m_art.loadModels(r, m_pass02);
     m_signs.build(r);
     loadTuning(m_tuning);

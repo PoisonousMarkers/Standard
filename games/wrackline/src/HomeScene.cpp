@@ -32,17 +32,21 @@ std::string HomeScene::testGame() {
     std::string error;
     if (!m_own.items.load(&error)) throw std::runtime_error("the loot files: " + error);
     if (!m_own.market.load(m_own.items, &error)) throw std::runtime_error("the town's files: " + error);
+    if (!m_own.looks.load(&error)) throw std::runtime_error("the looks: " + error);
     m_own.home = std::make_unique<Home>(m_own.items);
     m_own.holdings = std::make_unique<HomeHoldings>(*m_own.home);
     m_own.town = std::make_unique<Town>(m_own.market, m_own.items, *m_own.holdings);
+    m_own.wardrobe = std::make_unique<Wardrobe>(m_own.looks);
     m_own.file = std::make_unique<HomeFile>(app().saves(), kFile, kVersions);
     m_items = &m_own.items;
     m_market = &m_own.market;
     m_home = m_own.home.get();
     m_town = m_own.town.get();
+    m_wardrobe = m_own.wardrobe.get();
     m_file = m_own.file.get();
     m_file->add(*m_home);
     m_file->add(townSection(*m_town, [this] { return m_homeOptions.seed ? m_homeOptions.seed : static_cast<u64>(std::random_device{}()); }));
+    m_file->add(m_wardrobe->section());
     if (m_homeOptions.shot > 0 || m_options.selftest) m_homeOptions.seed = 1; // the same every time
     std::string notice;
     const bool fresh = m_homeOptions.shot > 0 || (m_options.selftest && m_homeOptions.part == 0) || !m_file->exists();
@@ -76,6 +80,7 @@ void HomeScene::onEnter() {
         m_market = &g.data.market;
         m_home = &g.home;
         m_town = &g.town;
+        m_wardrobe = &g.wardrobe;
     } else {
         notice = testGame();
     }
@@ -86,6 +91,10 @@ void HomeScene::onEnter() {
                       [this](bool shown) { m_upgrades.show(shown); }, [this](Input&, float) { m_upgrades.update(); }, true});
     m_upgrades.changed = [this] { save(); };
     m_upgrades.say = [this](const std::string& text) { m_screen.say(text); };
+    m_screen.addPage({"Looks", [this](UiNode& parent) { m_looks.build(*this, *m_home, *m_town, *m_wardrobe, parent, &app().renderer()); },
+                      [this](bool shown) { m_looks.show(shown); }, [this](Input& in, float dt) { m_looks.update(in, dt); }, true});
+    m_looks.changed = [this] { save(); };
+    m_looks.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {[this] { real() ? openOut() : goOut(); }, [this] { leave(); }, [this] { save(); }, real() ? "Main menu" : "Close"});
     m_storage.useLevels(m_market->gunLevels);
     m_storage.changed = [this] { save(); };
@@ -348,6 +357,13 @@ void HomeScene::stage() {
         m_town->news.clear();
         m_screen.open("Upgrades");
         keys({SDL_SCANCODE_RIGHT});
+        break;
+    case 16: m_screen.open("Looks"); break; // as everybody starts
+    case 17: // with something on, bought and tried
+        for (const auto& [slot, id] : {std::pair(LookSlot::Arms, "heavy"), std::pair(LookSlot::Legs, "heavy"), std::pair(LookSlot::Plates, "rust"), std::pair(LookSlot::Marks, "sea")})
+            if (const LookChoice* c = m_wardrobe->data().find(slot, id)) m_town->earn(c->price), m_wardrobe->put(*c, *m_town);
+        m_screen.open("Looks");
+        keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT});
         break;
     default: break;
     }

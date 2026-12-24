@@ -1,0 +1,48 @@
+// What the player can change about how the armour looks: other parts for the head, the arms and the legs, and the
+// colours of the plates, the cloth, and the stripes and lights. Looks only: nothing here changes how you move, what
+// you can carry or what a hit does. The first of each slot is what everyone starts with, and is free.
+// PLACEHOLDER: all prices, in the town's money.
+{
+  // "model": a file of assets/models/looks, on the player's own bones. None: the suit's own.
+  "parts": [
+    {"slot": "helmet", "id": "regular", "name": "Regular", "about": "The helmet of the suit as it was issued."},
+    {"slot": "helmet", "id": "runner", "name": "Runner", "about": "One dark glass from chin to brow, under a light shell.", "price": 60, "model": "helmet_runner"},
+    {"slot": "helmet", "id": "rigger", "name": "Rigger", "about": "No window. Four cameras under a peak, and a lamp at the temple.", "price": 90, "model": "helmet_rigger"},
+    {"slot": "helmet", "id": "breacher", "name": "Breacher", "about": "Thick, shut, and one slit to look through.", "price": 120, "model": "helmet_breacher"},
+    {"slot": "helmet", "id": "watcher", "name": "Watcher", "about": "A smooth face in two halves, with one upright eye.", "price": 150, "model": "helmet_watcher"},
+
+    {"slot": "arms", "id": "regular", "name": "Regular", "about": "A round pad on the shoulder, a long shell on the forearm."},
+    {"slot": "arms", "id": "light", "name": "Light", "about": "A small cap, and a cuff with a screen. More cloth shows.", "price": 40, "model": "arms_light"},
+    {"slot": "arms", "id": "heavy", "name": "Heavy", "about": "Three lames over the shoulder, a forearm in two layers.", "price": 90, "model": "arms_heavy"},
+
+    {"slot": "legs", "id": "regular", "name": "Regular", "about": "Plates on the hip, the thigh, the knee and the shin."},
+    {"slot": "legs", "id": "light", "name": "Light", "about": "Knee, shin and one small plate on the thigh.", "price": 40, "model": "legs_light"},
+    {"slot": "legs", "id": "heavy", "name": "Heavy", "about": "Tiles from the hip to the ankle.", "price": 90, "model": "legs_heavy"}
+  ],
+  // Also on the packs, vests and boots you wear. Without a "colour": as the files are painted.
+  "colours": [
+    {"slot": "plates", "id": "bone", "name": "Bone", "shown": "#A9A79E"},
+    {"slot": "plates", "id": "chalk", "name": "Chalk", "colour": "#D9DAD6", "price": 20},
+    {"slot": "plates", "id": "slate", "name": "Slate", "colour": "#4C555C", "price": 20},
+    {"slot": "plates", "id": "tar", "name": "Tar", "colour": "#26292B", "price": 40},
+    {"slot": "plates", "id": "kelp", "name": "Kelp", "colour": "#5C6646", "price": 30},
+    {"slot": "plates", "id": "harbour", "name": "Harbour blue", "colour": "#3D6076", "price": 30},
+    {"slot": "plates", "id": "rust", "name": "Rust", "colour": "#93502E", "price": 30},
+    {"slot": "plates", "id": "buoy", "name": "Buoy red", "colour": "#9A302A", "price": 40},
+    {"slot": "plates", "id": "oilskin", "name": "Oilskin yellow", "colour": "#B8902F", "price": 40},
+
+    {"slot": "cloth", "id": "graphite", "name": "Graphite", "shown": "#2F2E2C"},
+    {"slot": "cloth", "id": "night", "name": "Night", "colour": "#1B2331", "price": 20},
+    {"slot": "cloth", "id": "ash", "name": "Ash", "colour": "#575A5A", "price": 20},
+    {"slot": "cloth", "id": "moss", "name": "Moss", "colour": "#3A4230", "price": 20},
+    {"slot": "cloth", "id": "peat", "name": "Peat", "colour": "#4A382A", "price": 20},
+    {"slot": "cloth", "id": "wine", "name": "Wine", "colour": "#4A2529", "price": 30},
+
+    {"slot": "marks", "id": "blue", "name": "Blue", "shown": "#4FB4FF"},
+    {"slot": "marks", "id": "white", "name": "White", "colour": "#F2F4F2", "price": 20},
+    {"slot": "marks", "id": "sea", "name": "Sea green", "colour": "#3FE0B0", "price": 20},
+    {"slot": "marks", "id": "lime", "name": "Lime", "colour": "#A8E83C", "price": 20},
+    {"slot": "marks", "id": "violet", "name": "Violet", "colour": "#9A7BFF", "price": 30},
+    {"slot": "marks", "id": "rose", "name": "Rose", "colour": "#FF6FA8", "price": 30}
+  ]
+}

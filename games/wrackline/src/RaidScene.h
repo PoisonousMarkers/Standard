@@ -29,6 +29,7 @@ struct RaidOptions {
     float skyAt = -1.0f;
     std::optional<GraphicsSettings> graphics; // as in the yard's Options
     std::string screen;
+    std::string looks; // as in Options; the real game has its own
     bool graphicsPage = false;
     u32 seed = 0; // of the raid, its cases and its machines; 0: another one each time
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
@@ -60,6 +61,7 @@ private:
     enum class Page { Start, Arrive, Play, Pause, Ending, End }; // Arrive: the ground is still coming in. Ending: a moment to see it before the last page
 
     // What the yard's scene asks
+    Dress looks() const override;
     Sim& makeSim(u32 seed) override;
     SkyClock skyClock() const override;
     void opened() override;
