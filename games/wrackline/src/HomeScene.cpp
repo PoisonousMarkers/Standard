@@ -22,6 +22,7 @@ constexpr const char* kFile = "home-test"; // not the file of the real game, see
 // A build that had opened a raid before wrote 2 here, else it is 0.
 constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
+constexpr int kFirstShot = 300, kLastFirstShot = 303; // the pages before the four first raids
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
@@ -93,6 +94,14 @@ void HomeScene::onEnter() {
         m_homeOptions.game = std::make_shared<Campaign>(app().saves(), std::move(data));
         m_homeOptions.game->seed = 1;
         m_homeOptions.game->startEmpty();
+        FirstRaids& first = m_homeOptions.game->first;
+        if (m_homeOptions.shot < kFirstShot || m_homeOptions.shot > kLastFirstShot) {
+            first.skip();
+        } else {
+            Json j = first.save();
+            j["next"] = m_homeOptions.game->data.firsts.raids.at(static_cast<size_t>(m_homeOptions.shot - kFirstShot)).id;
+            first.load(j);
+        }
     }
     if (real()) {
         Campaign& g = *m_homeOptions.game;
@@ -185,6 +194,11 @@ void HomeScene::onEnter() {
             m_homeOptions.game->boat = at;
             save();
             openOut(RaidOutFocus::Boat);
+        };
+        a.skipFirst = [this] {
+            m_homeOptions.game->first.skip();
+            save();
+            openOut();
         };
         a.toTown = [this] {
             m_out.close();
@@ -295,8 +309,36 @@ void HomeScene::openOut(RaidOutFocus from) {
     o.chosen = g.profile.difficulty;
     o.take = carried.lines(toJson(pack.all()));
     o.freeKit = m_home->pack.empty();
-    o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack.";
-    if (std::none_of(pack.kit.slots.begin() + Pack::kGuns, pack.kit.slots.begin() + Pack::kTool, [](const Stack& s) { return !s.empty(); })) o.load += " You take no gun.";
+    if (const FirstRaid* f = g.first.due()) {
+        o.first = f->name;
+        o.about = f->about;
+        for (const FirstRaid::Goal& goal : f->goals) o.goals.push_back(goal.line);
+        o.lent = f->safe;
+        o.number = g.first.number();
+        o.keys = f->keys;
+        const auto all = [](const std::vector<std::string>& names) {
+            std::string s;
+            for (const std::string& n : names) s += (s.empty() ? "" : ", ") + n;
+            return s;
+        };
+        const std::vector<std::string>& ways = f->goals.back().leave.empty() ? f->exits : f->goals.back().leave;
+        o.expect = {{"Machines", f->danger}, {ways.size() > 1 ? "Ways home" : "Way home", all(ways)}, {"The sea is back", "In " + std::to_string(std::lround(rules.rules(g.profile.difficulty).minutes)) + " minutes"}};
+    }
+    if (!o.lent) o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack."; // a lent kit is not yours to weigh
+    std::string without = "gun"; // what you may have forgotten
+    for (int i = Pack::kGuns; i < Pack::kTool; ++i) {
+        const Stack& gun = pack.kit.slots[static_cast<size_t>(i)];
+        const ItemDef* d = gun.empty() ? nullptr : m_items->find(gun.item);
+        if (!d) continue;
+        if (without == "gun") without.clear();
+        const Things all = pack.all();
+        const bool rounds = gun.rounds > 0 || std::any_of(all.begin(), all.end(), [&](const Thing& t) {
+            const ItemDef* ammo = m_items->find(t.stack.item);
+            return ammo && std::find(ammo->guns.begin(), ammo->guns.end(), gun.item) != ammo->guns.end();
+        });
+        if (!rounds) without += (without.empty() ? "rounds for the " : " and the ") + d->name;
+    }
+    if (!without.empty()) o.load += (o.load.empty() ? "You take no " : " You take no ") + without + ".";
     if (g.profile.pack) {
         o.pack = carried.lines(g.profile.pack->things);
         o.packNote = std::string("At ") + [&] {
@@ -662,6 +704,10 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
+    if (n >= kFirstShot && n <= kLastFirstShot) { // what it is about, in place of difficulty and forecast
+        m_staithe.finish(app().renderer());
+        return openOut();
+    }
     if (n >= kTaleShots && n < kPeopleShots) return stageTale();
     if (n == kTownShots || n == kTownShots + 1 || n >= 30) return stageTown();
     if (n >= 2) sampleThings(300);

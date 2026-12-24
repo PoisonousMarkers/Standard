@@ -3,6 +3,7 @@
 #include "Effects.h"
 #include "GroundMist.h"
 #include "GadgetView.h"
+#include "LineGunView.h"
 #include "GantryView.h"
 #include "GunSheet.h"
 #include "Graphics.h"
@@ -28,6 +29,7 @@ struct Options {
     bool selftest = false;
     int area = -1; // skip the menu and start here (0..7)
     int shot = -1; // a staged moment for screenshots
+    std::optional<float> beside; // --beside: the player seen from this many degrees round them, 0 from behind, for a picture
     bool pass02 = false; // the robot models before Stage 03
     bool greyPlayer = false; // boxes instead of the player's model
     bool gadgets = false; // the gadgets, and the rules for what machines hear
@@ -111,6 +113,7 @@ protected: // for scenes that add to this one
     void clearShow();   // nothing of before flies about
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
+    bool aimLineAt(LineOn what); // turns to it; false: none can be hit from here
     void stageMarks();  // 40 and up: marks on walls and machines (MarkShots.cpp)
     virtual void viewMarks(); // from where
     virtual void selftestStep(); // --selftest
@@ -128,6 +131,8 @@ protected: // for scenes that add to this one
     Effects m_effects;
     GroundMist m_mist;
     GadgetView m_gadgetView;
+    LineGunView m_lineView;
+    bool m_lineOnIt = false; // of a picture: the wheel is under the dot
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     float m_healHold = 0.0f; // and D-pad down
     RocketView m_rocketView;

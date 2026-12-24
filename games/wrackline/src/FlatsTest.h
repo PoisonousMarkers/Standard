@@ -18,14 +18,14 @@ public:
     void onFrame(float dt) override;
     int finish(); // after the app has closed: what to exit with
 
-private:
+protected:
     struct Step {
         std::string what;          // for the log, once `done`
         std::function<void()> act; // may be empty
         std::function<bool()> done; // every frame, so this is also what walks
         std::function<void()> look; // checks after it; may be empty
     };
-    void script();
+    virtual void script();
     void wayOut(const std::string& name, bool first); // a raid that ends there
     void check(bool ok, const std::string& what);
     void press(int key, bool down);
@@ -35,7 +35,7 @@ private:
     RaidScene* playing() const;
     size_t exit(const std::string& name) const;
     void face(const vec3& at);
-    bool walk(const vec3& to, float near); // true: there. Every frame until then
+    bool walk(const vec3& to, float near, bool straight = false); // true: there. Every frame until then; `straight`: where machines have no way
     bool swim(const vec3& to, float near); // straight ahead
     void letGo();
 
@@ -43,6 +43,8 @@ private:
     std::string m_pictures;
     std::deque<Step> m_steps;
     std::vector<std::pair<int, int>> m_releases; // key, frame it is let go on
+    double m_patience = 60.0; // seconds of drawn frames: what it waits for won't come
+    bool m_lives = true;      // whatever hits you
     int m_frame = 0, m_next = 0, m_failures = 0, m_stuck = 0;
     bool m_acted = false, m_through = false, m_walking = false, m_seen = false;
     double m_since = 0.0;

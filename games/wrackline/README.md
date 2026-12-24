@@ -31,7 +31,7 @@ space. It gives no protection, and the gun is ready 0.2 s after it.
 These are under "Test areas" on the main menu, with a test raid and a test town that have files of their own. The game
 itself is [the first two buttons](#the-game).
 
-Not in it yet: the first raids that teach you, the line gun, final art.
+Not in it yet: final art.
 
 ## Build and run
 
@@ -59,12 +59,33 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
 | Change gun parts | G | D-pad left (without gadgets) |
+| Line gun: aim it, let go to fire (R puts it away) | hold F | hold R3 |
 | Restart the area | F5 | |
 | Pause, jump to an area | Esc | Start |
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
 | Another look for the whole picture (29 of them, `PictureLooks.cpp`); back; the game's own | L; O; hold L | |
+
+## The line gun
+
+With `--gadgets` you have it in the yard; in the game only while it is in your Tool slot. Hold F and the dot says what
+it would do there, let go and it does it. It makes less noise than any gun, needs no rounds, and is ready again once the line is
+wound in.
+
+- **A plate of a machine**: the winch pulls for 2.5 s (1.8 s from the Winch room's level 2) and the plate comes off, as if it
+  was shot off. You can walk meanwhile. It lets go when you get further away than the line is long, lose sight of the
+  plate for half a second, roll, or are hit hard. The machine notices, and a heavy one drags you. A plate row of the Bulwark gives one plate a
+  pull; nothing on the Gantry holds a hook.
+- **A wheel of a Drover or a Picker**: it trips and lies for 3 s with its weak points open, then can't be tripped for a while.
+  A Bulwark and a Locker are too heavy.
+- **A wall or an edge**: the line stays, up to 25 m of it (35 m from level 2), one at a time (two from level 3; the oldest comes down).
+  E at either end takes you along, hand over hand, or in a slide where it goes down. On the way E turns you round and
+  Space lets go. Hooks don't hold in what can move, and there must be room for you under the line.
+
+How it is built: `LineGun` is the hand, the hook, the lines and the way along them; `RobotLine.cpp` what a machine makes
+of it; `SimLine.cpp` joins the two; `LineGunView` draws it and its line. The models `line_gun`, `line_hook`,
+`line_anchor` and `line_trolley` come out of `tools/guns/export_line_gun.py`, the picture in the pack out of `render_icons.py`. The numbers are in `gadgets.json` under `Line Gun`; the Winch room's go over them in a raid.
 
 ## The tide, on its own test ground
 
@@ -228,7 +249,7 @@ become the longer one of an empty gun). The Scupper changes its whole drum, 6 sh
 
 Toggles for sprint, aim and crouch, inverted look and camera shake are under `Controls` in `movement.json`.
 Those that are a matter of taste are on the settings page of the menus: look, aim and stick speed, inverted look, press
-once or hold for sprint, aim and crouch, camera shake, field of view (50 to 70 degrees) and volume. They are kept in
+once or hold for sprint, aim and crouch, camera shake, the hints of the first raids, field of view (50 to 70 degrees) and volume. They are kept in
 `settings.json` in the SDL pref path (`%APPDATA%\Standard\Wrackline\` on Windows) and win over `movement.json`.
 
 `session.log` in the same folder says when the game started, when it closed and why. A start with no end
@@ -245,6 +266,22 @@ machines (2); the Boathouse sends boats in 30 s (2) and lets one wait where you 
 with the free kit. Then the raid (see [below](#a-raid-on-the-grey-ground)), its report, and home with what you carried.
 Pausing a raid saves it.
 
+### The first raids
+
+The first four raids of a new game teach it, on the same ground as all others: **The Causeway** (moving, cases, the clock,
+the way out; no gun), **Follow the Drover** (being quiet, the first gun, the skip), **The way back** (plates, weak points,
+the bandage, a decoy bell) and **The whole tide** (all 25 minutes, and your first boat). The go-out page says what each is
+about in place of difficulty and forecast, and has "Skip the first raids". In the raid the goal stands under the place at
+the top left, with a mark over it in the world, and hints come one at a time, each once in a game, with the keys of the
+device in use. In the first three the town lends you what you need: your own things stay at home, and going down costs only
+what you had just found. What you find is yours when you get out. The next one comes when the goal is met; till then it is
+the same again. A game file from before there were any is past them.
+
+All of it is in `assets/data/first_raids.json`: clock, machines and their rounds, what is lent and what lies where, ways
+out, goals, hints and reward. Places are metres from the middle of a site, so they move with it. A mistake there is said
+when the game starts, with where it is. `FirstRaids` has the rules, without a screen: `RaidGame::plan()` is all it changes
+in a raid, `Campaign` asks it before and after one, and `RaidScene` shows it.
+
 `Campaign` is all of that without a screen: `Home`, `Town`, `RaidProfile` and one `HomeFile` with a section for each. You
 are out exactly as long as the file has a raid to go on with, so a crash never doubles or loses a thing. A raid that can't
 be read is called off, and you have what you set out with. A file that is damaged gives way to the one before it; one that
@@ -260,15 +297,15 @@ of its own. An event with no recording gets a sound made from noise and sine wav
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
 each one, or the layers it is built from; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. The recordings that wait are for the Gantry, the line gun, nine guns that do not exist yet (`MuzzleFlash:3` to `:11`), and floors of silt or metal
-(`Sounds::setSurface`). The theme plays on the start page and on the walk out, the band after a good return, and nothing
+the catalogue. The recordings that wait are for the Gantry, nine guns that do not exist yet (`MuzzleFlash:3` to `:11`), and floors of silt or metal
+(`Sounds::setSurface`). The winch and the slide along a line run from `Soundscape`, because they stop when the pull or the ride does. The theme plays on the start page and on the walk out, the band after a good return, and nothing
 in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
 ## Command line
 
 | | |
 |---|---|
-| `--game --selftest` | plays the game with real keys: menu, new game, town, three raids, stop and go on (`LoopTest`) |
+| `--game --selftest` | plays the game with real keys: menu, new game, the first of the first raids and the way past the others, town, three raids, stop and go on (`LoopTest`) |
 | `--seed N` | of a new game: its stock, contracts and raids |
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--flats` | a raid on the real Long Flats, see below |
@@ -279,6 +316,10 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
 | `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what you hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
+| `--beside DEG` | with `--shot`: the player seen from this many degrees round them, 0 from behind |
+| `--gadgets` | the decoy bell, fog pot, limpet charge and line gun, cables and crates to break, and the rules for what machines hear |
+| `--shot N` | a staged moment for screenshots, 1 to 35 (26 a hit on the vest, 27 the settings, 28 to 35 the line gun), or 0 for the menu (with `--frames`, `--capture`) |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on, with `--flats` 37 a slide down a line and 38 aiming the line gun), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats), 110 to 119 the first raids of a game: hints at their places, 112 a report; `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -306,8 +347,12 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step |
 | `--skills M,T,C` | with `--raid` or `--flats`: these steps of Mobility, Tech and Combat |
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step; 200 and on each of the people of the town from 2 m, 230 and on from behind, 260 and on you in front of them and what they say; who comes in a later act is there too |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts, 200 to 203 the pages of the first four raids of the story, 150, 160 and 170 and on the endings, step by step |
 | `--skills L,H,E` | with `--raid` or `--flats`: these steps of legs, hands and ears |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
+
+Without a graphics card (Mesa's software Vulkan) every descriptor set is a memory mapping of its own, and SDL keeps them. A long self-test with
+several raids in one run goes past Linux's usual 65,530 and dies inside the driver; `sysctl -w vm.max_map_count=262144` before it.
 
 ## Loading and memory
 
@@ -425,12 +470,12 @@ How the machines behave on a raid's ground (the numbers are placeholders, in the
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
   (1 to 31) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks, 30 and 31 a hall without sky;
-  40 to 42 marks and tracks.
+  40 to 42 marks and tracks, 110 to 119 the first raids of a game: hints at their places, 112 a report.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for containers (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
-A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, and loose pieces
-of wrecks.
+A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, loose pieces
+of wrecks, and a line gun's hook that flies, pulls or is wound in. Lines that hang are in it, and so are you if you hang from one.
 
 ## A raid on the real Flats
 
@@ -643,6 +688,9 @@ on in the yard, a raid's test and `--fit`.
 - `StaitheTalk`: who in the town has a word for you, for how long, and where on the screen it stands, without a screen. The words are
   `Story`'s, and `HomeScene` shows them. In `staithe.json`, `"since"` is a workshop's level, `"morale 10"` or `"act 3"`.
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
+  written by `tools/town/staithe.py`, the pictures on them by `textures.py`; the people are made by `folk.py` from
+  MakeHuman's bodies (CC0; `HUMAN_DATA` says where its data is). A place whose page the game does not have is scenery only.
+- `Campaign`, `Forecast`, `FirstRaids`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), containers (`<kind>`), gadgets, bandages. Without one a box
   stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `shot_rocket` and

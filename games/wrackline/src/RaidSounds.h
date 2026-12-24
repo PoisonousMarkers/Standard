@@ -85,6 +85,7 @@ public:
     bool indoors() const { return m_space != Space::Open; }
     ReverbParams echo() const { return echoOf(m_space); }
     const RaidPlaces& places() const { return m_places; }
+    bool radio = true; // no: nothing of High Staithe is heard on the way (the first raid)
 
     // --- Its rules, without a sound ---
     // Of the place where these feet stand. The levels change smoothly from one site to the next.

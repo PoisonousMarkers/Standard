@@ -80,7 +80,7 @@ void yardArt(Renderer& r, Art& art, bool pass02) {
 }
 
 void YardScene::onEnter() {
-    if (m_options.shot >= 17 && m_options.shot <= 22) m_options.gadgets = true; // staged moments of theirs
+    if ((m_options.shot >= 17 && m_options.shot <= 22) || (m_options.shot >= 28 && m_options.shot <= 35)) m_options.gadgets = true; // staged moments of theirs
     app().setDebugOverlayVisible(false); // F3 brings the engine stats back
     Renderer& r = app().renderer();
     yardLook(*this);
@@ -107,7 +107,10 @@ void YardScene::onEnter() {
     m_screenFx.build(*this);
     if (!m_options.screen.empty() && !m_screenFx.hold(m_options.screen)) SD_WARN("--screen: there is no '{}'", m_options.screen);
     useGraphics();
-    if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
+    if (m_options.gadgets) {
+        m_gadgetView.build(world(), physics(), m_art);
+        m_lineView.build(world(), m_art);
+    }
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
     m_signs.build(r);
@@ -183,7 +186,11 @@ void YardScene::buildMenus() {
     a.goOn = [this] { enterGame(m_gameNote); };
     a.newGame = [this] {
         if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
-        enterGame("A new game. Pack what you own, or go out with the free kit: it is always there.");
+        if (!Campaign::teaches) {
+            m_campaign->first.skip();
+            if (std::string error; !m_campaign->save(&error)) return m_mainMenu.showError(error);
+        }
+        enterGame(m_campaign->first.due() ? "A new game. Go out when you are ready: the town has a job for you." : "A new game. Pack what you own, or go out with the free kit: it is always there.");
     };
     a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.graphics = m_options.graphics})); };
     a.home = [this] {
@@ -390,6 +397,7 @@ void YardScene::takeMouse() {
     m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_input = {};
     m_sim->gadgetInput = {.cancel = true};
+    m_sim->lineInput = {.cancel = true};
     m_fireReady = false;
     m_sprintOn = m_aimOn = false;
 }
@@ -406,6 +414,7 @@ void YardScene::gather() {
         const bool low = m_input.crouchHeld;
         m_input = {};
         m_input.crouchHeld = low;
+        m_sim->lineInput = {.cancel = true};
         return;
     }
     const ControlSettings& c = m_tuning.controls;
@@ -468,6 +477,10 @@ void YardScene::gather() {
         }
         g.cycle |= tapped(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         g.usePressed |= tapped(SDL_SCANCODE_E) || (held < kUseHold && m_useHold >= kUseHold);
+        // The line gun the same way. In the pack F is for half a stack, and the stick scrolls.
+        LineInput& l = m_sim->lineInput;
+        l.held = in.held(SDL_SCANCODE_F) || tapped(SDL_SCANCODE_F) || in.held(SDL_GAMEPAD_BUTTON_RIGHT_STICK) || tapped(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        l.cancel |= g.cancel || handsFull();
     }
     for (int i = 0; i < kYardGuns; ++i) // in a raid the two guns you carry, wherever they are in the line-up
         if (tapped(static_cast<Key>(SDL_SCANCODE_1 + i))) m_input.selectWeapon = m_sim->guns().onKey(i);
@@ -489,7 +502,7 @@ void YardScene::gather() {
 void YardScene::fixedUpdate(float dt) {
     gather();
     if (menuOpen()) return;
-    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot == 26) stageStep();
+    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot == 26 || (m_options.shot >= 28 && m_options.shot <= 35)) stageStep();
     if (m_options.selftest) selftestStep();
     m_sim->step(m_input, dt);
     stepped();
@@ -626,6 +639,13 @@ void YardScene::draw(float alpha, float dt) {
     camera.position = c.eye;
     camera.rotation = c.rotation();
     camera.fovY = math::radians(c.fov);
+    if (m_options.beside) { // level with the chest, a little way off
+        const float a = m_sim->yaw() + math::radians(*m_options.beside);
+        const vec3 at = motor.feet() + vec3(0, 1.25f, 0);
+        camera.position = at - 2.6f * yawForward(a) + vec3(0, 0.25f, 0);
+        camera.fovY = math::radians(45.0f);
+        camera.lookAt(at);
+    }
     m_view = {motor.feet(alpha), c.eye, c.yaw, alpha};
 
     PlayerPose p = playerPose(*m_sim, alpha);
@@ -668,7 +688,10 @@ void YardScene::draw(float alpha, float dt) {
     }
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
-    if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
+    if (m_options.gadgets) {
+        m_gadgetView.update(*m_sim, alpha, dt);
+        m_lineView.update(*m_sim, m_player, alpha, dt);
+    }
     m_rocketView.draw(m_sim->rockets(), alpha);
     m_gantryView.draw(*m_sim, dt);
 
@@ -709,19 +732,20 @@ void YardScene::updateHud(float dt) {
                 else if (parts[i].kind == PartKind::Weak) t.weak = t.weak || !parts[i].broken;
         s.target = std::move(t);
     }
-    s.weapon = guns.current();
-    s.level = m_sim->loadout().level(guns.current());
-    s.ammo = guns.ammo();
-    s.magazine = guns.weapon().magazine;
-    s.reserve = guns.reserve(guns.current());
-    s.automatic = guns.weapon(guns.current()).automatic;
+    s.weapon = guns.bare() ? guns.next() : guns.current(); // out of empty hands there is only the one that comes
+    s.bare = guns.bare();
+    s.level = m_sim->loadout().level(s.weapon);
+    s.ammo = guns.ammo(s.weapon);
+    s.magazine = guns.weapon(s.weapon).magazine;
+    s.reserve = guns.reserve(s.weapon);
+    s.automatic = guns.weapon(s.weapon).automatic;
     // The guns by their keys. In the yard you have all there are: the first three keys will do.
     std::vector<int> keys;
     for (int k = 0; k < kWeaponCount; ++k)
         if (guns.onKey(k) >= 0) keys.push_back(k);
     for (const int k : keys) {
         const int g = guns.onKey(k);
-        if (g == guns.current()) s.gunKey = k + 1;
+        if (g == s.weapon) s.gunKey = k + 1;
         else if (keys.size() <= 3 || k < 3) s.others.push_back({g, m_sim->loadout().level(g), guns.ammo(g), guns.weapon(g).magazine, guns.reserve(g), k + 1});
     }
     s.reload = guns.reloadProgress();
@@ -802,10 +826,29 @@ void YardScene::updateHud(float dt) {
             s.gadgetDot = g.chosen() == Gadget::LimpetCharge;
             const bool there = !s.gadgetDot || g.spot(m_sim->hands()).found;
             s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, " : ": let go to throw, ") + (there ? "[" + s.keys.reload + "] to put it away" : "");
-        } else if (m_sim->hands().free && !useTaken()) {
+        }
+        const LineGun& line = m_sim->line();
+        s.lineGun = line.has();
+        s.lineAimed = line.busy();
+        s.lineReady = line.ready();
+        s.linesUp = static_cast<int>(line.lines().size());
+        if (line.aiming()) {
+            const LineAim what = m_sim->lineAim();
+            s.atDot = lineSays(what, m_tuning.lineGun.length);
+            s.dotWorks = what.works();
+            s.doing = "Line gun: let go to fire, [" + s.keys.reload + "] to put it away";
+        } else if (line.pulling()) {
+            s.linePulls = line.pulled();
+            s.doing = "Pulling: stay close and keep it in sight, [" + s.keys.reload + "] to let go";
+        } else if (const auto* ride = line.riding()) {
+            const std::string jump = s.keys.pad ? "A" : "Space";
+            s.doing = std::string(ride->waits ? "Nothing to step onto here. " : "") + "[" + s.keys.use + "] to turn round, [" + jump + "] to let go";
+        } else if (m_sim->hands().free && !g.aiming() && !useTaken()) {
             if (const auto thing = m_sim->distractions().ahead(motor.feet(), yawForward(m_sim->yaw()))) {
                 const bool cable = thing->kind == BreakKind::Cable;
                 s.prompt = {.key = useKey(), .verb = cable ? "Cut" : "Tip", .thing = cable ? "Cable" : "Crate", .more = "Draws machines", .sign = "tool", .at = inFront(thing->at + vec3(0.0f, 0.15f, 0.0f))};
+            } else if (line.endInReach(m_sim->lineHands())) {
+                s.prompt = {.key = useKey(), .verb = "Take hold of", .thing = "Line", .more = "Along it, hand over hand or gliding", .sign = "tool"};
             }
         }
     }
@@ -899,6 +942,14 @@ void YardScene::stage() {
         {{47.0f, 0, 19}, east, 0.55f, 0, false, false, {0, 0}, false},          // 25 in the tank, looking up from under the water
         {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 0}, false},             // 26 a hit that the vest takes, and stims
         {{-54, 0, 17}, east, -0.05f, 0, false, false, {0, 0}, false},           // 27 the settings, over the main menu
+        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 28 the line gun pulls at a plate of the still Drover
+        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 29 aiming it at the next one
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 30 sliding down a line (give it 100 frames)
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 31 the same, hand over hand
+        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 32 the line gun from the back into the hands, a plate off, and away again (240 frames)
+        {{-35.0f, 0, -7.4f}, west, -0.05f, 0, false, false, {0, 0}, false},      // 33 the Drover in the pen trips over the line (240 frames)
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 34 all the way down a line (240 frames)
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 35 the same, hand over hand (600 frames)
     };
     if (m_options.shot >= 40) return stageMarks();
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
@@ -941,9 +992,52 @@ void YardScene::stageStep() {
         has.vest = has.vestMost = 50.0f;
         m_sim->supply(has);
         m_sim->context().hurtPlayer(18.0f, m_sim->motor().feet() + vec3(-1, 1, 5));
+    } else if (m_options.shot == 28 || m_options.shot == 29) {
+        if (t == 0) {
+            m_tuning.lineGun.winchTime = 60.0f; // it still pulls however long the picture takes
+            for (const auto& r : m_sim->robots())
+                if (r->kind() == RobotKind::Dummy) r->hold(0.0f, 0.1f, false);
+        }
+        if (t == 5) aimLineAt(LineOn::Plate);
+        m_sim->lineInput.held = t > 5 && (t < 12 || m_options.shot == 29);
+    } else if (m_options.shot == 32) {
+        if (t == 0)
+            for (const auto& r : m_sim->robots())
+                if (r->kind() == RobotKind::Dummy) r->hold(0.0f, 0.1f, false);
+        if (t == 40) aimLineAt(LineOn::Plate);
+        m_sim->lineInput.held = t > 20 && t < 65;
+    } else if (m_options.shot == 33) {
+        if (t < 60) m_input.fireHeld = m_input.firePressed = false;
+        if (t >= 40 && t < 100 && t % 5 == 0 && m_sim->line().aiming()) m_lineOnIt = aimLineAt(LineOn::Wheel);
+        m_sim->lineInput.held = t > 10 && !(t > 60 && m_lineOnIt) && t < 100;
+    } else if (m_options.shot >= 30) { // over the gap between the blocks, and there it stays
+        LineGunTuning& tune = m_tuning.lineGun;
+        if (t == 0 && m_options.shot % 2 == 1) tune.slidesFrom = 90.0f;
+        if (t < 5) {
+            const vec3 d = glm::normalize(vec3(-17.0f, 2.7f, 29.0f) - m_sim->camera(1.0f).eye);
+            m_sim->setLook(std::atan2(-d.x, -d.z), std::asin(d.y));
+        }
+        m_sim->lineInput.held = t > 5 && t < 10;
+        m_lineOnIt |= m_options.shot >= 34 && m_sim->line().riding();
+        m_sim->gadgetInput.usePressed = !m_lineOnIt && !m_sim->line().riding() && !m_sim->line().lines().empty();
+        if (const auto* ride = m_sim->line().riding(); m_options.shot < 32 && ride && ride->at > 0.45f * m_sim->line().lines().front().length()) tune.handOverHand = tune.slideSpeed = 0.0f;
     } else if (m_options.shot == 21 && t == 0) {
         m_sim->smoke().add(m_sim->motor().feet(), m_tuning.gadgets.fogWidth, m_tuning.gadgets.fogGrow, 60.0f);
     }
+}
+
+// Turns to a place that is this to the hook, for the pictures and the self-test.
+bool YardScene::aimLineAt(LineOn what) {
+    const float yaw = m_sim->yaw(), pitch = m_sim->pitch();
+    for (const float step : {0.04f, 0.015f}) // a wheel is small from far away
+        for (float down = 0.0f; down < 0.5f; down += step)
+            for (float side = 0.0f; side < 0.6f; side += step)
+                for (const float to : {side, -side}) {
+                    m_sim->setLook(yaw + to, -down);
+                    if (m_sim->lineAim().on == what) return true;
+                }
+    m_sim->setLook(yaw, pitch);
+    return false;
 }
 
 // --- Self-test --------------------------------------------------------------------------------
@@ -1243,6 +1337,39 @@ void YardScene::selftestStep() {
         if (t == 12) press(SDL_SCANCODE_E, false);
         if (t == 20) {
             check(!reach(), "E tips it");
+            play(Area::Range);
+            m_sim->motor().teleport({-23.4f, 0, -37.8f});
+            m_sim->setLook(-0.5f * math::kPi, -0.1f);
+            next();
+        }
+        break;
+    }
+    case 10: { // the line gun, at a plate of the still Drover
+        const LineGun& line = m_sim->line();
+        const auto plates = [&] {
+            int count = 0;
+            for (const auto& r : m_sim->robots())
+                if (r->kind() == RobotKind::Dummy)
+                    for (const BodyPart& p : r->body().parts) count += p.kind == PartKind::Plate && !p.broken ? 1 : 0;
+            return static_cast<float>(count);
+        };
+        if (t == 0) m_before = plates();
+        if (t == 10) check(aimLineAt(LineOn::Plate), "a plate is in reach of the line gun");
+        if (t == 12) press(SDL_SCANCODE_F, true);
+        if (t == 25) {
+            check(line.aiming() && m_sim->stance().gunLowered, "holding F takes the line gun in hand");
+            press(SDL_SCANCODE_R, true);
+        }
+        if (t == 27) press(SDL_SCANCODE_R, false);
+        if (t == 30) press(SDL_SCANCODE_F, false);
+        if (t == 40) {
+            check(line.state() == LineGun::State::Away && plates() == m_before, "R puts it away");
+            press(SDL_SCANCODE_F, true);
+        }
+        if (t == 50) press(SDL_SCANCODE_F, false);
+        if (t == 80) check(line.pulling() && plates() == m_before, "letting go fires it, and the winch pulls");
+        if (t == 50 + static_cast<int>((m_tuning.lineGun.winchTime + 1.0f) * 60.0f)) {
+            check(!line.pulling() && plates() == m_before - 1.0f, "until the plate comes off");
             finish();
         }
         break;

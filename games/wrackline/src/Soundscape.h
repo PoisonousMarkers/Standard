@@ -97,6 +97,7 @@ private:
     void beamSounds(Audio& audio, const Robot& r, Machine& m);
     void shellsFall(Audio& audio, const Sim& sim);
     void body(Audio& audio, const Sim& sim, float dt);
+    void line(Audio& audio, const Sim& sim, float dt); // of the line gun
     void own(Audio& audio, Own& o, const char* name, float target, float rate, float dt);
     void points(Audio& audio, const vec3& feet, float dt);
     vec3 placeOf(const Point& p, const vec3& feet);
@@ -123,8 +124,11 @@ private:
     float m_roofIn = 0.0f;
     std::unordered_map<int, Machine> m_machines; // by robot id
     std::vector<vec3> m_falling;                 // where the shells in the air will land
-    Own m_heart;
+    Own m_heart, m_trolley;
     float m_talkIn = 0.0f; // until the next machine may talk
+    VoiceId m_winch = kNoVoice;
+    bool m_winches = false;
+    int m_grabs = 0; // hand over hand: how often a hand has taken hold
     struct Wait { float left = 1.0f, share = 0.5f; }; // of the wait, 1 to 0; how long it is, between least and most
     std::optional<std::vector<Point>> m_points;
     std::map<std::string, Wait> m_waits;              // by name

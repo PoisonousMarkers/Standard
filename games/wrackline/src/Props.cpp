@@ -64,6 +64,7 @@ void Props::load(Renderer& r) {
         const auto& data = read[i];
         if (!data) continue; // it has said why
         Prop prop;
+        std::map<int, TextureRef> surfaces;
         for (const ModelData::Part& p : data->parts) {
             if (solidOnly(p.name)) continue;
             Material m = p.material;

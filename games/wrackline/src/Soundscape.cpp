@@ -14,6 +14,8 @@ constexpr float kPausedAmbience = 0.35f; // share of the ambience left under a p
 constexpr float kRoofEvery = 0.2f;       // seconds between two looks up; two that agree count
 constexpr float kRoofHeight = 10.0f;     // metres over your head: more is a sky
 constexpr float kLowHealth = 0.30f;      // share of full health where the heart starts
+constexpr float kWinchLasts = 1.92f;      // seconds, line_winch
+constexpr float kHandsPerMetre = 5.0f / 3.14159265f; // on a line, as PlayerModel moves them
 constexpr float kTalkApart = 2.5f;       // seconds between two machines talking, so that they take turns
 
 // What a machine sounds like while it moves about. `full` is the speed (m/s) of its highest pitch.
@@ -67,7 +69,7 @@ bool Soundscape::load(const std::string& folder, std::string* error, JobSystem* 
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
     m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "drover_talk",
                     "lark_talk", "picker_talk", "bulwark_talk", "locker_talk", "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
-                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "music_walk_out"});
+                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "line_winch", "line_grab", "zip_ride", "music_walk_out"});
     if (jobs) m_bank.prepare(m_bank.wanted()); // else the first shot of every kind stops the game to read a file
     return true;
 }
@@ -225,6 +227,28 @@ void Soundscape::body(Audio& audio, const Sim& sim, float dt) {
     const float health = sim.health() / std::max(t.health.health, 1.0f);
     const float heart = !sim.alive() ? 0.0f : math::saturate(1.0f - health / kLowHealth) * 0.6f + (health < kLowHealth ? 0.4f : 0.0f);
     own(audio, m_heart, "heart_low", heart, 1.5f, dt);
+    line(audio, sim, dt);
+}
+
+// The winch while it pulls, which can stop at any moment, and the trolley as fast as it runs.
+void Soundscape::line(Audio& audio, const Sim& sim, float dt) {
+    const LineGun& gun = sim.line();
+    if (gun.pulling() && !m_winches) m_winch = once(audio, "line_winch", sim.hands().grip);
+    else if (!gun.pulling() && m_winches) audio.stop(m_winch, 0.08f), m_winch = kNoVoice;
+    m_winches = gun.pulling();
+    if (m_winches && audio.playing(m_winch)) { // it lasts as long as the pull, and its note goes up as the plate gives
+        audio.setVoicePosition(m_winch, sim.hands().grip);
+        audio.setVoicePitch(m_winch, kWinchLasts / std::max(sim.tuning().lineGun.winchTime, 0.5f) * (0.88f + 0.24f * gun.pulled()));
+    }
+    const LineGun::Ride* ride = gun.riding();
+    const bool slides = ride && ride->slides;
+    const float fast = slides ? math::saturate(ride->speed / std::max(sim.tuning().lineGun.slideSpeed, 0.1f)) : 0.0f;
+    own(audio, m_trolley, "zip_ride", fast, slides ? 2.0f : 6.0f, dt);
+    if (slides && audio.playing(m_trolley.loop)) audio.setVoicePitch(m_trolley.loop, 0.70f + 0.42f * fast);
+    // One hand after the other: each time one takes hold.
+    const int grabs = ride && !slides && ride->speed > 0.05f ? static_cast<int>(std::floor(ride->at * kHandsPerMetre)) : m_grabs;
+    if (grabs != m_grabs) once(audio, "line_grab", gun.lines()[static_cast<size_t>(ride->line)].at(ride->at));
+    m_grabs = grabs;
 }
 
 vec3 Soundscape::placeOf(const Point& p, const vec3& feet) {
@@ -273,8 +297,12 @@ void Soundscape::chatter(const Sim& sim) {
 void Soundscape::quiet(Audio& audio) {
     for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.far, kFade), audio.stop(m.beam, kFade);
     m_machines.clear();
-    audio.stop(m_heart.loop, kFade);
-    m_heart = {};
+    if (m_winches) audio.stop(m_winch, kFade);
+    m_winches = false;
+    for (Own* o : {&m_heart, &m_trolley}) {
+        audio.stop(o->loop, kFade);
+        *o = {};
+    }
     m_falling.clear();
 }
 

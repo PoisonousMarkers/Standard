@@ -40,6 +40,7 @@ public:
     float height(float x, float z) const override { return m_on->height(x, z); }
     std::string siteAt(const vec3& p) const override { return m_on->siteAt(p); }
     std::vector<Low> sites() const override { return m_on->sites(); }
+    std::optional<vec3> middle(const std::string& site) const override { return m_on->middle(site); }
     Sea sea() const override { return m_on->sea(); }
     std::string chart() const override { return m_on->chart(); }
     bool ownObstacles() const override { return m_on->ownObstacles(); }

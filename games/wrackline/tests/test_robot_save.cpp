@@ -543,3 +543,31 @@ TEST_CASE("hearing: saved with everything that still sounds") {
     });
     CHECK(accepted == 0);
 }
+
+TEST_CASE("robots: tripped over a line, saved where they lie, they get up at the same time and rest as long") {
+    for (const RobotKind kind : {RobotKind::Drover, RobotKind::Picker}) {
+        CAPTURE(std::string(robotName(kind)));
+        Pit one(kind, true), two(kind, true);
+        one.run(2.0f);
+        CHECK_FALSE(one.it().save().contains("lies")); // only while it lasts
+        CHECK_FALSE(one.it().save().contains("tripRest"));
+        one.it().trip(one.ctx, 3.0f, 8.0f);
+        one.run(0.5f);
+        REQUIRE(one.it().lies());
+        goesOnAlike(one, two, 14.0f, 0.9f, false);
+        CHECK_FALSE(one.it().lies());
+        CHECK(one.it().tripsAgain());
+        CHECK(two.it().tripsAgain());
+    }
+    Pit one(RobotKind::Drover), two(RobotKind::Drover);
+    one.run(1.0f);
+    one.it().trip(one.ctx, 3.0f, 8.0f);
+    const Json good = again(one.it().save());
+    REQUIRE(good.contains("lies"));
+    for (const Json& wrong : {Json("?"), Json(-1.0f), Json(1.0e6f)}) {
+        Json bad = good;
+        bad["lies"] = wrong;
+        two.build();
+        CHECK_FALSE(two.it().load(two.ctx, bad));
+    }
+}

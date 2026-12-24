@@ -789,6 +789,42 @@ TEST_CASE("campaign: the Radio room's forecast is what the raid then does") {
     CHECK(at("Gantry") == "Outfall");
 }
 
+TEST_CASE("campaign: the Winch room's numbers are those of your line gun in a raid") {
+    Folder d("winch");
+    Start a(d);
+    REQUIRE(a.game.startNew());
+    const auto inRaid = [&] {
+        Ground g(a.game);
+        a.game.goOut(g.raid);
+        const LineGunTuning t = g.tuning.lineGun;
+        a.game.callOff();
+        return t;
+    };
+    const auto is = [&](float length, float winch, int lines) {
+        const LineGunTuning t = inRaid();
+        CHECK(t.length == length);
+        CHECK(t.winchTime == doctest::Approx(winch));
+        CHECK(t.lines == lines);
+    };
+    is(25.0f, 2.5f, 1); // one that you found: as a level 1 makes it
+    build(a.game, "winch_room", 1);
+    is(25.0f, 2.5f, 1);
+    build(a.game, "winch_room", 2);
+    is(35.0f, 1.8f, 1);
+    build(a.game, "winch_room", 3);
+    is(35.0f, 1.8f, 2);
+    // And after a new start, in the raid that goes on.
+    Ground g(a.game);
+    a.game.goOut(g.raid);
+    a.game.keep(g.raid);
+    REQUIRE(a.game.save());
+    Start b(d);
+    Ground h(b.game);
+    REQUIRE(b.game.resume(h.raid));
+    CHECK(h.tuning.lineGun.length == 35.0f);
+    CHECK(h.tuning.lineGun.lines == 2);
+}
+
 TEST_CASE("campaign: skills grow by what you did, also when you go down, and are in the same file") {
     Folder d("skills");
     Start a(d);

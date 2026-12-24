@@ -11,6 +11,7 @@ constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "li
 constexpr const char* kBandage = "bandage";
 constexpr const char* kStim = "stim";
 constexpr const char* kQuietBoots = "quiet_boots";
+constexpr const char* kLineGun = "line_gun";
 
 const char* salvageOf(RobotKind k) { // as in loot.json
     switch (k) {
@@ -94,12 +95,12 @@ Json RaidGame::withGuns(const LootData& data, const Json& home, const std::strin
     return all;
 }
 
-Pack RaidGame::freeKit(const LootData& data) {
+Pack RaidGame::freeKit(const LootData& data, const std::vector<LootRules::KitItem>& things) {
     Pack p;
     p.worn = true;
     p.fit(data);
     Things t;
-    for (const LootRules::KitItem& k : data.rules.freeKit) t.push_back({{Where::Kit, -1}, {k.item, k.count, 0, k.count}});
+    for (const LootRules::KitItem& k : things) t.push_back({{Where::Kit, -1}, {k.item, k.count, 0, k.count}});
     p.put(data, t);
     p.fit(data);
     return p;
@@ -142,15 +143,28 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
 
 // --- Setting out ------------------------------------------------------------------------------
 
+void RaidGame::plan(RaidPlan p) {
+    m_raid.reset(); // it refers to the map
+    m_plan = std::move(p);
+    lay();
+}
+
+// The ground with its deal, and what this raid changes of it. `more`: machines that came later.
+void RaidGame::lay(const std::vector<Post>& more) {
+    m_land = m_deal ? dealtLand(m_written, *m_deal) : m_written;
+    m_map = m_land->map();
+    if (!m_plan.exits.empty())
+        std::erase_if(m_map.exits, [&](const ExitPlace& e) { return std::find(m_plan.exits.begin(), m_plan.exits.end(), e.name) == m_plan.exits.end(); });
+    std::vector<Post> posts = m_plan.posts ? *m_plan.posts : m_land->field().posts;
+    posts.insert(posts.end(), more.begin(), more.end());
+    m_sim.plan(start(), std::move(posts));
+}
+
 void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more) {
     m_raid.reset(); // it refers to the tide
     if (deal || m_deal) { // else it is as it was
         m_deal = std::move(deal);
-        m_land = m_deal ? dealtLand(m_written, *m_deal) : m_written;
-        m_map = m_land->map();
-        std::vector<Post> posts = m_land->field().posts;
-        posts.insert(posts.end(), more.begin(), more.end());
-        m_sim.plan(m_land->start(), std::move(posts));
+        lay(more);
     }
     if (expects)
         for (const Post& p : m_sim.field()->posts) expects(p.kind);
@@ -159,6 +173,9 @@ void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::ve
     t.controls = m_tuning.controls; // the menu's
     t.motion = m_tuning.motion;
     t.camera.fov = m_tuning.camera.fov;
+    if (help.lineLength > 0.0f) t.lineGun.length = help.lineLength;
+    if (help.winchTime > 0.0f) t.lineGun.winchTime = help.winchTime;
+    if (help.lines > 0) t.lineGun.lines = help.lines;
     help.skills.on(t);
     m_tuning = t;
     m_loot.hands = {help.skills.openTime, help.skills.searchTime, help.skills.openHeard};
@@ -185,8 +202,13 @@ void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal) 
     prepare(p.difficulty, deal ? std::optional(*deal) : std::nullopt);
     m_sim.reseed(seed);
     follow(true);
-    m_loot.start(seed, m_land->lootSites());
-    for (const RaidThing& t : m_land->things()) {
+    std::vector<Loot::Site> sites = m_land->lootSites();
+    std::vector<RaidThing> things = m_plan.things;
+    if (m_plan.cases) std::erase_if(sites, [&](const Loot::Site& s) { return std::find(m_plan.cases->begin(), m_plan.cases->end(), s.id) == m_plan.cases->end(); });
+    else for (RaidThing& t : m_land->things()) things.push_back(std::move(t));
+    m_loot.start(seed, sites);
+    for (const RaidPlan::Case& c : m_plan.more) m_loot.putCase(c.site, c.at, c.holds);
+    for (const RaidThing& t : things) {
         if (m_data.find(t.item)) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
         else SD_WARN("raid: \"{}\" lies about, but is not an item", t.item);
     }
@@ -314,6 +336,7 @@ void RaidGame::supply() {
     s.stims = pack.count(kStim);
     if (const Stack* vest = vestOn(&s.vestMost)) s.vest = std::max(s.vestMost - vest->worn, 0.0f);
     for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = pack.count(kGadgetItems[g]);
+    s.lineGun = pack.kit.slots[Pack::kTool].item == kLineGun;
     m_sim.supply(s);
     m_given = s;
 }
@@ -368,7 +391,7 @@ int RaidGame::casesOpened() const {
     return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.supply && !c.sealed; }));
 }
 
-std::string RaidGame::prompt() const { return running() && m_sim.alive() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
+std::string RaidGame::prompt() const { return running() && m_sim.alive() && !m_sim.line().riding() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
 
 void RaidGame::takeEvents() {
     for (RaidEvent& e : m_raid->events) {
@@ -393,7 +416,8 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     PlayerMotor& motor = m_sim.motor();
     const bool raids = !prompt().empty();
     const bool lies = m_loot.target().type != Loot::Target::Type::None;
-    m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && !lies;
+    const bool rides = m_sim.line().riding() != nullptr; // then it is the line's
+    m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && (!lies || rides);
 
     m_sim.step(in, dt);
     useUp();
@@ -403,7 +427,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.feet = motor.feet();
     l.eye = c.eye;
     l.forward = c.forward();
-    l.use = use.pressed && !raids;
+    l.use = use.pressed && !raids && !rides;
     l.looking = use.looking;
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.tending();

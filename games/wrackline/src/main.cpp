@@ -2,10 +2,12 @@
 //
 //   wrackline                   the main menu: the game (Campaign.h), and the test areas
 //   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
+//   --game --first --selftest   the four raids that teach it, on foot and with real keys (FirstTest.h), with --screenshot FOLDER/ in pictures
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
-//   --shot N                    a staged moment for screenshots, 1..27 (with --frames / --capture), 0 = the menu
+//   --shot N                    a staged moment for screenshots, 1..35 (with --frames / --capture), 0 = the menu
+//   --beside DEG                with --shot or --raid-shot 32 and 33: the player seen from this far round them, 0 from behind
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
-//   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
+//   --gadgets                   decoy bell, fog pot, limpet charge, the line gun, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 68), with what bullets hit drawn over it (FitScene.h)
 //   --model FILE [...]         any robot file by itself, before there is code that plays it (ModelScene.h)
@@ -35,8 +37,9 @@
 //                               later, called view_1_shell_003.png: shell, rocket, shots, splash, fall, steps, fog, land
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky, 32..35 the wrecks of 26..29 searched,
-//                               36 a part going on a gun, 50..53 what the ears hear, 54, 55 the end of a raid (with --skills),
-//                               with --flats 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp), 90..93 the ways out,
+//                               36 a part going on a gun, 40..42 marks and tracks, 50..53 what the ears hear, 54, 55 the end of a raid (with --skills),
+//                               with --flats 37 a slide down a line and 38 aiming the line gun, 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp),
+//                               90..93 the ways out; 110..119 the first raids of a game: a hint of each at its place, 112 a report
 //                               150..164 you on the real ground, at each site, at a way out, a case, a machine, your lost pack
 //   --deal N                    --flats as raid N of a game is dealt: its own machines, loot, ways out and happenings (RaidDeal.h)
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
@@ -52,7 +55,8 @@
 //   --home-shot N               a staged moment of that for screenshots, 1..29; from 12 on of the real game, 16 and 17 its map, 18 and 19 the looks,
 //                               20 walking in the town, 21 with all of it built, 22 and 23 the parts of a gun, 24..29 the skills, 30 and on in front of each place, 50 and on its page;
 //                               100 and on the ledger, 200 and on each of the people of the town from 2 m, 230 and on from behind,
-//                               260 and on you in front of them and what they say
+//                               260 and on you in front of them and what they say,
+//                               300..303 the pages before the first four raids
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                with it: the focus blur down the sight, which is off otherwise
@@ -69,6 +73,8 @@
 //   --every-look FOLDER         with --shot, --raid-shot, --view and the like: a picture of that in every look
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
+#include "Campaign.h"
+#include "FirstTest.h"
 #include "FitScene.h"
 #include "GantryScene.h"
 #include "FightFilm.h"
@@ -138,7 +144,7 @@ int main(int argc, char** argv) {
     wl::LootOptions loot;
     wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
-    bool tide = false, raid = false, storage = false, game = false;
+    bool tide = false, raid = false, storage = false, game = false, firsts = false;
     std::string guns, robots, skills;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
@@ -185,7 +191,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--beside") && more) opt.beside = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--game")) game = true;
+        else if (!std::strcmp(a, "--first")) firsts = true;
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--guns") && more) guns = argv[++i];
         else if (!std::strcmp(a, "--robots") && more) robots = argv[++i];
@@ -338,7 +346,9 @@ int main(int argc, char** argv) {
         std::printf("%s %s\n", ok ? "the ways are in" : "the ways could not be written to", bakeWays.c_str());
         return ok ? 0 : 1;
     }
-    const bool loop = game && opt.selftest, walk = flats && opt.selftest; // the scenes play as always, and LoopTest or FlatsTest is at the keys
+    firsts &= game && opt.selftest;
+    const bool loop = game && opt.selftest && !firsts, walk = (flats || firsts) && opt.selftest; // the scenes play as always, and LoopTest, FirstTest or FlatsTest is at the keys
+    wl::Campaign::teaches = loop || firsts;
     if (loop || walk) opt.selftest = false, opt.gadgets = true, opt.seed = 1, cfg.maxFrames = 1 << 30;
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
     if (!reel.empty() || !effects.empty() || ((loot.on || storage || raid) && opt.selftest)) cfg.maxFrames = 1 << 30;
@@ -351,7 +361,7 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
-    if (walk) cfg.appName = "Wrackline-flats-selftest";
+    if (walk) cfg.appName = firsts ? "Wrackline-first-selftest" : "Wrackline-flats-selftest";
     if (flatsBench) cfg.appName = "Wrackline-bench";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
@@ -387,7 +397,8 @@ int main(int argc, char** argv) {
             app.attachLayer(wl::makeFightFilm(fightFilm));
         }
         wl::FlatsTest* walker = nullptr;
-        if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
+        if (firsts) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FirstTest>(picturesTo)));
+        else if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
         tideOptions.selftest = opt.selftest;
         tideOptions.shot = opt.shot;
         if (bench) {
@@ -404,7 +415,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming ? 1u : 0u}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

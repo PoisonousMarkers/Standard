@@ -13,6 +13,7 @@
 #include "RaidDeal.h"
 #include "RaidSounds.h"
 #include "SiteView.h"
+#include <functional>
 
 namespace wl {
 
@@ -32,6 +33,7 @@ struct RaidOptions {
     std::optional<RaidGame::Kit> setOut = {}; // at once, with this
     bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
     int weather = -1;   // as in the yard's Options
+    std::optional<float> beside; // the same
     float skyAt = -1.0f;
     std::optional<GraphicsSettings> graphics; // as in the yard's Options
     std::string screen;
@@ -121,9 +123,14 @@ private:
     void leaveTo(const std::string& notice = {}); // High Staithe
     void save(bool playing = false); // playing: without waiting for the disk; every page that opens saves again and says what is wrong
     void finish(); // the raid has just ended
+    const FirstRaid* first() const; // null: a usual raid
+    void hearTown();
+    void stepFirst(float dt);
     void takeEvents();
     RaidHudState::Spot spot(const vec3& p) const; // for the compass and the mark over it
     void stage();                       // --raid-shot
+    void lineShot();                    // 32 and 33: the line gun
+    void stageFirst(const std::function<void(float, bool)>& run, const std::function<void(const vec3&, float, float)>& stand); // 50 to 59
     void stageFlats();                  // 150 to 164: on the real Flats, with all that is on the screen
     void stageChart();                  // 60 and up: the map
     void stageNews();                   // 70 and up: what happens in a raid (NewsShots.cpp)
@@ -152,6 +159,7 @@ private:
     size_t m_moment = 0;
     const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
+    int m_lineStep = 0; // of the pictures with the line gun
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;
     SkillData m_skillData; // for --skills; the real game has its own

@@ -121,8 +121,8 @@ TEST_CASE("town files: somebody buys everything that has a worth, except rounds"
     }
     for (const ItemDef& i : h.items.items) {
         INFO(i.id);
-        // The small pack comes only with the free kit, which is handed back.
-        CHECK((h.data.worthOf(i.id) > 0) == (i.kind != ItemKind::Page && i.id != "small_pack"));
+        // The small pack comes only with the free kit, which is handed back, and the radio valve only in the first raid, for the town.
+        CHECK((h.data.worthOf(i.id) > 0) == (i.kind != ItemKind::Page && i.id != "small_pack" && i.id != "radio_valve"));
     }
 }
 

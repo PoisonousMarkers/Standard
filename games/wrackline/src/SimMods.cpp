@@ -112,7 +112,7 @@ void Sim::stepAimedView(float dt) {
 
 CameraTuning Sim::cameraTuning(float alpha) const {
     CameraTuning t = m_t.camera;
-    t.aimFov += math::lerp(m_viewBefore, m_view, alpha);
+    t.aimFov += math::lerp(m_viewBefore, m_view, alpha) * (1.0f - lineBlend(alpha) / kLineUp); // the line gun has no sight of its gun's
     return t;
 }
 

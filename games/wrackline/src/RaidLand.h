@@ -2,6 +2,7 @@
 // The ground of a raid as the game asks for it: the grey strip (RaidGround.h) or the real Flats (FlatsLand.h).
 #include "RaidGround.h"
 #include <memory>
+#include <optional>
 
 namespace wl {
 
@@ -21,6 +22,7 @@ public:
     virtual std::string siteAt(const vec3& p) const = 0;   // "" on the way between two
     struct Low { std::string name; float height = 0.0f; Zone bounds; };
     virtual std::vector<Low> sites() const = 0;            // and how high each stands, for when the sea is back
+    virtual std::optional<vec3> middle(const std::string& site) const = 0; // of its ground; none: there is no such site
     struct Sea { vec2 middle{0.0f}, size{0.0f}; };         // x, z
     virtual Sea sea() const = 0;
     virtual std::shared_ptr<HudHazard> hazard() const { return nullptr; } // a new one, for the display of one raid; none: the map has nothing of its own

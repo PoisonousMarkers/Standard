@@ -1163,6 +1163,27 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
             b.spray(kChips, 18, c);
         }
         break;
+    case Fx::LineFire: // air under pressure and no powder: a pale jet that is gone at once, and no flash
+        for (int i = 0; i < 2; ++i) {
+            ParticleSpray jet = Impl::from(at + n * (0.10f + 0.16f * static_cast<float>(i)), n, vec4(vec3(0.80f, 0.84f, 0.86f), 0.24f - 0.09f * static_cast<float>(i)), 0.16f + 0.10f * static_cast<float>(i));
+            jet.life = 0.25f;
+            b.spray(kSmoke, 1, jet);
+        }
+        break;
+    case Fx::LineHit: // the points of the hook go in
+        b.sparks(at + n * 0.02f, n, 9, kWhite, 0.9f);
+        puff(kDust, at + n * 0.03f, n, 2, b.floorDust(at, 0.5f), 0.35f);
+        break;
+    case Fx::LineTear: // the bolts of a plate give, all at once
+        b.sparks(at + n * 0.04f, n, 26, kWhite, 1.2f, 1.2f);
+        b.flash(at + n * 0.03f, kSmall, 0.30f, kWhite);
+        {
+            ParticleSpray c = Impl::from(at + n * 0.03f, n, kShellChip, 1.1f);
+            c.ground = b.groundUnder(at);
+            b.spray(kChips, 10, c);
+        }
+        break;
+    case Fx::LineLoose: b.sparks(at + n * 0.02f, n, 3, kWhite, 0.7f, 0.6f); break;
     default: break; // sounds and screen marks only
     }
     b.now();

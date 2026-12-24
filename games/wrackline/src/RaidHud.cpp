@@ -250,29 +250,33 @@ std::string joined(const std::vector<PackCarried::Line>& lines) {
     return all;
 }
 
-void controls(UiNode& parent, bool tests) {
-    heading(parent, "controls", "Controls");
+constexpr float kWhat = 146.0f; // the first column of the lists on the right
+
+// All of them, or only those that are named.
+void controls(UiNode& parent, bool tests, const std::vector<std::string>& only = {}) {
+    heading(parent, "controls", only.empty() ? "Controls" : "Keys to know").setMargin(UiEdges(0.0f, only.empty() ? 0.0f : 10.0f, 0.0f, 0.0f));
     struct Control {
         const char *what, *keys, *pad;
     };
     static constexpr Control kControls[] = {
         {"Move, look", "W A S D, mouse", "Sticks"}, {"Sprint", "Left Shift", "L3"},   {"Jump, climb", "Space", "A"},    {"Crouch, slide", "Left Ctrl or C", "B"},
         {"Roll", "Left Alt", "RB"},                 {"Aim, fire", "Right, left mouse", "LT, RT"}, {"Reload", "R", "X"},
-        {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "Pack, then X on a gun"},   {"Bandage", "H", "D-pad down"},     {"Stim", "J", "Hold D-pad down"},
-        {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"},
+        {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "View, then X on a gun"},   {"Bandage", "H", "D-pad down"},     {"Stim", "J", "Hold D-pad down"},
+        {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"}, {"Line gun", "Hold F, let go", "Hold R3"},
         {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Map", "M", "Hold View"},        {"All ways out", "Hold V", "Hold LB"}, {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
         {"Another look", "L, O back", "None"},
     };
     UiNode& list = parent.add<UiNode>();
     list.setGap(4.0f);
     for (const Control& c : kControls) {
+        if (!only.empty() && std::find(only.begin(), only.end(), c.what) == only.end()) continue;
         UiNode& row = list.add<UiNode>();
         row.row().setGap(12.0f);
-        label(row, c.what, 20.0f, kSoft).setWidth(px(196.0f));
+        label(row, c.what, 20.0f, kSoft).setWidth(px(kWhat));
         label(row, c.keys, 20.0f, kWhite).setWidth(fill());
-        label(row, c.pad, 20.0f, kWhite).setWidth(px(160.0f));
+        label(row, c.pad, 20.0f, kWhite).setWidth(px(200.0f)); // "View, then X on a gun" in one line
     }
-    if (tests) label(parent, "Only for trying things out: T jumps one minute ahead, K hurts you by 50.", 20.0f, kSoft).setWidth(fill());
+    if (tests) label(parent, "Only for trying things out: T jumps one minute, K hurts you.", 20.0f, kSoft).setWidth(fill());
 }
 
 } // namespace
@@ -414,7 +418,7 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     m->show(*focus);
 }
 
-void RaidPages::arrive(const std::string& tide) {
+void RaidPages::arrive(const std::string& tide, const std::string& goal) {
     UiPanel& page = *m->page;
     page.clearChildren();
     m->first = nullptr;
@@ -428,7 +432,8 @@ void RaidPages::arrive(const std::string& tide) {
     std::string name = m->about;
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     wl::title(words, name, 72.0f, kCream);
-    label(words, tide + ". The water is off the ground. Get out before the sea is back.", 24.0f, kCream).setWidth(fill());
+    // A first raid has no difficulty to choose, so it names none.
+    label(words, goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
     UiNode& groove = words.add<UiNode>();
     groove.setWidth(px(460.0f)).setHeight(px(5.0f));
     groove.style.normal.background = {vec3(kSoft), 0.25f};
@@ -462,8 +467,8 @@ void RaidPages::pause(const std::string& error, bool graphics) {
         settings->setVisible(there);
         keys->setVisible(!there);
     });
-    button(*left, "Save and quit", "", "quit").onClick([self] { self->actions.saveAndQuit(); });
     if (m->actions.settings) button(*left, "Settings", "", "settings").onClick([self] { self->actions.settings(); });
+    button(*left, "Save and quit", "", "quit").onClick([self] { self->actions.saveAndQuit(); });
     m->show(on);
     if (graphics) turn.click();
 }
@@ -529,6 +534,17 @@ void things(UiNode& parent, const char* icon, const std::string& head, std::vect
 void RaidPages::end(const RaidEndInfo& info) {
     Impl* self = m.get();
     UiPanel& panel = m->begin(info.title, "", info.error, 1230.0f, info.out ? Impl::Behind::Ferry : Impl::Behind::Sunk);
+    if (!info.first.empty()) { // what it was about comes before what it was worth
+        UiNode& plate = panel.add<UiNode>();
+        plateLook(plate);
+        plate.row().setAlign(UiAlign::Center).setGap(18.0f).setPadding(UiEdges(18.0f, 12.0f));
+        roundel(plate, info.goal ? "staithe" : "restart", 46.0f);
+        UiNode& says = plate.add<UiNode>();
+        says.setWidth(fill()).setGap(2.0f);
+        label(says, info.first, 25.0f, kInk, true).setWidth(fill());
+        if (!info.reward.empty()) label(says, info.reward, 21.0f, kInk).setWidth(fill());
+        if (!info.next.empty()) label(says, info.next, 21.0f, kInkSoft).setWidth(fill());
+    }
     auto [left, right] = Impl::columns(panel, 0.62f, 1.0f);
 
     // How it went, at one look.
@@ -541,10 +557,12 @@ void RaidPages::end(const RaidEndInfo& info) {
     } else {
         // A page of the register is worth nothing to a trader, and is still a find.
         const bool none = counts.empty();
-        label(*left, info.out ? (none ? "You found nothing this time" : "You found nothing a trader would pay for") : none ? "You lost nothing" : "You lost nothing a trader would pay for", 26.0f, kWhite, true).setWidth(fill());
+        label(*left, info.out ? (none ? "You found nothing this time" : "You found nothing to sell") : none ? "You lost nothing" : "You lost nothing of worth", 26.0f, kWhite, true).setWidth(fill());
     }
     const auto best = std::max_element(counts.begin(), counts.end(), [](const EndThing& a, const EndThing& b) { return a.worth * b.count < b.worth * a.count; }); // one of them
-    if (best != counts.end() && best->worth > 0) {
+    // In a first raid what you went for may have no price; bolts are no best find beside it.
+    const bool beyond = !info.first.empty() && std::any_of(counts.begin(), counts.end(), [](const EndThing& t) { return t.worth <= 0; });
+    if (best != counts.end() && best->worth > 0 && !beyond) {
         UiNode& card = left->add<UiNode>();
         plateLook(card);
         card.row().setAlign(UiAlign::Center).setGap(16.0f).setPadding(UiEdges(14.0f)).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
@@ -558,7 +576,7 @@ void RaidPages::end(const RaidEndInfo& info) {
         label(says, best->name, 25.0f, kInk, true).setWidth(fill());
         label(says, (best->count > 1 ? "x" + std::to_string(best->count) + ", " : "") + std::to_string(best->worth) + " " + info.coins, 20.0f, kInk);
     }
-    heading(*left, "raid", "The raid");
+    heading(*left, "raid", "The raid").setMargin(UiEdges(0.0f, beyond ? 10.0f : 0.0f, 0.0f, 0.0f));
     UiNode& facts = left->add<UiNode>();
     facts.setGap(6.0f);
     for (const auto& [name, value] : info.facts) {
@@ -622,20 +640,33 @@ void RaidPages::end(const RaidEndInfo& info) {
 
 void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("Raid " + std::to_string(info.raid), "Go in at low water, find things, and get out before the sea is back.", info.error, 1500.0f, Impl::Behind::Flats);
+    const bool first = !info.first.empty();
+    UiPanel& panel = m->begin(first ? info.first : "Raid " + std::to_string(info.raid), first ? "Raid " + std::to_string(info.number) + " of the first four" : "Go in at low water, find things, and get out before the sea is back.",
+                              info.error, first ? 1300.0f : 1500.0f, Impl::Behind::Flats);
     m->back = m->actions.toTown;
     auto [left, right] = Impl::columns(panel, 1.2f, 1.0f);
-    heading(*left, "raids", "Difficulty");
     UiButton* focus = nullptr;
-    for (size_t i = 0; i < kDifficulties; ++i) {
+    if (first) {
+        label(*left, info.about, 25.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
+        heading(*left, "raid", "What to do");
+        for (size_t i = 0; i < info.goals.size(); ++i) {
+            UiNode& row = left->add<UiNode>();
+            row.row();
+            if (info.goals.size() > 1) label(row, std::to_string(i + 1) + ".", 22.0f, kSoft).setWidth(px(28.0f)); // so the lines begin below each other
+            label(row, info.goals[i], 22.0f, kWhite).setWidth(fill());
+        }
+    } else {
+        heading(*left, "raids", "Difficulty");
+    }
+    for (size_t i = 0; i < kDifficulties && !first; ++i) {
         const auto d = static_cast<Difficulty>(i);
         UiButton& b = button(*left, info.difficulties[i].first + (d == info.chosen ? ", chosen" : ""), info.difficulties[i].second, "", false, d == info.chosen);
         b.setId("out_difficulty_" + std::to_string(i));
         b.onClick([self, d] { self->actions.choose(d); });
         if (from == RaidOutFocus::Difficulty && d == info.chosen) focus = &b;
     }
-    heading(*left, "kit", info.freeKit ? "You take the free kit" : "You take").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
-    label(*left, joined(info.take) + (info.freeKit ? ". Always there, never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
+    heading(*left, "kit", info.lent ? "The town lends you" : info.freeKit ? "You take the free kit" : "You take").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
+    label(*left, joined(info.take) + (info.lent ? ". What is yours stays safe at home." : info.freeKit ? ". Never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
     pictures(*left, info.take, 11);
     if (!info.load.empty()) label(*left, info.load, 20.0f, kSoft).setWidth(fill());
     if (!info.boats.empty()) {
@@ -677,6 +708,27 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     if (!info.pack.empty()) {
         heading(*right, "pack", "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));
+    }
+    if (first) {
+        heading(*right, "clock", "Out there");
+        UiNode& rows = right->add<UiNode>();
+        rows.setGap(4.0f);
+        for (const auto& [what, much] : info.expect) {
+            UiNode& row = rows.add<UiNode>();
+            row.row().setGap(12.0f);
+            label(row, what, 20.0f, kSoft).setWidth(px(kWhat));
+            label(row, much, 20.0f, kWhite).setWidth(fill());
+        }
+        controls(*right, false, info.keys);
+        // For good, so it asks once more: the same button, pressed again.
+        UiButton& skip = button(*right, "Skip the first raids", "You know the game already. All raids are the usual ones from now on.", "out");
+        skip.setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+        skip.setId("out_skip");
+        skip.onClick([self, &skip, sure = std::make_shared<bool>(false)] { // shared: a click runs a copy of this
+            if (std::exchange(*sure, true)) return self->actions.skipFirst();
+            skip.children().front()->setText("Press again to skip them for good");
+        });
+        return m->show(go);
     }
     if (!info.word.empty()) {
         heading(*right, "contracts", "Word from the flats");

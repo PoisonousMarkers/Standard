@@ -34,6 +34,8 @@ private:
     RaidScene* raid() const; // while you play
     YardScene* menu() const; // while it is open
     bool page(const char* name) const;
+    const Loot::Case& lightshipCase() const; // the supply case of the first raid
+    void walkOut();
     std::unique_ptr<Campaign> disk() const; // what the file says
 
     Application* m_app = nullptr;

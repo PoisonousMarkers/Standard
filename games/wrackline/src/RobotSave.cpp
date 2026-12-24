@@ -296,6 +296,9 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("turnTime", s.m_turnTime);
     v("side", s.m_side);
     v("blocked", s.m_blocked);
+    // Tripped. Only in the save while it lasts: a raid saved before there was a line gun does not know it.
+    v.lately("lies", s.m_lies, 100.0);
+    v.lately("tripRest", s.m_tripRest, 1000.0);
     v.later("headUp", s.m_headUp, 1.0);
     v.later("headYaw", s.m_headYaw, 1.0e3);
     // The end

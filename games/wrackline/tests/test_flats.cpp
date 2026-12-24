@@ -2,6 +2,7 @@
 // from the shipped files; what is wrong with one of those is said by name.
 #include "FlatsLand.h"
 #include "Gantry.h"
+#include "LineGun.h"
 #include "LootFiles.h"
 #include "PlayerMotor.h"
 #include "RaidGame.h"
@@ -469,6 +470,98 @@ TEST_CASE("flats: put down anywhere, you get away and stay above the ground") {
     for (const auto& [where, list] : held) stuck += list.size();
     CHECK(stuck <= 5); // right next to a machine or a case, which are in the way here too
     b.world.destroyImmediate(body);
+}
+
+TEST_CASE("flats: a line holds where the dot says so, and takes you along it") {
+    Whole& b = flats();
+    LineGun gun(b.world, b.physics, b.tuning.lineGun);
+    constexpr float kGrid = 9.0f;
+    int stood = 0, able = 0, looks = 0, walls = 0, rides = 0, slides = 0, ledges = 0, lost = 0, unreached = 0, inside = 0, stuck = 0, nowhere = 0;
+    std::map<std::string, std::pair<int, int>> bySite;
+    float best = 0.0f;
+    std::string shown;
+    const auto ride = [&](const LineHands& from, const LineAim& aim, const std::string& where) {
+        gun.reset();
+        LineHands hands = from;
+        gun.step({.held = true}, hands, nullptr, kDt);
+        gun.step({}, hands, nullptr, kDt);
+        for (int i = 0; i < 120 && gun.lines().empty(); ++i) gun.step({}, hands, nullptr, kDt);
+        if (gun.lines().empty()) return void(++lost);
+        if (!gun.take(hands)) return void(++unreached);
+        ++rides;
+        const FixedLine line = gun.lines().front();
+        ledges += line.ledge ? 1 : 0;
+        bool slid = false;
+        for (float t = 0.0f; t < 40.0f; t += kDt) {
+            const LineGun::Hanging h = gun.stepRide(kDt);
+            slid |= gun.riding()->slides;
+            const vec3 middle = h.feet + vec3(0.0f, 0.5f, 0.0f);
+            if (t > 0.4f && !h.arrived && !b.physics.overlapBox(middle, {0.15f, 0.3f, 0.15f}, quat(1, 0, 0, 0), kLayerWorld, false).empty()) {
+                if (inside++ < 8) std::printf("flats: a line goes through something at (%.1f %.1f %.1f), %s\n", static_cast<double>(middle.x), static_cast<double>(middle.y), static_cast<double>(middle.z), where.c_str());
+                break;
+            }
+            if (h.arrived) {
+                const vec3 off = h.climbs ? h.to : h.feet;
+                if (!b.physics.raycast(Ray{off + vec3(0.0f, 0.5f, 0.0f), -math::kUp}, 4.0f, kLayerWorld)) ++nowhere;
+                break;
+            }
+            if (gun.riding()->waits) break; // you let go there
+            if (t > 39.9f) ++stuck;
+        }
+        slides += slid ? 1 : 0;
+        if (slid && line.ledge && line.length() > best && hands.feet.y > 4.0f) {
+            best = line.length();
+            char text[160];
+            std::snprintf(text, sizeof(text), "from (%.2f %.2f %.2f) to (%.2f %.2f %.2f), %s", static_cast<double>(hands.feet.x), static_cast<double>(hands.feet.y), static_cast<double>(hands.feet.z), static_cast<double>(aim.at.x), static_cast<double>(aim.at.y), static_cast<double>(aim.at.z), where.c_str());
+            shown = text;
+        }
+    };
+    const auto look = [&](const vec3& feet, const std::string& where) {
+        ++stood;
+        auto& [here, some] = bySite[where];
+        ++here;
+        bool any = false;
+        for (int k = 0; k < 12; ++k)
+            for (const float pitch : {-0.25f, -0.05f, 0.12f, 0.30f, 0.50f}) {
+                const float yaw = static_cast<float>(k) * math::kTau / 12.0f;
+                LineHands h;
+                h.free = h.stands = true;
+                h.feet = feet;
+                h.forward = vec3(-std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch));
+                h.eye = feet + vec3(0.0f, 1.6f, 0.0f);
+                h.chest = feet + vec3(0.0f, 1.3f, 0.0f);
+                h.grip = h.chest + h.forward * 0.4f;
+                ++looks;
+                const LineAim a = gun.aim(h, nullptr);
+                if (a.on != LineOn::Wall) continue;
+                any = true;
+                if (++walls % 7 == 0) ride(h, a, where);
+            }
+        able += any ? 1 : 0, some += any ? 1 : 0;
+    };
+    for (const SiteFile& s : b.flats->files()) {
+        if (s.land()) continue;
+        for (float x = s.bounds.min.x + 1.3f; x < s.bounds.max.x; x += kGrid)
+            for (float z = s.bounds.min.y + 1.3f; z < s.bounds.max.y; z += kGrid) {
+                float from = 40.0f;
+                for (int level = 0; level < 4; ++level) {
+                    const RayHit hit = b.physics.raycast(Ray{{x, from, z}, {0, -1, 0}}, from + 16.0f, kLayerWorld);
+                    if (!hit) break;
+                    from = hit.point.y - 0.3f;
+                    if (hit.normal.y > 0.7f && hit.point.y < 14.0f && b.physics.overlapBox(hit.point + vec3(0.0f, 1.0f, 0.0f), {0.35f, 0.85f, 0.35f}, quat(1, 0, 0, 0), kLayerWorld, false).empty()) look(hit.point, s.name);
+                }
+            }
+    }
+    std::printf("flats: %d places, %d of them with a way along a line; %d of %d looks a line; %d rides, %d of them slides, %d up onto something; %d lost, %d out of reach, %d through something, %d stuck, %d to nowhere\n", stood, able, walls, looks, rides, slides, ledges, lost, unreached, inside, stuck, nowhere);
+    for (const auto& [where, n] : bySite) std::printf("flats: %s: a line from %d of %d places\n", where.c_str(), n.second, n.first);
+    std::printf("flats: the longest slide to a ledge, %.1f m: %s\n", static_cast<double>(best), shown.c_str());
+    CHECK(rides > 200);
+    CHECK(able > stood / 4);
+    CHECK(lost == 0); // what the dot says is what happens
+    CHECK(unreached == 0);
+    CHECK(inside == 0);
+    CHECK(stuck == 0);
+    CHECK(nowhere == 0);
 }
 
 TEST_CASE("flats: loot of a real site: some at the supply places, all of the rest, and the same after a save") {

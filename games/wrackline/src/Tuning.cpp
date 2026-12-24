@@ -133,6 +133,7 @@ const ComponentInfo& controlsInfo() {
             .field("Crouch Is Held", &C::crouchHold)
             .field("Aim Is A Toggle", &C::aimToggle)
             .field("Screen Shake", &C::shake)
+            .field("Hints", &C::hints)
             .field("Volume", &C::volume, range(0, 1, 0.01f));
     });
 }
@@ -444,6 +445,7 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     out.push_back({"robots", "Conger", &congerInfo(), &t.conger});
     out.push_back({"gadgets", "Hearing", &hearingInfo(), &t.hearing});
     out.push_back({"gadgets", "Gadgets", &gadgetsInfo(), &t.gadgets});
+    out.push_back({"gadgets", "Line Gun", &lineGunInfo(), &t.lineGun});
     return out;
 }
 

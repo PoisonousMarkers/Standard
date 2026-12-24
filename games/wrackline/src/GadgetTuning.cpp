@@ -61,4 +61,33 @@ const ComponentInfo& gadgetsInfo() {
     return info;
 }
 
+const ComponentInfo& lineGunInfo() {
+    static const ComponentInfo info = [] {
+        using L = LineGunTuning;
+        ComponentInfo i;
+        i.name = "Line Gun";
+        ComponentBuilder<L> b(i);
+        b.field("Line Length", &L::length, range(5, 80, 0.5f, "m. In a raid the winch room's, once it has one"))
+            .field("Winch Time", &L::winchTime, range(0.2f, 10, 0.1f, "s until a plate comes off. In a raid the winch room's, once it has one"))
+            .field("Lines", &L::lines, range(1, 6, 1, "That hang at the same time. In a raid the winch room's, once it has one"))
+            .field("Trip Time", &L::tripTime, range(0.5f, 20, 0.1f, "s a machine lies"))
+            .field("Trip Rest", &L::tripRest, range(0, 60, 0.5f, "Placeholder. s after that until the same one trips again"))
+            .field("Lost Sight", &L::lostSight, range(0, 5, 0.05f, "Placeholder. s without a clear line to the plate until the hook lets go"))
+            .field("Hard Hit", &L::hardHit, range(1, 200, 1, "Placeholder. Damage of one hit, before your vest, that makes you let go"))
+            .field("Reel In", &L::reelIn, range(0, 10, 0.05f, "Placeholder. s until it is ready again"))
+            .field("Line Hands Busy", &L::handTime, range(0, 2, 0.01f, "Placeholder. s of those until the gun is up again"))
+            .field("Line Noise", &L::noise, range(0, 200, 1, "Placeholder. m the shot is heard from"))
+            .field("Hook Speed", &L::hookSpeed, range(5, 300, 1, "Placeholder. m/s"))
+            .field("Drags You", &L::drags, range(0, 4, 0.05f, "Placeholder. m/s a heavy machine pulls you towards it"))
+            .field("Shortest Line", &L::shortest, range(1, 20, 0.5f, "Placeholder. m of way a fixed line has to give"))
+            .field("Line Reach", &L::reach, range(0.5f, 4, 0.1f, "Placeholder. m from which you take hold of its end"))
+            .field("Hand Over Hand", &L::handOverHand, range(0.2f, 10, 0.1f, "Placeholder. m/s"))
+            .field("Slides From", &L::slidesFrom, range(0, 45, 0.5f, "Placeholder. Degrees down from which you slide"))
+            .field("Slide Down Speed", &L::slideSpeed, range(0.5f, 20, 0.1f, "Placeholder. m/s at most"))
+            .field("Slide Noise", &L::slideNoise, range(0, 100, 1, "Placeholder. m a slide is heard from at full speed"));
+        return i;
+    }();
+    return info;
+}
+
 } // namespace wl
