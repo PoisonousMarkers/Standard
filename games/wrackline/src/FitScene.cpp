@@ -40,7 +40,12 @@ void FitScene::onEnter() {
     m_context.fx = &m_fx;
     m_context.rng = &m_rng;
     m_context.player.feet = {0, 0, 200};
-    if (m_pose >= 26) {
+    if (awake()) {
+        m_context.shoot = [](const vec3&, const vec3&, float) {};
+        m_context.pulse = [](const vec3&, const vec3&, float, float) {};
+        m_context.hurtPlayer = [](float, const vec3&) {};
+        m_robot = std::make_unique<Robot>(m_context, 1, m_pose == 61 ? RobotKind::Drover : m_pose == 62 ? RobotKind::Picker : RobotKind::Lark, vec3(0, m_pose == 63 ? 3.0f : 0.0f, 0), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
+    } else if (m_pose >= 26) {
         GunModCatalog catalog;
         std::string error;
         if (!parseGunMods(catalog, assets::readText("data/gun_mods.json").value_or(std::string()), &error)) SD_WARN("{}", error);
@@ -62,7 +67,7 @@ void FitScene::onEnter() {
     else if (m_pose >= 17 && m_pose <= 20) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Picker, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 21) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Bulwark, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, m_pose == 22 ? std::vector<vec3>{vec3(0.0f)} : std::vector<vec3>{});
     else m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Dummy, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
-    if (m_robot) m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
+    if (m_robot && !awake()) m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
 
     camera.nearPlane = 0.1f;
     camera.farPlane = 200.0f;
@@ -78,8 +83,9 @@ void FitScene::onEnter() {
     if (m_pose == 15 || m_pose == 16) from = {4.6f, 2.0f, -6.0f}, m_look.y = 1.3f;
     if (m_pose >= 17 && m_pose <= 20) from = m_pose == 20 ? vec3(1.8f, 1.1f, 2.4f) : vec3(1.6f, 0.9f, -2.2f), m_look.y = 0.25f;
     if (m_pose >= 21) from = m_pose == 22 || m_pose == 25 ? vec3(5.0f, 3.9f, 6.4f) : vec3(5.4f, 3.0f, -7.4f), m_look.y = 1.0f;
-    if (m_pose >= 26) from = m_pose >= 35 ? vec3(-2.4f, 1.5f, -2.4f) : m_pose >= 32 ? vec3(2.4f, 1.7f, 2.6f) : vec3(3.4f, 1.6f, -1.6f), m_look.y = 1.15f;
-    if (m_pose >= 41) from = {3.6f, 1.5f, -2.6f}, m_look.y = 0.85f;
+    if (awake()) from = m_pose == 61 ? vec3(-2.6f, 1.5f, -3.4f) : m_pose == 62 ? vec3(1.6f, 1.1f, -2.0f) : vec3(2.2f, 1.2f, -3.0f), m_look.y = m_pose == 61 ? 0.9f : m_pose == 62 ? 0.3f : 3.0f;
+    else if (m_pose >= 26) from = m_pose >= 35 ? vec3(-2.4f, 1.5f, -2.4f) : m_pose >= 32 ? vec3(2.4f, 1.7f, 2.6f) : vec3(3.4f, 1.6f, -1.6f), m_look.y = 1.15f;
+    if (m_pose >= 41 && !awake()) from = {3.6f, 1.5f, -2.6f}, m_look.y = 0.85f;
     camera.position = from;
     camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
     if (m_view.fov > 0.0f) {
@@ -230,6 +236,20 @@ void FitScene::shoot(const char* part, const vec3& at, const vec3& direction) {
 void FitScene::fixedUpdate(float dt) {
     if (m_until > 0 && m_steps >= m_until) return;
     ++m_steps;
+    if (awake()) { // to the moment asked for in one go too
+        for (;; ++m_steps) {
+            const float t = static_cast<float>(m_steps) / 60.0f;
+            m_context.player.feet = m_pose == 62 ? 4.0f * vec3(std::sin(1.1f * t), 0, -std::cos(1.1f * t)) : m_pose == 61 ? vec3(-3.0f, 0, -14.0f) : vec3(0, 0, -9.0f);
+            m_context.player.alive = true;
+            m_context.playerThen = m_context.player;
+            m_context.time = t;
+            m_fx.clear();
+            world().snapshotTransforms();
+            m_robot->step(m_context, dt);
+            physics().sync();
+            if (m_steps >= m_until) return;
+        }
+    }
     if (m_pose >= 26) { // to the moment asked for in one go
         for (player(dt); m_steps < m_until; ++m_steps) player(dt);
         return;

@@ -6,7 +6,7 @@ namespace wl {
 
 namespace {
 const vec3 kSear = color::hex(0xff5a2a); // between the red and the white of it
-constexpr float kMouthRadius = 1.70f; // m, over the plate of the model
+constexpr float kMouthRadius = 1.16f, kMouthDown = 0.12f; // m: it fills what the claws of the model leave free, under its muzzle
 constexpr int kRuns = 8;        // pictures of the beam that follow each other
 constexpr float kCools = 3.5f;  // s the ground goes on glowing after the beam
 constexpr float kRunRate = 48.0f; // of them a second
@@ -142,7 +142,7 @@ void GantryView::draw(Sim& sim, float dt) {
             mr->material.emissiveIntensity = g->burns() ? 16.0f : 0.9f + 9.0f * fills * fills;
         }
         const mat4 mount = g->mouth(world);
-        world.get<Transform>(b.mouth) = Transform{vec3(mount[3]) - vec3(mount[1]) * 0.03f, glm::normalize(glm::quat_cast(mat3(mount)) * glm::angleAxis(1.3f * fills, math::kUp)), vec3(kMouthRadius, 1.0f, kMouthRadius)};
+        world.get<Transform>(b.mouth) = Transform{vec3(mount[3]) - vec3(mount[1]) * kMouthDown, glm::normalize(glm::quat_cast(mat3(mount)) * glm::angleAxis(1.3f * fills, math::kUp)), vec3(kMouthRadius, 1.0f, kMouthRadius)};
     }
     if (!g || !g->burns()) { // the ground cools: from the red of the beam to dark
         b.glows = std::max(b.glows - dt / kCools, 0.0f);

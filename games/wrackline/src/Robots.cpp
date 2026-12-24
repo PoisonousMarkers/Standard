@@ -7,7 +7,7 @@ namespace wl {
 namespace {
 const vec3 kAmber = color::hex(0xffa326);
 const vec3 kPlate = color::hex(0x8c8f86), kFrame = color::hex(0x3a3d3c);
-constexpr float kDroverEye = 1.42f; // the sensor drum: where it sees from
+constexpr float kDroverEye = 1.427f; // the sensor drum: where it sees from
 
 float wrap(float a) {
     while (a > math::kPi) a -= math::kTau;

@@ -1,6 +1,6 @@
 // The Drover: four driven wheels, a turret that turns slower than you can run round it, and a
 // radiator in its back that it has to open up after firing.
-// Nodes and part names are those of models/drover.glb (art/.../model-conventions-style-c.md).
+// Nodes and part names are those of models/stage-03/drover.glb (art/.../model-conventions-style-c.md).
 #include "Locker.h"
 #include <algorithm>
 
@@ -11,19 +11,26 @@ const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = c
 const vec3 kShell = color::hex(0xd9d5c8), kPlate = color::hex(0xc4bfb0), kDark = color::hex(0x2c2f31);
 
 // Front is -Z, +X is its right. Metres above the ground, all measured from the model.
-const vec3 kHull{0.0f, 0.865f, 0.0f}, kTurret{0.0f, 1.06f, 0.02f}, kGun{0.0f, 1.17f, -0.10f}, kBarrel{0.0f, 1.17f, -0.225f},
-    kMuzzle{0.0f, 1.17f, -1.06f}, kFlap{0.0f, 0.9445f, 0.677f};
-constexpr float kEye = 1.42f;
+const vec3 kHull{0.0f, 0.865f, 0.0f}, kTurret{0.0f, 1.06f, 0.02f}, kGun{0.0f, 1.168f, -0.10f}, kBarrel{0.0f, 1.168f, -0.225f},
+    kMuzzle{0.0f, 1.168f, -1.06f}, kFlap{0.0f, 0.9575f, 0.6725f};
+constexpr float kEye = 1.427f;
 constexpr float kFlapOpen = 105.0f; // degrees
-constexpr float kBarrelsAt = 4.0f;   // turns a second while it fires; six barrels at more than 5 look as if they turned back
-const char* const kBarrels = "part_gun_barrels"; // the mesh that turns; Pass 02 of the model has a square rail there, which must not
+constexpr float kDraws = 0.10f, kKicks = 0.07f; // m its gun goes back into the turret: before a burst, and with every shot
 
-ChassisSpec spec() {
+// Pass 02 of the model has its legs hung elsewhere: then they turn where that file has them.
+void where(const Model* model, const std::string& bone, vec3& at) {
+    const int j = model ? model->skeleton.find(bone) : -1;
+    if (j < 0) return;
+    if (const vec3 there = vec3(model->restJointMatrices[static_cast<size_t>(j)][3]); glm::length(there - at) > 0.012f) at = there;
+}
+
+ChassisSpec spec(const Model* model) {
     ChassisSpec s;
     s.hull = kHull;
     struct End { const char* name; float x, z; };
     for (const End& e : {End{"FL", -1, -1}, End{"FR", 1, -1}, End{"RL", -1, 1}, End{"RR", 1, 1}})
-        s.wheels.push_back({e.name, {0.357f * e.x, 0.8428f, 0.3649f * e.z}, {0.5885f * e.x, 0.7044f, 0.5999f * e.z}, {0.60f * e.x, 0.25f, 0.67f * e.z}});
+        s.wheels.push_back({e.name, {0.290f * e.x, 0.8692f, 0.419f * e.z}, {0.430f * e.x, 0.7222f, 0.7985f * e.z}, {0.60f * e.x, 0.25f, 0.67f * e.z}});
+    for (ChassisSpec::Wheel& w : s.wheels) where(model, std::string("arm_") + w.name, w.hip), where(model, std::string("shin_") + w.name, w.knee);
     return s;
 }
 
@@ -56,7 +63,7 @@ void Robot::buildDrover(RobotContext& c) {
     if (c.art->drover) w.add<RobotModel>(m_root).set(c.art->drover);
     m_turretYaw = m_yaw;
     m_chassis = std::make_unique<Chassis>();
-    const ChassisSpec s = spec();
+    const ChassisSpec s = spec(c.art->drover.get());
     m_chassis->build(w, m_root, s);
     const Entity hull = m_chassis->hull();
     m_torso = node(c, hull, kTurret - kHull, "turret");
@@ -69,31 +76,31 @@ void Robot::buildDrover(RobotContext& c) {
     const auto box = [&](Entity parent, const vec3& origin, int part, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0)) {
         piece(c, parent, part, Shape::Box, at - origin, size, colour, turn);
     };
-    box(hull, kHull, core, {0, 0.865f, 0.0f}, {0.48f, 0.33f, 1.18f}, kShell);
-    box(hull, kHull, core, {0, 0.855f, 0.62f}, {0.43f, 0.22f, 0.07f}, kDark); // the frame round the radiator
-    lamp(c, hull, vent, Shape::Box, vec3(0, 0.855f, 0.668f) - kHull, {0.38f, 0.165f, 0.03f}, kAmber, 0.2f);
-    box(hull, kHull, nose, {0, 0.865f, -0.675f}, {0.56f, 0.33f, 0.11f}, kPlate);
+    box(hull, kHull, core, {0, 0.862f, 0.08f}, {0.44f, 0.325f, 1.08f}, kShell);
+    box(hull, kHull, core, {0, 0.858f, 0.61f}, {0.43f, 0.21f, 0.06f}, kDark); // the frame round the radiator
+    lamp(c, hull, vent, Shape::Box, vec3(0, 0.856f, 0.622f) - kHull, {0.38f, 0.17f, 0.08f}, kAmber, 0.2f);
+    box(hull, kHull, nose, {0, 0.872f, -0.557f}, {0.455f, 0.288f, 0.295f}, kPlate);
     for (const float side : {-1.0f, 1.0f}) {
-        box(hull, kHull, side < 0 ? left : right, {0.265f * side, 0.865f, 0}, {0.05f, 0.31f, 0.56f}, kPlate);
-        box(m_torso, kTurret, side < 0 ? turretL : turretR, {0.16f * side, 1.195f, -0.065f}, {0.14f, 0.21f, 0.63f}, kPlate);
+        box(hull, kHull, side < 0 ? left : right, {0.222f * side, 0.874f, 0}, {0.12f, 0.298f, 0.76f}, kPlate);
+        box(m_torso, kTurret, side < 0 ? turretL : turretR, {0.125f * side, 1.198f, -0.105f}, {0.08f, 0.15f, 0.59f}, kPlate);
     }
-    box(m_flap, kFlap, m_flapPart, {0, 0.855f, 0.69f}, {0.42f, 0.19f, 0.06f}, kDark);
+    box(m_flap, kFlap, m_flapPart, {0, 0.861f, 0.69f}, {0.42f, 0.21f, 0.05f}, kDark);
     box(m_torso, kTurret, core, {0, 1.055f, 0.02f}, {0.40f, 0.05f, 0.40f}, kDark);
-    box(m_torso, kTurret, core, {0, 1.20f, 0.045f}, {0.38f, 0.26f, 0.73f}, kShell);
-    box(m_torso, kTurret, m_mastPart, {0, 1.38f, 0.14f}, {0.16f, 0.20f, 0.16f}, kDark);
-    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, 1.42f, 0.068f) - kTurret, {0.084f, 0.023f, 0.021f}, kLamp, 3.0f);
-    box(m_gun, kGun, m_gunPart, {0, 1.17f, -0.42f}, {0.12f, 0.10f, 0.16f}, kDark);
-    box(m_barrel, kBarrel, m_gunPart, {0, 1.17f, -0.75f}, {0.10f, 0.10f, 0.62f}, kDark);
+    box(m_torso, kTurret, core, {0, 1.18f, 0.02f}, {0.25f, 0.20f, 0.82f}, kShell);
+    box(m_torso, kTurret, m_mastPart, {0, 1.375f, 0.14f}, {0.165f, 0.27f, 0.19f}, kDark);
+    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, kEye, 0.068f) - kTurret, {0.084f, 0.023f, 0.021f}, kLamp, 3.0f);
+    box(m_gun, kGun, m_gunPart, {0, 1.185f, -0.30f}, {0.075f, 0.14f, 0.24f}, kDark);
+    box(m_barrel, kBarrel, m_gunPart, {0, 1.168f, -0.74f}, {0.075f, 0.095f, 0.64f}, kDark);
     for (size_t i = 0; i < s.wheels.size(); ++i) {
         const ChassisSpec::Wheel& at = s.wheels[i];
         const Chassis::Leg& leg = m_chassis->legs()[i];
-        const vec3 arm = at.knee - at.hip, shin = at.hub - at.knee;
         const float out = at.hub.x < 0.0f ? -1.0f : 1.0f;
-        piece(c, leg.arm, core, Shape::Box, arm * 0.45f, {0.14f, 0.14f, glm::length(arm) + 0.12f}, kShell, along(arm));
-        piece(c, leg.shin, core, Shape::Box, shin * 0.42f + vec3(-0.045f * out, 0, 0), {0.11f, 0.15f, glm::length(shin) * 0.95f}, kShell, along(shin));
+        const vec3 arm = at.knee - at.hip, shin(0.05f * out, at.hub.y - at.knee.y, at.hub.z - at.knee.z); // the lower half stands beside its wheel
+        piece(c, leg.arm, core, Shape::Box, arm * 0.55f, {0.14f, 0.17f, glm::length(arm) + 0.10f}, kShell, along(arm));
+        piece(c, leg.shin, core, Shape::Box, shin * 0.45f + vec3(0.025f * out, 0, 0), {0.10f, 0.15f, 0.54f}, kShell, along(shin));
         m_wheelParts.push_back(m_body.add(std::string("part_wheel_") + at.name, PartKind::Part, t.droverWheel));
         // The shape does not spin: it is round.
-        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.006f * out, 0, 0), {0.138f, 0.5f, 0.5f}, kDark);
+        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.0f), {0.15f, 0.5f, 0.5f}, kDark);
     }
 
     if (auto* model = w.tryGet<RobotModel>(m_root)) {
@@ -102,7 +109,6 @@ void Robot::buildDrover(RobotContext& c) {
         model->bind("turret", m_torso);
         model->bind("gun", m_gun);
         model->bind("barrel", m_barrel);
-        m_barrelsTurn = !model->partsOf(kBarrels).empty();
         model->bind("muzzle", m_muzzle);
         model->bind("louvre", m_flap);
         for (size_t i = 0; i < s.wheels.size(); ++i) {
@@ -257,7 +263,7 @@ void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
     }
     if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2 && c.mayAttack()) {
         m_warn = std::max(t.burstWarning, 0.01f);
-        emit(c, Fx::BarrelsSpin, from);
+        emit(c, Fx::BarrelsSpin, from); // the name is from a gun it had once: what you hear is a gun charging up
     }
 }
 
@@ -575,12 +581,13 @@ void Robot::droverPose(RobotContext& c, float dt) {
     if (m_disarmed) m_gunPitch = math::damp(m_gunPitch, -0.2f, 4.0f, dt);
     turretPose(w, wrap(m_turretYaw - m_yaw));
     hullShapePose(w);
-    // The barrels are up to speed when the warning ends.
-    m_barrelSpin = m_warn > 0.0f || m_shotsLeft > 0 ? std::min(m_barrelSpin + kBarrelsAt / std::max(t.burstWarning, 0.05f) * dt, kBarrelsAt) : math::damp(m_barrelSpin, 0.0f, 2.0f, dt);
-    if (m_barrelsTurn) m_barrelTurn = wrap(m_barrelTurn + m_barrelSpin * math::kTau * dt);
-    w.get<Transform>(m_barrel).rotation = glm::angleAxis(m_barrelTurn, vec3(0, 0, 1));
+    // Before a burst the gun draws back into the turret and its mouth lights up (RobotSigns). It is all the way
+    // back well before the warning ends, and the first shot lets it go.
+    m_charge = m_warn > 0.0f ? 1.0f - math::saturate(m_warn / std::max(t.burstWarning, 0.01f)) : 0.0f;
     m_recoil = math::damp(m_recoil, 0.0f, 16.0f, dt);
-    w.get<Transform>(m_barrel).position = kBarrel - kGun + vec3(0, 0, 0.07f * m_recoil);
+    const float back = std::max(kDraws * smooth(math::saturate(m_charge / 0.7f)), kKicks * m_recoil);
+    Transform& gun = w.get<Transform>(m_gun);
+    gun.position = kGun - kTurret + gun.rotation * vec3(0, 0, back);
 
     m_louvreTime = std::max(m_louvreTime - dt, 0.0f);
     m_louvre = math::saturate(m_louvre + (m_louvreTime > 0.0f ? dt / 0.35f : -dt / 0.5f));
@@ -639,7 +646,6 @@ void Robot::throwPart(RobotContext& c, int part, const vec3& push, float wait) {
 // Of the model: what goes with a part, itself first.
 std::vector<std::string> Robot::meshesOf(int part) const {
     std::vector<std::string> meshes{m_body.parts[static_cast<size_t>(part)].name};
-    if (part == m_gunPart) meshes.push_back(kBarrels);
     if (part == m_mastPart) meshes.push_back("eye_lamp");
     return meshes;
 }
@@ -647,7 +653,7 @@ std::vector<std::string> Robot::meshesOf(int part) const {
 std::vector<std::string> Robot::turretMeshes() const {
     if (m_kind == RobotKind::Bulwark)
         return {"body_turret", "plate_turret_L_1", "plate_turret_R_1", "plate_turret_L_2", "plate_turret_R_2", "part_gun", "part_mast", "part_sight", "eye_lamp", "body_launcher"};
-    return {"body_turret", "plate_turret_L", "plate_turret_R", "part_gun", kBarrels, "part_mast", "eye_lamp"};
+    return {"body_turret", "plate_turret_L", "plate_turret_R", "part_gun", "part_mast", "eye_lamp"};
 }
 
 void Robot::takeOff(RobotContext& c, const std::function<bool(const Piece&)>& which) {

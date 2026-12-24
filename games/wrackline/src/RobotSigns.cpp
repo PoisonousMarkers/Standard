@@ -5,7 +5,7 @@
 namespace wl {
 
 namespace {
-const vec3 kWhite = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
+const vec3 kWhite = color::hex(0xeaf1ff), kRed = color::hex(0xff2413), kHot = color::hex(0xffb09a);
 const vec3 kPaleSpark{9.0f, 9.6f, 11.0f}, kHotSpark{12.0f, 6.6f, 2.2f}; // linear
 
 float sizeOf(RobotKind k) { // the Drover is 1
@@ -132,6 +132,7 @@ void RobotSigns::lamp(const Robot& robot, Record& r, World& world, const vec3& e
     l.away = glm::length(l.at - eye);
     l.size = sizeOf(robot.kind());
     l.id = r.id;
+    l.low = robot.kind() == RobotKind::Picker;
     if (l.away < kHaloReach) m_lamps.push_back(l);
 }
 
@@ -218,6 +219,7 @@ void RobotSigns::update(const Sim& sim, World& world, const Camera& camera, floa
 void RobotSigns::update(std::span<const Robot* const> robots, World& world, const Camera& camera, const SignsGround& ground, float alpha, float dt) {
     const vec3 eye = camera.position;
     m_lamps.clear();
+    m_charges.clear();
     m_motes.update(dt);
     for (Record& r : m_records) r.seen = false;
     std::vector<std::pair<float, const Robot*>> smoking;
@@ -230,6 +232,10 @@ void RobotSigns::update(std::span<const Robot* const> robots, World& world, cons
         if (robot->root() != kNullEntity) r.root = robot->root();
         const float away = glm::length(robot->position() - eye);
         if (!r.dead) lamp(*robot, r, world, eye, alpha, dt);
+        if (!r.dead && robot->gunCharge() > 0.0f && away < kHaloReach) {
+            const mat4 mouth = robot->mouth(world, alpha);
+            m_charges.push_back({vec3(mouth[3]), -glm::normalize(vec3(mouth[2])), robot->gunCharge(), glm::length(vec3(mouth[3]) - eye)});
+        }
         skin(*robot, r, world, dt);
         if (r.dead) {
             wreck(*robot, r, world, ground, alpha, dt);
@@ -325,6 +331,11 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
                 light.position = l.at + l.way * (0.34f + 0.25f * l.size) + vec3(0, 0.24f, 0); // high enough not to shine under it
                 light.radius = 3.0f + 2.0f * l.size + 1.2f * l.sign.power;
                 light.intensity = 2.2f * std::min(l.sign.power, 2.0f) * l.size * near;
+                if (l.low) {
+                    light.direction = glm::normalize(l.way - vec3(0, 0.7f, 0));
+                    light.spotAngle = 125.0f;
+                    light.spotSoftness = 0.6f;
+                }
             }
             r.addPointLight(light);
         }
@@ -338,9 +349,30 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
         const float some = std::sqrt(std::min(bright, 2.6f)), least = 0.036f * some;
         const float size = std::max(0.40f * std::sqrt(l.size) * some, least * 2.0f * l.away * std::tan(0.5f * cam.fovY));
         const float a = math::saturate(1.6f * bright) * math::saturate((kHaloReach - l.away) / 40.0f);
-        const vec3 at = l.at + l.way * 0.04f + toEye * std::min(0.14f * l.size + 0.004f * l.away, 0.5f * l.away);
+        const vec3 at = l.at + l.way * 0.01f + toEye * std::min(0.14f * l.size + 0.004f * l.away, 0.5f * l.away);
         if (glm::dot(at - eye, ahead) < 0.05f) continue;
         halos.push_back({vec4(at, size), vec4(color::toLinear(l.sign.colour) * (2.6f + 2.2f * std::min(bright, 2.5f)), a), vec4(0.0f), vec4(0.0f)});
+        bounds.min = glm::min(bounds.min, at - vec3(size));
+        bounds.max = glm::max(bounds.max, at + vec3(size));
+    }
+    // --- Guns that charge up ---
+    for (const Charge& g : m_charges) {
+        const float p = g.power, beat = 0.86f + 0.14f * std::sin(math::kTau * 3.0f * p * (1.0f + 1.5f * p)); // quicker and quicker
+        const vec3 toEye = (eye - g.at) / std::max(g.away, 0.01f), colour = glm::mix(color::toLinear(kRed), color::toLinear(kHot), p * p * p);
+        if (g.away < kLightReach) {
+            PointLight light;
+            light.position = g.at + g.way * 0.12f;
+            light.color = kRed;
+            light.castShadows = false;
+            light.radius = 1.6f + 2.0f * p;
+            light.intensity = 5.0f * p * p * beat * math::saturate((kLightReach - g.away) / 10.0f);
+            r.addPointLight(light);
+        }
+        const float least = 0.030f * p, size = std::max(math::lerp(0.08f, 0.42f, p * p) * beat, 2.0f * least * g.away * std::tan(0.5f * cam.fovY));
+        const float facing = math::lerp(0.45f, 1.0f, glm::smoothstep(-0.3f, 0.5f, glm::dot(g.way, toEye)));
+        const vec3 at = g.at + g.way * 0.03f + toEye * std::min(0.05f + 0.004f * g.away, 0.5f * g.away);
+        if (glm::dot(at - eye, ahead) < 0.05f) continue;
+        halos.push_back({vec4(at, size), vec4(colour * (3.0f + 5.0f * p * p), math::saturate(3.0f * p) * facing * math::saturate((kHaloReach - g.away) / 40.0f)), vec4(0.0f), vec4(0.0f)});
         bounds.min = glm::min(bounds.min, at - vec3(size));
         bounds.max = glm::max(bounds.max, at + vec3(size));
     }
@@ -383,6 +415,7 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
 void RobotSigns::clear() {
     m_records.clear();
     m_lamps.clear();
+    m_charges.clear();
     m_lights = 0;
     m_motes.clear();
 }

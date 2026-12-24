@@ -162,6 +162,7 @@ template <class Self, class Visitor> void Gantry::visit(Self& s, Visitor& v) {
     v("lost", s.m_lost, 0, kLegs);
     v("fell", s.m_fell);
     v("coreOff", s.m_coreOff);
+    v.later("look", s.m_look, 1.0);
     for (size_t i = 0; i < kMissiles; ++i) v(("mark" + std::to_string(i)).c_str(), s.m_marks[i]);
     for (size_t i = 0; i < kLegs; ++i) {
         const std::string foot = "foot" + std::to_string(i);
@@ -239,8 +240,6 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("ramWall", s.m_ramWall);
     v("crippled", s.m_crippled);
     v("disarmed", s.m_disarmed);
-    v("barrelSpin", s.m_barrelSpin);
-    v("barrelTurn", s.m_barrelTurn);
     v("held", s.m_held);
     v("heldOpen", s.m_heldOpen);
     v("heldTurret", s.m_heldTurret);
@@ -274,6 +273,8 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("turnTime", s.m_turnTime);
     v("side", s.m_side);
     v("blocked", s.m_blocked);
+    v.later("headUp", s.m_headUp, 1.0);
+    v.later("headYaw", s.m_headYaw, 1.0e3);
     // The end
     v("dead", s.m_dead);
     v("finished", s.m_finished);
