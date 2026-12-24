@@ -1551,7 +1551,7 @@ void RaidScene::selftestStep() {
     case 11:
         if (t == 4) tap(SDL_SCANCODE_E);
         if (m_sub == 0 && t > 4 && until(!raid->lostPack() && m_loot->pack.count("halyard") == 1, "E takes it back")) {
-            check(m_loot->pack.count("halyard_round") == m_foundWas && !m_props.packThere(), "with all that was in it");
+            check(m_loot->pack.count("halyard_round") == m_foundWas + m_data.rules.inFreeKit("halyard_round") && !m_props.packThere(), "with all that was in it");
             m_secondsWas = raid->seconds();
             tap(SDL_SCANCODE_T);
             m_sub = 1;
