@@ -29,6 +29,7 @@ constexpr std::pair<Fx, const char*> kFxNames[] = {
     {Fx::PickUp, "PickUp"}, {Fx::PodUp, "PodUp"}, {Fx::Rocket, "Rocket"}, {Fx::RocketBurst, "RocketBurst"}, {Fx::GadgetThrow, "GadgetThrow"},
     {Fx::GadgetLand, "GadgetLand"}, {Fx::BellStroke, "BellStroke"}, {Fx::FogBurst, "FogBurst"}, {Fx::LimpetPlace, "LimpetPlace"},
     {Fx::LimpetTick, "LimpetTick"}, {Fx::LimpetBlast, "LimpetBlast"}, {Fx::CableCut, "CableCut"}, {Fx::CrateTip, "CrateTip"},
+    {Fx::MotorSkid, "MotorSkid"}, {Fx::EmitterPulse, "EmitterPulse"}, {Fx::StunSpark, "StunSpark"},
     {Fx::GantryStep, "GantryStep"}, {Fx::GantryRing, "GantryRing"}, {Fx::GantryMissiles, "GantryMissiles"}, {Fx::GantryKneel, "GantryKneel"},
     {Fx::RobotStep, "RobotStep"}, {Fx::PileDriver, "PileDriver"}, {Fx::Unfolds, "Unfolds"},
     {Fx::PlayerDown, "PlayerDown"}};
@@ -195,6 +196,9 @@ Mix mixFor(Fx fx) {
     case Fx::LimpetBlast: return {1.0f, 12.0f, 200.0f, 0.04f, 230};
     case Fx::CableCut: return {0.9f, 7.0f, 90.0f, 0.04f, 190};
     case Fx::CrateTip: return {0.95f, 7.0f, 90.0f, 0.05f, 190};
+    case Fx::MotorSkid: return {0.5f, 6.0f, 90.0f, 0.10f, 170}; // ten in a second
+    case Fx::EmitterPulse: return {1.0f, 9.0f, 90.0f, 0.02f, 225};
+    case Fx::StunSpark: return {0.4f, 4.0f, 40.0f, 0.15f, 120};
     case Fx::PlayerDown: return {0.9f, 6.0f, 60.0f, 0.0f, 240};
     }
     return {};
@@ -568,6 +572,21 @@ void Sounds::make(Impl& all) {
             c.tone(at, 0.001f, c.random(0.012f, 0.028f), g, f, f * 0.8f, 0.03f, 0.6f).noise(at, 0.0006f, 0.012f, g, c.random(1800.0f, 3800.0f), 250);
         }
         return c.drive(1.3f).make(0.9f);
+    });
+
+    set(Fx::MotorSkid, 3, [](u32 s) { // a hiss that is over at once
+        return Clip(0.35f, s).noise(0.0f, 0.02f, 0.07f, 1.0f, 5200, 500, 1800).noise(0.0f, 0.004f, 0.03f, 0.5f, 900, 90).drive(1.4f).make(0.6f);
+    });
+    set(Fx::EmitterPulse, 2, [](u32 s) { // a slap, and the air rings after it
+        Clip c(0.9f, s);
+        c.noise(0.0f, 0.0004f, 0.012f, 1.0f, 12000, 900).tone(0.0f, 0.001f, 0.09f, 1.0f, 900, 70, 0.10f, 0.3f);
+        for (int i = 0; i < 12; ++i) c.noise(c.random(0.02f, 0.5f), 0.0004f, 0.006f, c.random(0.15f, 0.45f), 9000, 2500);
+        return c.drive(1.5f).make(0.9f);
+    });
+    set(Fx::StunSpark, 3, [](u32 s) {
+        Clip c(0.2f, s);
+        for (int i = 0; i < 4; ++i) c.noise(c.random(0.0f, 0.08f), 0.0003f, 0.006f, 1.0f, 10000, 2200);
+        return c.tone(0.0f, 0.002f, 0.03f, 0.3f, 120, 110, 0.05f, 0.5f).make(0.7f);
     });
 
     // --- Hit marks: short, clean, told apart by pitch ---

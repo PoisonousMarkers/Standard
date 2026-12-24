@@ -315,6 +315,7 @@ Json Robot::save() const {
     FieldWriter w{j};
     visit(*this, w);
     j["core"] = m_body.core;
+    if (m_stun.rest > 0.0f) j["stun"] = {{"left", m_stun.left}, {"rest", m_stun.rest}, {"pace", m_stun.pace}, {"spark", m_stun.spark}};
     // `off`: nothing of it is on the robot any more. A broken fan's duct still is.
     Json parts = Json::array();
     for (int i = 0; i < static_cast<int>(m_body.parts.size()); ++i) {
@@ -448,6 +449,16 @@ bool Robot::load(RobotContext& c, const Json& j) {
     if (m_gantry) *m_gantry = gantry;
     if (m_machine) m_machine = machine;
     m_tide = tide;
+    m_stun = {};
+    if (const Json* n = part(j, "stun")) { // came later: one that can't be read is over
+        FieldReader read{*n, true};
+        Stun s;
+        read("left", s.left, 600.0);
+        read("rest", s.rest, 600.0);
+        read("pace", s.pace, 1.0);
+        read("spark", s.spark, 600.0);
+        if (read.ok && std::min({s.left, s.rest, s.pace}) >= 0.0f) m_stun = s;
+    }
 
     World& w = *c.world;
     if (m_kind == RobotKind::Lark && m_finished) { // it broke up; nothing of it stood

@@ -468,7 +468,7 @@ void Robot::step(RobotContext& c, float dt) {
     Navigation* usual = std::exchange(c.nav, c.navFor(m_kind));
     if (Chassis* on = drives()) {
         const Mate me = mate();
-        on->among(c.crew, m_id, me.radius, me.weight, threatens() || (m_machine && m_machine->rooted(*this)) || m_shotsLeft > 0 || m_kind == RobotKind::Dummy, m_ramming || (m_kind == RobotKind::Picker && m_rush == Rush::Ram));
+        on->among(c.crew, m_id, me.radius, me.weight, threatens() || (m_machine && m_machine->rooted(*this)) || m_shotsLeft > 0 || m_kind == RobotKind::Dummy || stunned() > 0.0f, m_ramming || (m_kind == RobotKind::Picker && m_rush == Rush::Ram));
     }
     stepMind(c, dt);
     c.nav = usual;
@@ -484,6 +484,10 @@ void Robot::stepMind(RobotContext& c, float dt) {
     if (m_dead) {
         stepDead(c, dt);
         return;
+    }
+    if (m_stun.left > 0.0f || m_stun.rest > 0.0f) {
+        dt = stunStep(c, dt);
+        if (dt <= 0.0f) return;
     }
     switch (m_kind) {
     case RobotKind::Bulwark:

@@ -7,7 +7,7 @@
 namespace wl {
 
 namespace {
-constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "limpet_charge"};
+constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "limpet_charge", "rocket_motor", "pulse_emitter", "tinned_food"};
 constexpr const char* kBandage = "bandage";
 constexpr const char* kStim = "stim";
 constexpr const char* kQuietBoots = "quiet_boots";
@@ -51,7 +51,7 @@ bool gear(ItemKind k) { // what you set out with; the rest is to sell and build 
 
 RaidGame::RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art, LandRef land)
     : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_written(std::move(land)), m_land(m_written), m_map(m_land->map()), m_sim(world, physics, nav, tuning, art, m_land->field()), m_loot(world, physics, art, data, m_land->ownObstacles() ? nullptr : &nav),
-      m_carried(m_loot.pack, data) {
+      m_carried(m_loot.pack, data), m_making(data, m_loot.pack) {
     m_sim.takePart = [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return takePart(gun, slot, id, why); };
     m_loot.pack.worn = true;
     m_loot.pack.fit(data);
@@ -129,7 +129,7 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
     for (Thing& t : all) {
         const ItemDef* d = data.find(t.stack.item);
         // The parts of guns come along too: they can be changed on the way.
-        const bool goes = d && (gear(d->kind) || d->kind == ItemKind::Mod);
+        const bool goes = d && (gear(d->kind) || d->kind == ItemKind::Mod || (d->quick && t.slot.where == Where::Kit));
         if (goes && t.slot.where == Where::Storage) t.slot = {Where::Kit, -1}; // to wherever it belongs
         (goes ? take : stay).push_back(std::move(t));
     }
@@ -144,6 +144,9 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
 
 void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more) {
     m_raid.reset(); // it refers to the tide
+    m_making.stop();
+    m_making.events.clear(), m_making.notice.clear();
+    m_sim.handsTaken = false;
     if (deal || m_deal) { // else it is as it was
         m_deal = std::move(deal);
         m_land = m_deal ? dealtLand(m_written, *m_deal) : m_written;
@@ -313,7 +316,8 @@ void RaidGame::supply() {
     s.bandages = pack.count(kBandage);
     s.stims = pack.count(kStim);
     if (const Stack* vest = vestOn(&s.vestMost)) s.vest = std::max(s.vestMost - vest->worn, 0.0f);
-    for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = pack.count(kGadgetItems[g]);
+    // A found thing is only thrown out of a quick slot: what is in the bag is loot, and stays that.
+    for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = g < kMadeGadgets ? pack.count(kGadgetItems[g]) : pack.kit.count(kGadgetItems[g]);
     m_sim.supply(s);
     m_given = s;
 }
@@ -395,8 +399,11 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     const bool lies = m_loot.target().type != Loot::Target::Type::None;
     m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && !lies;
 
+    m_sim.handsTaken = m_making.active();
+    const float whole = m_sim.health() + m_sim.vest();
     m_sim.step(in, dt);
     useUp();
+    stepMaking(in, !use.able, m_sim.health() + m_sim.vest() < whole, dt);
 
     const CameraPose c = m_sim.camera(1.0f);
     LootInput l;
@@ -425,6 +432,31 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     m_work.step(*this, dt);
     follow();
     takeEvents();
+}
+
+// Both hands, standing still, as for a part on a gun (SimMods.cpp).
+bool RaidGame::make(const std::string& item, std::string* why) {
+    const auto no = [&](const char* text) {
+        if (why) *why = text;
+        return false;
+    };
+    constexpr float kStill = 0.3f; // m/s
+    if (!running() || !m_sim.alive()) return no("Not while you are down");
+    if (m_sim.tending() || m_sim.partChange().active() || m_sim.gadgets().busy() || m_loot.opening() >= 0) return no("Your hands are busy");
+    if (m_sim.motor().state() != MoveState::Ground || m_sim.motor().horizontalSpeed() > kStill) return no("Stand still to make something");
+    return m_making.start(item, m_sim.motor().feet(), why);
+}
+
+void RaidGame::stepMaking(const PlayerInput& in, bool looks, bool hit, float dt) {
+    if (m_making.active()) {
+        const bool other = in.healPressed || in.stimPressed || in.fireHeld || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
+        const bool busy = m_sim.tending() || m_sim.partChange().active() || m_sim.gadgets().busy() || m_loot.opening() >= 0;
+        m_making.step({m_sim.motor().feet(), m_sim.alive() && !other && !busy && m_sim.motor().state() == MoveState::Ground, looks, hit}, dt);
+    }
+    for (const FieldEvent& e : m_making.events)
+        if (e.what != FieldEvent::Stopped) m_sim.fx.push_back({e.what == FieldEvent::Started ? Fx::BandageStart : Fx::BandageDone, m_sim.gun(1.0f).grip});
+    m_making.events.clear();
+    m_sim.handsTaken = m_making.active();
 }
 
 std::optional<vec3> RaidGame::gantryAt() const {

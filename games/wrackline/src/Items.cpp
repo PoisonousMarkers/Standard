@@ -107,6 +107,7 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             d.slots = i.value("slots", 0);
             d.most = i.value("most", 0.0f);
             d.points = i.value("points", 0.0f);
+            d.quick = i.value("quick", false);
             d.gain = i.value("gain", std::string());
             d.cost = i.value("cost", std::string());
             if (d.id.empty()) wrong("an item has no id");
@@ -260,7 +261,9 @@ bool LootData::load(std::string* error) {
         if (error) *error = "data/items.json or data/loot.json is missing";
         return false;
     }
-    return parseItems(*itemText, error) && parseLoot(*lootText, error);
+    if (!parseItems(*itemText, error) || !parseLoot(*lootText, error)) return false;
+    parseField(assets::readText("data/field.json").value_or("{}"));
+    return true;
 }
 
 // --- Chance -----------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 #pragma once
 // The pack on the screen: 20 slots, the dry pouch, and the case you have open. The game goes on behind it.
 // Mouse (drag, click, right click), arrow keys with Enter, and a gamepad all work.
+#include "FieldMaking.h"
 #include "GunSheet.h"
 #include "Loot.h"
 #include <functional>
@@ -25,6 +26,15 @@ public:
     bool hasParts() const;
     void openParts(int gun);    // the page with the parts of that gun, which has to be in one of the two places. What closes one closes both
     GunSheet* parts();          // null without useParts
+
+    // Making something out of the pack, in a raid (FieldMaking.h): a row under what you wear. Without this there is none.
+    struct Making {
+        const FieldMaking* state = nullptr;                                   // null: nothing can be made
+        std::function<bool(const std::string& item, std::string* why)> start; // it takes its time
+        std::function<void()> stop;
+        std::function<std::string()> said;                                    // what there is to say about it since the last call
+    };
+    void useMaking(Making making); // after build
 
     void open(int caseIndex = -1); // -1: only what you carry
     void close();                  // puts back what was in the hand; does not run `closed`

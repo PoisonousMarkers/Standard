@@ -54,6 +54,7 @@ private:
     int legs(const Robot& r) const { return (r.lost(m_legParts[0]) ? 0 : 1) + (r.lost(m_legParts[1]) ? 0 : 1); }
     void fights(Robot& r, RobotContext& c, float dt, bool sees);
     void leaves(Robot& r, RobotContext& c, const vec3& from, float away);
+    bool plunges(const Robot&) const override { return m_does == Does::Falls; }
     bool aloft(const Robot&) const override { return m_does == Does::Flies || m_does == Does::Lands || m_does == Does::Falls; }
     vec3 roost(Robot& r, RobotContext& c, const vec3& you, float away) const;
     void pose(Robot& r, RobotContext& c, float dt);

@@ -1,18 +1,19 @@
 #pragma once
-// The decoy bell, the fog pot and the limpet charge: what you carry, throwing and placing, and how
-// long each one works. It reports what happens; the simulation makes the noise, smoke and damage.
+// The decoy bell, the fog pot and the limpet charge, and three things you find that are thrown as they are: a
+// rocket motor, a pulse emitter and a tin. What you carry, throwing and placing, and how long each one works. It reports what happens; the simulation makes the noise, smoke and damage.
 #include "Robots.h"
 
 namespace wl {
 
-enum class Gadget { DecoyBell, FogPot, LimpetCharge };
-inline constexpr int kGadgetCount = 3;
+enum class Gadget { DecoyBell, FogPot, LimpetCharge, RocketMotor, PulseEmitter, Tin }; // a saved raid knows them by their number
+inline constexpr int kGadgetCount = 6;
+inline constexpr int kMadeGadgets = 3; // the first ones; the rest are found, and come up only when you carry one
 const char* gadgetName(Gadget g);
 
 // What the player asks for in one step.
 struct GadgetInput {
     int select = -1;       // take this one in the hand from now on (it stays chosen)
-    bool cycle = false;    // the next one, for a gamepad
+    bool cycle = false;    // the next one, for a gamepad; it leaves out the found ones that you have none of
     bool held = false;     // held: aiming it. Let go: thrown, or placed.
     bool cancel = false;   // put it away
     bool usePressed = false; // cut the cable or tip the crate in front of you
@@ -37,8 +38,9 @@ struct GadgetThing {
     int bounces = 0;
     float air = 0.0f, touched = -1.0f; // s since it was thrown, and when it first touched something (below 0: not yet)
     bool landed = false;   // has come to rest once
+    float way = 0.0f;      // radians, of a motor that skids
     static constexpr float kRadius = 0.06f; // of what flies: `position` is its middle, this far above what it lies on
-    // A limpet: what it sticks to
+    // A limpet: what it sticks to. A motor: the machine it has run into
     Entity on = kNullEntity;
     int robot = -1, part = -1;
     vec3 localAt{0.0f}, localNormal{0.0f, 1.0f, 0.0f};
@@ -50,6 +52,8 @@ struct GadgetEvent {
         BellStarts, BellStroke, BellEnds, // a stroke every half second
         Fog,
         Placed, Tick, Blast,              // the limpet; `thing` says where and on what
+        Lit, Skids, Bursts,               // the motor; Skids ten times a second
+        Pulse, Clatter,                   // the emitter; the tin
         None, OutOfReach                  // for a line on the screen: you have none; nothing to stick it to
     };
     What what;
@@ -83,6 +87,8 @@ private:
     GadgetThing thrown(const Hands& hands) const; // as it leaves the hand
     void letGo(const Hands& hands, std::vector<GadgetEvent>& events);
     void stepThrown(GadgetThing& t, const std::function<float(const vec3&)>& water, float dt, std::vector<GadgetEvent>& events) const;
+    float stays(Gadget g) const; // s it is there once it works
+    void stepMotor(GadgetThing& t, const std::function<float(const vec3&)>& water, float dt, std::vector<GadgetEvent>& events) const;
     void stepLimpet(GadgetThing& t, float dt, std::vector<GadgetEvent>& events) const;
     void settle(GadgetThing& t, const std::function<float(const vec3&)>& water) const; // enough: straight down to the ground
     // One step of flight. True when it touched something.

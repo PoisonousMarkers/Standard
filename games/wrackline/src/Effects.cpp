@@ -1158,6 +1158,28 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
             b.spray(kChips, 18, c);
         }
         break;
+    case Fx::MotorSkid: // normal: against its way
+        b.sparks(at, n, 5, kWhiteHot, 0.9f);
+        b.light(at + vec3(0, 0.15f, 0), 6.0f, kWhiteLight, 0.12f);
+        puff(kSmoke, at + n * 0.1f, n, 3, vec4(vec3(kPaleSmoke), 0.7f), 0.5f);
+        break;
+    case Fx::EmitterPulse: { // strength: how far it reaches; value 1: over the water
+        b.flash(at + vec3(0, 0.12f, 0), kBurst, 1.5f, kCold, 2.5f);
+        b.light(at + vec3(0, 0.5f, 0), 40.0f, kColdGlow, 0.18f, std::max(e.strength, 6.0f));
+        constexpr int kRound = 18;
+        for (int i = 0; i < kRound; ++i) { // along the ground on every side
+            const float a = math::kTau * static_cast<float>(i) / kRound;
+            const vec3 out(std::sin(a), 0.12f, std::cos(a));
+            b.sparks(at + vec3(0, 0.08f, 0) + out * 0.15f, glm::normalize(out), 4, kCold, 1.2f, 1.5f);
+        }
+        if (e.value == 1) b.emit(kRings, Impl::from(at + vec3(0, kWaterJump, 0), up, vec4(vec3(kCold), 0.9f), 3.0f)), b.dent(at, 0.06f, 0.8f);
+        break;
+    }
+    case Fx::StunSpark:
+        b.sparks(at + n * 0.05f, n, 9, kCold, 1.0f);
+        b.flash(at + n * 0.08f, kRagged, 0.35f, kCold, 1.6f);
+        b.light(at + n * 0.3f, 4.0f, kColdGlow, 0.08f);
+        break;
     default: break; // sounds and screen marks only
     }
     b.now();

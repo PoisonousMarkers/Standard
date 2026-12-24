@@ -3,6 +3,7 @@
 // clock and ways out (Raid), the tide (RealTide), and what lies about and what you carry (Loot, with its pack).
 // It carries things from one to the other: rounds, bandages, stims and gadgets out of the pack, hits to the vest, parts out of broken
 // machines, noise to the machines. (RaidSim is the same raid with stand-ins, for the tests of the raid's rules.)
+#include "FieldMaking.h"
 #include "Loot.h"
 #include "PackCarried.h"
 #include "RaidDeal.h"
@@ -60,6 +61,10 @@ public:
     const Sim& sim() const { return m_sim; }
     Loot& loot() { return m_loot; }
     const Loot& loot() const { return m_loot; }
+    // Out of the pack, while its page is open (RaidUse::able is false). It takes a few seconds, see FieldMaking.h.
+    bool make(const std::string& item, std::string* why = nullptr);
+    FieldMaking& making() { return m_making; }
+    const FieldMaking& making() const { return m_making; }
     const RaidLand& ground() const { return *m_land; } // as it is in this raid
     const RaidLand& written() const { return *m_written; } // and as it is in every raid
     const RaidMap& map() const { return m_map; }
@@ -100,6 +105,7 @@ private:
     Stack* gunInKit(int gun);
     Stack* vestOn(float* points = nullptr); // null: you wear none
     void takeEvents();
+    void stepMaking(const PlayerInput& in, bool looks, bool hit, float dt);
     std::vector<RaidPart> parts() const;
 
     Tuning& m_tuning;
@@ -113,6 +119,7 @@ private:
     Sim m_sim;
     Loot m_loot;
     PackCarried m_carried;
+    FieldMaking m_making;
     std::unique_ptr<RealTide> m_tide;
     std::unique_ptr<Raid> m_raid;
     SkillWork m_work;

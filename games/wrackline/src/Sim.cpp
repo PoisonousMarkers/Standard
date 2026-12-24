@@ -25,6 +25,8 @@ float segmentDistance(const vec3& p, const vec3& q, const vec3& a, const vec3& b
     return glm::length((p + d1 * s) - (a + d2 * t));
 }
 
+} // namespace
+
 Mark markOf(const HitResult& h) {
     return h.killed                       ? Mark::Kill
            : h.plateBroke                 ? Mark::PlateBreak
@@ -33,7 +35,6 @@ Mark markOf(const HitResult& h) {
            : h.kind == PartKind::Plate    ? Mark::Plate
                                           : Mark::Hit;
 }
-} // namespace
 
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed) : Sim(world, physics, nav, tuning, art, nullptr, seed) {}
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field& field, u32 seed) : Sim(world, physics, nav, tuning, art, &field, seed) {}
@@ -424,7 +425,7 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || tending() || m_gadgets.busy() || m_change.active() || m_guns->bare() || !alive();
+    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || tending() || m_gadgets.busy() || m_change.active() || handsTaken || m_guns->bare() || !alive();
     s.sinceSprint = std::min({m_motor->sinceSprint(), m_sinceTending, m_sinceChange});
     return s;
 }
@@ -621,7 +622,7 @@ Hands Sim::hands() const {
     h.eye = c.eye + h.forward * std::max(glm::dot(h.grip - c.eye, h.forward), 0.0f);
     h.chest = m_motor->feet() + vec3(0.0f, 0.65f * (m_motor->crouched() ? m_t.move.crouchHeight : m_t.move.standHeight), 0.0f);
     h.velocity = m_motor->velocity();
-    h.free = alive() && !tending() && !m_motor->gunLowered() && body != MoveState::Climb && body != MoveState::Roll;
+    h.free = alive() && !tending() && !handsTaken && !m_motor->gunLowered() && body != MoveState::Climb && body != MoveState::Roll;
     return h;
 }
 
@@ -647,7 +648,12 @@ void Sim::stepGadgets(float dt) {
         case GadgetEvent::Placed: emit(Fx::LimpetPlace, t.position, t.normal); break;
         case GadgetEvent::Tick: emit(Fx::LimpetTick, t.position, t.normal); break;
         case GadgetEvent::Blast: blast(t); break;
-        case GadgetEvent::None: notice = std::string(gadgetName(t.kind)) + ": none left"; break;
+        case GadgetEvent::Lit: emit(Fx::Rocket, t.position, t.normal, kind); break;
+        case GadgetEvent::Skids: emit(Fx::MotorSkid, t.position, -glm::normalize(t.velocity + vec3(0, 1.0e-3f, 0)), kind); break;
+        case GadgetEvent::Bursts: motorBursts(t); break;
+        case GadgetEvent::Pulse: emitterPulses(t); break;
+        case GadgetEvent::Clatter: m_hearing.make(Sound::Tin, t.position); break;
+        case GadgetEvent::None: notice = std::string(gadgetName(t.kind)) + (kind < kMadeGadgets ? ": none left" : ": none in a quick slot"); break;
         case GadgetEvent::OutOfReach: notice = "Nothing in reach to stick it to"; break;
         }
     }

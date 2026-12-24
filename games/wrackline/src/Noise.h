@@ -10,6 +10,7 @@ enum class Sound {
     Gunfire,    // yours; its distance comes from the gun
     Winch, SupplyCase, BellBuoy, // for whoever builds them: Hearing::start()
     DecoyBell, Breakage, Blast,
+    Tin,        // thrown: a clatter
     Count
 };
 const char* soundName(Sound s);

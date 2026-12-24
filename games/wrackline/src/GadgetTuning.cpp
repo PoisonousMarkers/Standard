@@ -23,6 +23,8 @@ const ComponentInfo& hearingInfo() {
             .field("Limpet Blast", &H::blast, range(0, 400, 1, "Placeholder. m it is heard from"))
             .field("Broken Thing Limit", &H::errandLimit, range(1, 120, 1, "Placeholder. s until a machine stops trying to reach it"))
             .field("Bell Takes After", &H::bellTakesAfter, range(0, 101, 0.1f, "Placeholder. s without seeing you after which a hostile machine goes to a bell; above 100: never"))
+            .field("Tin", &H::tin, range(0, 400, 1, "Placeholder. m a thrown tin is heard from"))
+            .field("Tin Forgets", &H::tinForgets, range(0, 600, 5, "Placeholder. s a machine that heard one minds no other"))
             .field("Fight Gap", &H::fightGap, range(1, 60, 0.5f, "Placeholder. s without a shot that end a fight"))
             .field("Long Fight", &H::fightLong, range(0, 300, 1, "Placeholder. s of fight that bring a Bulwark"))
             .field("Heavies A Fight", &H::heavies, range(0, 5, 1, "Placeholder. How many it brings"))
@@ -55,7 +57,24 @@ const ComponentInfo& gadgetsInfo() {
             .field("Bells", &G::bells, range(0, 20, 1, "Placeholder. At the start"))
             .field("Fog Pots", &G::fogPots, range(0, 20, 1, "Placeholder. At the start"))
             .field("Limpets", &G::limpets, range(0, 20, 1, "Placeholder. At the start"))
-            .field("Most Of Each", &G::most, range(0, 20, 1, "Placeholder. That you can carry"));
+            .field("Most Of Each", &G::most, range(0, 20, 1, "Placeholder. That you can carry"))
+            .field("Motor Burns", &G::motorBurns, range(0.05f, 5, 0.05f, "Placeholder. s a thrown rocket motor skids before it bursts"))
+            .field("Motor Speed", &G::motorSpeed, range(0, 40, 0.5f, "Placeholder. m/s it comes to"))
+            .field("Motor Swerves", &G::motorSwerves, range(0, 720, 5, "Placeholder. Degrees a second it turns off its way at most"))
+            .field("Motor Damage", &G::motorDamage, range(0, 1000, 5, "Placeholder. In the middle of the burst"))
+            .field("Motor On Plates", &G::motorPlates, range(0, 1, 0.05f, "Placeholder. Share of that a plate takes"))
+            .field("Motor Reach", &G::motorReach, range(0.1f, 20, 0.1f, "Placeholder. m"))
+            .field("Motor Hurts You", &G::motorHurts, range(0, 1000, 5, "Placeholder. In the middle of the burst"))
+            .field("Pulse Delay", &G::pulseDelay, range(0, 10, 0.1f, "Placeholder. s from the first touch"))
+            .field("Pulse Reach", &G::pulseReach, range(0, 50, 0.5f, "Placeholder. m"))
+            .field("Pulse In Water", &G::pulseWetReach, range(0, 50, 0.5f, "Placeholder. m from water to water"))
+            .field("Pulse Deepest", &G::pulseWetDepth, range(0, 50, 0.1f, "Placeholder. m of water that still carries it"))
+            .field("Pulse Hurts You", &G::pulseHurts, range(0, 1000, 5, "Placeholder. When you both are in the water"))
+            .field("Stun Stops", &G::stunStops, range(0, 60, 0.5f, "Placeholder. s a small machine stands still"))
+            .field("Stun Slows", &G::stunSlows, range(0, 60, 0.5f, "Placeholder. s a bigger one is slow"))
+            .field("Stun Pace", &G::stunPace, range(0.1f, 1, 0.05f, "Placeholder. Share of its usual pace"))
+            .field("Stun Rest", &G::stunRest, range(0, 600, 1, "Placeholder. s from one stun of a machine to the next"))
+            .field("Tin Lies", &G::tinLies, range(0, 600, 1, "Placeholder. s a thrown tin can be seen"));
         return i;
     }();
     return info;

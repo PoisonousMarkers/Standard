@@ -66,6 +66,7 @@ FitAnswer Sim::fitPart(int gun, GunSlot slot, const std::string& id, std::string
     if (!alive()) return refuse("Not while you are down");
     if (bandaging()) return refuse("Finish the bandage first");
     if (stimming()) return refuse("Finish the stim first");
+    if (handsTaken) return refuse("Your hands are busy");
     if (m_motor->state() != MoveState::Ground || m_motor->horizontalSpeed() > kStill) return refuse("Stand still to change a part");
     if (!m_guns->has(gun)) return refuse("Put that gun in one of your two gun places first");
     m_change.start(gun, slot, id);

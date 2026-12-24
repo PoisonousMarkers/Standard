@@ -48,6 +48,7 @@ struct RailLine {
 };
 
 enum class Mark { None, Hit, Plate, PlateBreak, Weak, PartBreak, Kill };
+Mark markOf(const HitResult& hit);
 struct RangeBoard {
     float damage = 0.0f;       // dealt since the first hit of this target
     float timeToKill = 0.0f;   // of the last target downed
@@ -188,6 +189,7 @@ public:
     Hearing& hearing() { return m_hearing; } // for winches, supply cases and whatever else makes noise
     const Hearing& hearing() const { return m_hearing; }
     Hands hands() const;
+    bool handsTaken = false;   // by something that the simulation knows nothing of: you make something out of the pack
     float waterAt(const vec3& p) const { return m_field ? m_water : m_yard.tank.contains(p) ? Yard::kWater : -1.0e9f; }
 
     void makeNoise(const Noise& n) { m_hearing.make(n.kind, n.position, n.radius, n.robot); } // heard by the robots in the next step
@@ -267,6 +269,8 @@ private:
     Distractions m_distractions;
     void stepGadgets(float dt);
     void blast(const GadgetThing& limpet);
+    void motorBursts(const GadgetThing& motor); // SimFound.cpp
+    void emitterPulses(const GadgetThing& emitter);
     void broke(const Distractions::Broken& what);
     std::vector<PlayerView> m_past; // one a step, newest last, about a second of them
     std::mt19937 m_rng;

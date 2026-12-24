@@ -1,0 +1,12 @@
+{
+  // What you can make out of your pack in the middle of a raid (src/FieldMaking.h). From the same things as at home
+  // (workshop.json), but worse: one bandage instead of two, and one thing more for the bell and the pot.
+  // All numbers here are PLACEHOLDERS.
+  "seconds": 4,    // both hands are busy for so long
+  "strays": 0.5,   // m from where you began; further stops it, and nothing is lost
+  "makes": [
+    {"item": "bandage",    "count": 1, "from": {"medicine": 1}},
+    {"item": "decoy_bell", "count": 1, "from": {"copper_cable": 3, "battery": 1}},
+    {"item": "fog_pot",    "count": 1, "from": {"medicine": 2, "battery": 1}}
+  ]
+}

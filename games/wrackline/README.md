@@ -271,7 +271,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, 80 to 86 for found things put to use (80 making a bell in the pack, 81 its row, 82 to 84 a rocket motor in the hand, skidding, bursting, 85 a pulse, 86 stunned machines), or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -365,6 +365,8 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 | All ways out, the water in numbers and the clock | hold V | hold LB |
 | Gun parts: only what you carry | G | View, then X on a gun |
 | Use a stim | J | hold D-pad down |
+| Found things from the quick slots: rocket motor, pulse emitter, tinned food | 7, 8, 9: hold to aim, let go to throw, R puts away | D-pad left until it is chosen, D-pad right to aim and throw |
+| Make something here | "Make here" in the pack: click, or arrows and Enter | the same row, A |
 | Only in the test raid: one minute ahead, take 50 damage | T, K | |
 
 The display names the two nearest ways out that can be used, or the next one to open, and says one line at a time
@@ -385,6 +387,18 @@ What you wear counts:
   it too: then it is used up and gives nothing.
 - **Quiet boots**: jogging, sprinting, aimed walking, crouching, landing and sliding are heard from 60% of the distance
   (`Heard: In Quiet Boots`, placeholder). Wading, silt, swimming, rolling, jumps and guns are as loud as ever.
+
+What you find is of use before you are home:
+
+- **Make here**, in the pack: a bandage, a decoy bell or a fog pot from what you carry, at a worse price than at home
+  (`assets/data/field.json`, `FieldMaking.h`). It takes 4 s and both hands, and the game goes on. Moving off, a hit, any
+  other thing you do or closing the pack stops it; what it is made of is only taken at the end.
+- A **rocket motor**, a **pulse emitter** and **tinned food** can be put in a quick slot and thrown. In the bag they are
+  loot and stay there. The motor skids along the ground and bursts, much weaker on plates than a limpet, and loud. The
+  pulse stops small machines for a moment and slows the bigger ones, each one once in 20 s; in shallow water it reaches
+  twice as far, and you too if you stand in it. A tin clatters once and the machines near it go to look; one that went
+  minds no other tin for a minute. The numbers are in `gadgets.json`, and `RobotStun.cpp` has what a pulse does to each
+  kind: only the Gantry is too big for it.
 
 Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.h`; the ones marked
 "Placeholder" there are not in the design. It is read when the game starts. What is at home the first time is in
@@ -416,7 +430,7 @@ How the machines behave on a raid's ground (the numbers are placeholders, in the
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
   (1 to 31) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks, 30 and 31 a hall without sky;
-  40 to 42 marks and tracks.
+  40 to 42 marks and tracks, 80 to 86 found things put to use.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for containers (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
@@ -595,6 +609,8 @@ on in the yard, a raid's test and `--fit`.
   raid; a new member that lasts longer than a step belongs in its list there.
 - `Hearing`: every sound on its way to the machines, and the rules on top of their own senses. `Smoke`, `Gadgets` and
   `Distractions`: clouds, what you throw and place, and what there is to break. `GadgetView` shows them. On in the demo and in a raid; off in screenshots, self-tests and `--pass-02` without `--gadgets`.
+- `SimFound`: what a rocket motor and a pulse emitter do when they go off. `RobotStun`: what a pulse does to each kind of machine.
+  `FieldMaking`: making things out of the pack in a raid.
 - `Sim`: all of that together, without a screen. The tests run it. `SimField`: the same on a raid's ground, and saving it.
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
   `Containers`: the kinds, and how things lie in them; `Opening`: how their parts move, for the picture and for hands alike.

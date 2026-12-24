@@ -28,6 +28,7 @@ const LootData& items() {
         REQUIRE_MESSAGE(data.parseContainers(text("containers.json"), &error), error);
         REQUIRE_MESSAGE(data.parseItems(text("items.json"), &error), error);
         REQUIRE_MESSAGE(data.parseLoot(text("loot.json"), &error), error);
+        data.parseField(text("field.json"));
         return data;
     }();
     return d;
@@ -207,6 +208,184 @@ TEST_CASE("raid: bandages and gadgets come out of the pack") {
     a.run(1.0f);
     CHECK(a.pack().count("decoy_bell") == bells - 1);
     CHECK(a.game.sim().gadgets().count(Gadget::DecoyBell) == bells - 1);
+}
+
+TEST_CASE("raid: a found thing is thrown out of a quick slot, and only from there") {
+    for (const auto& [item, gadget] : {std::pair{"rocket_motor", Gadget::RocketMotor}, {"pulse_emitter", Gadget::PulseEmitter}, {"tinned_food", Gadget::Tin}}) {
+        CAPTURE(std::string(item));
+        Play a(true);
+        RaidProfile p = fresh();
+        a.game.begin(p, RaidGame::Kit::Free, 2);
+        a.run(0.5f);
+        Pack& pack = a.pack();
+        Stack two{item, 2};
+        REQUIRE(pack.bag.add(items(), two) == 2);
+        a.run(0.1f);
+        CHECK(a.game.sim().gadgets().count(gadget) == 0); // in the bag it is loot
+        const auto press = [&] {
+            a.game.sim().gadgetInput.select = static_cast<int>(gadget);
+            a.game.sim().gadgetInput.held = true;
+            a.run(0.2f);
+            a.game.sim().gadgetInput.held = false;
+            a.run(0.8f);
+        };
+        press();
+        CHECK(pack.count(item) == 2);
+        pack.kit.slots[Pack::kQuick] = {item, 1, 0, 1}; // one of the free kit's and one of your own
+        pack.kit.slots[Pack::kQuick].join({item, 1, 1});
+        const int bells = pack.count("decoy_bell"), bandages = pack.count("bandage");
+        a.run(0.1f);
+        CHECK(a.game.sim().gadgets().count(gadget) == 2);
+        press();
+        CHECK(pack.kit.slots[Pack::kQuick] == Stack{item, 1, 1}); // the free one goes first
+        press();
+        CHECK(pack.kit.count(item) == 0);
+        press();
+        CHECK(pack.bag.count(item) == 2); // none of those in the bag
+        CHECK(pack.count("decoy_bell") == bells);
+        CHECK(pack.count("bandage") == bandages);
+    }
+}
+
+TEST_CASE("raid: a found thing in a quick slot is saved with the raid") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 2);
+    a.pack().kit.slots[Pack::kQuick + 2] = {"pulse_emitter", 2};
+    a.run(0.3f);
+    a.game.sim().gadgets().choose(Gadget::PulseEmitter);
+    const RaidProfile kept = quit(p, a.game);
+    Play b(true);
+    std::string error;
+    REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+    CHECK(b.pack().kit.slots[Pack::kQuick + 2] == Stack{"pulse_emitter", 2});
+    CHECK(b.game.sim().gadgets().chosen() == Gadget::PulseEmitter);
+    CHECK(b.game.sim().gadgets().count(Gadget::PulseEmitter) == 2);
+    CHECK(b.game.checkpoint() == a.game.checkpoint());
+}
+
+TEST_CASE("raid: one saved before there were stuns and tins goes on") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 2);
+    a.run(1.0f);
+    RaidProfile kept = quit(p, a.game);
+    int gone = 0;
+    const std::function<void(Json&)> strip = [&](Json& j) {
+        if (j.is_object()) gone += static_cast<int>(j.erase("stun") + j.erase("tins"));
+        if (j.is_structured())
+            for (Json& one : j) strip(one);
+    };
+    strip(kept.raid);
+    REQUIRE(gone > 0);
+    Play b(true);
+    std::string error;
+    REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+    CHECK(b.game.checkpoint() == a.game.checkpoint());
+    b.run(1.0f);
+    CHECK(b.game.running());
+}
+
+TEST_CASE("raid: a found thing comes along from home only when you put it in a quick slot") {
+    int lost = 0;
+    Things home;
+    home.push_back({{Where::Kit, Pack::kQuick}, {"rocket_motor", 2, 2}});
+    home.push_back({{Where::Storage, 0}, {"rocket_motor", 3, 3}});
+    home.push_back({{Where::Storage, 1}, {"tinned_food", 4, 4}});
+    Json stays;
+    const Pack kit = RaidGame::ownKit(items(), toJson(home), &stays);
+    CHECK(kit.kit.slots[Pack::kQuick].item == "rocket_motor");
+    CHECK(kit.count("rocket_motor") == 2);
+    CHECK(kit.count("tinned_food") == 0);
+    int motors = 0, tins = 0;
+    for (const Thing& t : thingsFrom(stays, items(), lost)) motors += t.stack.item == "rocket_motor" ? t.stack.count : 0, tins += t.stack.item == "tinned_food" ? t.stack.count : 0;
+    CHECK(motors == 3);
+    CHECK(tins == 4);
+}
+
+TEST_CASE("raid: what you make out of the pack takes both hands while the game goes on") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 2);
+    a.run(1.0f);
+    REQUIRE(a.pack().bag.add(items(), "medicine", 2) == 2);
+    const int had = a.pack().count("bandage");
+    std::string why;
+    a.use.able = false; // the page is open
+    a.run(0.1f);
+    SUBCASE("made") {
+        REQUIRE_MESSAGE(a.game.make("bandage", &why), why);
+        const double before = a.game.raid()->seconds();
+        a.run(2.0f);
+        CHECK(a.game.making().active());
+        CHECK(a.game.sim().stance().gunLowered);
+        CHECK_FALSE(a.game.sim().hands().free);
+        CHECK(a.game.sim().fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_long", &why) == FitAnswer::Refused);
+        CHECK(a.pack().count("medicine") == 2);
+        a.run(2.2f);
+        CHECK(a.game.raid()->seconds() - before == doctest::Approx(4.2).epsilon(0.01));
+        CHECK(a.pack().count("medicine") == 1);
+        CHECK(a.pack().count("bandage") == had + 1);
+        CHECK(a.game.sim().bandages() == had + 1);
+        CHECK_FALSE(a.game.sim().stance().gunLowered);
+    }
+    SUBCASE("stopped") {
+        for (int how = 0; how < 4; ++how) {
+            CAPTURE(how);
+            a.in = {};
+            a.run(1.0f);
+            REQUIRE_MESSAGE(a.game.make("bandage", &why), why);
+            a.run(2.0f);
+            REQUIRE(a.game.making().active());
+            if (how == 0) a.in.move = {0, 1}, a.run(1.0f);
+            if (how == 1) a.game.sim().context().hurtPlayer(0.0f, vec3(0)), a.in.jumpPressed = true, a.run(0.3f);
+            if (how == 2) a.use.able = true, a.run(0.1f), a.use.able = false;
+            if (how == 3) a.in.healPressed = true, a.run(0.1f);
+            CHECK_FALSE(a.game.making().active());
+            a.in = {};
+            a.run(3.0f);
+            CHECK(a.pack().count("medicine") == 2);
+            CHECK(a.pack().count("bandage") == had);
+        }
+    }
+    SUBCASE("a hit") {
+        REQUIRE(a.game.make("bandage", &why));
+        a.run(1.0f);
+        a.game.sim().context().shoot(a.feet() + vec3(0, 1, -3), {0, 0, 1}, 5.0f);
+        a.run(0.5f);
+        CHECK(a.game.sim().health() + a.game.sim().vest() < 100.0f + a.game.sim().vest());
+        CHECK_FALSE(a.game.making().active());
+        CHECK(a.pack().count("medicine") == 2);
+    }
+    SUBCASE("not while something else goes on") {
+        a.in.move = {0, 1};
+        a.run(0.5f);
+        CHECK_FALSE(a.game.make("bandage", &why));
+        CHECK(why == "Stand still to make something");
+        a.in.move = {0, 0};
+        a.run(1.0f);
+        a.game.hurt(40.0f, a.feet());
+        a.in.healPressed = true;
+        a.run(0.2f);
+        CHECK_FALSE(a.game.make("bandage", &why));
+        CHECK(why == "Your hands are busy");
+    }
+    SUBCASE("saved in the middle, nothing is lost or made") {
+        REQUIRE(a.game.make("bandage", &why));
+        a.run(3.0f);
+        const RaidProfile kept = quit(p, a.game);
+        Play b(true);
+        b.use.able = false;
+        std::string error;
+        REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+        CHECK_FALSE(b.game.making().active());
+        b.run(5.0f);
+        CHECK(b.pack().count("medicine") == 2);
+        CHECK(b.pack().count("bandage") == had);
+        REQUIRE_MESSAGE(b.game.make("bandage", &why), why);
+        b.run(4.2f);
+        CHECK(b.pack().count("bandage") == had + 1);
+    }
 }
 
 TEST_CASE("raid: a stim comes out of the pack") {

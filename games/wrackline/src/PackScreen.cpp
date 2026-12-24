@@ -88,6 +88,22 @@ struct PackScreen::Impl {
             m->held = {}; // what did not fit stays where it was
         }
     };
+    // One thing that can be made here: pressed it begins, pressed again it stops.
+    struct MakeNode : SlotBox {
+        Impl* m;
+        std::string item;
+        MakeNode(Impl& owner, std::string what) : m(&owner), item(std::move(what)) {}
+        const char* typeName() const override { return "pack_make"; }
+        void activate(UiContext&) override { m->make(item); }
+        float made = 0.0f; // 0..1 while it is being made: it fills from below
+        void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
+            SlotBox::draw(ctx, list, p);
+            if (made <= 0.0f) return;
+            const float high = p.rect.size.y * made;
+            list.rect({p.rect.pos.x, p.rect.max().y - high}, {p.rect.size.x, high}, {vec3(kCream), 0.16f * p.opacity}, 5.0f * p.scale);
+            drawEdge(list, p.rect, p.scale, {vec3(kCream), 0.95f * p.opacity});
+        }
+    };
     // All of the screen. It keeps clicks from the game, and one outside the panels drops what you hold.
     struct Page : UiNode {
         Impl* m;
@@ -132,6 +148,11 @@ struct PackScreen::Impl {
     UiLabel *messageLine = nullptr;
     KeyHints* hints = nullptr;
     Bar* bar = nullptr;
+    Making making;
+    UiNode* makeBox = nullptr;
+    std::vector<MakeNode*> makeNodes;
+    UiLabel* makeLine = nullptr;
+    Bar* makeBar = nullptr;
     UiNode* hand = nullptr;
     UiLabel* handText = nullptr;
 
@@ -156,6 +177,69 @@ struct PackScreen::Impl {
         held = {};
         if (!stack.empty()) held = {s, stack.item, half ? (stack.count + 1) / 2 : stack.count};
     }
+    // --- Making something out of the pack ---
+    void buildMaking() {
+        makeBox = &kitPanel->add<UiNode>();
+        makeBox->setGap(6.0f).setMargin(UiEdges(0.0f, 4.0f, 0.0f, 0.0f));
+        label(*makeBox, "Make here", 21.0f, kCream, true);
+        UiNode& row = makeBox->add<UiNode>();
+        row.row().setGap(kGap);
+        for (const FieldRecipe& r : making.state->recipes()) {
+            makeNodes.push_back(&row.add<MakeNode>(*this, r.item));
+            makeNodes.back()->setId("pack_make_" + r.item);
+        }
+        makeLine = &label(*makeBox, "", 18.0f, kSoft);
+        makeLine->setWidth(px(3.0f * (kSlot.x + kGap) - kGap)).setHeight(px(46.0f)); // two lines, so that nothing jumps
+        makeBar = &makeBox->add<Bar>();
+        makeBar->setHeight(px(12.0f));
+    }
+    void make(const std::string& item) {
+        if (making.state->active()) {
+            const bool same = making.state->item() == item;
+            making.stop();
+            if (same) return uiCue("ui_back");
+        }
+        std::string why;
+        if (making.start(item, &why)) return uiCue("ui_click");
+        uiCue("ui_deny");
+        say(why);
+    }
+    const MakeNode* makeUnder() const { // as current(), for these
+        const auto* focus = dynamic_cast<const MakeNode*>(ui->focused());
+        if (ui->focusVisible()) return focus;
+        return dynamic_cast<const MakeNode*>(ui->hovered());
+    }
+    // "3 Copper cable (you have 1), 1 Battery (you have 2)"
+    std::string bill(const FieldRecipe& r) const {
+        std::string text;
+        for (const FieldRecipe::Need& n : r.from) text += (text.empty() ? "" : ", ") + std::to_string(n.count) + " " + nameOf(loot->data(), {n.item, 1}) + " (you have " + std::to_string(loot->pack.count(n.item)) + ")";
+        return text;
+    }
+    void showMaking() {
+        if (!makeBox) return;
+        if (std::string said = making.said(); !said.empty()) say(said);
+        const FieldMaking& now = *making.state;
+        const MakeNode* under = makeUnder();
+        std::string line = "Out of your pack, both hands for " + number("%.0f s", loot->data().field.seconds);
+        for (size_t i = 0; i < makeNodes.size() && i < now.recipes().size(); ++i) {
+            const FieldRecipe& r = now.recipes()[i];
+            MakeNode& n = *makeNodes[i];
+            n.show(loot->data(), {r.item, r.count});
+            n.made = now.active() && now.item() == r.item ? std::max(now.share(), 0.01f) : 0.0f;
+            n.opacity = now.has(r) || n.made > 0.0f ? 1.0f : 0.45f;
+            if (&n != under) continue;
+            line = bill(r);
+            if (const ItemDef* d = loot->data().find(r.item); d && held.count == 0) {
+                plate.show(d, fullName(loot->data(), {r.item, r.count}), "Made from " + line, whatItDoes(loot->data(), {r.item, r.count}));
+                plate.box->opacity = 1.0f;
+            }
+        }
+        if (now.active()) line = "Making it. Moving off or a hit stops it, and nothing is lost";
+        setText(*makeLine, line);
+        makeBar->share = now.share();
+        makeBar->opacity = now.active() ? 1.0f : 0.0f;
+    }
+
     // --- The parts of a gun ---
     const ItemDef* gunAt(const Loot::Slot& s) const {
         const ItemDef* d = loot->data().find(loot->at(s, index).item);
@@ -390,6 +474,7 @@ struct PackScreen::Impl {
         const ItemDef* d = s.empty() ? nullptr : data.find(s.item);
         if (d) plate.show(d, fullName(data, s), aboutItem(data, s), whatItDoes(data, s));
         plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
+        showMaking();
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
         const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "into it or out of it" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
@@ -401,7 +486,8 @@ struct PackScreen::Impl {
             setText(*hints, pad ? "A  put here     X  half     Y  drop\nB  put back"
                                 : "Enter or click  put here     F or right click  half     G  drop\nEsc  put back");
         else
-            setText(*hints, pad ? std::string("A  take     ") + half + (sheet.visible() ? "" : "     Y  drop") + "\nRB  " + to + "     B  close"
+            setText(*hints, makeUnder() ? std::string(pad ? "A  make it, or stop\nB  close" : "Enter or click  make it, or stop\nTab or Esc  close")
+                            : pad ? std::string("A  take     ") + half + (sheet.visible() ? "" : "     Y  drop") + "\nRB  " + to + "     B  close"
                                 : std::string("Enter or click  take     ") + half + (sheet.visible() ? "     G  close the parts" : "     G  drop") + "\nE  " + to + "     Tab or Esc  close");
     }
     void showHand(vec2 mouse) {
@@ -524,6 +610,12 @@ void PackScreen::useParts(Parts parts) {
                     .takesTime = true});
     m->sheet.panel().layout.absolute = true;
     m->hand->setIndexInParent(m->page->children().size()); // over it
+}
+
+void PackScreen::useMaking(Making making) {
+    if (!m || !making.state || making.state->recipes().empty()) return;
+    m->making = std::move(making);
+    m->buildMaking();
 }
 
 bool PackScreen::hasParts() const { return m && m->parts.fit; }

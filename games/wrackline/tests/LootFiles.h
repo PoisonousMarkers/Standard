@@ -24,6 +24,7 @@ inline LootData shippedLoot() {
     REQUIRE_MESSAGE(items, error);
     const bool loot = d.parseLoot(dataText("loot.json"), &error);
     REQUIRE_MESSAGE(loot, error);
+    d.parseField(dataText("field.json"));
     return d;
 }
 

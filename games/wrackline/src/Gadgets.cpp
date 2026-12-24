@@ -22,9 +22,14 @@ constexpr float kStroke = 0.5f;     // s from one stroke of the bell to the next
 constexpr float kRingsOut = 1.0f;   // s the bell stays after its last stroke
 constexpr float kLost = -30.0f;     // m: over the outer wall there is no ground
 constexpr float kLooksFor = 0.6f;   // m under a charge whose plate has gone
+constexpr float kCatches = 25.0f;   // m/s a motor gains every second
+constexpr float kSkids = 0.1f;      // s from one puff behind it to the next
+constexpr float kGoesOff = 0.5f;    // m from a machine at which it bursts, PLACEHOLDER: else it would skid through between the wheels
+constexpr float kSpent = 2.0f;      // s an emitter lies there after its pulse
 constexpr float kTicks[] = {0.0f, 0.3f, 0.55f, 0.75f, 0.875f, 0.95f}; // of the fuse
 
 vec3 flat(const vec3& v) { return {v.x, 0.0f, v.z}; }
+vec3 ahead(float yaw) { return {-std::sin(yaw), 0.0f, -std::cos(yaw)}; }
 } // namespace
 
 const char* gadgetName(Gadget g) {
@@ -32,13 +37,16 @@ const char* gadgetName(Gadget g) {
     case Gadget::DecoyBell: return "Decoy bell";
     case Gadget::FogPot: return "Fog pot";
     case Gadget::LimpetCharge: return "Limpet charge";
+    case Gadget::RocketMotor: return "Rocket motor";
+    case Gadget::PulseEmitter: return "Pulse emitter";
+    case Gadget::Tin: return "Tinned food";
     }
     return "";
 }
 
 void Gadgets::reset() {
     const int most = std::max(m_t->most, 0);
-    const int start[] = {m_t->bells, m_t->fogPots, m_t->limpets};
+    const int start[kGadgetCount] = {m_t->bells, m_t->fogPots, m_t->limpets}; // nobody starts with a found thing
     for (size_t i = 0; i < m_counts.size(); ++i) m_counts[i] = std::clamp(start[i], 0, most);
     m_things.clear();
     m_cancelled = m_cancelled || m_aiming; // a key still held from before does not take the next one
@@ -63,13 +71,17 @@ std::vector<GadgetEvent> Gadgets::step(const GadgetInput& in, const Hands& hands
         else stepThrown(t, water, dt, events);
     }
     std::erase_if(m_things, [&](const GadgetThing& t) {
-        const float stays = t.kind == Gadget::DecoyBell ? m_t->bellTime + kRingsOut : t.kind == Gadget::FogPot ? m_t->fogTime : m_t->limpetFuse;
-        return (t.working && t.time >= stays - 1.0e-4f) || t.position.y < kLost;
+        return (t.working && t.time >= stays(t.kind) - 1.0e-4f) || t.position.y < kLost;
     });
 
     m_handsLeft = std::max(m_handsLeft - dt, 0.0f);
     if (in.select >= 0 && in.select < kGadgetCount) m_chosen = static_cast<Gadget>(in.select);
-    if (in.cycle) m_chosen = static_cast<Gadget>((static_cast<int>(m_chosen) + 1) % kGadgetCount);
+    if (in.cycle) {
+        int next = static_cast<int>(m_chosen);
+        do next = (next + 1) % kGadgetCount;
+        while (next >= kMadeGadgets && count(static_cast<Gadget>(next)) <= 0);
+        m_chosen = static_cast<Gadget>(next);
+    }
 
     const bool starts = !m_aiming && in.held && !m_cancelled && m_handsLeft <= 0.0f;
     if (m_aiming || starts) {
@@ -94,6 +106,18 @@ std::vector<GadgetEvent> Gadgets::step(const GadgetInput& in, const Hands& hands
     }
     if (!in.held) m_cancelled = false;
     return events;
+}
+
+float Gadgets::stays(Gadget g) const {
+    switch (g) {
+    case Gadget::DecoyBell: return m_t->bellTime + kRingsOut;
+    case Gadget::FogPot: return m_t->fogTime;
+    case Gadget::LimpetCharge: return m_t->limpetFuse;
+    case Gadget::RocketMotor: return m_t->motorBurns;
+    case Gadget::PulseEmitter: return m_t->pulseDelay + kSpent;
+    case Gadget::Tin: return m_t->tinLies;
+    }
+    return 0.0f;
 }
 
 void Gadgets::letGo(const Hands& hands, std::vector<GadgetEvent>& events) {
@@ -178,6 +202,7 @@ bool Gadgets::fly(GadgetThing& t, const std::function<float(const vec3&)>& water
         left -= hit.distance / speed;
         const vec3 n = hit.normal;
         const bool machine = hit.layer == kLayerRobotPart;
+        if (machine) t.on = hit.entity;
         t.position += n * kSkin;
         t.normal = n;
         const float into = -glm::dot(t.velocity, n);
@@ -243,17 +268,47 @@ void Gadgets::stepThrown(GadgetThing& t, const std::function<float(const vec3&)>
     float before = t.time;
     if (t.working) {
         t.time += dt;
+    } else if (t.kind == Gadget::RocketMotor || t.kind == Gadget::PulseEmitter || t.kind == Gadget::Tin) { // at the first touch
+        if (t.touched < 0.0f) return;
+        t.working = true;
+        before = -1.0f;
+        if (t.kind == Gadget::RocketMotor) {
+            const vec3 along = flat(t.velocity);
+            t.way = glm::length(along) > 0.1f ? std::atan2(-along.x, -along.z) : static_cast<float>(t.id);
+            events.push_back({GadgetEvent::Lit, t});
+        }
+        if (t.kind == Gadget::Tin && t.position.y > water(t.position) + 0.01f) events.push_back({GadgetEvent::Clatter, t});
     } else {
         if (t.flying && (t.touched < 0.0f || t.air - t.touched < kWaits)) return;
         t.working = true;
         before = -1.0f;
         events.push_back({t.kind == Gadget::DecoyBell ? GadgetEvent::BellStarts : GadgetEvent::Fog, t});
     }
+    if (t.kind == Gadget::RocketMotor) stepMotor(t, water, dt, events);
+    if (t.kind == Gadget::PulseEmitter && before < m_t->pulseDelay && t.time >= m_t->pulseDelay) events.push_back({GadgetEvent::Pulse, t});
     if (t.kind != Gadget::DecoyBell) return;
     const float length = m_t->bellTime;
     for (int k = before < 0.0f ? 0 : static_cast<int>(before / kStroke) + 1; static_cast<float>(k) * kStroke <= t.time; ++k)
         if (static_cast<float>(k) * kStroke < length - 1.0e-3f) events.push_back({GadgetEvent::BellStroke, t});
     if (before < length && t.time >= length) events.push_back({GadgetEvent::BellEnds, t});
+}
+
+// Nothing holds it straight: it pushes along the ground and swerves, another way each time. In the water it only burns.
+void Gadgets::stepMotor(GadgetThing& t, const std::function<float(const vec3&)>& water, float dt, std::vector<GadgetEvent>& events) const {
+    const bool met = t.on != kNullEntity || !m_physics->overlapSphere(t.position, kGoesOff, kLayerRobotPart).empty();
+    if (met || t.time >= m_t->motorBurns - 1.0e-4f) { // it has come to a machine, or is burnt out
+        t.time = std::max(t.time, m_t->motorBurns);
+        events.push_back({GadgetEvent::Bursts, t});
+        return;
+    }
+    if (std::floor(t.time / kSkids) > std::floor((t.time - dt) / kSkids)) events.push_back({GadgetEvent::Skids, t});
+    if (t.position.y <= water(t.position) + 0.01f) return;
+    const float id = static_cast<float>(t.id);
+    t.way += math::radians(m_t->motorSwerves) * std::sin(9.0f * t.time + 2.4f * id) * dt;
+    const vec3 along = flat(t.velocity), want = ahead(t.way) * m_t->motorSpeed, more = want - along;
+    const float gains = glm::length(more), most = kCatches * dt;
+    t.velocity += gains > most ? more * (most / gains) : more;
+    t.flying = true;
 }
 
 // --- The limpet charge ------------------------------------------------------------------------

@@ -171,6 +171,8 @@ void RaidScene::opened() {
     m_screen.useParts({&app().renderer(), m_art.gunArt,
                        [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); },
                        [this]() -> const PartChange& { return m_sim->partChange(); }, [this] { return m_sim->partProgress(); }});
+    m_screen.useMaking({&m_game->making(), [this](const std::string& item, std::string* why) { return m_game->make(item, why); }, [this] { m_game->making().stop(); },
+                        [this] { return std::exchange(m_game->making().notice, {}); }});
     m_happeningView.build(world(), m_art, m_data);
     if (!real() && !dealtOnly()) buildProps(); // there it is known only then where the ways out are
     m_raidHud.build(*this, !real());
@@ -532,6 +534,7 @@ void RaidScene::fixedUpdate(float dt) {
     m_game->step(m_input, {std::exchange(m_use, false), !covered(), m_screen.openCase()}, dt);
     m_input.walkOnly = false;
     stepped();
+    if (!m_screen.visible() && !m_game->making().notice.empty()) m_notice = std::exchange(m_game->making().notice, {}); // the pack says it itself
     lootEvents();
     takeEvents();
     placeProps(skip);
@@ -836,6 +839,7 @@ void RaidScene::stage() {
     if (m_raidShot >= 60 && m_raidShot <= 69) return stageChart();
     if (m_raidShot >= 70 && m_raidShot <= 79) return stageNews();
     if (m_raidShot >= 50 && m_raidShot <= 53) return stageEars();
+    if (m_raidShot >= 80 && m_raidShot <= 86) return stageFound();
     if (m_raidShot >= 40 && m_raidShot < 50) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide

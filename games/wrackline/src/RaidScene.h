@@ -122,6 +122,7 @@ private:
     void stageNews();                   // 70 and up: what happens in a raid (NewsShots.cpp)
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void stageEars();                   // 50 to 53
+    void stageFound();                  // 80 and up: found things put to use (FoundShots.cpp)
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them
     void takePictures();

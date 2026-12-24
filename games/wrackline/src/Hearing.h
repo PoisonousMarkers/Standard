@@ -3,7 +3,8 @@
 // it, and the rules from board 03 of the design on top of the robots' own senses:
 //   Distract - the nearest machine leaves its route for a broken thing;
 //   Escalate - a shot brings a Drover or a Lark, a long fight a Bulwark;
-//   a decoy bell - machines go to it before they go to you.
+//   a decoy bell - machines go to it before they go to you;
+//   a thrown tin - calm machines go and look, but one that has heard one minds no other for a while.
 // Without setRules(true) it only passes the player's own noise on, as the Stage 03 test always did.
 #include "Robots.h"
 
@@ -50,6 +51,8 @@ public:
     Json save() const;
     bool load(const Json& j);
 
+    bool knowsTins(int robot) const; // it heard one not long ago
+
     // For the screen and for tests.
     struct Source { int id = 0; Sound kind = Sound::Winch; vec3 at{0.0f}; float left = 0.0f; };
     const std::vector<Source>& sources() const { return m_sources; }
@@ -78,6 +81,8 @@ private:
     std::vector<Source> m_sources;
     std::vector<vec3> m_broken; // nobody has been sent yet
     std::vector<Errand> m_errands;
+    struct Fooled { int robot = 0; float left = 0.0f; }; // s
+    std::vector<Fooled> m_fooled; // by a tin
     int m_nextId = 1;
     float m_muffled = 1.0f; // not saved: whoever muffles it says so again
     float m_fight = 0.0f, m_sinceShot = 1.0e9f;

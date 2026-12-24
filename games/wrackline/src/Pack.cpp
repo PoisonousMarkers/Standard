@@ -114,7 +114,7 @@ bool suits(Takes t, const ItemDef& d) {
     case Takes::Any: return true;
     case Takes::Gun: return d.kind == ItemKind::Gun;
     case Takes::Tool: return d.kind == ItemKind::Tool;
-    case Takes::Quick: return d.kind == ItemKind::Aid || d.kind == ItemKind::Gadget;
+    case Takes::Quick: return d.kind == ItemKind::Aid || d.kind == ItemKind::Gadget || d.quick;
     case Takes::Pack: return d.kind == ItemKind::Pack;
     case Takes::Vest: return d.kind == ItemKind::Wear && d.part == "vest";
     case Takes::Boots: return d.kind == ItemKind::Wear && d.part == "boots";

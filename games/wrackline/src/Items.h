@@ -37,6 +37,7 @@ struct ItemDef {
     int slots = 0;                 // Pack: how much it takes
     float most = 0.0f;             // Pack: kg
     float points = 0.0f;           // a vest: how much damage it takes
+    bool quick = false;            // goes into a quick slot though it is no gadget: thrown as it is (Gadgets.h)
     std::string gain, cost;        // for the screen, when no number says it
 };
 
@@ -89,6 +90,18 @@ struct Machine {
     std::vector<Salvage> parts;    // the ordinary ones
 };
 
+// What can be made out of the pack during a raid (field.json, FieldMaking.h).
+struct FieldRecipe {
+    std::string item;
+    int count = 1;
+    struct Need { std::string item; int count = 1; };
+    std::vector<Need> from;
+};
+struct FieldRules {
+    float seconds = 4.0f, strays = 0.5f; // PLACEHOLDERS: s it takes; m from where you began that stop it
+    std::vector<FieldRecipe> recipes;
+};
+
 struct LootData {
     std::vector<Container> containers; // in the order of the file
     std::vector<ItemDef> items;
@@ -97,6 +110,7 @@ struct LootData {
     std::map<std::string, Machine> machines;
     // What the words on a real site's loot stand for: items, "mods" for any gun part, "mods sight" for any sight.
     std::map<std::string, std::vector<std::string>> labels;
+    FieldRules field;
 
     const ItemDef* find(const std::string& id) const;
     const Container* container(const std::string& id) const { return findContainer(containers, id); }
@@ -109,6 +123,7 @@ struct LootData {
     bool parseContainers(const std::string& text, std::string* error = nullptr) { return wl::parseContainers(text, containers, error); }
     bool parseItems(const std::string& text, std::string* error = nullptr);
     bool parseLoot(const std::string& text, std::string* error = nullptr);
+    void parseField(const std::string& text); // after the items; what can't be read there is left out
     bool load(std::string* error = nullptr); // from the assets
 };
 

@@ -71,6 +71,7 @@ public:
     virtual bool busy(const Robot& r) const { return (void)r, false; }      // in the middle of an attack
     virtual void breaksOff(Robot& r, RobotContext& c) { (void)r, (void)c; } // stops what it does to you
     virtual bool aloft(const Robot& r) const;                         // in the air now: the others on the ground go under it
+    virtual bool plunges(const Robot& r) const { return airborne(r.kind()) && r.crippled(); } // out of the sky, for good
     virtual bool rooted(const Robot& r) const { return busy(r) || threatens(r); } // stays where it is, whoever wants to get by
     virtual Chassis* chassis() { return nullptr; }                    // what it drives on, to be saved with it; null: it flies
     virtual bool hears(const Robot& r) const { return (void)r, true; }

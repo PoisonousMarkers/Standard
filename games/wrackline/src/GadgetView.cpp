@@ -51,7 +51,7 @@ ParticleEmitter makeFog(int seed) {
 } // namespace
 
 struct GadgetView::Impl {
-    // One of the three, built from parts that are put in place every frame.
+    // One of them, built from parts that are put in place every frame.
     struct Model {
         std::vector<Entity> parts;
         std::vector<Transform> rest;
@@ -116,7 +116,7 @@ struct GadgetView::Impl {
             m.rest.push_back(Transform{at, quat(1, 0, 0, 0), size});
         };
         // Up is away from what it lies on, and it touches that at 0.
-        constexpr const char* kModels[kGadgetCount] = {"gadget_decoy_bell", "gadget_fog_pot", "gadget_limpet_charge"};
+        constexpr const char* kModels[kGadgetCount] = {"gadget_decoy_bell", "gadget_fog_pot", "gadget_limpet_charge", "item_rocket_motor", "item_pulse_emitter", "item_tinned_food"};
         const Prop* model = art.props ? art.props->find(kModels[static_cast<size_t>(kind)]) : nullptr;
         if (model)
             for (const PropPart& p : model->parts) {
@@ -143,8 +143,17 @@ struct GadgetView::Impl {
             part(art.cylinder, {0, 0.045f, 0}, {0.18f, 0.02f, 0.18f}, color::hex(0x3a3f42), 0.4f, 0.5f);
             lamp(art.sphere, {0, 0.055f, 0}, {0.085f, 0.045f, 0.085f});
             break;
+        case Gadget::RocketMotor:
+            part(art.cylinder, {0, 0.16f, 0}, {0.12f, 0.32f, 0.12f}, kDark, 0.5f, 0.45f);
+            break;
+        case Gadget::PulseEmitter:
+            part(art.cylinder, {0, 0.05f, 0}, {0.16f, 0.10f, 0.16f}, kCloth, 0.1f, 0.5f);
+            break;
+        case Gadget::Tin:
+            part(art.cylinder, {0, 0.055f, 0}, {0.08f, 0.11f, 0.08f}, kPale, 0.7f, 0.35f);
+            break;
         }
-        if (kind != Gadget::FogPot) {
+        if (kind != Gadget::FogPot && static_cast<int>(kind) < kMadeGadgets) { // a found thing has no lamp
             m.light = world->create(Transform{});
             world->add<NoInterpolation>(m.light);
             PointLightComponent light;
@@ -206,6 +215,8 @@ struct GadgetView::Impl {
             }
             // What was thrown is a small ball to the rules: its middle is that far above the ground.
             const vec3 centre(0.0f, g.flying ? 0.1f : g.kind == Gadget::LimpetCharge ? 0.0f : GadgetThing::kRadius, 0.0f);
+            if (g.kind == Gadget::RocketMotor && g.working) // on its side, the nozzle behind it
+                turn = glm::angleAxis(g.way, math::kUp) * glm::angleAxis(-0.5f * math::kPi, math::kRight);
             for (size_t i = 0; i < m.parts.size(); ++i) put(m.parts[i], at + turn * (m.rest[i].position - centre), turn, m.rest[i].scale);
             if (m.light != kNullEntity) glow(m, power, at + turn * vec3(0.0f, 0.25f, 0.0f));
         }
@@ -256,9 +267,10 @@ struct GadgetView::Impl {
                     const float away = glm::length(at - hands.eye);
                     const float size = 0.32f + 0.022f * away;
                     put(landing, at, upTo(n), vec3(size, 1.0f, size));
-                    if (sim.gadgets().chosen() == Gadget::FogPot) {
+                    const Gadget chosen = sim.gadgets().chosen();
+                    if (chosen == Gadget::FogPot || chosen == Gadget::PulseEmitter) { // how far it reaches
                         wideOn = true;
-                        const float r = 0.5f * sim.tuning().gadgets.fogWidth;
+                        const float r = chosen == Gadget::FogPot ? 0.5f * sim.tuning().gadgets.fogWidth : sim.tuning().gadgets.pulseReach;
                         put(wide, way.back() + vec3(0.0f, 0.03f - GadgetThing::kRadius, 0.0f), quat(1, 0, 0, 0), vec3(r, 1.0f, r));
                     }
                 }

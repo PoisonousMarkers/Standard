@@ -406,12 +406,16 @@ struct Hud::Impl::Canvas : UiNode {
     // A row over the gun: a picture of each, how many are left, and its key.
     void gadgets() {
         const HudState& s = h->s;
-        static constexpr const char* kItems[] = {"decoy_bell", "fog_pot", "limpet_charge"}; // by Gadget
+        static constexpr const char* kItems[] = {"decoy_bell", "fog_pot", "limpet_charge", "rocket_motor", "pulse_emitter", "tinned_food"}; // by Gadget
         static_assert(std::size(kItems) == kGadgetCount);
         const float wide = 84.0f, before = alpha;
-        const vec2 extent(78.0f, 64.0f), first(size.x - kMargin - wide * static_cast<float>(kGadgetCount) + wide - extent.x, size.y - kMargin - 200.0f);
+        const auto shows = [&](int i) { return i < kMadeGadgets || s.gadgetCounts[static_cast<size_t>(i)] > 0; }; // a found thing only while you have one
+        int shown = 0, place = 0;
+        for (int i = 0; i < kGadgetCount; ++i) shown += shows(i) ? 1 : 0;
+        const vec2 extent(78.0f, 64.0f), first(size.x - kMargin - wide * static_cast<float>(shown) + wide - extent.x, size.y - kMargin - 200.0f);
         for (int i = 0; i < kGadgetCount; ++i) {
-            const vec2 at = first + vec2(wide * static_cast<float>(i), 0.0f);
+            if (!shows(i)) continue;
+            const vec2 at = first + vec2(wide * static_cast<float>(place++), 0.0f);
             const int left = s.gadgetCounts[static_cast<size_t>(i)];
             const bool chosen = i == s.gadget;
             alpha = before * (left == 0 ? 0.40f : chosen ? 1.0f : 0.85f);

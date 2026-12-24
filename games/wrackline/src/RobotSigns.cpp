@@ -135,6 +135,7 @@ void RobotSigns::lamp(const Robot& robot, Record& r, World& world, const vec3& e
     }
     Lamp l;
     l.sign = lampSign(r.mood, r.inMood, r.inAttack, r.clock);
+    if (robot.stunned() > 0.0f && std::fmod(robot.stunned(), 0.31f) > 0.09f) l.sign.power *= 0.08f; // it flickers
     if (model && model->model) model->glow("eye_lamp", l.sign.colour, 6.0f * l.sign.power);
     const mat4 on = world.interpolatedWorldMatrix(at, alpha);
     l.at = vec3(on[3]);

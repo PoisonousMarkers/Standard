@@ -11,6 +11,8 @@
     "Limpet Blast": 100,
     "Broken Thing Limit": 40,
     "Bell Takes After": 1,
+    "Tin": 20,
+    "Tin Forgets": 60,
     "Fight Gap": 10,
     "Long Fight": 30,
     "Heavies A Fight": 1,
@@ -34,6 +36,23 @@
     "Bells": 2,
     "Fog Pots": 2,
     "Limpets": 2,
-    "Most Of Each": 3
+    "Most Of Each": 3,
+    "Motor Burns": 0.7,
+    "Motor Speed": 13,
+    "Motor Swerves": 200,
+    "Motor Damage": 70,
+    "Motor On Plates": 0.25,
+    "Motor Reach": 2.5,
+    "Motor Hurts You": 35,
+    "Pulse Delay": 0.5,
+    "Pulse Reach": 6,
+    "Pulse In Water": 12,
+    "Pulse Deepest": 1.5,
+    "Pulse Hurts You": 20,
+    "Stun Stops": 3,
+    "Stun Slows": 4,
+    "Stun Pace": 0.4,
+    "Stun Rest": 20,
+    "Tin Lies": 20
   }
 }

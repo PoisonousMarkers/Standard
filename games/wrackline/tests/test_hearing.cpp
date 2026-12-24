@@ -159,13 +159,14 @@ TEST_CASE("hearing: every sound has its distance, length and name") {
     CHECK(h.distance(Sound::DecoyBell) == t.decoyBell);
     CHECK(h.distance(Sound::Breakage) == t.breakage);
     CHECK(h.distance(Sound::Blast) == t.blast);
+    CHECK(h.distance(Sound::Tin) == t.tin);
     CHECK(h.distance(Sound::Body) == 0.0f);
     CHECK(h.distance(Sound::Gunfire) == 0.0f);
     CHECK(h.length(Sound::Winch) == 40.0f);
     CHECK(h.length(Sound::SupplyCase) == 3.0f);
     CHECK(h.length(Sound::BellBuoy) == 45.0f);
-    for (const Sound s : {Sound::Body, Sound::Gunfire, Sound::DecoyBell, Sound::Breakage, Sound::Blast}) CHECK(h.length(s) == 0.0f);
-    const char* names[] = {"Steps", "Gunfire", "Winch", "Supply case", "Bell buoy", "Decoy bell", "Broken thing", "Blast"};
+    for (const Sound s : {Sound::Body, Sound::Gunfire, Sound::DecoyBell, Sound::Breakage, Sound::Blast, Sound::Tin}) CHECK(h.length(s) == 0.0f);
+    const char* names[] = {"Steps", "Gunfire", "Winch", "Supply case", "Bell buoy", "Decoy bell", "Broken thing", "Blast", "Tin"};
     for (int i = 0; i < static_cast<int>(Sound::Count); ++i) CHECK(std::string(soundName(static_cast<Sound>(i))) == names[i]);
 }
 

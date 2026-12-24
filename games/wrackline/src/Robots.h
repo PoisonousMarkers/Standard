@@ -46,6 +46,7 @@ enum class Fx {
     Swap, BandageStart, BandageDone, PickUp,
     // Gadgets.h and Distractions.h
     GadgetThrow, GadgetLand, BellStroke, FogBurst, LimpetPlace, LimpetTick, LimpetBlast, CableCut, CrateTip,
+    MotorSkid, EmitterPulse, StunSpark, // found things: SimFound.cpp and RobotStun.cpp; strength of a pulse: how far it reaches, m
     PlayerDown
 };
 struct FxEvent {
@@ -146,6 +147,14 @@ public:
     // One that fights goes only once it has not seen you for `unseen` seconds. False: it does not go.
     bool attend(RobotContext& ctx, const vec3& where, float unseen = 1.0e9f);
     bool hears() const; // it moves, and has what it hears with
+    // A pulse from an emitter you threw (RobotStun.cpp). A small one stands still for a moment, a bigger one is slow; it
+    // breaks off what it was doing to you. False: nothing happens to it: it is dead or falling, was stunned not long ago, or
+    // minds none.
+    bool stun(RobotContext& ctx);
+    static bool stops(RobotKind k); // a stun stops it; otherwise it only slows it, if it minds() one at all
+    static bool minds(RobotKind k);
+    float stunned() const { return m_stun.left; } // s it still has to go
+    float stunPace() const { return m_stun.pace; } // of its usual pace, now
     void remove(RobotContext& ctx);
     // On the way with others: while it is at work it goes there, at this speed, instead of round its round. Call it every
     // step for as long as that lasts. `home`: where it fights now.
@@ -254,6 +263,8 @@ private:
     void buildRackPlate(RobotContext& c);
 
     void stepMind(RobotContext& c, float dt);
+    // What is left of the step for its mind, and what a stopped one does instead.
+    float stunStep(RobotContext& c, float dt);
     bool attacks() const; // one of the second set, with something other than its gun
     // Drover.cpp
     void stepDrover(RobotContext& c, float dt);
@@ -402,6 +413,8 @@ private:
     std::shared_ptr<Gantry> m_gantry; // and only a Gantry this
     std::shared_ptr<Automaton> m_machine; // each of the second set
     Wits m_wits;
+    struct Stun { float left = 0.0f, rest = 0.0f, pace = 1.0f, spark = 0.0f; };
+    Stun m_stun;
     TideRetreat m_tide;
     float m_wet = -1.0e9f; // ground below this is under water, or soon will be
 

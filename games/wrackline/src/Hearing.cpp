@@ -34,6 +34,7 @@ const char* soundName(Sound s) {
     case Sound::DecoyBell: return "Decoy bell";
     case Sound::Breakage: return "Broken thing";
     case Sound::Blast: return "Blast";
+    case Sound::Tin: return "Tin";
     case Sound::Count: break;
     }
     return "";
@@ -45,6 +46,7 @@ void Hearing::clear() {
     m_sources.clear();
     m_broken.clear();
     m_errands.clear();
+    m_fooled.clear();
     m_called.clear();
     m_brought.clear();
     m_fight = 0.0f;
@@ -62,6 +64,7 @@ float Hearing::distance(Sound kind) const {
     case Sound::DecoyBell: return m_t->decoyBell;
     case Sound::Breakage: return m_t->breakage;
     case Sound::Blast: return m_t->blast;
+    case Sound::Tin: return m_t->tin;
     default: return 0.0f;
     }
 }
@@ -115,6 +118,10 @@ const Noise* Hearing::bellFor(const Robot& r) const {
     return best && r.hears() ? best : nullptr;
 }
 
+bool Hearing::knowsTins(int robot) const {
+    return std::any_of(m_fooled.begin(), m_fooled.end(), [&](const Fooled& f) { return f.robot == robot; });
+}
+
 bool Hearing::called(const Robot& r) const { return holds(m_called, r.id()); }
 
 bool Hearing::hearsShot(const Robot& r, const Noise& shot) const {
@@ -158,6 +165,8 @@ void Hearing::step(RobotContext& c, const Robots& robots, const std::function<bo
         s.left -= dt;
     }
     std::erase_if(m_sources, [](const Source& s) { return s.left <= 1.0e-4f; });
+    for (Fooled& f : m_fooled) f.left -= dt;
+    std::erase_if(m_fooled, [](const Fooled& f) { return f.left <= 0.0f; });
     if (!m_rules) return;
 
     const Noise* shot = nullptr; // the last one
@@ -193,11 +202,11 @@ void Hearing::step(RobotContext& c, const Robots& robots, const std::function<bo
             for (const Noise& n : m_now) {
                 if (n.robot == r->id() || (searching && n.kind != Sound::Blast)) continue; // a winch that runs on is no cover for your shots
                 const float d = glm::length(n.position - r->position());
-                if (byItself(n.kind) || d >= n.radius || (nearest && d >= least)) continue;
+                if (byItself(n.kind) || d >= n.radius || (nearest && d >= least) || (n.kind == Sound::Tin && knowsTins(r->id()))) continue;
                 nearest = &n;
                 least = d;
             }
-            if (nearest) r->attend(c, nearest->position);
+            if (nearest && r->attend(c, nearest->position) && nearest->kind == Sound::Tin) m_fooled.push_back({r->id(), m_t->tinForgets});
         }
 
     // --- Broken things: each draws one, if there is one to draw ---
@@ -382,6 +391,8 @@ Json Hearing::save() const {
     j["errands"] = writeAll(m_errands, [](const auto& e, auto& v) { visitErrand(e, v); });
     j["broken"] = Json::array();
     for (const vec3& at : m_broken) j["broken"].push_back(writePlace(at));
+    j["tins"] = Json::array();
+    for (const Fooled& f : m_fooled) j["tins"].push_back({{"robot", f.robot}, {"left", f.left}});
     return j;
 }
 
@@ -402,6 +413,14 @@ bool Hearing::load(const Json& j) {
     if (broken == j.end() || !broken->is_array() || broken->size() > kMostSaved) return false;
     for (const Json& at : *broken)
         if (!readPlace(at, n.m_broken.emplace_back())) return false;
+    if (const auto tins = j.find("tins"); tins != j.end() && tins->is_array() && tins->size() <= kMostSaved) // came later: what can't be read is left out
+        for (const Json& one : *tins) {
+            Fooled f;
+            FieldReader read{one, true};
+            read("robot", f.robot);
+            read("left", f.left);
+            if (read.ok) n.m_fooled.push_back({f.robot, std::min(f.left, n.m_t->tinForgets)});
+        }
     *this = std::move(n);
     return true;
 }
