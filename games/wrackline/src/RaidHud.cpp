@@ -800,6 +800,10 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     back.setWidth(fill());
     back.setId("out_back");
     back.onClick([self] { self->actions.toTown(); });
+    if (!info.patrols.empty()) { // there is room for it here; the other side is full on a day when much happens
+        heading(*left, "machine", "Heavy machines").setMargin(UiEdges(0.0f, 18.0f, 0.0f, 0.0f));
+        label(*left, info.patrols, 20.0f, kWhite).setWidth(fill());
+    }
 
     if (m->actions.chart) {
         UiButton& chart = button(*right, "Study the map", "The ways out, the sea and your own marks. Key M.", "map");
@@ -826,10 +830,6 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
         row.row().setGap(12.0f);
         label(row, what, 20.0f, when.empty() ? kCream : kSoft, when.empty()).setWidth(when.empty() ? fill() : px(250.0f));
         if (!when.empty()) label(row, when, 20.0f, kWhite).setWidth(fill());
-    }
-    if (!info.patrols.empty()) {
-        heading(*right, "machine", "Heavy machines").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
-        label(*right, info.patrols, 20.0f, kWhite).setWidth(fill());
     }
     m->show(focus ? *focus : go);
 }
