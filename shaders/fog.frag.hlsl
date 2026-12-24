@@ -36,6 +36,28 @@ float fogDensity(float3 p, float distFromCamera) {
 static const float kRoomHaze = 0.0036;     // per metre: dust and damp that hang in a room
 static const float kGlowMetres = 160.0;  // how far out lamps and sunbeams are looked for in haze that has the sky's colour
 
+// The lamps whose light this ray meets at all, a bit for each: every step would else ask all of them again.
+uint lampsOnTheWay(float3 origin, float3 dir, float far, int count) {
+    uint met = 0u;
+    [loop] for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+        if (i >= count) break;
+        if (Lights[i].params.z <= 0.0) continue;
+        float3 centre = Lights[i].positionRadius.xyz;
+        float radius = Lights[i].positionRadius.w;
+        float c = Lights[i].directionCos.w;  // the smallest ball around the cone of a spot; of the rest, all of it
+        if (c > 0.0) {
+            float s = sqrt(saturate(1.0 - c * c));
+            float along = c > 0.70710678 ? radius / (2.0 * c) : radius * c;
+            centre += Lights[i].directionCos.xyz * along;
+            radius = c > 0.70710678 ? along : radius * s;
+        }
+        float3 off = centre - origin;
+        off -= dir * clamp(dot(off, dir), 0.0, far);
+        if (dot(off, off) < radius * radius * 1.001 + 1e-3) met |= 1u << (uint)i;
+    }
+    return met;
+}
+
 float4 main(PSInput input) : SV_Target0 {
     float depth = SceneDepth.SampleLevel(SceneDepthSampler, input.uv, 0).r;
     float3 target = worldFromDepth(input.uv, min(depth, 0.999999), InvViewProj);
@@ -76,6 +98,7 @@ float4 main(PSInput input) : SV_Target0 {
     float plain = 0.0, wisps = 0.0;  // of the haze on the way: even, and as its wisps make it
     // Cloud shadows change slowly along the ray: its two ends are enough.
     float cloudNear = cloudShadow(origin), cloudFar = cloudShadow(origin + dir * marchDist);
+    const uint lamps = lampsOnTheWay(origin, dir, marchDist, lightCount);
     [loop] for (int i = 0; i < steps; ++i) {
         // Denser samples near the camera, where detail matters.
         float u = (i + noise) / steps;
@@ -98,11 +121,11 @@ float4 main(PSInput input) : SV_Target0 {
 
         float3 inscatter = ofSky ? float3(0.0, 0.0, 0.0) : FogColor.rgb;  // ambient: the fog's own colour
         if (inRoom) inscatter += roomSky * roomDay(p).amount;
-        [loop] for (int li = 0; li < MAX_POINT_LIGHTS; ++li) {
-            if (li >= lightCount) break;
-            Light light = Lights[li];
+        uint ahead = lamps;
+        [loop] while (ahead != 0u) {
+            Light light = Lights[firstbitlow(ahead)];
+            ahead &= ahead - 1u;
             float vol = light.params.z;
-            if (vol <= 0.0) continue;
             float3 toLight = light.positionRadius.xyz - p;
             float dist = length(toLight);
             if (dist >= light.positionRadius.w) continue;

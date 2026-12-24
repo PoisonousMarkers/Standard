@@ -235,7 +235,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--graphics-page` | opens the graphics page, with `--shot 0`, another `--shot`, or `--raid-shot 9` |
 | `--fx <folder> [--part N]` | the effects, one by one, as pictures |
 | `--bench-graphics [file]` | what a frame costs here; `--bench-frames N`, `--bench-short` |
-| `--bench-flats [file]` | the same for a raid on the real Flats: loading time, memory, and at every site and in a fight with a Locker the frames, the slowest hundredth and every hitch with its cause; `--bench-at NAME` for one place ("Fight"), `--bench-stops N`, `--bench-frames N` |
+| `--bench-flats [file]` | the same for a raid on the real Flats: loading time, memory, and at every site and in a fight with a Locker the frames, the slowest hundredth and every hitch with its cause; `--bench-at NAME` for one place ("Fight"), `--bench-stops N`, `--bench-frames N`; always the same raid, so two runs can be compared |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
 | `--size W H` | window size |

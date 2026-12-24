@@ -242,6 +242,7 @@ int main(int argc, char** argv) {
         cfg.vsync = false;
         cfg.maxFrames = 1 << 30;
         cfg.window.title = "WRACKLINE measures";
+        cfg.window.resizable = false; // the numbers are of the size asked for, whatever puts windows in their places here
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
         scripted = true;
     }
@@ -251,6 +252,7 @@ int main(int argc, char** argv) {
         flatsBench->settle = std::min(flatsBench->settle, benchHow.frames);
         flatsBench->stops = benchStops, flatsBench->only = benchAt;
         cfg.vsync = false;
+        cfg.window.resizable = false;
         cfg.maxFrames = 1 << 30;
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
         if (!opt.graphics) opt.graphics = wl::withQuality({}, sd::Quality::High);
@@ -315,7 +317,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

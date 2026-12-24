@@ -30,6 +30,7 @@ struct RaidOptions {
     std::optional<GraphicsSettings> graphics; // as in the yard's Options
     std::string screen;
     bool graphicsPage = false;
+    u32 seed = 0; // of the raid, its cases and its machines; 0: another one each time
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
 
