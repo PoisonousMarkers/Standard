@@ -603,7 +603,7 @@
     {"item": "bandage", "count": 2, "at": [46.0, 0.0, -11.0]},
     {"item": "stim", "count": 1, "at": [-30.0, 0.0, 32.0]},
     {"item": "halyard_round", "count": 30, "at": [26.0, 0.0, 4.0]},
-    {"item": "donkey_round", "count": 2, "at": [100.0, 0.0, 28.0]},
+    {"item": "longshore_round", "count": 6, "at": [100.0, 0.0, 28.0]},
     {"item": "decoy_bell", "count": 1, "at": [-40.0, 0.0, -36.0]},
     {"item": "fog_pot", "count": 1, "at": [13.9, 3.0, -26.0]}
   ],

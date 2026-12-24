@@ -148,7 +148,7 @@ def layout():
     s.loot("sealed_case", 69.4, 29.25, yaw=8, tier=2, label="any", supply=True); s.loot("cargo_box", 100.3, -26.6, yaw=5, tier=2, label="any", supply=True)
     s.loot("wood_crate", -30.4, 12.7, yaw=-7, label="any", supply=True); s.loot("stores_box", -58, -28, 1, yaw=-78, label="any", supply=True)
     s.thing("ledger_page", -.4, -25.5, 4.2); s.thing("workshop_drawing", -55.8, -8, 1.2); s.thing("tools", -54, -8, 1.2); s.thing("limpet_charge", 0, 8, -2, 2); s.thing("bodkin_round", -4.4, 7, 3, 24); s.thing("bandage", 46, -11, count=2)
-    s.thing("stim", -30, 32); s.thing("halyard_round", 26, 4, count=30); s.thing("donkey_round", 100, 28, count=2); s.thing("decoy_bell", -40, -36); s.thing("fog_pot", 13.9, -26, 3)
+    s.thing("stim", -30, 32); s.thing("halyard_round", 26, 4, count=30); s.thing("longshore_round", 100, 28, count=6); s.thing("decoy_bell", -40, -36); s.thing("fog_pot", 13.9, -26, 3)
     s.post("keelyard yard drover", "Drover", -44, -26, yaw=E, route=[(-44.3, -10), (-39.5, -8), (-39.5, -26.5)])
     s.post("keelyard scrap drover", "Drover", -42, 0, yaw=-60, route=[(-42, 20.8), (-22.6, 21), (-22.6, 15.25), (-38, 15.25)])
     s.post("keelyard dock drover", "Drover", 0, 32, -2, yaw=S, route=[(3, 29), (-3, 28)])
