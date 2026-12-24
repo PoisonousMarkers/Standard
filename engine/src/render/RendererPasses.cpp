@@ -793,6 +793,7 @@ void Renderer::passSkyMap(SDL_GPUCommandBuffer* cmd) {
     const bool sky = skyVisible() && m_skyMapPipeline && m_skyLightPipeline;
     const bool clouds = sky && m_env.cloudCover > 0.0f;
     const u32 size = clouds ? std::clamp(m_settings.skyMapSize, 256u, 2048u) : sky ? 256u : 1u;
+    const int shares = kSkyMapShares * (size > 1024u ? 4 : 1); // a finer one takes longer, not more of a frame
     const u32 mips = size > 1u ? static_cast<u32>(std::bit_width(size / kSkyLightSize)) : 1u; // down to the light on surfaces
     FrameConstants now, seen{};
     std::memcpy(&now, m_frameData, sizeof(now));
@@ -842,9 +843,9 @@ void Renderer::passSkyMap(SDL_GPUCommandBuffer* cmd) {
     std::memcpy(&fc, m_skyMapNextFrame.data(), sizeof(fc)); // the whole picture is of one moment
     fc.renderSize = vec4(vec2(static_cast<float>(size)), vec2(1.0f / static_cast<float>(size)));
     fc.skyMapParams = vec4(static_cast<float>(size), static_cast<float>(mips - 1), 0.0f, 0.0f);
-    fc.options = vec4(static_cast<float>(m_skyMapShare), all ? 1.0f : static_cast<float>(kSkyMapShares), 0.0f, 0.0f);
+    fc.options = vec4(static_cast<float>(m_skyMapShare), all ? 1.0f : static_cast<float>(shares), 0.0f, 0.0f);
     fullscreen(cmd, m_skyMapPipeline, m_skyMapNext, {m_cloudNoise.texture}, &fc, sizeof(fc), 0, m_skyMapShare > 0, {m_sampler});
-    if (all || ++m_skyMapShare >= kSkyMapShares) {
+    if (all || static_cast<int>(++m_skyMapShare) >= shares) {
         m_skyMapShare = 0;
         SDL_GenerateMipmapsForGPUTexture(cmd, m_skyMapNext.texture);
         fullscreen(cmd, m_skyLightPipeline, m_skyLight, {m_skyMapNext.texture}, &fc, sizeof(fc), 0, false, {m_trilinearClamp});

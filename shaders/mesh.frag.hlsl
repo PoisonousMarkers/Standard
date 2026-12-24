@@ -593,7 +593,7 @@ float4 main(PSInput input) : SV_Target0 {
         float2 ab = envBRDFApprox(s.roughness, NoV);
         float3 specWeight = f0 * ab.x + ab.y;
 #if defined(TERRAIN)
-        const float shine = 1.0;  // silt keeps its film
+        const float shine = gSilt;  // silt keeps its film where water lies on it
 #else
         const float shine = gShine;
 #endif
@@ -687,7 +687,7 @@ float4 main(PSInput input) : SV_Target0 {
             reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
         }
         if (SkyLight.x > 0.0) {  // outdoors: the sky as it is now, cool from above, the ground's own colour from below
-            ambient = lerp(ambient, SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb, SkyLight.x);
+            ambient = lerp(ambient, SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb * (1.0 + ProbeParams.y), SkyLight.x);  // and what ground and walls throw to and fro
             bounce *= 1.0 - SkyLight.x;
             reflection = lerp(reflection, SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x, SkyLight.x);
         }

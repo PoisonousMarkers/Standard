@@ -492,7 +492,8 @@ def cable():
 WATER = rgbf(.74, .755, .745)                                # what standing water does to the colour under it
 
 
-LUM = dict(sand=0.0357, silt=0.0340, deep=0.0133, road=0.0418)      # how bright the ground is on average: the game's light is set for it
+LUM = dict(sand=0.0755, silt=0.0720, deep=0.0380, road=0.0885)      # how bright the ground is on average: the game's light is set for it
+WARM = rgbf(1.03, 1.00, .962)                              # and a little of the brown of wet sand
 
 
 def seabed(name, c, rgb, h, rough, level, shells=6, stones=3, scraps=.25, sites=None, lum=None):
@@ -520,7 +521,7 @@ def seabed(name, c, rgb, h, rough, level, shells=6, stones=3, scraps=.25, sites=
     rough = rough + (.05 - rough) * wet
     h = h + np.maximum(deep, 0) * wet
     rough = sat(rough)
-    if lum: rgb = light(rgb, lum)
+    if lum: rgb = light(rgb * WARM, lum)
     save(name, *((rgb, c.normal(h), rough) if sites is None else sites(rgb, h, rough)))
     save_layer(name, c, rgb, h, rough)
     print(f"{'':12s} {100 * (wet > .5).mean():.0f}% under water")

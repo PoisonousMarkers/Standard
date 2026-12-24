@@ -44,11 +44,38 @@ float2 rainRings(float2 xz, float time, float amount) {
     return slope * 0.18;
 }
 
+// Slope of the small waves that the wind draws over standing water, and in `lost` the spread of those too small
+// for the pixel, which make it duller instead of making it flicker. A few trains of waves, bent so that none
+// runs straight, in gusts: a pool is a mirror here and rough there, and glitters where it is rough.
+float2 windRipples(float2 xz, float time, float pixel, out float lost) {
+    // Each layer: two trains that cross, bent by its own slow noise so that no crest runs straight or far.
+    static const float4 kLayers[3] = {float4(0.91, 0.41, 17.0, 2.6), float4(0.99, -0.16, 34.0, 4.0), float4(0.72, 0.69, 71.0, 6.2)};  // direction, radians per metre and second
+    float gust = smoothstep(0.30, 0.75, valueNoise(float3(xz * 0.11 - float2(0.22, 0.09) * time, time * 0.06)));
+    float2 slope = 0.0;
+    lost = 0.0;
+    [unroll] for (int i = 0; i < 3; ++i) {
+        float4 t = kLayers[i];
+        float keep = saturate(2.0 - pixel * t.z / 1.5708);
+        lost += 0.5 * (1.0 - keep * keep);
+        if (keep <= 0.0) continue;
+        float2 side = float2(-t.y, t.x);
+        float2 q = float2(dot(xz, t.xy), dot(xz, side)) * t.z * 0.16 - float2(t.w * 0.16 * time, 0.0);
+        float bent = valueNoise(float3(q.x * 0.9, q.y * 0.5, i * 7.0 + time * 0.2)) * 6.0;
+        float size = valueNoise(float3(q.x * 0.6, q.y * 0.35, i * 5.0 + 3.0)) * 1.6;  // they come in groups
+        float along = dot(xz, t.xy) * t.z - t.w * time, across = dot(xz, side) * t.z;
+        slope += size * keep * (normalize(t.xy + 0.35 * side) * cos(along + 0.35 * across + bent) + normalize(t.xy - 0.45 * side) * 0.7 * cos(along * 0.93 - 0.42 * across + bent * 0.7 + 1.9));
+    }
+    float steep = lerp(0.005, 0.030, gust);
+    lost *= steep * steep;
+    return slope * steep;
+}
+
 struct WeatherWet {
     float wet;     // 0 dry .. 1 soaked: darker and glossier
     float damp;    // 0..1: only darker, as round a puddle
     float puddle;  // 0..1: under standing water
-    float2 slope;  // of that water, from the rain
+    float2 slope;  // of that water, from the rain and the wind
+    float rough;   // the spread of slopes too small to be seen one by one
     float roofed;  // 0..1: in a room
 };
 
@@ -56,9 +83,11 @@ struct WeatherWet {
 // stands in the material's own bumps, 0 a dent .. 1 a crest: water lies in the dents and leaves the crests dry.
 WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
     WeatherWet w;
-    float blur = min(length(fwidth(P.xz)) * WetParams.w * 0.5, 0.3);  // a pixel far off sees many edges of pools at once
+    float footprint = length(fwidth(P.xz));
+    float blur = min(footprint * WetParams.w * 0.5, 0.3);  // a pixel far off sees many edges of pools at once
     w.wet = w.damp = w.puddle = 0.0;
     w.slope = 0.0;
+    w.rough = 0.0;
     w.roofed = RoomParams.x > 0.0 ? roomAt(P, geomN).x : 0.0;
     if (WetParams.x + WetParams.y + WetLine.z <= 0.0) return w;
     float open = 1.0 - w.roofed;
@@ -81,8 +110,13 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
         float hold = smoothstep(0.90, 0.992, geomN.y) * flatness;  // water runs off a slope
         w.puddle = smoothstep(-0.008 - blur, 0.05 + blur, deep) * hold;  // thins out into what is only damp
         w.damp = smoothstep(-0.20 - blur, 0.0, deep) * hold;
+        float wide = smoothstep(0.02, 0.16, deep) * w.puddle * open;  // the wind gets at wide water, not into the dents
+        if (wide > 0.01) {
+            w.slope = windRipples(P.xz, timeSeconds(), footprint * 0.7, w.rough) * wide;
+            w.rough *= wide * wide;
+        }
         float close = saturate(1.8 - length(P - CameraPos.xyz) * 0.1);  // to 18 m; the rings are too small beyond
-        if (WetParams.z * open * w.puddle * close > 0.0) w.slope = rainRings(P.xz, timeSeconds(), WetParams.z * open) * close;
+        if (WetParams.z * open * w.puddle * close > 0.0) w.slope += rainRings(P.xz, timeSeconds(), WetParams.z * open) * close;
     }
     return w;
 }
@@ -90,6 +124,7 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
 // How much of its shine wet ground keeps. Damp concrete is no mirror towards a low sun: water stands in its pores
 // and not over its grains, which shade one another. Without this damp slabs look like snow against the light.
 static float gShine = 1.0;
+static float gSilt = 1.0;  // the same for the open ground, which keeps more of it
 
 // Water in the pores of rough things (concrete, silt, cloth) makes them darker; smooth hard
 // ones only get glossier (Lagarde, "Water drop"). moves: a machine's shell stays light.
@@ -114,13 +149,16 @@ void applyWeather(inout float3 albedo, inout float roughness, inout float3 norma
     // Wet ground far off and seen flat: only the wet crests show, level with one another, and mirror the sky.
     float3 toEye = CameraPos.xyz - P;
     float grazing = 1.0 - saturate(abs(toEye.y) / max(length(toEye), 0.1) * 5.0);
-    float film = w.wet * grazing * smoothstep(0.93, 0.995, geomN.y) * flatness;
+    // It does not lie everywhere: bands of shine and of bare sand, drawn out along the shore, one behind the other.
+    float bands = smoothstep(0.36, 0.60, valueNoise(float3(P.x * 0.022, P.z * 0.075, 5.0)) * 0.62 + valueNoise(float3(P.x * 0.09, P.z * 0.31, 9.0)) * 0.38);
+    float film = w.wet * bands * grazing * smoothstep(0.93, 0.995, geomN.y) * flatness;
     roughness = lerp(roughness, min(roughness, 0.14), film * 0.85);
     normal = normalize(lerp(normal, geomN, film * 0.6));
     // The water itself is level whatever the ground under it does.
-    roughness = lerp(roughness, 0.03, w.puddle);
+    roughness = lerp(roughness, max(0.03, pow(2.0 * w.rough, 0.25)), w.puddle);
     normal = normalize(lerp(normal, float3(-w.slope.x, 1.0, -w.slope.y), w.puddle));
     occlusion = lerp(occlusion, 1.0, w.puddle);
+    gSilt = lerp(0.42, 1.0, max(w.puddle, film));
     gShine = lerp(1.0, 0.24, (1.0 - metallic) * flatness * (1.0 - w.puddle));
 }
 

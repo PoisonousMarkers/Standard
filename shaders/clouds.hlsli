@@ -118,6 +118,26 @@ float3 hazeBase(float3 dir) {
     return haze;
 }
 
+// Sunbeams: the light that the gaps let through, seen in the haze under the layer. What one point of the air gets is
+// the same shadow that lies on the ground there, so a beam ends in a bright patch. Towards the sun they fan out.
+float3 cloudBeams(float3 dir, float3 sunDir, float3 sunLight, float below) {
+    if (SunColor.w <= 0.0 || CloudParams.x <= 0.0) return 0.0;
+    const int kSteps = 24;
+    float far = min(below, 7000.0), sum = 0.0, all = 0.0;
+    [loop] for (int i = 0; i < kSteps; ++i) {
+        float t = far * (i + 0.5) / kSteps;
+        float3 p = float3(CameraPos.x, 0.0, CameraPos.z) + dir * t;
+        float2 xz = p.xz + sunDir.xz * ((kCloudHeight - p.y) / max(sunDir.y, 0.1));
+        float air = exp(-t * 1.1e-4 - p.y * 1.0e-3);  // most of it lies low
+        sum += air * (1.0 - cloudThickness(cloudFbm(cloudPoint(xz), 3, 0.0)));
+        all += air;
+    }
+    float towards = saturate(dot(dir, sunDir));
+    float phase = 0.03 + 0.42 * pow(towards, 6.0) + 0.6 * pow(towards, 30.0);
+    float lit = sum / max(all, 1e-4);
+    return sunLight * (phase * lit * lit * SunColor.w * smoothstep(0.0, 2500.0, far));
+}
+
 // Lays the clouds over the sky in a direction. sunLight: as skyWithoutSun. viewT: what the sun's disk is dimmed by.
 float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout float3 viewT) {
     float3 haze = hazeBase(dir);
@@ -151,14 +171,16 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     float3 light = 0.0;
     float through = 1.0;
     // Droplets throw light forwards: thin cloud glows round the sun, and lights up a little everywhere.
-    float ahead = 0.42 + 0.16 * pow(saturate(-dot(dir, sunDir)), 2.0) + 0.9 * pow(towards, 5.0) + 3.4 * pow(towards, 40.0);
+    float ahead = 0.26 + 0.16 * pow(saturate(-dot(dir, sunDir)), 2.0) + 0.8 * pow(towards, 6.0) + 3.0 * pow(towards, 50.0);
+    // The layer is thinner where the sun is, so that it mostly finds a gap to break through and is seldom just a pale spot.
+    float thin = 0.55 * pow(towards, 40.0) * saturate(SunColor.w * 4.0);
     // Steps grow with the distance; a fixed half step in, because nothing averages noise in this map.
     [loop] for (int i = 0; i < CLOUD_STEPS; ++i) {
         float t = t0 + dt * (i + 0.5);
         float high = (dir.y * t + kCloudBend * t * t * (1.0 - dir.y * dir.y) - kCloudHeight) / kCloudDeep;
         float2 xz = dir.xz * t;
         float footprint = max(t * texel, dt * 0.35);
-        float closed = cloudClosed(xz + drift, length(xz), footprint);
+        float closed = cloudClosed(xz + drift, length(xz), footprint) - thin;
         if (closed <= 0.0) continue;
         float3 p = float3(xz.x + drift.x, high * kCloudDeep * 1.5, xz.y + drift.y);
         float lod = log2(footprint * kCloudTexels / kCloudLump);
@@ -172,7 +194,7 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
         float top = 0.30 + 0.70 * saturate(closed);
         float over = max(top - high, 0.0) * kCloudDeep * saturate(closed) * 0.55;  // metres of cloud straight above
         float toSun = (d * 40.0 + d1 * 130.0 + d2 * 190.0 + max(over - 200.0, 0.0) * 0.8) * thick;
-        float sunIn = 0.60 * exp(-toSun) + 0.28 * exp(-toSun * 0.30) + 0.12 * exp(-toSun * 0.08);  // light that has bounced gets further
+        float sunIn = 0.70 * exp(-toSun) + 0.22 * exp(-toSun * 0.35) + 0.08 * exp(-toSun * 0.12);  // light that has bounced gets further
         float skyIn = 0.22 + 0.78 * exp(-(over * 0.7 + d * 60.0) * thick * 0.42);
         float3 shade = lerp(float3(0.80, 0.90, 1.16), float3(1.0, 1.0, 1.0), skyIn);  // what is left deep inside is blue
         float3 s = CloudColor.rgb * skyIn * shade + sunLight * sunIn * ahead;
@@ -182,7 +204,7 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
         through *= pass;
         if (through < 0.01) { through = 0.0; break; }
     }
-    float3 result = light + behind * through;
+    float3 result = light + behind * through + cloudBeams(dir, sunDir, sunLight, t0);
     viewT = lerp(viewT, open * through * through, whole);
     return lerp(sky, lerp(result, haze, air), whole);
 }
