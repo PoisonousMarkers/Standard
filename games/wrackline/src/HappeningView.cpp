@@ -77,7 +77,11 @@ void HappeningView::build(World& world, const Art& art, const LootData& data) {
     m_hangs = s.y + kSling + 0.25f;
     const vec3 hook(0.0f, s.y + kSling, 0.0f);
     for (const float x : {-1.0f, 1.0f})
-        for (const float z : {-1.0f, 1.0f}) beam(m_falls, {0.5f * s.x * x, s.y + 0.08f, 0.5f * s.z * z}, hook, 0.04f, kRope);
+        for (const float z : {-1.0f, 1.0f})
+            if (x < 0.0f || z < 0.0f) beam(m_falls, {0.5f * s.x * x, s.y + 0.08f, 0.5f * s.z * z}, hook, 0.04f, kRope);
+    // The fourth has parted: half of it hangs from the hook, half from its corner.
+    beam(m_falls, hook, hook + vec3(0.16f, -1.15f, 0.12f), 0.04f, kRope);
+    beam(m_falls, {0.5f * s.x, s.y + 0.08f, 0.5f * s.z}, {0.5f * s.x + 0.10f, s.y - 0.95f, 0.5f * s.z + 0.10f}, 0.04f, kRope);
     piece(m_falls, hook + vec3(0.0f, 0.02f, 0.0f), {0.30f, 0.12f, 0.30f}, kAmber);
     piece(m_falls, hook + vec3(0.0f, 0.18f, 0.0f), {0.10f, 0.30f, 0.34f}, kSteel); // the clip round the cable, which goes along z
     show(m_falls, false);
@@ -106,6 +110,24 @@ void HappeningView::build(World& world, const Art& art, const LootData& data) {
     for (Load& l : m_down) {
         l = made();
         frame(l, s);
+        // What is left of its slings lies over it and beside it, and a lamp stands on it, so that you find it in the fog.
+        const float x = 0.5f * s.x, z = 0.5f * s.z, y = s.y + 0.09f;
+        beam(l, {-x, y, z}, {-0.30f, y + 0.01f, 0.05f}, 0.04f, kRope);
+        beam(l, {-0.30f, y + 0.01f, 0.05f}, {0.25f, y, -0.20f}, 0.04f, kRope);
+        beam(l, {-x, y, -z}, {-x - 0.12f, 0.30f, -z - 0.05f}, 0.04f, kRope);
+        beam(l, {-x - 0.12f, 0.30f, -z - 0.05f}, {-x - 0.95f, 0.03f, -z - 0.35f}, 0.04f, kRope);
+        beam(l, {-x - 0.95f, 0.03f, -z - 0.35f}, {-x - 1.35f, 0.02f, 0.15f}, 0.04f, kRope);
+        piece(l, {0.5f, s.y + 0.12f, 0.25f}, {0.16f, 0.14f, 0.16f}, kSteel);
+        l.lamp = piece(l, {0.5f, s.y + 0.25f, 0.25f}, {0.12f, 0.12f, 0.12f}, kAmber);
+        Material& m = m_world->get<MeshRenderer>(l.lamp).material;
+        m.unlit = true, m.castShadows = false;
+        PointLightComponent light;
+        light.color = vec3(1.0f, 0.55f, 0.15f);
+        light.intensity = 0.0f;
+        light.radius = 7.0f;
+        light.offset = vec3(0.0f, 0.3f, 0.0f);
+        light.castShadows = false;
+        m_world->add<PointLightComponent>(l.lamp, light);
         show(l, false);
     }
 }
@@ -128,7 +150,9 @@ void HappeningView::place(const RaidGame& game, bool jump) {
     if (const auto f = now.falling()) {
         // Loose already, so it swings; once it has let go it tips a little on its way down.
         const float t = game.raid() ? static_cast<float>(std::fmod(game.raid()->seconds(), 1000.0)) : 0.0f, down = f->share;
-        const quat turn = glm::angleAxis(f->yaw + 0.06f * std::sin(0.45f * t), math::kUp) * glm::angleAxis((1.0f - down) * 0.05f * std::sin(1.35f * t) + 0.22f * std::sin(math::kPi * down), vec3(1, 0, 0));
+        // Three slings of four: that corner hangs low. In the last seconds it goes from side to side harder and harder.
+        const float up = 1.0f - down, wild = 0.045f + 0.10f * f->soon;
+        const quat turn = glm::angleAxis(f->yaw + 0.10f * std::sin(0.45f * t), math::kUp) * glm::angleAxis(up * (0.13f + wild * std::sin(1.75f * t)), vec3(1, 0, 0)) * glm::angleAxis(up * (-0.20f + 0.5f * wild * std::sin(2.3f * t + 1.0f)), vec3(0, 0, 1));
         const vec3 hangs = f->rope - turn * vec3(0.0f, m_hangs, 0.0f); // from the cable, so its clip stays there
         put(m_falls, Transform{glm::mix(hangs, f->at, down), turn}, jump);
     } else show(m_falls, false);
@@ -151,9 +175,20 @@ void HappeningView::place(const RaidGame& game, bool jump) {
     } else show(m_sled, false), show(m_rides, false), show(m_bar, false);
 
     size_t down = 0;
+    const float clock = game.raid() ? static_cast<float>(std::fmod(game.raid()->seconds(), 1.6)) : 0.0f;
+    const float glow = glm::smoothstep(0.0f, 0.15f, clock) * (1.0f - glm::smoothstep(0.35f, 0.75f, clock));
     for (const Loot::Case& c : game.loot().cases())
-        if (c.site == Happenings::kLoadSite && down < m_down.size()) put(m_down[down++], Transform{c.spot.position, glm::angleAxis(c.spot.yaw, math::kUp)}, jump);
-    for (; down < m_down.size(); ++down) show(m_down[down], false);
+        if (c.site == Happenings::kLoadSite && down < m_down.size()) {
+            Load& l = m_down[down++];
+            put(l, Transform{c.spot.position, glm::angleAxis(c.spot.yaw, math::kUp)}, jump);
+            const float lit = c.sealed ? glow : 0.0f; // out once it has been opened
+            m_world->get<MeshRenderer>(l.lamp).material.color = vec4(math::lerp(vec3(0.16f, 0.09f, 0.03f), vec3(1.6f, 0.85f, 0.22f), lit), 1.0f);
+            m_world->get<PointLightComponent>(l.lamp).intensity = 2.2f * lit;
+        }
+    for (; down < m_down.size(); ++down) {
+        show(m_down[down], false);
+        m_world->get<PointLightComponent>(m_down[down].lamp).intensity = 0.0f;
+    }
 }
 
 } // namespace wl

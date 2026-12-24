@@ -47,16 +47,17 @@ public:
 
     struct News { // of one that has been told and is not over
         HapKind kind;
-        std::string head, line;   // "Convoy", "Marigold to Ponds"
+        std::string head, line;   // "Convoy", "Break the second machine for its load": what you can do
+        std::string where, when;  // for the map: "Marigold to Ponds"; "arrives in 1:20", or nothing
+        bool danger = false;      // out of its way, rather than there
         bool on = false;          // it has begun
-        double left = 0.0;        // seconds until it begins, or ends
         std::vector<vec3> way;    // for the map
         std::optional<vec3> at;   // where it is, or will be
     };
     std::vector<News> news(const Sim& sim, double seconds) const;
 
     // The load on its way down: where it is, and how far. For whoever draws it.
-    struct Falling { vec3 at{0.0f}, rope{0.0f}; float yaw = 0.0f; float share = 0.0f; };
+    struct Falling { vec3 at{0.0f}, rope{0.0f}; float yaw = 0.0f; float share = 0.0f; float soon = 0.0f; }; // soon: 0 to 1 in its last seconds up there
     std::optional<Falling> falling() const;
 
     // Who of a convoy has its load behind him; -1: nobody (any more). It stays where it is when he breaks.
@@ -84,6 +85,8 @@ private:
         float gone = 0.0f;       // Convoy, Flight: m along the way
         float fallen = -1.0f;    // Load: s since it let go
         bool dropped = false;    // Convoy: its load
+        bool taken = false;      // somebody has opened the case
+        float soon = 0.0f;       // Load: as in Falling
         Sled sled;               // Convoy: it follows
         bool settled = false;
     };
@@ -91,6 +94,7 @@ private:
     void begin(size_t i, Sim& sim, Raid& raid);
     void go(size_t i, Sim& sim, float dt);
     void settle(size_t i, Sim& sim);
+    void solid(size_t i, Sim& sim) const;
     void unload(size_t i, Sim& sim, Loot& loot);
     void tow(size_t i, Sim& sim);
     void say(std::string text, const vec3& at = vec3(0.0f), float noise = 0.0f) { events.push_back({RaidFx::News, at, noise, std::move(text)}); }

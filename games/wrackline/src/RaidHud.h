@@ -31,8 +31,8 @@ struct RaidHudState {
     std::string allKey = "V";
     // What happens now or soon
     struct News {
-        std::string head, line, when; // "Convoy", "Marigold to Ponds", "in 0:45"
-        bool on = false;
+        std::string head, line, when; // "Convoy", "Break its second machine", "in 0:45"
+        bool on = false, danger = false;
         float distance = -1.0f, angle = 0.0f; // to where it is; less than 0: nowhere in particular
     };
     std::vector<News> news;

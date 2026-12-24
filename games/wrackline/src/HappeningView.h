@@ -18,6 +18,7 @@ private:
     struct Load {
         Entity root = kNullEntity;
         ContainerView view;
+        Entity lamp = kNullEntity;
         bool shown = true;
     };
     Load made();

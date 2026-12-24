@@ -133,6 +133,8 @@ public:
     // On the way with others: while it is at work it goes there, at this speed, instead of round its round. Call it every
     // step for as long as that lasts. `home`: where it fights now.
     void march(const vec3& to, float speed, const Zone& home);
+    // Something solid that is not in its navmesh stands in its way: out of it by this much, and slower. A flier stays.
+    void shove(const RobotContext& c, const vec3& by);
     void reassign(const Zone& home, std::vector<vec3> route); // another place to work at; a save needs both
     // For a raid that begins with the sea in: puts a new robot where it would have gone, if its post
     // is under water now. Call it once for each, when all have been built.

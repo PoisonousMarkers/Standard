@@ -235,6 +235,14 @@ void Robot::march(const vec3& to, float speed, const Zone& home) {
     m_wait = 0.0f;
 }
 
+void Robot::shove(const RobotContext& c, const vec3& by) {
+    if (dead() || m_kind == RobotKind::Lark || !m_chassis) return;
+    const Navigation* nav = c.navFor(m_kind);
+    if (!nav || !nav->hasNavMesh()) return;
+    if (const auto on = nav->nearestPoint(m_position + by, vec3(1.0f, 1.5f, 1.0f))) m_position.x = on->x, m_position.z = on->z;
+    m_chassis->brush();
+}
+
 void Robot::reassign(const Zone& home, std::vector<vec3> route) {
     m_home = home;
     m_route = std::move(route);

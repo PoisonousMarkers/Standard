@@ -236,7 +236,11 @@ void HomeScene::openOut(RaidOutFocus from) {
     if (today) {
         o.word = today->word;
         if (g.town.number("Forecast", 0.0f) > 0.0f) // who has the radio knows when, too
-            for (const Happening& h : today->happenings) o.word.push_back(std::string(hapName(h.kind)) + ", about " + clockText(std::round(h.from / 60.0) * 60.0) + " into the raid");
+            for (const Happening& h : today->happenings) { // as the raid's own clock will show it
+                const double left = rules.rules(g.profile.difficulty).minutes * 60.0 - h.from;
+                const std::string more = h.kind == HapKind::TestCar ? ", one more way out" : h.kind == HapKind::Convoy ? ", " + h.site + " to " + h.goal : "";
+                o.word.push_back(std::string(hapName(h.kind)) + more + ", with about " + clockText(std::round(left / 60.0) * 60.0) + " left");
+            }
     }
     if (help.heavyPatrols) { // a line for each site: "Keelyard: Gantry, Bulwark, 3 Lockers"
         std::vector<std::pair<std::string, std::vector<std::pair<std::string, int>>>> sites;

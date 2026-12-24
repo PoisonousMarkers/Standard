@@ -8,7 +8,7 @@ namespace wl {
 
 namespace {
 
-const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kRed = color::hex(0xff6a5a, 1.0f), kGreen = color::hex(0x8fd6a0, 1.0f);
+const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kAmber = color::hex(0xffb454, 1.0f), kRed = color::hex(0xff6a5a, 1.0f), kGreen = color::hex(0x8fd6a0, 1.0f);
 constexpr float kMargin = 36.0f; // units from the edge of the screen
 constexpr float kSmall = 21.0f, kLine = 28.0f; // the smallest text and its line height
 constexpr float kSays = 5.5f, kSaysLeast = 2.6f; // seconds a line stays; and when others wait
@@ -201,7 +201,7 @@ struct RaidHud::Impl::Canvas : UiNode {
         const std::string far = n.distance >= 0.0f ? metres(n.distance) : "";
         const float in = 80.0f, right = std::max(measure(n.when, 23.0f, true).x, 74.0f);
         const float w = std::max({in + measure(n.head, 23.0f, true).x + 24.0f + right + 18.0f, in + measure(n.line, kSmall).x + (far.empty() ? 0.0f : 24.0f + measure(far, kSmall).x) + 18.0f, 340.0f});
-        const vec4 light = n.on ? kPlayer : kWhite;
+        const vec4 light = n.danger ? kAmber : n.on ? kPlayer : kWhite;
         pane({kMargin, y}, {w, 80.0f});
         box({kMargin, y + 10.0f}, {4.0f, 60.0f}, light);
         const vec2 at(kMargin + 42.0f, y + 40.0f);

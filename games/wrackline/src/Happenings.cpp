@@ -168,15 +168,15 @@ Loot::Site::Place goodCase(const vec3& at, float yaw) { // PLACEHOLDER: as good 
 
 std::string whereOf(const Happening& h) { return h.site.empty() ? "out on the flats" : "near " + h.site; }
 
-std::string warning(const Happening& h, double in) {
-    const std::string when = clockText(std::round(in));
+// The panel counts the time, so a line that stays for a moment does not say a wrong one.
+std::string warning(const Happening& h) {
     switch (h.kind) {
-    case HapKind::Squall: return "Squall in " + when + ": the machines will see and hear less";
-    case HapKind::FogBank: return "Fog bank in " + when + ": nobody will see far";
-    case HapKind::Convoy: return "Convoy in " + when + ", with cargo: " + h.site + " to " + h.goal + ", on a sled behind the second machine";
-    case HapKind::Load: return "A load is loose on the ropeway, " + whereOf(h) + ": it falls in " + when;
-    case HapKind::Flight: return "Larks search the flats in " + when + ", on to " + h.goal + ": find a roof";
-    case HapKind::TestCar: return "Company test: a car stops at " + h.site + " in " + when;
+    case HapKind::Squall: return "Squall coming: the machines will see and hear less";
+    case HapKind::FogBank: return "Fog bank coming: nobody will see far";
+    case HapKind::Convoy: return "Convoy with cargo, " + h.site + " to " + h.goal + ": it is on a sled behind the second machine";
+    case HapKind::Load: return "A load is loose on the ropeway, " + whereOf(h) + ": keep from under it";
+    case HapKind::Flight: return "Larks will search the flats, on to " + h.goal + ": find a roof";
+    case HapKind::TestCar: return "Company test: a car will stop at " + h.site + ". You can leave with it";
     }
     return {};
 }
@@ -200,7 +200,7 @@ void Happenings::step(Sim& sim, Raid& raid, Loot& loot, float dt) {
         Now& n = m_now[i];
         if (n.stage == Stage::Waiting && t >= h.told) {
             n.stage = Stage::Told;
-            if (t < h.from) say(warning(h, h.from - t));
+            if (t < h.from) say(warning(h));
         }
         if (n.stage == Stage::Told && t >= h.from) {
             n.stage = Stage::On;
@@ -208,6 +208,12 @@ void Happenings::step(Sim& sim, Raid& raid, Loot& loot, float dt) {
             if (std::string line = beginning(h); !line.empty()) say(std::move(line));
         }
         if (h.kind == HapKind::Convoy) unload(i, sim, loot), tow(i, sim);
+        if (h.kind == HapKind::Load) n.soon = math::saturate(1.0f - static_cast<float>(h.from - t) / 12.0f);
+        if (!n.taken && (n.dropped || n.fallen >= kFall)) {
+            const vec3 at = h.kind == HapKind::Convoy ? n.sled.at : h.way.front();
+            for (const Loot::Case& c : loot.cases()) n.taken |= c.site == kLoadSite && !c.sealed && flat(c.spot.position, at) < 1.0f;
+        }
+        if (n.dropped || n.fallen >= kFall) solid(i, sim);
         if (n.stage != Stage::On) continue;
         switch (h.kind) {
         case HapKind::Squall:
@@ -229,7 +235,8 @@ void Happenings::step(Sim& sim, Raid& raid, Loot& loot, float dt) {
                 if (n.fallen < kFall) break;
                 loot.add(kLoadSite, goodCase(h.way.front(), h.yaw), "load " + std::to_string(i));
                 say("The load is down, " + whereOf(h), h.way.front(), kLoadHeard);
-                sim.fx.push_back({Fx::RobotFall, h.way.front()}); // as heavy as one of them
+                sim.fx.push_back({Fx::RobotFall, h.way.front()}); // as heavy as one of them, and into the wet
+                sim.fx.push_back({.type = Fx::Splash, .position = h.way.front() + vec3(0.0f, 0.05f, 0.0f), .strength = 1.0f});
             }
             if (t >= h.to) n.stage = Stage::Over;
             break;
@@ -251,7 +258,7 @@ void Happenings::begin(size_t i, Sim& sim, Raid& raid) {
     Now& n = m_now[i];
     if (h.kind == HapKind::TestCar) {
         for (size_t e = 0; e < raid.exits(); ++e)
-            if (raid.place(e).name == h.site) raid.sendCar(e, static_cast<float>(h.to - raid.seconds()));
+            if (raid.place(e).name == h.site) raid.sendCar(e, static_cast<float>(h.to - raid.seconds()) - 3.0f); // it needs that to come down
     }
     if (h.kind != HapKind::Convoy && h.kind != HapKind::Flight) return;
     n.file = h.file;
@@ -285,9 +292,12 @@ void Happenings::go(size_t i, Sim& sim, float dt) {
             slowest = std::min(slowest, is + back);
             // Corners bunch them up: whoever comes close to the one in front waits.
             if (before) speed *= math::saturate((flat(r->position(), *before) - 5.5f) / 2.5f);
-            before = r->position();
+            before = n.sled.parked || k != haulerOf(h) ? r->position() : n.sled.at; // behind him there is his sled
             // In steps of a few metres, so that it does not look for a new way all the time.
             to = alongWay(h.way, std::min((std::floor(is / kAhead) + 2.0f) * kAhead, length), &ahead);
+            // Where that was left behind they drive round it, and round the wreck in front of it.
+            const vec3 off = (n.sled.at - r->position()) * vec3(1, 0, 1);
+            if (n.sled.parked && glm::length(off) < 14.0f && glm::dot(off, ahead) > -3.0f) to += glm::cross(ahead, math::kUp) * 4.5f;
         }
         const bool busy = r->mood() != Mood::Working;
         held |= busy && !flies;
@@ -347,6 +357,22 @@ void Happenings::unload(size_t i, Sim& sim, Loot& loot) {
     say("The convoy's load is on its sled, behind the wreck", n.sled.at, 60.0f);
 }
 
+// What came down in the middle of a raid is in no navmesh: the machines are kept out of it here.
+void Happenings::solid(size_t i, Sim& sim) const {
+    const Now& n = m_now[i];
+    const bool sled = m_all[i].kind == HapKind::Convoy;
+    const vec3 middle = sled ? n.sled.at : m_all[i].way.front(), along = yawForward(sled ? n.sled.yaw : 0.0f);
+    for (const auto& r : sim.robots()) {
+        vec3 off = (r->position() - middle) * vec3(1, 0, 1);
+        if (std::abs(r->position().y - middle.y) > 2.0f) continue;
+        if (sled) off -= along * std::clamp(glm::dot(off, along), -1.0f, 1.0f); // it is longer than wide
+        const float round = (sled ? 1.9f : 1.7f) + (r->kind() == RobotKind::Bulwark ? 0.7f : 0.0f), far = glm::length(off);
+        if (far >= round) continue;
+        const vec3 way = far > 0.05f ? off / far : glm::cross(along, math::kUp);
+        r->shove(sim.context(), way * std::min(round - far, 0.1f)); // one that stood under it is moved out, not thrown
+    }
+}
+
 // They are there: each gets a round of its own at the end of the way.
 void Happenings::settle(size_t i, Sim& sim) {
     const Happening& h = m_all[i];
@@ -379,19 +405,45 @@ std::vector<Happenings::News> Happenings::news(const Sim& sim, double t) const {
     for (size_t i = 0; i < m_all.size(); ++i) {
         const Happening& h = m_all[i];
         const Now& n = m_now[i];
-        if (n.stage != Stage::Told && n.stage != Stage::On) continue;
-        News w{h.kind, hapName(h.kind), {}, n.stage == Stage::On, std::max((n.stage == Stage::On ? h.to : h.from) - t, 0.0), h.way, {}};
+        const bool on = n.stage == Stage::On, down = n.dropped || n.fallen >= kFall;
+        // A load on the ground is news until somebody has opened it, or for three minutes.
+        if (down ? n.taken || t > h.to + (n.dropped ? 120.0 : 0.0) : n.stage != Stage::Told && !on) continue;
+        News w;
+        w.kind = h.kind;
+        w.head = hapName(h.kind);
+        w.on = on || down;
+        w.where = h.site;
+        const std::string left = clockText(std::ceil(std::max((on ? h.to : h.from) - t, 0.0)));
+        w.when = "in " + left;
         switch (h.kind) {
-        case HapKind::Squall: w.line = "Machines see and hear less"; break;
-        case HapKind::FogBank: w.line = "Nobody sees far"; break;
-        case HapKind::Convoy: w.line = h.site + " to " + h.goal; break;
-        case HapKind::Flight: w.line = "On to " + h.goal + ", stay under a roof"; break;
-        case HapKind::TestCar: w.line = h.site; break;
+        case HapKind::Squall:
+        case HapKind::FogBank:
+            w.line = h.kind == HapKind::Squall ? "Machines see and hear less" : "Nobody sees far";
+            if (on) w.when = "ends in " + left;
+            break;
+        case HapKind::Convoy:
+            w.where += " to " + h.goal;
+            w.way = h.way;
+            w.line = "Break its second machine for the load";
+            if (on) w.when = "there in " + left;
+            break;
+        case HapKind::Flight:
+            w.where = "on to " + h.goal;
+            w.way = h.way;
+            w.line = "Get under a roof";
+            w.danger = true;
+            if (on) w.when = "past in " + left;
+            break;
+        case HapKind::TestCar:
+            w.line = on ? "At " + h.site + ": step in to leave" : "Comes to " + h.site;
+            if (on) w.when = "leaves in " + left;
+            break;
         case HapKind::Load:
-            if (n.fallen >= kFall) w.head = "Fallen load";
-            w.line = h.site.empty() ? "On the flats" : "Near " + h.site;
+            w.where = h.site.empty() ? "on the flats" : "near " + h.site;
+            w.line = "Keep from under it";
+            w.danger = true;
             w.at = h.way.front();
-            w.way.clear();
+            if (on) w.when = "now"; // while you stand there it holds a little longer
             break;
         }
         for (const int id : n.ids)
@@ -399,6 +451,14 @@ std::vector<Happenings::News> Happenings::news(const Sim& sim, double t) const {
                 w.at = r->position();
                 break;
             }
+        if (down) {
+            w.head = n.dropped ? "Convoy's load" : "Fallen load";
+            w.line = n.dropped ? "On its sled: open it" : "Open it";
+            w.at = n.dropped ? n.sled.at : h.way.front();
+            w.when.clear();
+            w.way.clear();
+            w.danger = false;
+        }
         out.push_back(std::move(w));
     }
     return out;
@@ -408,7 +468,7 @@ std::optional<Happenings::Falling> Happenings::falling() const {
     for (size_t i = 0; i < m_all.size(); ++i)
         if (m_all[i].kind == HapKind::Load && m_now[i].stage != Stage::Waiting && m_now[i].stage != Stage::Over && m_now[i].fallen < kFall) {
             const float s = std::max(m_now[i].fallen, 0.0f) / kFall;
-            return Falling{m_all[i].way.front(), m_all[i].way.back(), m_all[i].yaw, s * s};
+            return Falling{m_all[i].way.front(), m_all[i].way.back(), m_all[i].yaw, s * s, m_now[i].soon};
         }
     return {};
 }
@@ -428,7 +488,7 @@ std::vector<Post> Happenings::arrived() const {
 Json Happenings::save() const {
     Json out = Json::array();
     for (const Now& n : m_now)
-        out.push_back({{"stage", static_cast<int>(n.stage)}, {"file", postsOf(n.file)}, {"ids", n.ids}, {"gone", n.gone}, {"fallen", n.fallen}, {"dropped", n.dropped}, {"sled", toSave(n.sled.at)}, {"sled yaw", n.sled.yaw}, {"settled", n.settled}});
+        out.push_back({{"stage", static_cast<int>(n.stage)}, {"file", postsOf(n.file)}, {"ids", n.ids}, {"gone", n.gone}, {"fallen", n.fallen}, {"dropped", n.dropped}, {"taken", n.taken}, {"sled", toSave(n.sled.at)}, {"sled yaw", n.sled.yaw}, {"settled", n.settled}});
     return out;
 }
 
@@ -440,7 +500,7 @@ bool Happenings::load(const Json& j) {
         Now& n = now[i];
         int stage = -1;
         if (!e.is_object() || !fromSave(e, "stage", stage) || stage < 0 || stage > static_cast<int>(Stage::Over) || !postsFrom(e, "file", n.file) || !fromSave(e, "gone", n.gone) || !fromSave(e, "fallen", n.fallen) ||
-            !fromSave(e, "settled", n.settled) || !fromSave(e, "dropped", n.dropped) || !fromSave(e, "sled yaw", n.sled.yaw) || !e.contains("sled") || !fromSave(e["sled"], n.sled.at) || !e.contains("ids") || !e["ids"].is_array() || e["ids"].size() != n.file.size())
+            !fromSave(e, "settled", n.settled) || !fromSave(e, "dropped", n.dropped) || !fromSave(e, "taken", n.taken) || !fromSave(e, "sled yaw", n.sled.yaw) || !e.contains("sled") || !fromSave(e["sled"], n.sled.at) || !e.contains("ids") || !e["ids"].is_array() || e["ids"].size() != n.file.size())
             return false;
         n.stage = static_cast<Stage>(stage);
         n.sled.parked = n.dropped;

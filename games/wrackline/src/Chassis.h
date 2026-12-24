@@ -36,6 +36,7 @@ public:
     void turn(float radiansPerSecond) { m_turnOnly = radiansPerSecond; } // on the spot, for one step
     void stop();
     void slow(float speed) { m_topSpeed = std::min(m_topSpeed, speed); } // for the way it is on
+    void brush() { m_speed *= 0.86f; } // along something: as at a wall
     bool going() const { return !m_path.empty(); }
     const vec3& target() const { return m_target; }
     // The lowest ground it drives down onto: the edge of the water. Always out of it, never further in.

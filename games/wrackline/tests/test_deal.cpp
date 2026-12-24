@@ -280,7 +280,7 @@ void convoy(const std::string& from, const std::string& to) {
     p.out(d);
     const size_t before = p.game.sim().robots().size();
     p.run(6.0f);
-    CHECK(p.said("Convoy in"));
+    CHECK(p.said("Convoy with cargo"));
     CHECK(p.game.sim().robots().size() == before);
     p.run(5.0f);
     REQUIRE(p.game.sim().robots().size() == before + h.file.size());
@@ -318,6 +318,34 @@ TEST_CASE("happenings: a convoy between Keelyard and Outfall") { convoy("Keelyar
 TEST_CASE("happenings: a convoy between Outfall and Keelyard") { convoy("Outfall", "Keelyard"); }
 TEST_CASE("happenings: a convoy between Cable Halls and Settling Ponds") { convoy("Cable Halls", "Settling Ponds"); }
 TEST_CASE("happenings: a convoy between Settling Ponds and Cable Halls") { convoy("Settling Ponds", "Cable Halls"); }
+
+// Those behind him go on, round what he leaves on the road, and the panel sends you to it for as long as it is shut.
+TEST_CASE("happenings: the rest of a convoy drives round the wreck and the sled; its load is news until it has been opened") {
+    Play p;
+    const RaidDeal d = only(HapKind::Convoy, 2, "Keelyard", "Marigold lightship");
+    const Happening& h = d.happenings.front();
+    p.out(d);
+    p.run(40.0f);
+    const Happenings& now = p.game.happenings();
+    REQUIRE(now.hauler() > 0);
+    REQUIRE(h.file.size() >= 3);
+    const int last = now.hauler() + static_cast<int>(h.file.size()) - 2;
+    Robot& hauler = *p.game.sim().robot(now.hauler());
+    for (int i = 0; i < 400 && !hauler.dead(); ++i) hauler.hit(p.game.sim().context(), kNullEntity, 0, 1000.0f, 1.0f, hauler.position() + vec3(0, 0.6f, 0), {1, 0, 0});
+    REQUIRE(hauler.dead());
+    p.run(1.0f);
+    const vec3 left = now.sled()->at;
+    float nearest = 1.0e9f, spent = 0.0f;
+    while (now.stage(0) == Happenings::Stage::On && spent < 400.0f) {
+        p.run(0.5f);
+        spent += 0.5f;
+        nearest = std::min(nearest, flat(p.game.sim().robot(last)->position(), left));
+    }
+    std::printf("happenings: the last one passed the sled at %.1f m and was there after %.0f s\n", static_cast<double>(nearest), static_cast<double>(spent));
+    CHECK(nearest > 1.7f);
+    CHECK(nearest < 10.0f);
+    CHECK(flat(p.game.sim().robot(last)->position(), h.way.back()) < 30.0f);
+}
 
 TEST_CASE("happenings: quit in the middle of a convoy, it drives on; its load falls beside the wreck and stays") {
     Play p;
@@ -384,6 +412,24 @@ TEST_CASE("happenings: a load falls where it was said, once, with something in i
     q.run(3.0f);
     REQUIRE(q.loads() == 1);
     CHECK(q.game.loot().cases().back().holds.save() == c.holds.save());
+
+    // It is news, without a clock, until somebody has opened it.
+    const auto news = [&] { return q.game.happenings().news(q.game.sim(), q.game.raid()->seconds()); };
+    REQUIRE(news().size() == 1);
+    CHECK(news().front().head == "Fallen load");
+    CHECK(news().front().when.empty());
+    CHECK(flat(*news().front().at, h.way.front()) < 0.1f);
+    const int index = static_cast<int>(q.game.loot().cases().size()) - 1;
+    const vec3 middle = q.game.loot().middle(index);
+    q.game.sim().motor().teleport(c.spot.position + yawForward(c.spot.yaw) * 1.2f + vec3(0, 0.1f, 0));
+    LootInput in;
+    in.feet = c.spot.position + yawForward(c.spot.yaw) * 1.2f;
+    in.eye = in.feet + vec3(0, 1.6f, 0);
+    in.forward = glm::normalize(middle - in.eye);
+    for (int i = 0; i < 400 && q.game.loot().cases()[static_cast<size_t>(index)].sealed; ++i) in.use = i == 0, q.game.loot().step(in, kDt);
+    REQUIRE_FALSE(q.game.loot().cases()[static_cast<size_t>(index)].sealed);
+    q.step();
+    CHECK(news().empty());
 }
 
 TEST_CASE("happenings: nothing falls on your head") {

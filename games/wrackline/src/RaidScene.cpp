@@ -596,7 +596,7 @@ ChartState RaidScene::chartState() const {
         if (const auto at = m_game->gantryAt()) s.machines.push_back({robotName(RobotKind::Gantry), glm::round(vec2(at->x, at->z) / 40.0f) * 40.0f, true}); // about there
     for (const Happenings::News& n : m_game->happenings().news(*m_sim, raid.seconds())) {
         if (n.way.empty() && !n.at) continue; // the weather is everywhere
-        ChartState::News w{.name = n.head, .line = n.on ? n.line : n.line + ", in " + clockText(std::ceil(n.left)), .on = n.on};
+        ChartState::News w{.name = n.head, .line = n.where + (n.when.empty() || n.on ? "" : ", " + n.when), .on = n.on};
         for (const vec3& p : n.way) w.way.push_back({p.x, p.z});
         if (n.at) w.at = vec2(n.at->x, n.at->z);
         s.news.push_back(std::move(w));
@@ -710,7 +710,7 @@ void RaidScene::updateHud(float dt) {
     }
     m_exits = s.exits;
     for (const Happenings::News& n : m_game->happenings().news(*m_sim, raid.seconds())) {
-        RaidHudState::News w{.head = n.head, .line = n.line, .when = (n.on ? "" : "in ") + clockText(std::ceil(n.left)), .on = n.on};
+        RaidHudState::News w{.head = n.head, .line = n.line, .when = n.when, .on = n.on, .danger = n.danger};
         if (n.at) w.distance = glm::length(vec2(n.at->x - feet.x, n.at->z - feet.z)), w.angle = angleTo(*n.at);
         s.news.push_back(std::move(w));
     }
