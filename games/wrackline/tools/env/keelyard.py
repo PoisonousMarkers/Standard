@@ -491,10 +491,10 @@ def barge(m, s):
                     t = h0 - .22 if h0 < T else T; bar(m, (min(x, x - sg * .12), y, z - .02), (max(x, x - sg * .12), t, z + .02)); bar(m, (min(x - sg * .12, x - sg * .14), y, z - .07), (max(x - sg * .12, x - sg * .14), t, z + .07))
                 y = h1 + .22
             if whole and (z < DECK_END or z > 10): m.prism([(x, T), (x - sg * 1.0, T), (x - sg * .12, 5.7), (x, 5.7)], "z", z - .025, z + .025, "steel")
-        if whole and z < DECK_END - .2: bar(m, (-5.6, T - .3, z - .03), (5.6, T, z + .03)); bar(m, (-5.6, T - .32, z - .1), (5.6, T - .3, z + .1))
+        if whole and z < DECK_END - .2: bar(m, (-5.6, T - .3, z - .042), (5.6, T, z + .042)); bar(m, (-5.6, T - .32, z - .1), (5.6, T - .3, z + .1))
         elif whole and z > 6.4:                              # beyond the break the beams are bent or gone
             kind = round(z) % 6
-            if z > 20 or kind == 4: bar(m, (-5.6, T - .3, z - .03), (5.6, T, z + .03)); bar(m, (-5.6, T - .32, z - .1), (5.6, T - .3, z + .1)); continue
+            if z > 20 or kind == 4: bar(m, (-5.6, T - .3, z - .042), (5.6, T, z + .042)); bar(m, (-5.6, T - .32, z - .1), (5.6, T - .3, z + .1)); continue
             for sg in (-1, 1):
                 L = m.rng.uniform(1.0, 4.2); d = L * m.rng.uniform(.1, .45); e = sg * 5.6; pts = [(e, T - .3), (e, T), (e - sg * L * .55, T - d * .2), (e - sg * L * .55, T - d * .2 - .3)]
                 m.prism(pts, "z", z - .045, z + .045, "steel"); m.prism([pts[3], pts[2], (e - sg * L, T - d - .05), (e - sg * L * .96, T - d - .3)], "z", z - .045, z + .045, "steel")
