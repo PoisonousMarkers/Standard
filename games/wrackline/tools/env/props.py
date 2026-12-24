@@ -9,7 +9,7 @@ import numpy as np
 from place import GAME
 
 SOLID = """prop_sinker_a prop_sinker_b prop_sinker_c prop_pipe_straight prop_pipe_broken prop_pipe_bend prop_valve prop_pump prop_junction_box
-prop_slab prop_wave_breaker prop_bollard prop_boiler prop_ship_engine hall_winch hall_tensioner hall_drain_pump hall_valve_block hall_cable_coil
+prop_slab prop_wave_breaker prop_bollard prop_concrete_a prop_concrete_b prop_concrete_c prop_concrete_d prop_concrete_e prop_concrete_f prop_roof_fall prop_stone_a prop_stone_b prop_stone_c prop_stone_d prop_stone_e prop_stones_a prop_stones_b prop_boiler prop_ship_engine hall_winch hall_tensioner hall_drain_pump hall_valve_block hall_cable_coil
 hall_duct_covers site_causeway_barrier site_marigold_anchor site_pump_impeller site_pump_housing site_outfall_head landmark_shore_drum""".split()
 
 

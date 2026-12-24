@@ -115,37 +115,56 @@ class Canvas:
         return n / np.linalg.norm(n, axis=-1, keepdims=True) * .5 + .5
 
 
+SMALLER = dict(top=2, deep=2, road=2, sand=2, bits=2)       # what nobody sees from close by, or only under water: so many times smaller
+
+
+def shrink(a, k):
+    h, w = a.shape[0] // k, a.shape[1] // k
+    return a.reshape(h, k, w, k, -1).mean((1, 3)) if k > 1 else a
+
+
 def save(name, colour=None, normal=None, rough=None, metal=0.0):
-    OUT.mkdir(parents=True, exist_ok=True)
+    """Writes the three files. Roughness is half as large as colour, which nobody sees: a picture of 2048 costs 22 MB of video memory."""
+    OUT.mkdir(parents=True, exist_ok=True); k = SMALLER.get(name, 1); mean = None if colour is None else (colour.reshape(-1, 3).mean(0) * 255).astype(int)
+    if colour is not None: colour = shrink(colour, k)
+    if normal is not None and k > 1: normal = shrink(normal, k) * 2 - 1; normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True) * .5 + .5
     put = lambda a, end, q: Image.fromarray((sat(a) * 255 + .5).astype(np.uint8)).save(OUT / f"{name}{end}.jpg", quality=q, subsampling=0 if end == "_n" else 2)
     if colour is not None: put(colour, "", 86)
     if normal is not None: put(normal, "_n", 80)
     if rough is not None:
         m = np.broadcast_to(np.asarray(metal, "f4"), rough.shape)
-        put(np.stack([np.ones_like(rough), rough, m], -1), "_mr", 82)
+        put(shrink(np.stack([np.ones_like(rough), rough, m], -1), max(2, k)), "_mr", 86)
     if colour is not None:
-        mean = (colour.reshape(-1, 3).mean(0) * 255).astype(int)
         print(f"{name:12s} mean #{mean[0]:02x}{mean[1]:02x}{mean[2]:02x}  roughness {rough.mean() if rough is not None else 0:.2f}")
 
 
 def save_layer(name, c, rgb, h, rough):
     """The same ground for the terrain: half the size, with height and roughness in the alphas."""
     half = lambda a: (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2]) / 4
+    crisp = lambda a, k: a + k * (a - (np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) + np.roll(a, -1, 1)) / 4)      # what halving blurs, put back
     lo, hi = np.percentile(h, (1, 99))
     n = c.normal(h)
     n[..., 2] = 1                                       # the terrain works it out
     for end, a, w in (("_t", rgb, sat((h - lo) / max(hi - lo, 1e-6))), ("_tn", n, rough)):
-        a = np.round(sat(half(np.dstack([a, w]))) * 255).astype(np.uint8)
+        a = np.round(sat(crisp(half(np.dstack([a, w])), .55 if end == "_t" else .35)) * 255).astype(np.uint8)
         a[..., 3] &= 0xFC
         Image.fromarray(a, "RGBA").save(OUT / f"{name}{end}.png", optimize=True)
+
+
+def light(rgb, to):
+    """The same picture, as bright on average as `to` (linear light): the game's light is set for these."""
+    lin = lambda a: np.where(a <= .04045, a / 12.92, ((np.maximum(a, 0) + .055) / 1.055) ** 2.4)
+    a, b = .3, 3.0
+    for _ in range(24): k = (a + b) / 2; a, b = (k, b) if (lin(sat(rgb[::4, ::4] * k)) @ np.array([.2126, .7152, .0722])).mean() < to else (a, k)
+    return rgb * k
 
 
 rgbf = lambda *a: np.array(a, "f4")
 CONCRETE = rgbf(.385, .374, .345)
 STONE = rgbf(.33, .325, .31)
 SILT = rgbf(.240, .227, .206)
-WRACK_DARK, WRACK = rgbf(.045, .042, .026), rgbf(.165, .152, .070)       # bladderwrack, from the shade to the tips
-SLIME = rgbf(.150, .158, .082)
+WRACK_DARK, WRACK = rgbf(.068, .065, .036), rgbf(.208, .198, .098)       # bladderwrack, from the shade to the tips
+SLIME = rgbf(.172, .176, .092)
 SHELL = rgbf(.415, .395, .355)
 RUST_DARK, RUST = rgbf(.125, .095, .078), rgbf(.255, .178, .128)
 
@@ -233,6 +252,18 @@ def barnacles(c, field, clusters, many, wrap_v=False):
     return c.dots(x[i] + d * np.cos(a), z[i] + d * np.sin(a) * 1.2, c.rng.uniform(.005, .013, len(i)) * (1.25 - d / wide[i] * .25), wrap_v)
 
 
+def crusted(c, rgb, h, r, field, many=2600, size=(.004, .0115), tone=1.0, loose=.012, blot=.55):
+    """Barnacles as they grow: shell against shell in low crusts with a ragged rim, thickest where `field` (0..1) is, old dirt between them, and a
+    few loose ones round about. Dull: the sea has only just left them, and most are covered with a film."""
+    field = np.broadcast_to(field, h.shape); lump = c.noise(blot, .8, 1.5) * .62 + c.noise(blot * .28, .9, 1.4) * .38
+    thick = smooth(lump + (field - .5) * 3.2, .55, .95) * sat(field * 6); near = smooth(lump + (field - .5) * 3.2, -.5, .9) * sat(field * 5)
+    x, z = spread(c, sat(thick + near * loose + near ** 3 * .05), many); q = c.rng.random(len(x)); d, own = c.dots(x, z, size[0] + (size[1] - size[0]) * q ** 1.6, False)
+    shell = smooth(d, .03, .22); mouth = smooth(d, .74, .92); film = sat(.5 + .32 * c.noise(.22) + .2 * c.noise(.05, slope=.8))
+    base = mix(rgb, SHELL * .40 * (1 + .12 * c.noise(.03, slope=.6))[..., None], thick * .62)                     # what the dead ones left on the wall
+    body = mix(SHELL * .80, rgbf(.27, .262, .205), film * .75) * (tone * (.66 + .40 * own) * (.62 + .52 * smooth(d, .04, .55)) * (1 - .55 * mouth))[..., None]
+    return mix(base, body, shell), h + thick * .0025 + np.sqrt(d) * .0075 * (1 - .45 * mouth), r + (.80 - r) * np.maximum(shell, thick * .7)
+
+
 def drowned(c, rgb, h, r, top, full):
     """What the sea left, from the ground up: silt, bladderwrack, barnacles, slime, and damp with old tide marks above it.
     `full`: the wrack is dense below this height, and the slime ends about `top`."""
@@ -252,31 +283,31 @@ def drowned(c, rgb, h, r, top, full):
     rgb = mix(rgb, mix(rgb * rgbf(.62, .66, .42), SLIME * (.82 + .16 * slick + .14 * c.noise(.45))[..., None], sat(film * 1.25 - .12)), film * .92)
     h = h + film * (.002 + slick * .0009)
     r = r + (.40 - r) * film
-    # bladderwrack, hanging, the upper over the lower
-    clump = c.noise(.9, .8) * .30 + c.noise(.25) * .16
-    grow = sat(smooth((edge - .16 - c.z) / max(top - full, .3) * .8 + clump, .16, .70))
-    x, z = spread(c, np.broadcast_to(grow, h.shape), 1500)
-    order = np.argsort(z + c.rng.normal(0, .10, len(z))); x, z = x[order], z[order]
+    # bladderwrack: whole curtains of it that hang from one rim, the upper over the lower; below that rim nothing grows alone
+    clump = c.noise(1.3, .9) * .30 + c.noise(.45, 1.1, 1.9) * .11
+    stand = (edge - .16 - c.z) / max(top - full, .3) * .8 + clump - 1.6 * smooth(c.z, .72 * c.z.max(), .94 * c.z.max()) - .35 * smooth(c.z, top * .75, top * 1.05)
+    grow = sat(smooth(stand, .22, .36))
+    x, z = spread(c, np.broadcast_to(grow, h.shape), 2300)
+    order = np.argsort(z + c.rng.normal(0, .05, len(z))); x, z = x[order], z[order]
     size = sat(.45 + .55 * (top - z) / top) * min(1, .55 + top * .15)
-    lie, who, far = c.strands(x, z, c.rng.normal(0, .22, len(x)), c.rng.uniform(.10, .36, len(x)) * size, c.rng.uniform(.008, .021, len(x)), .55, False)
-    there = lie > 0
-    body = mix(np.broadcast_to(WRACK_DARK, rgb.shape), WRACK * (.65 + .7 * who)[..., None], sat(.10 + .62 * far ** 1.4 + .25 * (lie - .6)) * (.45 + .55 * who))
-    body = body * (.72 + .34 * lie + .10 * c.noise(.7))[..., None] * (.62 + .38 * smooth(c.z, .0, 1.2))[..., None]
-    rgb = mix(rgb, body, there * sat(.80 + .3 * grow))
-    h = h + there * (.002 + lie * .0015 + who * .0012)
-    r = np.where(there, .54 - lie * .10 + who * .08, r)
-    # barnacles: dull crusts, thick at the foot and thinner upward
-    where = sat(c.noise(.8) * .55 + .35) * smooth(c.z, .02, .25) * sat((top * .92 - c.z) / (top * .92)) ** 1.6
-    d, own = barnacles(c, np.broadcast_to(where, h.shape), 16, 50)
-    crust = smooth(d, .02, .16)
-    tone = SHELL * ((.50 + .42 * own) * (.70 + .5 * smooth(d, .05, .45)) * (1 - .80 * smooth(d, .62, .80)) * (.92 + .10 * c.noise(.04, slope=.6)))[..., None]
-    rgb, h, r = mix(rgb, tone, crust), h + crust * .004 + smooth(d, .0, .6) * .008 * (1 - .8 * smooth(d, .62, .8)), r + (.74 - r) * crust
+    lie, who, far = c.strands(x, z, c.rng.normal(0, .13, len(x)), c.rng.uniform(.16, .42, len(x)) * size, c.rng.uniform(.009, .021, len(x)), .30, False)
+    there = lie > 0; dense = smooth(c.noise(.05, .2, 1.0) * .5 + there * 2.0, .2, 1.4)
+    shade = np.maximum(there, smooth(stand, .24, .45) * .9)                                                      # between the fronds it is dark, not wall
+    body = mix(np.broadcast_to(WRACK_DARK, rgb.shape), WRACK * (.65 + .7 * who)[..., None], sat(.10 + .66 * far ** 1.2 + .30 * (lie - .6)) * (.30 + .60 * who ** 1.4))
+    body = body * (.66 + .40 * lie + .12 * c.noise(.7) + .10 * c.noise(2.0))[..., None] * (.74 + .26 * smooth(c.z, .0, 1.0))[..., None]
+    rgb = mix(rgb, np.where(there[..., None], body, WRACK_DARK * .55), shade * sat(.86 + .2 * grow))
+    h = h + there * (.0025 + lie * .0014 + who * .0014) * dense
+    r = np.where(there, .74 - lie * .08 + who * .08, r)
+    # barnacles: dull crusts at the foot and along the rim of the weed, hardly any above the lowest third
+    foot = smooth(c.z, .03, .2) * (1 - smooth(c.z, top * .26, top * .60)) * (1 - .72 * grow) * sat(.50 + .30 * c.noise(1.4))
+    rim = np.exp(-((stand - .16) / .13) ** 2) * sat(.30 + .45 * c.noise(1.2)) * (1 - smooth(c.z, top * .55, top * .9)) * smooth(c.z, .05, .3)
+    rgb, h, r = crusted(c, rgb, h, r, sat(np.maximum(foot * .95, rim)), tone=.86)
     # silt at the foot, thrown up and left in the folds
-    ragged = c.noise(1.6) * .05 + c.noise(.3) * .035
-    silt = smooth(.17 + ragged - c.z, -.03, .13)
-    dust = sat(smooth(.7 - c.z + ragged * 4, 0, .7) * .22 * (1 - lie * .5))
-    rgb = mix(rgb, SILT * (.86 + .09 * c.noise(.4) + .05 * c.noise(.04, slope=.7))[..., None], sat(silt * .94 + dust))
-    return rgb, h * (1 - silt * .8), r + (.45 - r) * silt
+    ragged = c.noise(1.6) * .035 + c.noise(.3) * .018 + c.noise(.06, slope=1.4) * .006
+    silt = smooth(.04 + .025 * top + ragged - c.z, -.008, .022)
+    dust = sat(smooth(.45 - c.z + ragged * 4, 0, .5) * .13 * min(1, top / 1.6 - .5) * (1 - lie * .7))
+    rgb = mix(rgb, SILT * (.80 + .07 * c.noise(.4) + .07 * c.noise(.04, slope=.7))[..., None], sat(silt * .90 + dust))
+    return rgb, h * (1 - silt * .6), r + (.45 - r) * silt
 
 
 def cast_low():
@@ -291,34 +322,101 @@ def cast_low():
     save("cast_low", *(np.concatenate([a, b]) for a, b in zip(*halves)))
 
 
+def slabs(c, rgb, h, size=4.0, saw=.008):
+    """Cast slabs with sawn joints: each a shade of its own, their edges a little broken. How far the nearest joint is, and the joint."""
+    n = int(c.width / size); each = c.rng.standard_normal((n, n)).astype("f4")[(c.z // size).astype(int) % n, (c.x // size).astype(int) % n]
+    near = np.minimum(np.abs((c.x + size / 2) % size - size / 2), np.abs((c.z + size / 2) % size - size / 2)) + sat(c.noise(.12) - 1.0) * -.010
+    joint = smooth(-near, -saw * 1.5, -saw * .6)
+    return rgb * (1 + each * .035)[..., None], h + each * .0006 - joint * .0032, near, joint
+
+
 def floor():
-    """Wet yard and hall floors: slabs of 4 m, a film of silt and water in the low places, 8 x 8 m."""
+    """Yard: slabs of 4 m, wet through, a film of silt in the low places, trodden into the joints, 8 x 8 m. Standing water is the game's."""
     c = Canvas(31, 2048, 2048, 8, 8)
-    rgb, h, r = concrete(c, boards=False, starts=(), spalls=2.0)
-    slab = c.rng.standard_normal((2, 2)).astype("f4")[(c.z // 4).astype(int) % 2, (c.x // 4).astype(int) % 2]
-    rgb = rgb * (.80 + slab * .05)[..., None]
-    near = np.minimum(np.abs((c.x + 2) % 4 - 2), np.abs((c.z + 2) % 4 - 2))
-    joint = np.exp(-(near / .013) ** 2)
-    low = c.noise(3.4, slope=2.3) * .70 + c.noise(1.1, slope=2) * .20 + c.noise(.12) * .05 - sat(1 - near / .5) * -.25
-    film = smooth(low, -.35, 1.45)                                     # silt, thin at its edge
-    water = smooth(low + c.noise(.35) * .06, .30, .62)                # and still wet in the middle
-    wear = c.noise(.5, slope=1.2)
-    h = h - joint * .007
-    rgb = rgb - (joint * .15 * (1 - film * .5))[..., None]
-    rgb = mix(rgb, SILT * (.92 + .07 * c.noise(.5) + .07 * c.noise(.05, slope=.7) + .05 * wear)[..., None], film * .62)
-    rgb = rgb * (1 - water * .30)[..., None]
-    h = mix(h[..., None], (c.noise(.2, slope=1.6) * .0003)[..., None], water * .85)[..., 0]
-    r = (r - .10) * (1 - film * .25)
-    r = r + (.13 + .05 * wear * sat(wear) - r) * water * .92
-    # tufts in the joints and what the sea dropped
-    grow = sat(sat(1 - near / .035) * (c.noise(.8) > 1.1) * 1.6 + smooth(c.noise(1.2) + c.noise(.25) * .25, 2.4, 2.7))
-    x, z = spread(c, grow, 2200)
-    lie, who, far = c.strands(x, z, c.rng.uniform(0, 6.28, len(x)), c.rng.uniform(.03, .13, len(x)), c.rng.uniform(.007, .013, len(x)), 1.2)
-    there = lie > 0
-    rgb = mix(rgb, mix(np.broadcast_to(WRACK_DARK, rgb.shape), WRACK * .9, sat(who * .6 + far * .3)) * (.7 + .3 * lie)[..., None], there * .92)
-    bits = c.dots(*spread(c, np.full_like(h, 1), 5), c.rng.uniform(.004, .012, 400))[0]
-    rgb = mix(rgb, SHELL * .9, smooth(bits, .1, .3) * .8)
-    save("floor", rgb, c.normal(h + there * lie * .004 + bits * .003), np.where(there, .4, sat(r)))
+    rgb, h, r = concrete(c, boards=False, starts=(), spalls=2.25)
+    rgb, h, near, joint = slabs(c, rgb * .82, h)
+    drain = c.noise(1.9, slope=1.7) * .55 + c.noise(.55, slope=1.5) * .42 + c.noise(.16) * .20         # where the last water stood: many sizes, no big pools
+    film = smooth(drain + sat(1 - near / .30) * .8, -.5, 1.9)
+    damp = smooth(drain + c.noise(.08) * .10, .15, 1.1)
+    broom = c.noise(.022, .035, .8) * .5 + c.noise(.30, 18, 1.0) * .3                       # drawn with a broom while it was wet
+    rgb = rgb * (1 + broom * .018)[..., None]
+    silt = SILT * (1.00 + .06 * c.noise(.5) + .07 * c.noise(.05, slope=.7))[..., None]
+    rgb = mix(rgb, silt, film * .55); rgb = rgb * (1 - damp * .16)[..., None]
+    # a paler line where a pool dried back, and streaks the way the water ran off
+    edge = np.exp(-((drain - .35) / .035) ** 2) * sat(.4 + .6 * c.noise(.7)); rgb = mix(rgb, SILT * 1.34, edge * .30)
+    dirt = joint * .85 + sat(1 - near / .05) * sat(c.noise(.5) * .6 + .5) * .45
+    rgb = mix(rgb, SILT * .62, sat(dirt) * .85)
+    r = (r - .16) * (1 - film * .12) - damp * .24 + edge * .1
+    h = h + broom * .00012 + film * (c.noise(.05) * .0003 + .0004)
+    grit = c.dots(*spread(c, sat(film * .7 + sat(1 - near / .06)), 60), c.rng.uniform(.003, .010, 170 * 64)); on = smooth(grit[0], .05, .3)
+    rgb = mix(rgb, STONE * (.35 + .45 * grit[1])[..., None], on * .7); h = h + grit[0] * .0004
+    save("floor", light(rgb, 0.0445), c.normal(h), sat(np.maximum(r, .22)))
+
+
+def floor_in():
+    """A floor under a roof: the sea left it hours ago. Dust and dry silt, paler where it dried first, marks of what was dragged and of wheels."""
+    c = Canvas(32, 2048, 2048, 8, 8)
+    rgb, h, r = concrete(c, boards=False, starts=(), spalls=2.3)
+    rgb, h, near, joint = slabs(c, rgb * .80, h)
+    low = c.noise(2.2, slope=1.8) * .6 + c.noise(.6, slope=1.5) * .42 + c.noise(.14) * .16
+    dust = smooth(low + sat(1 - near / .4) * .5, -.9, 1.6)
+    silt = SILT * (1.10 + .07 * c.noise(.45) + .06 * c.noise(.04, slope=.7))[..., None]
+    rgb = mix(rgb, silt, dust * .72)
+    for level, much in ((.55, .42), (.95, .34), (1.3, .25)):      # the rings of a pool that dried in steps
+        line = np.exp(-((low - level) / .028) ** 2) * sat(.5 + .5 * c.noise(.6)); rgb = mix(rgb, SILT * 1.45, line * much)
+    damp = smooth(low, 1.15, 1.9); rgb = rgb * (1 - damp * .22)[..., None]
+    n = 26; lie, who, far = c.strands(c.rng.uniform(0, 8, n), c.rng.uniform(0, 8, n), c.rng.uniform(0, 6.28, n), c.rng.uniform(.8, 3.4, n), c.rng.uniform(.02, .16, n), .25)      # dragged, the dust gone
+    drag = (lie > 0) * (.35 + .4 * who) * sat(c.noise(.05, slope=.9) * .5 + .6); bare = rgb * rgbf(.84, .84, .85); rgb = mix(rgb, bare, drag)
+    tread = np.zeros_like(low)
+    for a, b in ((.35, .16), (1.45, .13)):
+        k = np.array([round(8 * np.cos(a)), round(8 * np.sin(a))]) / 8.0; u = (c.x * k[0] + c.z * k[1] + c.noise(3, slope=2.4) * .5); band = np.exp(-(((u + 2) % 4 - 2) / b) ** 2); tread = np.maximum(tread, band * sat(.35 + .5 * c.noise(1.0)))
+    rgb = rgb * (1 - .13 * tread)[..., None]
+    rgb = mix(rgb, SILT * .55, sat(joint * .85 + sat(1 - near / .04) * .3 * sat(c.noise(.6) + .6)))
+    grit = c.dots(*spread(c, sat(dust * .6 + sat(1 - near / .06)), 90), c.rng.uniform(.003, .010, 210 * 64)); on = smooth(grit[0], .05, .3)
+    rgb = mix(rgb, STONE * (.4 + .5 * grit[1])[..., None], on * .7)
+    save("floor_in", light(rgb, 0.0465), c.normal(h + dust * c.noise(.05) * .0004 + grit[0] * .0005 - drag * .0003), sat(.80 + .08 * dust - damp * .34 - drag * .08 - tread * .10))
+
+
+def top():
+    """Roofs: gravel rolled into tar in lanes of 1 m, seams, patches, and the rims of the pools that stand there after rain, 8 x 8 m."""
+    c = Canvas(33, 2048, 2048, 8, 8)
+    fine = c.noise(.012, slope=.4); mid = c.noise(.5, slope=1.3); lane = np.floor(c.x).astype(int); each = c.rng.standard_normal(8).astype("f4")[lane]
+    rgb = rgbf(.262, .256, .240) * (1 + .055 * each + .05 * mid + .16 * np.clip(fine, -2, 2) * .5)[..., None]
+    stones, own = c.dots(*spread(c, sat(.55 + .35 * mid), 650), c.rng.uniform(.004, .012, 650 * 64)); on = smooth(stones, .05, .3); rgb = mix(rgb, STONE * (.55 + .8 * own)[..., None], on * .75)
+    seam = np.exp(-((((c.x + .5) % 1 - .5) + c.noise(.8, slope=1.8) * .006) / .016) ** 2); lap = smooth((c.x % 1), .0, .05) * (1 - smooth(c.x % 1, .05, .13)); rgb = rgb * (1 - .13 * seam * (1 + .5 * mid) - .07 * lap)[..., None]
+    low = c.noise(3.0, slope=2.2) * .75 + c.noise(.9, slope=1.8) * .25; pond = smooth(low, .2, 1.9); rgb = mix(rgb, SILT * .92, pond * .40)
+    for k, much in ((.60, .16), (1.05, .12)): rgb = mix(rgb, SILT * 1.38, np.exp(-((low - k) / .022) ** 2) * much * sat(.6 + .4 * c.noise(.6)))
+    run = sat(c.noise(.35, 7, 1.2) * .5 - .2) * .4; rgb = rgb * (1 - run * .35)[..., None]
+    moss = smooth(c.noise(.7) + c.noise(.1) * .4 + seam * 1.2 + pond * .5, 1.7, 2.5); rgb = mix(rgb, SLIME * .85, moss * .6)
+    h = fine * .0007 + stones * .004 * (1 - pond * .6) - seam * .0008 + lap * .0016 + each * .0005
+    save("top", light(rgb, 0.042), c.normal(h), sat(.88 - pond * .10 + fine * .02 - moss * .06))
+
+
+def drift():
+    """Silt that lies on floors: smooth, half dry, in the tone of the film on `floor`, settled in the lee of small things, 4 x 4 m."""
+    c = Canvas(34, 1024, 1024, 4, 4); grain, soft, mid = c.noise(.03, slope=.6), c.noise(.9, slope=1.8), c.noise(.16, slope=1.3)
+    rgb = mix(SILT, CONCRETE * .62, np.full_like(soft, .45)) * (1 + .055 * soft + .035 * mid + .05 * np.clip(grain, -2, 2) * .6)[..., None]
+    vein = np.abs(c.noise(.30, slope=1.4)); crack = np.exp(-(vein / .030) ** 2) * smooth(c.noise(1.1), .7, 1.6); rgb = rgb * (1 - .22 * crack)[..., None]
+    grit, own = c.dots(*spread(c, sat(.35 + .5 * c.noise(.5)), 300), c.rng.uniform(.003, .009, 300 * 16)); rgb = mix(rgb, STONE * (.45 + .7 * own)[..., None], smooth(grit, .05, .3) * .7)
+    save("drift", light(rgb, 0.0445), c.normal(soft * .0012 + mid * .0006 + grain * .0004 - crack * .0014 + grit * .0025), sat(.64 + .05 * soft + .03 * mid))
+
+
+def bits():
+    """Close things, 2 x 2 m in three parts: below, broken concrete; above left, barnacles and shells packed on each other; above right, smooth stone."""
+    c = Canvas(35, 2048, 2048, 2, 2); grain, blot = c.noise(.012, slope=.5), c.noise(.25)
+    low, left = (c.z < 1).astype("f4") * np.ones_like(grain), (c.x < 1).astype("f4") * np.ones_like(grain)
+    # broken: stones of all sizes in mortar, the odd one gone
+    x, z = c.rng.uniform(0, 2, 9000), c.rng.uniform(0, 2, 9000); d, own = c.dots(x, z, .004 + .016 * c.rng.random(9000) ** 2.2); on = smooth(d, .04, .16); gone = own > .86
+    mortar = rgbf(.345, .332, .302) * (1 + .10 * blot + .07 * grain)[..., None]; stone = np.stack([.20 + .24 * own, .195 + .225 * own, .185 + .19 * own], -1) * (1 + .05 * grain)[..., None]
+    broken = mix(mortar, np.where(gone[..., None], mortar * .55, stone), on * .92); hb = np.where(gone, -.6, 1.0) * np.sqrt(d) * .006 + grain * .0007 + blot * .003
+    rust = smooth(c.noise(.5) + c.noise(.06) * .3, 1.5, 2.3); broken = mix(broken, RUST, rust * .55)
+    # shells
+    q = c.rng.random(5200); d2, own2 = c.dots(c.rng.uniform(0, 1, 5200), c.rng.uniform(1, 2, 5200), .004 + .009 * q); mouth = smooth(d2, .60, .80)
+    shell = mix(SILT[None, None] * (.55 + .05 * blot)[..., None], mix(SHELL * .66, rgbf(.24, .232, .185), sat(.45 + .3 * blot)) * ((.42 + .30 * own2) * (.66 + .45 * smooth(d2, .02, .4)) * (1 - .60 * mouth))[..., None], smooth(d2, .02, .10)); hs = np.sqrt(d2) * .007 * (1 - .75 * mouth)
+    # stone
+    smoothed = rgbf(.262, .255, .240) * (1 + .20 * c.noise(.35) + .06 * c.noise(.03, slope=.8) + .10 * c.noise(.5, .15))[..., None]
+    rgb = np.where(low[..., None] > 0, broken, np.where(left[..., None] > 0, shell, smoothed)); h = np.where(low > 0, hb, np.where(left > 0, hs, blot * .002 + grain * .0002))
+    save("bits", rgb, c.normal(h), np.where(low > 0, .84, np.where(left > 0, .74 - .2 * mouth, .55)))
 
 
 def rusted(c, rgb, rust, grain, bright=.8):
@@ -349,14 +447,14 @@ def steel():
 
 
 def hull():
-    """Ship side from the keel up, 16 x 8 m: barnacles and weed, a worn band of brown red, then dark plates."""
+    """Ship side from the keel up, 16 x 8 m: barnacles and weed, a worn band of brown red that starts in them, then dark plates."""
     c = Canvas(51, 4096, 2048, 16, 8)
     grain, cloud = c.noise(.05, slope=.7), c.noise(3.0)
     run = c.runs((2.1, 4.1, 6.1, 7.9), 1.2, .10, .45)
     rgb = rgbf(.142, .149, .153) + (cloud * .013 + grain * .008 + c.noise(.6) * .008 - run * .035)[..., None]
     worn = smooth(c.noise(1.1, .7) * .6 + c.noise(.2) * .35 + c.noise(.05) * .15, .55, 1.3)
-    red = rgbf(.158, .094, .083) + (cloud * .012 + grain * .010 + c.noise(.5) * .010 - run * .03)[..., None]
-    rgb = mix(rgb, red, smooth(2.45 - c.z + c.noise(4) * .02, -.02, .02) * (1 - worn * .75))
+    red = rgbf(.178, .098, .085) + (cloud * .014 + grain * .010 + c.noise(.5) * .012 - run * .03)[..., None]
+    line = smooth(2.45 - c.z + c.noise(4) * .02 + sat(c.noise(.25, .5) - 1.1) * -.10, -.025, .025); rgb = mix(rgb, red, line * (1 - worn * .75))
     h = grain * .0003 + c.noise(1.4) * .0040
     for a, step in ((np.broadcast_to(c.x, h.shape), 4), (np.broadcast_to(c.z, h.shape), 2)):          # welded plates
         w = np.exp(-(((a + step / 2) % step - step / 2) / .016) ** 2)
@@ -366,8 +464,12 @@ def hull():
     rgb = mix(rgb, RUST * .85, c.runs((2.0, 4.0, 6.0, 7.6), .9, .07, -.1) * .75)
     salt = c.runs((3.4, 5.0, 6.8, 7.8), 1.1, .05, .02) * .55 * smooth(c.z, 1.6, 4)
     rgb = mix(rgb, rgbf(.40, .40, .385), salt)
-    r = .50 + smooth(rust, .15, .45) * .32 + cloud * .03 - run * .12 + salt * .2
-    rgb, h, r = drowned(c, rgb, h, r, 1.7, .45)
+    r = .56 + smooth(rust, .15, .45) * .28 + cloud * .03 - run * .10 + salt * .2
+    paint, painted = rgb, r + line * .10
+    rgb, h, r = drowned(c, rgb, h, r, 1.35, .30)
+    keep = smooth(c.z + c.noise(.7) * .16 + c.noise(.12) * .05, .55, 1.05) * line * sat(.75 + .2 * c.noise(.5)); low = rgb.mean(-1)     # the red shows through the slime, not through what grows
+    bare = keep * (low < .30) * (low > .085); rgb, r = mix(rgb, paint * .92, bare * .80), r + (painted - r) * bare * .7
+    belt = (1 - smooth(c.z + .22 * c.noise(1.3) + .10 * c.noise(.3), .80, 1.9)) * smooth(c.z, .1, .4) * sat(.42 + .26 * c.noise(.9)); rgb, h, r = crusted(c, rgb, h, r, sat(belt), 2400, (.004, .0115), .78)      # as high as they get
     save("hull", rgb, c.normal(h, False), sat(r), 0.0)
 
 
@@ -390,7 +492,10 @@ def cable():
 WATER = rgbf(.74, .755, .745)                                # what standing water does to the colour under it
 
 
-def seabed(name, c, rgb, h, rough, level, shells=6, stones=3, scraps=.25, sites=None):
+LUM = dict(sand=0.0357, silt=0.0340, deep=0.0133, road=0.0418)      # how bright the ground is on average: the game's light is set for it
+
+
+def seabed(name, c, rgb, h, rough, level, shells=6, stones=3, scraps=.25, sites=None, lum=None):
     """Adds what lies about, fills the hollows below `level` (metres, a field) with water, and writes both kinds of files."""
     n = int(shells * 64)
     bits, own = c.dots(c.rng.uniform(0, 8, n), c.rng.uniform(0, 8, n), c.rng.uniform(.004, .015, n))
@@ -415,13 +520,21 @@ def seabed(name, c, rgb, h, rough, level, shells=6, stones=3, scraps=.25, sites=
     rough = rough + (.05 - rough) * wet
     h = h + np.maximum(deep, 0) * wet
     rough = sat(rough)
+    if lum: rgb = light(rgb, lum)
     save(name, *((rgb, c.normal(h), rough) if sites is None else sites(rgb, h, rough)))
     save_layer(name, c, rgb, h, rough)
     print(f"{'':12s} {100 * (wet > .5).mean():.0f}% under water")
 
 
 def tones(c, big=.055, small=.035):
-    return 1 + big * 1.4 * c.noise(3.2) + small * c.noise(.5) + .045 * c.noise(.03, slope=.6)
+    return 1 + big * .5 * c.noise(3.2) + small * 1.1 * c.noise(.5) + .045 * c.noise(.12, slope=.9) + .065 * np.clip(c.noise(.026, slope=.5), -2.2, 2.2)
+
+
+def crumbs(c, rgb, h, much=1.0, many=300, wide=.012):
+    """What makes ground look like ground at one's feet: grains, bits of shell and clay, and the small hollows between them."""
+    where = sat(.45 + .55 * c.noise(.45, slope=1.4)); d, own = c.dots(*spread(c, where, many), c.rng.uniform(.004, wide, many * 64) * c.rng.uniform(.6, 1, many * 64)); on = smooth(d, .06, .25) * much
+    kind = np.where((own > .90)[..., None], SHELL * .74, STONE * (.36 + .42 * own)[..., None]); pit = smooth(c.noise(.035, slope=.8), 1.0, 2.0)
+    return mix(rgb, kind, on * .75) * (1 - .10 * pit * much)[..., None], h + smooth(d, 0, .6) * .0032 * much - pit * .0016 * much + c.noise(.022, slope=.5) * .00035
 
 
 def worm_casts(c, per_m2, r0=.010, r1=.024):
@@ -442,8 +555,8 @@ def sand():
     casts, _ = worm_casts(c, 5)
     rgb = rgbf(.296, .278, .254) * (tones(c) * (.80 + .27 * w * strong + .10 * casts))[..., None]
     h = h + casts * .008
-    level = .0055 + c.noise(2.8, slope=2) * .0050
-    seabed("sand", c, rgb, h, .80 - .10 * (1 - w) + .03 * c.noise(.3), level, 7, 2, .10)
+    level = .0050 + c.noise(2.8, slope=2) * .0020 + c.noise(.7, slope=1.6) * .0026; rgb, h = crumbs(c, rgb, h, .8, 260, .010)
+    seabed("sand", c, rgb, h, .80 - .10 * (1 - w) + .03 * c.noise(.3), level, 7, 2, .10, lum=LUM['sand'])
 
 
 def silt():
@@ -453,9 +566,10 @@ def silt():
     rill = np.exp(-(vein / .085) ** 2) * smooth(c.noise(2), -1, .5)
     casts, _ = worm_casts(c, 16)
     faint = np.sin((c.z * 7 + c.noise(2.2, slope=2.2) * .7) * 2 * np.pi) * smooth(c.noise(1.7), .1, 1.2)
-    h = c.noise(1.5, slope=2) * .0060 + c.noise(.22, slope=1.6) * .0011 - rill * .010 + casts * .010 + faint * .0032 + c.noise(.04) * .0004
+    h = c.noise(1.5, slope=2) * .0026 + c.noise(.45, slope=1.7) * .0024 + c.noise(.22, slope=1.6) * .0011 - rill * .010 + casts * .010 + faint * .0032 + c.noise(.04) * .0004
     rgb = rgbf(.256, .246, .228) * (tones(c, .06, .045) * (1 - .10 * rill + .16 * casts + .05 * faint))[..., None]
-    seabed("silt", c, rgb, h, .46 + .05 * c.noise(.6) + casts * .2, -.0050 + c.noise(2.6, slope=2) * .0025, 5, 3, .13)
+    rgb, h = crumbs(c, rgb, h, .9, 300, .012)
+    seabed("silt", c, rgb, h, .46 + .05 * c.noise(.6) + casts * .2, -.0042 + c.noise(.8, slope=1.8) * .0012, 5, 3, .13, lum=LUM["silt"])
 
 
 def deep():
@@ -464,7 +578,7 @@ def deep():
     lump = c.noise(1.4, slope=1.8)
     h = lump * .010 + c.noise(.18, slope=1.5) * .0022 + c.noise(.05) * .0006
     rgb = rgbf(.225, .212, .186) * tones(c, .05, .05)[..., None]
-    seabed("deep", c, rgb, h, .36 + .05 * c.noise(.4), .0085 + 0 * h, 2, 3, .10)
+    seabed("deep", c, rgb, h, .36 + .05 * c.noise(.4), .0085 + 0 * h, 2, 3, .10, lum=LUM["deep"])
 
 
 def road():
@@ -481,23 +595,30 @@ def road():
     pack = c.noise(1.3, slope=1.8)
     rgb = rgbf(.272, .262, .243) * (tones(c, .05, .06) * (1 + .02 * prints))[..., None]
     rgb = mix(rgb, STONE * (.45 + .60 * own)[..., None], smooth(gravel, .06, .25) * .92)
-    h = pack * .0065 + smooth(gravel, 0, .7) * .009 + prints * .0016 + c.noise(.05) * .0008
+    h = pack * .0024 + c.noise(.4, slope=1.6) * .0030 + smooth(gravel, 0, .7) * .009 + prints * .0016 + c.noise(.05) * .0008
 
     def tracks(rgb, h, rough):
         lugs = track * np.sin(c.z * 8 * 2 * np.pi) * .5
         return rgb * (1 - .26 * track + .05 * lugs)[..., None], c.normal(h * (1 - .6 * track) - track * .020 + lugs * .008), sat(rough + (.34 - rough) * track * .8)
-    seabed("road", c, rgb, h, .72 + .05 * c.noise(.5), -.0068 + c.noise(2.2, slope=2) * .0022, 2, 5, 0, tracks)
+    seabed("road", c, rgb, h, .72 + .05 * c.noise(.5), -.0062 + c.noise(.8, slope=1.8) * .0014, 2, 5, 0, tracks, lum=LUM["road"])
 
 
 def weed():
-    """For real blades: v runs along the frond, dark at the root, 1 x 1 m."""
-    c = Canvas(81, 512, 512, 1, 1)
-    s, t = c.noise(.05, .12, 1.0), c.noise(.022, .10, .9)
-    rgb = mix(np.broadcast_to(WRACK_DARK * 1.1, (512, 512, 3)), WRACK * .95, sat(.42 + s * .20 + c.noise(.3, .5) * .22))
-    save("weed", rgb, c.normal(s * .0018 + t * .0010), .36 + s * .04)
+    """For real mats and fronds: v runs along them, 1 x 1 m of bladderwrack, one over the other, dark between them, olive at the tips."""
+    c = Canvas(81, 1024, 1024, 1, 1); n = 1500
+    x, z = c.rng.uniform(0, 1, n), c.rng.uniform(0, 1, n); size = c.rng.uniform(.010, .026, n)
+    lie, who, far = c.strands(x, z, c.rng.normal(0, .20, n), c.rng.uniform(.14, .42, n), size, .45)
+    rib = np.exp(-((1.02 - lie ** 2) / .10) ** 2); fine = c.noise(.012, .06, .7)
+    olive = mix(np.broadcast_to(WRACK, lie.shape + (3,)), rgbf(.200, .208, .104), (who > .72) * .65); olive = mix(olive, rgbf(.190, .142, .078), ((who > .40) & (who < .58)) * .55)
+    body = mix(np.broadcast_to(WRACK_DARK, olive.shape), olive, sat(.18 + .72 * far ** 1.2 + .22 * (who - .5)) * (.45 + .55 * lie))
+    rgb = mix(np.broadcast_to(WRACK_DARK * .55, olive.shape), body * (1 + .07 * fine - .12 * rib)[..., None], (lie > 0) * 1.0)
+    x, z = spread(c, (lie > .8) * sat(far * 1.2), 900); b, _ = c.dots(x, z, c.rng.uniform(.004, .008, len(x))); on = smooth(b, .05, .4); rgb = mix(rgb, olive * 1.12, on * .8)      # bladders
+    d, own = barnacles(c, (c.noise(.4) > 1.7).astype("f4"), 30, 14, True); crust = smooth(d, .05, .2); rgb = mix(rgb, SHELL * (.5 + .4 * own)[..., None], crust * .8)
+    rgb = rgb * rgbf(1.10, 1.02, .78)
+    save("weed", rgb, c.normal(lie * .0028 + who * .0022 * (lie > 0) + fine * .0002 + np.sqrt(b) * .002 + crust * .002), np.where(lie > 0, .74 + .10 * who - on * .1, .80))
 
 
-ALL = [cast, cast_low, floor, steel, hull, cable, sand, silt, deep, road, weed]
+ALL = [cast, cast_low, floor, floor_in, top, drift, bits, steel, hull, cable, sand, silt, deep, road, weed]
 if __name__ == "__main__":
     for f in ALL:
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: f()

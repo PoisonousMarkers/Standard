@@ -15,7 +15,7 @@ constexpr float kHalf = 0.5f * FlatsLand::kSize;
 constexpr float kCell = FlatsLand::kSize / static_cast<float>(FlatsLand::kSamples - 1);
 constexpr float kInside = 2.0f;        // m inside a site's bounds the terrain goes down
 constexpr float kUnder = 4.0f;         // that far, below any trench
-constexpr float kSkin = 0.03f;         // and that far in the strip before it, so that the two floors don't flicker
+constexpr float kSkin = 0.05f;         // and that far in the strip before it, so that the two floors don't flicker
 constexpr float kBankFrom = 7.5f;      // PLACEHOLDER: ground this high is the shore
 constexpr u32 kLayerNavOnly = 1u << 8; // what machines go by: the boxes, and a coarser copy of the terrain
 
