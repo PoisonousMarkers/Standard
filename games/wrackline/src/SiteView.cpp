@@ -35,7 +35,7 @@ void soak(Material& m, const std::string& name) {
     // tone: how light it is against its picture. Concrete that the sea covers twice a day never dries through, and the sand that
     // lies on a floor is the sand outside: FlatsLand.cpp darkens that by as much.
     struct Wet { const char* name; float tone, wetness, puddles; };
-    static constexpr Wet kWet[] = {{"deep", 0.85f, 0.7f, 0.35f}, {"silt", 0.70f, 0.5f, 0.2f}, {"sand", 0.70f, 0.0f, 0.0f}, {"drift", 0.70f, 0.0f, 0.0f}, {"road", 0.70f, 0.2f, 0.15f},
+    static constexpr Wet kWet[] = {{"deep", 0.85f, 0.7f, 0.35f}, {"silt", 0.70f, 0.5f, 0.2f}, {"sand", 0.70f, 0.0f, 0.0f}, {"drift", 0.70f, 0.0f, 0.0f}, {"rim", 0.70f, 0.0f, 0.0f}, {"road", 0.70f, 0.2f, 0.15f},
                                    {"weed", 1.0f, 0.5f, 0.0f}, {"cast", 0.67f, 0.12f, 0.0f}, {"cast_low", 0.74f, 0.45f, 0.0f}, {"top", 0.72f, 0.25f, 0.2f}, {"floor", 0.80f, 0.55f, 0.48f}, {"floor_in", 0.84f, 0.0f, 0.0f},
                                    {"lime", 0.8f, 0.0f, 0.0f}, {"salt", 0.7f, 0.0f, 0.0f}, {"hull", 0.80f, 0.35f, 0.0f}, {"wreck", 1.0f, 0.2f, 0.0f}, {"frame", 1.0f, 0.2f, 0.0f}};
     for (const Wet& w : kWet)
@@ -169,7 +169,7 @@ void SiteView::place(const Loading& l) {
             if (material == "lamp") r.material.emissive = l.tint;
         }
         // Nothing just stands on the sand. What lies there flat stays to be seen.
-        static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "drift", "wet", "weed", "frond", "lamp", "glass"};
+        static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "drift", "rim", "wet", "weed", "frond", "lamp", "glass"};
         if (std::none_of(std::begin(kGround), std::end(kGround), [&](const char* g) { return material == g; }))
             r.material.silts = l.site ? (material == "hull" || material == "wreck" ? 0.75f : 0.34f) : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
         if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;

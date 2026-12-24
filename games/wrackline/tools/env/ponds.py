@@ -328,7 +328,7 @@ def extras(s, m):
     for x, z, rx, rz, h, a in ((-62.6, 7, 2.6, 2.2, .16, 0), (-52, 5, 3, 1.6, .12, 20), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (58, 32, 8, 5, .25, 0), (50, -46, 9, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, *((16, 2) if abs(x) > 44 and abs(x + 57) > 10 else ()))
     for x, z, rx, rz, a in ((63, 0, 6, 12, 0), (60, 46, 10, 4, 0), (-62, -46, 8, 4, 0), (-64, 46, 7, 4, 0), (66, -44, 5, 6, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 18, 2)
     m.rubble(-58, 6.4, 4.4, 40); m.rubble(-57, 11, 3, 10); m.rubble(-30, 32, 5, 24, -2.0)
-    K.strew(s, m, 42, 69, -49, 49, 28); K.strew(s, m, -47, 41, -49, 49, 18); K.strew(s, m, -69, -47, -49, 49, 4); K.shore(s, m, step=20); tramway(m); hut(m); m.later.append(lambda: (SH.prune(m), K.NEW.__setitem__(0, False)))
+    K.strew(s, m, 42, 69, -49, 49, 28); K.strew(s, m, -47, 41, -49, 49, 18); K.strew(s, m, -69, -47, -49, 49, 4); tramway(m); hut(m); m.later.append(lambda: (SH.prune(m), K.NEW.__setitem__(0, False)))
 
 
 @D.look("portal_stub")

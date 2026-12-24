@@ -62,6 +62,7 @@ float clearness(const Environment& e, float metres);
 struct SkyRoom {
     AABB box;
     float dark = 0.0f, fog = 0.0f;
+    float pits = 3.0f; // m that trenches in its floor go down; 0 where it stands clear of the ground
 };
 
 class Weather {

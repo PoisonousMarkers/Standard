@@ -267,6 +267,7 @@ struct Environment {
         AABB box;
         std::shared_ptr<const RoomDaylight> daylight; // null: `dark` alone, the same all over the room
         float dark = 1.0f;                   // 0 as outside .. 1 no light but the lamps
+        float pits = 3.0f;                   // m below its floor that are still in it: trenches. 0 for a room that stands clear of the ground
     };
     static constexpr int kMaxDarkRooms = 6;
     std::array<DarkRoom, kMaxDarkRooms> darkRooms{};

@@ -495,7 +495,7 @@ void Weather::update(Scene& scene, const SkyClock& now, float dt) {
             day.work(scene.physics(), cut && d < 60.0f ? 0 : kDaylightRays);
             worked = true;
         }
-        e.darkRooms[static_cast<size_t>(i)] = {r.box, day.light, r.dark};
+        e.darkRooms[static_cast<size_t>(i)] = {r.box, day.light, r.dark, r.pits};
     }
 
     m->time += static_cast<double>(dt);

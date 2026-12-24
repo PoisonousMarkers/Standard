@@ -22,7 +22,7 @@ CHUNK = 24.0
 TEXTURES = "../../textures/env/"
 LOW = 4.0                       # metres of wall in each half of cast_low
 # name: metres the picture covers (u, v), then colour, roughness, metal, emissive where there is no picture
-MATERIALS = dict(cast=(8, 8), cast_low=(16, 8), floor=(8, 8), floor_in=(8, 8), top=(8, 8), drift=(4, 4), bits=(2, 2), steel=(4, 4), hull=(16, 8), wreck=(16, 8), frame=(4, 4), cable=(1, 2), weed=(1, 1),
+MATERIALS = dict(cast=(8, 8), cast_low=(16, 8), floor=(8, 8), floor_in=(8, 8), top=(8, 8), drift=(4, 4), bits=(2, 2), steel=(4, 4), hull=(16, 8), wreck=(16, 8), frame=(4, 4), rim=(1, 4), cable=(1, 2), weed=(1, 1),
                  sand=(8, 8), silt=(8, 8), deep=(8, 8), road=(8, 8))
 PLAIN = dict(shell=dict(color=(.095, .088, .074), rough=.9), seal=dict(color=(.012, .013, .014), rough=.8), rubber=dict(color=(.02, .02, .022), rough=.55),
              lamp=dict(color=(.75, .78, .78), rough=.4, glow=(.86, .93, 1.0), strength=5.0),
@@ -619,12 +619,14 @@ class Mesh:
         """A low drift with an uneven edge. It thins out to nothing, in tongues, with crumbs round it. On open ground only a high one: the
         land has its own sand and silt, and a flat patch on it shows as a patch."""
         ph = s.rng.uniform(0, 6.28, 3); pos, uv, idx = [], [], []; R, o = s.stack[-1]; c = R @ np.array([x, y, z], float) + o; g = at_random(*c, rx, rz); mat = s._pool(c, mat, h) if mat == "deep" else s._soft(c[0], c[2], c[1], mat)
-        if mat in ("silt", "sand") and s.open_at is not None and abs(c[1]) < .06 and s.open_at(c[0], c[2]):
+        if mat in ("silt", "sand", "drift") and s.open_at is not None and abs(c[1]) < .06 and s.open_at(c[0], c[2]):
             if h < .24: return
             mat = "drift"
         near = near or (mat == "drift" and h < .3)
-        w, k0 = MATERIALS[mat]; ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); big = max(rx, rz); hem = mat not in ("weed", "deep") and big > .3
+        rim = mat == "drift" and h < 1.2 and min(rx, rz) > .45
+        w, k0 = MATERIALS[mat]; ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); big = max(rx, rz); hem = mat not in ("weed", "deep") and big > .3 and not rim
         sides = int(np.clip(math.tau * (rx + rz) / 2 / .5, 9, 22)) if hem else sides; rings = 3 if big < 1.2 else rings; pool = mat in ("deep", "floor") and big > .8 and h < .1
+        if rim: sides = int(np.clip(math.tau * (rx + rz) / 2 / .42, 16, 40))
         if pool: sides, rings, q = max(sides, 44), 3, g.uniform(0, 6.28, 4)
         shape = lambda a, f: 1 + .16 * math.sin(2 * a + ph[0]) + .11 * math.sin(3 * a + ph[1]) + .09 * f * math.sin(5 * a + ph[2])
         put = lambda a, f: (lambda px, pz: (x + px * ca - pz * sa, z + px * sa + pz * ca))(rx * f * math.cos(a), rz * f * math.sin(a))
@@ -654,9 +656,17 @@ class Mesh:
         N += (0, 1e-6, 0); N /= np.linalg.norm(N, axis=1, keepdims=True); N[:sides] = unit(N[:sides].mean(0))
         if pool: v = P[-sides:] - P[:sides].mean(0); v[:, 1] = 0; N[-sides:] = unit(unit(v) * .21 + (0, .978, 0))      # its rim leans as far as water still lies: puddles end softly
         s._own(P, N, uv, idx, mat, near)
-        if not hem: return
-        for _ in range(int(min(9, 1.5 + 1.8 * big))):               # crumbs and thin films that came apart from it
-            a = g.uniform(0, math.tau); X, Z = put(a, shape(a, 1) * (1.06 + .5 * g.random() ** 2 * min(1, 1 / big))); r = g.uniform(.02, .10) * min(1.4, .6 + big * .4); s._crumb(X, y, Z, r, mat, g)
+        if not rim: return
+        # its hem: a strip whose picture (textures.rim) ends raggedly in whatever floor it lies on
+        out = min(.62, .34 * big); rows = ((.76, 0), (.88, .22), (1.0, .46), (None, 1.0)); X, U = [], []; way = 0; last = None; up = g.uniform(.003, .015)      # two that overlap do not lie in one plane
+        for j in range(sides + 1):
+            a = j * math.tau / sides; r1 = math.hypot(rx * math.cos(a), rz * math.sin(a)); p = put(a, shape(a, 1)); way += math.dist(p, last) if last else 0; last = p
+            for f, u in rows:
+                f = f or 1 + out * (1 + .35 * math.sin(3 * a + ph[0]) + .25 * math.sin(7 * a + ph[1])) / r1; c_ = min(f, 1.0); q = put(a, f * shape(a, c_))
+                X.append((q[0], y + max(h * (1 - c_ * c_) ** 1.7 * (1 + .30 * c_ * math.sin(3 * a + ph[1]) + .22 * c_ * math.sin(7 * c_ + 2 * a + ph[2])), 0) + (up + .003 if u < 1 else up), q[1])); U.append((u, way / 4))
+        X, k = np.array(X), len(rows); q = X.reshape(sides + 1, k, 3); n = np.cross(np.gradient(q, axis=0), np.gradient(q, axis=1)); n *= np.where(n[..., 1:2] < 0, -1, 1); n = n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9); n[0] = n[-1] = (n[0] + n[-1]) / np.maximum(np.linalg.norm(n[0] + n[-1], axis=1, keepdims=True), 1e-9)
+        I = [v for j in range(sides) for i in range(k - 1) for b in (j * k + i,) for v in (b, b + 1, b + k + 1, b, b + k + 1, b + k)]; t = np.array(I).reshape(-1, 3); bad = np.cross(X[t[:, 1]] - X[t[:, 0]], X[t[:, 2]] - X[t[:, 0]])[:, 1] < 0; t[bad] = t[bad][:, ::-1]
+        s._own(X, n.reshape(-1, 3), U, t.reshape(-1).tolist(), "rim", True)
 
     def _crumb(s, x, y, z, r, mat, g, sides=5, high=.12):
         """A thin flat piece of something soft, lying loose."""
@@ -724,6 +734,7 @@ class Mesh:
 
     def look(s, m, tex):
         """The glTF material called `m`; tex("name.jpg") adds a picture."""
+        if m == "rim": return dict(name=m, alphaMode="BLEND", pbrMetallicRoughness=dict(baseColorFactor=[1, 1, 1, .995], baseColorTexture=tex("rim.png"), metallicRoughnessTexture=tex("rim_mr.jpg"), metallicFactor=0, roughnessFactor=1), normalTexture=tex("rim_n.jpg"))
         if m in PLAIN:
             q = PLAIN[m]; d = dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*q["color"], 1], metallicFactor=0, roughnessFactor=q["rough"]))
             if "glow" in q: d["emissiveFactor"] = list(q["glow"]); d["extensions"] = dict(KHR_materials_emissive_strength=dict(emissiveStrength=q["strength"]))

@@ -107,7 +107,7 @@ std::string SiteMesh::materialOf(const std::string& part) {
 }
 
 bool SiteMesh::casts(const std::string& material) {
-    static constexpr const char* kNoShadow[] = {"silt", "sand", "deep", "road", "lamp", "seal", "blue"};
+    static constexpr const char* kNoShadow[] = {"silt", "sand", "deep", "road", "rim", "lamp", "seal", "blue"};
     return std::none_of(std::begin(kNoShadow), std::end(kNoShadow), [&](const char* m) { return material == m; });
 }
 

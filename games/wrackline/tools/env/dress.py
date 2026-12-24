@@ -465,7 +465,7 @@ def dress(s, seed=1):
             if h[2] <= w["y0"] + .4: c = (h[0] + h[1]) / 2; ways.append([(c, w["at"] - 1.2), (c, w["at"] + 1.2)] if w["axis"] == "x" else [(w["at"] - 1.2, c), (w["at"] + 1.2, c)])
     m.traffic = [(a, b) for w in ways for a, b in zip(w, w[1:])]
     if s.own_ground:
-        m.ground_at = floor_under(s); m.open_at = lambda x, z: hasattr(s, "key") and s.x0 < x < s.x1 and s.z0 < z < s.z1 and seams.bare(s, x, z, m.ground_at(x, z)[1])
+        m.ground_at = floor_under(s); m.open_at = lambda x, z: hasattr(s, "key") and seams.bare(s, x, z, (m.ground_at(x, z) or (0, "silt"))[1])
         ground(m, s)
     for q in s.solids:
         if q["kind"] == "loot" or q.get("draw") is False: continue

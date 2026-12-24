@@ -216,7 +216,7 @@ void Renderer::updateFrameConstants() {
     for (int i = 0; i < rooms; ++i) {
         const Environment::DarkRoom& room = m_env.darkRooms[static_cast<size_t>(i)];
         fc.roomMin[i] = vec4(room.box.min, share(room.dark));
-        fc.roomMax[i] = vec4(room.box.max, 0.0f);
+        fc.roomMax[i] = vec4(room.box.max, room.pits);
         if (room.daylight) fc.roomGrid[i] = vec4(vec3(room.daylight->counts), 1.0f);
     }
 
