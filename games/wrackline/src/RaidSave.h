@@ -44,7 +44,7 @@ public:
     static constexpr const char* kSlot = "wrackline-raid";
     static constexpr int kVersion = 2; // of what is in it
     explicit RaidStore(SaveSystem& saves) : m_saves(saves) {}
-    bool write(const RaidProfile& p, std::string* error = nullptr);
+    bool write(const RaidProfile& p, std::string* error = nullptr, JobSystem* later = nullptr); // later: written meanwhile; the log says if it could not be
     // No file yet: true, and `p` as it was. A file that can't be read: false, `p` as it was, and
     // the next write puts the bad one beside the new one.
     bool read(RaidProfile& p, std::string* error = nullptr) const;

@@ -88,7 +88,7 @@ private:
 
     bool real() const { return m_campaign != nullptr; }
     void leaveTo(const std::string& notice = {}); // High Staithe
-    void save();
+    void save(bool playing = false); // playing: without waiting for the disk; every page that opens saves again and says what is wrong
     void finish(); // the raid has just ended
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead

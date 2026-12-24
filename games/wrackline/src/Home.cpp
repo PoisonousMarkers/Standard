@@ -349,7 +349,7 @@ void HomeFile::add(Home& home) {
 
 bool HomeFile::exists() const { return m_saves.exists(m_slot) || m_saves.hasBackup(m_slot); }
 
-bool HomeFile::save(std::string* error) {
+bool HomeFile::save(std::string* error, JobSystem* later) {
     if (m_locked) {
         if (error) *error = "the file on disk could not be read, so it is not written over";
         return false;
@@ -361,6 +361,10 @@ bool HomeFile::save(std::string* error) {
     d.meta.summary = summary;
     d.meta.dataOnly = true;
     d.meta.gameVersion = m_versions ? m_versions->write : m_saves.gameVersion(); // write() leaves that to us
+    if (later) {
+        m_saves.writeLater(m_slot, std::move(d), *later);
+        return true;
+    }
     const SaveResult r = m_saves.write(m_slot, std::move(d));
     if (!r && error) *error = r.error;
     return r.ok();

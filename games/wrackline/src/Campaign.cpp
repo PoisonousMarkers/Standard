@@ -72,9 +72,9 @@ bool Campaign::startNew(std::string* error) {
     return save(error);
 }
 
-bool Campaign::save(std::string* error) {
+bool Campaign::save(std::string* error, JobSystem* later) {
     m_file.summary = where();
-    if (std::string why; !m_file.save(&why)) {
+    if (std::string why; !m_file.save(&why, later)) {
         if (error) *error = "Not saved: " + why;
         return false;
     }

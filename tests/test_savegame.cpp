@@ -443,6 +443,45 @@ TEST_CASE("a failed write leaves the old save intact") {
     CHECK(out.game["score"] == 1);
 }
 
+TEST_CASE("a save written on a worker is there for whoever asks for it") {
+    TempDir temp;
+    JobSystem jobs(2);
+    const auto data = [](int score) {
+        SaveData d;
+        d.meta.dataOnly = true;
+        d.game["score"] = score;
+        d.game["much"] = std::string(200000, 'x');
+        return d;
+    };
+    SaveSystem saves(temp.saves());
+    SaveData out;
+    for (int i = 1; i <= 20; ++i) { // in order, however soon the next one comes
+        saves.writeLater("slot", data(i), jobs);
+        if (i % 3 == 0) {
+            REQUIRE(saves.read("slot", out).ok());
+            CHECK(out.game["score"] == i);
+        }
+    }
+    CHECK(saves.settle().ok());
+    CHECK(saves.hasBackup("slot"));
+    REQUIRE(saves.restoreBackup("slot").ok());
+    REQUIRE(saves.read("slot", out).ok());
+    CHECK(out.game["score"] == 19);
+
+    fs::create_directories(saves.pathOf("slot") + ".tmp"); // nothing can be written there now
+    saves.writeLater("slot", data(21), jobs);
+    CHECK_FALSE(saves.settle().ok());
+    REQUIRE(saves.read("slot", out).ok());
+    CHECK(out.game["score"] == 19);
+    fs::remove(saves.pathOf("slot") + ".tmp");
+    {
+        SaveSystem other(temp.saves());
+        other.writeLater("slot", data(22), jobs);
+    } // done before it is gone
+    REQUIRE(saves.read("slot", out).ok());
+    CHECK(out.game["score"] == 22);
+}
+
 TEST_CASE("autosave respects its minimum interval") {
     TempDir tmp;
     SaveSystem saves(tmp.saves());

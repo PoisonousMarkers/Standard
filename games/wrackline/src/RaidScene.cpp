@@ -215,19 +215,20 @@ void RaidScene::onQuit() {
 
 // --- Saving -----------------------------------------------------------------------------------
 
-void RaidScene::save() {
+void RaidScene::save(bool playing) {
     SD_PROFILE_SCOPE("Save the raid");
     m_sinceSave = 0.0f;
+    JobSystem* const later = playing ? &app().jobs() : nullptr;
     if (real()) {
         if (m_campaign->out()) m_campaign->keep(*m_game);
         m_saveError.clear();
-        m_campaign->save(&m_saveError);
+        m_campaign->save(&m_saveError, later);
         return;
     }
     if (!m_store) return;
     if (m_game->running() && m_page != Page::Start) m_profile.raid = m_game->checkpoint();
     m_saveError.clear();
-    m_store->write(m_profile, &m_saveError);
+    m_store->write(m_profile, &m_saveError, later);
 }
 
 // --- Pages ------------------------------------------------------------------------------------
@@ -456,7 +457,7 @@ void RaidScene::fixedUpdate(float dt) {
         return;
     }
     m_sinceSave += dt;
-    if (m_sinceSave >= m_rules.times.autosaveEvery) save();
+    if (m_sinceSave >= m_rules.times.autosaveEvery) save(true);
 }
 
 void RaidScene::update(float dt) {

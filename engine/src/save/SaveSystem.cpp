@@ -98,12 +98,30 @@ SaveResult SaveSystem::check(const SaveData& data) const {
 // --- Writing and reading ------------------------------------------------------------
 
 SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
+    settle();
+    return writeFile(resolveDirectory(), slot, std::move(data));
+}
+
+void SaveSystem::writeLater(const std::string& slot, SaveData data, JobSystem& jobs) {
+    settle();
+    m_written = std::make_shared<SaveResult>();
+    m_writing.start(&jobs, [out = m_written, dir = resolveDirectory(), slot, data = std::make_shared<SaveData>(std::move(data))] {
+        *out = writeFile(dir, slot, std::move(*data));
+        if (!*out) SD_ERROR("Save to slot '{}' failed: {}", slot, out->error);
+    });
+}
+
+SaveResult SaveSystem::settle() const {
+    m_writing.finish();
+    return m_written ? *m_written : SaveResult{};
+}
+
+SaveResult SaveSystem::writeFile(const std::string& dir, const std::string& slot, SaveData data) {
     SaveResult r;
     if (!validSlotName(slot)) {
         r.error = "invalid slot name '" + slot + "' (use letters, digits, '-' and '_')";
         return r;
     }
-    const std::string dir = resolveDirectory();
     if (dir.empty()) {
         r.error = "no folder to save in";
         return r;
@@ -113,7 +131,7 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
     std::error_code ec;
     fs::create_directories(dir, ec);
 
-    const std::string path = pathOf(slot);
+    const std::string path = dir + slot + kExtension;
     const std::string temp = path + ".tmp";
     std::string text;
     try {
@@ -149,6 +167,7 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
 }
 
 SaveResult SaveSystem::read(const std::string& slot, SaveData& out) const {
+    settle();
     SaveResult r;
     if (!validSlotName(slot)) {
         r.error = "invalid slot name '" + slot + "'";
@@ -173,6 +192,7 @@ SaveResult SaveSystem::read(const std::string& slot, SaveData& out) const {
 }
 
 SaveResult SaveSystem::readMeta(const std::string& slot, SaveMeta& out) const {
+    settle();
     SaveResult r;
     std::string text;
     if (!validSlotName(slot)) r.error = "invalid slot name '" + slot + "'";
@@ -191,11 +211,13 @@ SaveResult SaveSystem::readMeta(const std::string& slot, SaveMeta& out) const {
 }
 
 bool SaveSystem::exists(const std::string& slot) const {
+    settle();
     std::error_code ec;
     return validSlotName(slot) && fs::is_regular_file(pathOf(slot), ec);
 }
 
 bool SaveSystem::remove(const std::string& slot) {
+    settle();
     if (!validSlotName(slot)) return false;
     std::error_code ec;
     const bool removed = fs::remove(pathOf(slot), ec);
@@ -206,6 +228,7 @@ bool SaveSystem::remove(const std::string& slot) {
 }
 
 bool SaveSystem::hasBackup(const std::string& slot) const {
+    settle();
     std::error_code ec;
     return validSlotName(slot) && fs::is_regular_file(pathOf(slot) + kBackup, ec);
 }
@@ -229,6 +252,7 @@ SaveResult SaveSystem::restoreBackup(const std::string& slot) {
 }
 
 std::vector<SaveMeta> SaveSystem::list(std::vector<std::string>* problems) const {
+    settle();
     std::vector<SaveMeta> out;
     const std::string dir = resolveDirectory();
     std::error_code ec;
