@@ -778,7 +778,7 @@ void RaidScene::stage() {
     if (m_sites) m_sites->finish(app().renderer()); // a picture doesn't wait
     if (m_raidShot >= 60 && m_raidShot <= 69) return stageChart();
     if (m_raidShot >= 70 && m_raidShot <= 79) return stageNews();
-    if (m_raidShot >= 40 && m_raidShot != kSiteShot) return stageTracks();
+    if (m_raidShot >= 40 && m_raidShot < 60) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
         m_profile.difficulty = Difficulty::Fair;
@@ -821,6 +821,32 @@ void RaidScene::stage() {
         run(dt, true);
         m_game->skipAhead(46.0f);
         run(5.0f); // up to where the water is now
+        break;
+    }
+    case 90: // each way out of the ground you are on, called and there: gate, skip, boat, hatch
+    case 91:
+    case 92:
+    case 93: {
+        const ExitKind kind = std::array{ExitKind::Gate, ExitKind::Skip, ExitKind::Boat, ExitKind::Hatch}[static_cast<size_t>(m_raidShot - 90)];
+        const auto place = std::find_if(map.exits.begin(), map.exits.end(), [&](const ExitPlace& e) { return e.kind == kind; });
+        if (place == map.exits.end()) break;
+        const size_t i = static_cast<size_t>(place - map.exits.begin());
+        const vec3 board = kind == ExitKind::Skip || kind == ExitKind::Boat ? place->board : place->at;
+        const vec3 side = kind == ExitKind::Gate ? yawForward(place->yaw) : yawRight(place->yaw);
+        setOut(RaidGame::Kit::Own);
+        give({{"hatch_key", 1}});
+        m_game->skipAhead(static_cast<float>(m_game->raid()->window(i).from) + 60.0f);
+        for (int n = 0; kind == ExitKind::Hatch && n < 60 && m_game->raid()->water() > board.y - 0.1f; ++n) m_game->skipAhead(20.0f); // to a dry one
+        const auto from = [&](const vec3& what, float away) {
+            vec3 at = what + side * away;
+            at.y = std::max({kind == ExitKind::Boat ? m_game->raid()->water() - 1.0f : what.y, m_land->height(at.x, at.z)});
+            const vec3 to = what - at;
+            stand(at + vec3(0, 0.3f, 0), std::atan2(-to.x, -to.z) - 0.12f, -0.06f);
+        };
+        from(place->at, 1.4f);
+        if (kind != ExitKind::Hatch) run(dt, true); // that takes you out at once
+        if (kind == ExitKind::Skip || kind == ExitKind::Boat) m_game->skipAhead(46.0f), from(board, 7.0f);
+        else from(board, kind == ExitKind::Gate ? 9.0f : 2.6f);
         break;
     }
     case 6: // the lost pack on the wrack line

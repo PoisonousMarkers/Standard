@@ -3,7 +3,10 @@
 #include "Fight.h"
 #include "Loot.h"
 #include "LootFiles.h"
+#include "render/Model.h"
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <set>
 
@@ -113,6 +116,38 @@ TEST_CASE("containers: twelve kinds, each with a name, a size and a way to open"
     CHECK(kind(kSealedCase).lamp);
     CHECK(kind("steel_drum").round);
     CHECK(findContainer(kinds(), "loot_case") == nullptr);
+}
+
+TEST_CASE("containers: each model has a mesh for every part that moves, a tag, and leaves the space for the things free") {
+    for (const Container& c : kinds()) {
+        CAPTURE(c.id);
+        const auto model = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/props/" + c.id + ".glb");
+        REQUIRE(model);
+        const auto count = [&](const std::string& name) { return std::count_if(model->parts.begin(), model->parts.end(), [&](const ModelData::Part& p) { return p.name == name; }); };
+        const auto& parts = c.opening.parts;
+        for (const Opening::Part& p : parts) CHECK(count(p.node) == 1);
+        CHECK(count("body") == 1);
+        CHECK(count("lamp") == (c.lamp ? 1 : 0));
+        int tags = 0;
+        for (const ModelData::Part& p : model->parts) {
+            CAPTURE(p.name);
+            tags += p.name.starts_with("seal");
+            const auto at = std::find_if(parts.begin(), parts.end(), [&](const Opening::Part& o) { return o.node == p.name; });
+            // Within the box that is solid, but for handles and hinges.
+            const vec3 lo(p.transform * vec4(p.mesh.bounds().min, 1.0f)), hi(p.transform * vec4(p.mesh.bounds().max, 1.0f));
+            CHECK(hi.x - lo.x < c.size.x + 0.21f);
+            CHECK(lo.y > c.mount - 0.10f);
+            CHECK(hi.y < c.mount + c.size.y + 0.11f);
+            CHECK(lo.z > -c.half().z - 0.09f);
+            CHECK(hi.z < c.half().z + 0.02f);
+            // No corner of a mesh in the middle of where the things lie, as far as each part stands open.
+            const mat4 open = at == parts.end() ? mat4(1.0f) : c.opening.pose(static_cast<int>(at - parts.begin()), 1.0f);
+            int inside = 0;
+            for (const Vertex& v : p.mesh.vertices) inside += glm::all(glm::lessThan(glm::abs(vec3(open * p.transform * vec4(v.position, 1.0f)) - c.opening.inside), 0.9f * c.opening.insideHalf));
+            CHECK(inside == 0);
+        }
+        CHECK(tags == 1);
+    }
 }
 
 TEST_CASE("containers: a mistake in the file is refused, explained, and changes nothing") {
@@ -479,6 +514,16 @@ TEST_CASE("containers: another file while you play, and a kind that is gone from
     REQUIRE(r.ahead());
     r.search();
     CHECK_FALSE(r.box().view.things().empty());
+}
+
+TEST_CASE("items: each has a model for when it lies about, so none of them is a plain box") {
+    // As propOf in Props.cpp looks for them.
+    const auto there = [](const std::string& file) { return std::filesystem::exists(std::string(WL_DATA_DIR) + "/../models/" + file + ".glb"); };
+    for (const ItemDef& d : shippedLoot().items) {
+        if (d.id == "line_gun") continue; // it has none yet
+        CAPTURE(d.id);
+        CHECK((there("props/item_" + d.id) || there("props/gadget_" + d.id) || there("props/" + d.id + "_roll") || there("gun-parts/" + d.id) || there("stage-03/" + d.id)));
+    }
 }
 
 } // namespace wl

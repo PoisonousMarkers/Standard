@@ -120,7 +120,8 @@ const char* fitSound(GunSlot slot, int weapon) {
     case GunSlot::Magazine: return weapon == kScupper ? "scupper_mag_in" : weapon == kBodkin ? "bodkin_mag_in" : "halyard_mag_in";
     case GunSlot::Barrel: return "mod_barrel";
     case GunSlot::Stock: return "mod_stock";
-    case GunSlot::Sight: break;
+    case GunSlot::Sight:
+    case GunSlot::Count: break;
     }
     return "gun_mod_fit";
 }

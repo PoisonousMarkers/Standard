@@ -28,6 +28,14 @@ Entity RaidProps::piece(Prop& p, const MeshRef& mesh, const vec3& at, const vec3
     return e;
 }
 
+// A lamp's glass: dark in its own colour, and lit from inside, so its shape still shows.
+static void shine(Material& m, u32 colour) {
+    const vec3 c(color::hex(colour, 1.0f));
+    m.color = vec4(0.35f * c, 1.0f);
+    m.emissive = c;
+    m.emissiveIntensity = 2.4f;
+}
+
 bool RaidProps::model(Prop& p, const std::string& name, u32 lamp, const mat4& at) {
     const wl::Prop* m = m_models ? m_models->find(name) : nullptr;
     if (!m) return false;
@@ -36,11 +44,18 @@ bool RaidProps::model(Prop& p, const std::string& name, u32 lamp, const mat4& at
         m_world->setParent(e, p.root, false);
         Material look = part.material;
         if (part.name == "lamp" || part.name == "button") {
-            look.color = color::hex(lamp, 1.0f);
             look.albedo = nullptr;
-            look.unlit = true;
+            look.emissiveMap = nullptr;
+            look.roughness = 0.25f;
+            look.unlit = false;
             look.castShadows = false;
-            look.emissiveIntensity = 0.0f;
+            shine(look, lamp);
+            PointLightComponent light; // a touch of its colour on what is around it
+            light.color = vec3(color::hex(lamp, 1.0f));
+            light.intensity = part.name == "lamp" ? 3.0f : 0.8f;
+            light.radius = part.name == "lamp" ? 9.0f : 3.0f;
+            light.castShadows = false;
+            m_world->add<PointLightComponent>(e, light);
         }
         m_world->add<MeshRenderer>(e, part.mesh, look);
         p.pieces.push_back(e);
@@ -222,7 +237,10 @@ void RaidProps::place(const Raid* raid, bool jump) {
             const u32 lamp = !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a;
             if (!m_gateLamp.pieces.empty()) paint(m_gateLamp.pieces[0], lamp);
             for (const auto& [name, e] : m_gate.named)
-                if (name == "lamp") paint(e, lamp);
+                if (name == "lamp") {
+                    shine(m_world->get<MeshRenderer>(e).material, lamp);
+                    m_world->get<PointLightComponent>(e).color = vec3(color::hex(lamp, 1.0f));
+                }
         }
         const bool coming = raid && raid->exit(i).state == Raid::ExitState::Coming;
         const float t = raid ? static_cast<float>(raid->seconds()) : 0.0f;

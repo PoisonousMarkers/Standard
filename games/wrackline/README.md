@@ -229,7 +229,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 31, 40 to 42 for marks and tracks, or with `--flats` 60 to 69 for the map; `--shot 40` to `46` are those of the yard |
+| `--raid-shot N` | a staged moment of a raid, 1 to 31, 40 to 42 for marks and tracks, with `--flats` 60 to 69 for the map, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats); `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -279,6 +279,7 @@ its own way: lids, doors, drawers, a drum's ring. A paper tag hangs on every one
 light back from a few metres. What you find lies in it to be seen, up to six things. What a kind is called, its size, how
 it moves and where hands go is in `assets/data/containers.json`; its model is `assets/models/props/<kind>.glb`, with one mesh
 for each part that moves, `seal` for the tag and `lamp` for a light. Plain boxes stand in for a model that is missing.
+`tools/containers/build.py` makes all twelve, shape and paint, and the rounds that lie about; run it again after a change to a hinge, a grip or the space inside.
 The movement and shooting test without `--loot` has none of this, and no weight on the legs.
 
 | | Keyboard and mouse | Gamepad |

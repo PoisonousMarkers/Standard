@@ -18,6 +18,9 @@ constexpr int kFolds = 4;
 constexpr float kRow = 41.0f;               // of a way out
 constexpr float kGraph = 148.0f;
 
+// While a picture is on its way there is one white dot in its place: then the sheet is plain paper.
+bool loaded(const TextureRef& t) { return t && t->width() > 1; }
+
 const vec4 kInkBlue = color::hex(0x1660b5, 1.0f); // you and what is yours, on paper: the blue of the screen is too light for it
 const vec4 kPaperInk = color::hex(0x2a2d2e, 1.0f), kPaper = color::hex(0xe7e2d6, 1.0f), kRust = color::hex(0xa8322a, 1.0f);
 const vec4 kPencil = color::hex(0x8c1a63, 1.0f); // your own marks: the magenta that is written over the print of sea charts
@@ -324,9 +327,9 @@ struct ChartPage::Impl::Canvas : UiNode {
         l->shadow({seen.center().x - 0.5f * width, seen.pos.y + 10.0f * k}, {width, seen.size.y}, {0.0f, 0.0f, 0.0f, 0.6f * alpha}, 2.0f * k, 26.0f * k);
         l->pushClip(window.pos, window.size);
         if (t >= 1.0f) {
-            if (m->paper) l->image(m->paper.get(), r.pos, r.size, {1.0f, 1.0f, 1.0f, alpha});
+            if (loaded(m->paper)) l->image(m->paper.get(), r.pos, r.size, {1.0f, 1.0f, 1.0f, alpha});
             else l->rect(r.pos, r.size, fade(kPaper, alpha));
-            if (m->s.tide && m->levels) {
+            if (m->s.tide && loaded(m->levels)) {
                 l->levels(m->levels.get(), r.pos, r.size, look());
                 if (m->s.raid && m->preview) { // where it stands now
                     UiDrawList::Level now = look();
@@ -341,9 +344,9 @@ struct ChartPage::Impl::Canvas : UiNode {
                 const float a = static_cast<float>(i) / kFolds, b = static_cast<float>(i + 1) / kFolds;
                 const float from = seen.center().x + (r.pos.x + a * r.size.x - seen.center().x) * open, to = seen.center().x + (r.pos.x + b * r.size.x - seen.center().x) * open;
                 const vec2 at(from, r.pos.y), size(to - from, r.size.y);
-                if (m->paper) l->image(m->paper.get(), at, size, {1.0f, 1.0f, 1.0f, alpha}, {a, 0.0f}, {b, 1.0f});
+                if (loaded(m->paper)) l->image(m->paper.get(), at, size, {1.0f, 1.0f, 1.0f, alpha}, {a, 0.0f}, {b, 1.0f});
                 else l->rect(at, size, fade(kPaper, alpha));
-                if (m->s.tide && m->levels) l->levels(m->levels.get(), at, size, look(), {a, 0.0f}, {b, 1.0f});
+                if (m->s.tide && loaded(m->levels)) l->levels(m->levels.get(), at, size, look(), {a, 0.0f}, {b, 1.0f});
                 l->rect(at, size, i % 2 ? vec4(0.0f, 0.0f, 0.0f, 0.55f * (1.0f - open) * alpha) : vec4(1.0f, 1.0f, 1.0f, 0.16f * (1.0f - open) * alpha));
             }
         }
