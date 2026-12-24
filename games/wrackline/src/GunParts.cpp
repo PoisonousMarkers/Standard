@@ -3,36 +3,6 @@
 
 namespace wl {
 
-void buildGunBench(World& world, const Art& art, const vec3& at) {
-    const Prop* const model = art.props ? art.props->find("home_gun_bench") : nullptr;
-    if (model) { // its worker stands on its -Z side, ours on +Z
-        const mat4 place = glm::translate(mat4(1.0f), at) * glm::mat4_cast(glm::angleAxis(glm::pi<float>(), vec3(0, 1, 0)));
-        for (const PropPart& part : model->parts) world.add<MeshRenderer>(world.create(Transform::fromMatrix(place * part.rest)), part.mesh, part.material);
-    }
-    const auto box = [&](const vec3& lo, const vec3& hi, const vec3& colour, bool solid) {
-        const vec3 size = hi - lo;
-        const Entity e = world.create(Transform{at + (lo + hi) * 0.5f, quat(1, 0, 0, 0), size});
-        if (solid) {
-            world.add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
-            world.add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
-        }
-        if (!art.cube || model) return;
-        Material m;
-        m.color = vec4(colour, 1.0f);
-        m.roughness = 0.7f;
-        world.add<MeshRenderer>(e, art.cube, m);
-    };
-    const vec3 wood = color::hex(0x8a5c36), steel = color::hex(0x4a5157), amber = color::hex(0xffa326);
-    box({-1.1f, 0.0f, -0.35f}, {1.1f, 0.95f, 0.35f}, wood, true);
-    box({-1.13f, 0.95f, -0.38f}, {1.13f, 1.0f, 0.38f}, steel, false);
-    box({-1.1f, 1.25f, -0.42f}, {1.1f, 2.1f, -0.37f}, steel * 0.7f, false);
-    box({-1.1f, 2.1f, -0.43f}, {1.1f, 2.18f, -0.36f}, amber, false);
-    for (int i = 0; i < 5; ++i) { // tools on the board
-        const float x = -0.8f + 0.4f * static_cast<float>(i);
-        box({x - 0.03f, 1.4f, -0.36f}, {x + 0.03f, 1.75f + 0.05f * static_cast<float>(i % 2), -0.33f}, i % 2 ? amber * 0.6f : wood, false);
-    }
-}
-
 void GunParts::build(World& world, const Art& art, PlayerModel& player) {
     m_world = &world;
     m_art = art.gunArt;
@@ -89,7 +59,7 @@ void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const 
         }
         const GunMod* barrel = loadout.fitted(g, GunSlot::Barrel);
         if (f.change < 1.0f && f.changing == GunSlot::Barrel && partSwap(f.change).fresh) barrel = loadout.catalog().find(coming);
-        draw(gun, kGunBody, m_art->guns[gun][kGunBody], f.body, f.opacity, GunArt::keepsTip(barrel));
+        draw(gun, kGunBody, m_art->guns[gun][kGunBody], f.body, f.opacity, GunArt::keepsTip(g, barrel));
         draw(gun, kGunAction, m_art->guns[gun][kGunAction], f.action, f.opacity);
         for (size_t s = 0; s < kSlotCount; ++s) {
             const GunSlot slot = static_cast<GunSlot>(s);

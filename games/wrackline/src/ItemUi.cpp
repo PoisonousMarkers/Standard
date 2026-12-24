@@ -497,6 +497,30 @@ void SlotBox::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     }
     if (m_core) drawEdge(list, p.rect, p.scale, {vec3(kCore), 0.95f * m_seen * p.opacity});
     if (style.image) outline(list, p);
+    if (lit) {
+        list.rect(p.rect.pos, p.rect.size, {vec3(kCream), 0.10f * p.opacity}, 5.0f * p.scale);
+        drawEdge(list, p.rect, p.scale, {vec3(kCream), 0.95f * p.opacity});
+    }
+    if (on) {
+        const vec2 size(18.0f * p.scale);
+        const vec2 at = p.rect.pos + vec2(6.0f, 5.0f) * p.scale;
+        if (const TextureRef lamp = art("lamp_on.png")) list.image(lamp.get(), at, size, vec4(1.0f, 1.0f, 1.0f, p.opacity));
+        else list.rect(at, size, {vec3(kCream), p.opacity}, 9.0f * p.scale);
+    }
+}
+void SlotBox::showPlain(TextureRef picture, const std::string& name) {
+    m_name->say(name, name);
+    wl::setText(*m_count, "");
+    wl::setText(*m_kg, "");
+    m_item.clear();
+    m_picture = std::move(picture);
+    m_shade = art("fade.png");
+    m_glow = art("glow.png");
+    m_colour = kindColour(ItemKind::Mod);
+    m_seen = 1.0f;
+    m_core = false;
+    m_tier = 0;
+    for (const auto& c : children()) c->opacity = 1.0f;
 }
 void SlotBox::show(const LootData& data, const Stack& s, int out, const std::string& use) {
     const ItemDef* d = data.find(s.item);

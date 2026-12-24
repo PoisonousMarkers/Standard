@@ -1,12 +1,9 @@
 #pragma once
 // Draws the guns piece by piece, so a fitted part takes the place of the standard one and can be
-// seen coming off and going on. Also the gun bench itself.
+// seen coming off and going on.
 #include "PlayerModel.h"
 
 namespace wl {
-
-// A solid bench with a board of tools over it, against a wall on its -Z side.
-void buildGunBench(World& world, const Art& art, const vec3& at);
 
 class GunParts {
 public:

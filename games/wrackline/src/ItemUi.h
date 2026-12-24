@@ -140,6 +140,10 @@ struct SlotBox : UiButton {
     explicit SlotBox(vec2 size = kSlot);
     // `out` of them are in the hand. `use` names an empty slot that is for something: "Gun".
     void show(const LootData& data, const Stack& s, int out = 0, const std::string& use = {});
+    // A place that has what it always has: a picture that is not one of items.json. `on` as below.
+    void showPlain(TextureRef picture, const std::string& name);
+    bool lit = false; // what is in the hand goes here
+    bool on = false;  // a small lamp: this is the one in use
     void setHigh(float units);
     void applyTheme(const UiTheme& theme) override;
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override;

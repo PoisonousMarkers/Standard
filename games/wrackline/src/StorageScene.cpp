@@ -59,7 +59,7 @@ void StorageScene::onEnter() {
         save();
     }
 
-    m_screen.build(*this, *m_home, m_tuning);
+    m_screen.build(*this, *m_home, m_tuning, nullptr, &app().renderer());
     m_screen.changed = [this] { save(); };
     m_screen.closed = [this] { m_screen.open(); }; // there is nothing behind it here
     m_screen.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };

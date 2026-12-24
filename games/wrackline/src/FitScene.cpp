@@ -58,7 +58,8 @@ void FitScene::onEnter() {
             const size_t end = std::min(m_mods.find(',', at), m_mods.size());
             const std::string id = m_mods.substr(at, end - at);
             const GunMod* mod = m_loadout.catalog().find(id);
-            if (mod) m_loadout.fit(mod->gun, mod->slot, mod->id);
+            if (mod)
+                for (const int gun : mod->guns) m_loadout.fit(gun, mod->slot, mod->id);
             else if (weaponOf(id) >= 0) m_gun = weaponOf(id); // this gun in the hands, whatever the pose has
             else SD_WARN("--mods: there is no gun mod '{}'", id);
             at = end + 1;
@@ -179,7 +180,7 @@ void FitScene::player(float dt) {
         case 55: p.side = -1.0f, p.aim = 1.0f, p.sinceShot = 0.0f; break;
         case 60: p.stim = std::min(t / 1.5f, 0.999f), p.gunLowered = true; break; // from its start, then it stays in the thigh
         case 59:
-            if (const GunMod* mod = m_loadout.catalog().find(m_swap)) p.weapon = p.nextWeapon = mod->gun, p.changing = mod->slot, p.change = std::min(t / 4.0f, 1.0f);
+            if (const GunMod* mod = m_loadout.catalog().find(m_swap)) p.weapon = p.nextWeapon = mod->isFor(m_gun) ? m_gun : mod->gun, p.changing = mod->slot, p.change = std::min(t / 4.0f, 1.0f);
             break;
         default: // over to the left shoulder in half a second, from 20 on
             p.weapon = p.nextWeapon = m_gun >= 0 ? m_gun : (m_pose - 56) % kYardGuns;

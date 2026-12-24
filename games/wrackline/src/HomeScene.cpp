@@ -80,7 +80,7 @@ void HomeScene::onEnter() {
         notice = testGame();
     }
 
-    m_screen.addPage({"Storage", [this](UiNode& parent) { m_storage.build(*this, *m_home, m_tuning, &parent); },
+    m_screen.addPage({"Storage", [this](UiNode& parent) { m_storage.build(*this, *m_home, m_tuning, &parent, &app().renderer()); },
                       [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }});
     m_screen.addPage({"Upgrades", [this](UiNode& parent) { m_upgrades.build(*this, *m_home, *m_town, m_tuning, parent); },
                       [this](bool shown) { m_upgrades.show(shown); }, [this](Input&, float) { m_upgrades.update(); }, true});
@@ -349,6 +349,20 @@ void HomeScene::stage() {
         m_screen.open("Upgrades");
         keys({SDL_SCANCODE_RIGHT});
         break;
+    case 16: // the parts of a gun you take along
+    case 17: { // and of one with four places, in the storage, a part on its way
+        m_screen.open("Storage");
+        const std::string gun = n == 16 ? "halyard" : "longshore";
+        const auto& s = m_home->storage.slots;
+        const auto at = std::find_if(s.begin(), s.end(), [&](const Stack& x) { return x.item == gun; });
+        if (at == s.end()) break;
+        Slot place{Where::Storage, static_cast<int>(at - s.begin())};
+        for (const char* part : {"halyard_sight_magnified_3", "halyard_barrel_long"}) m_home->fitOn(place, m_items->find(part)->part, part);
+        if (n == 16) m_home->send(place, 1), place = {Where::Kit, Pack::kGuns};
+        else keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN});
+        m_storage.openParts(place);
+        break;
+    }
     default: break;
     }
 }

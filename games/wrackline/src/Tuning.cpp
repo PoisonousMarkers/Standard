@@ -171,7 +171,7 @@ const ComponentInfo& weaponInfo() {
             .field("Pellets", &W::pellets, range(1, 24, 1))
             .field("Steps Between Shots", &W::stepsBetweenShots, range(1, 120, 1, "Sixtieths of a second"))
             .field("Automatic", &W::automatic)
-            .field("Magazine", &W::magazine, range(1, 100, 1))
+            .field("Magazine", &W::magazine, range(1, 150, 1))
             .field("Reload", &W::reload, range(0.1f, 6, 0.05f, "s, or s for each shell"))
             .field("Reload From Empty", &W::reloadEmpty, range(0.1f, 6, 0.05f, "s"))
             .field("Shell By Shell", &W::shellByShell)

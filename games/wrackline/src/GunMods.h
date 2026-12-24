@@ -2,6 +2,7 @@
 // Swappable gun parts: what each one changes (assets/data/gun_mods.json), which ones are on the
 // guns, the numbers that come out, and the rules for fitting them. No screen and no world.
 #include "GunLevels.h"
+#include <algorithm>
 #include <optional>
 #include <span>
 
@@ -33,22 +34,23 @@ struct GunMod {
         bool wholeReload = false; // left out on a gun that loads one round at a time
     };
     std::string id, name;
-    int gun = kHalyard;
+    int gun = kHalyard;       // the first of `guns`: the one its model was made on
+    std::vector<int> guns;    // every gun it goes on
     GunSlot slot = GunSlot::Barrel;
     int tier = 2;            // 1 to 3 of the same part, or kSpecialTier: the only one of its kind
     std::string family;      // the same for all tiers of one part
     std::vector<Change> changes;
-    float muzzle = 0.0f;     // barrels: metres the muzzle moves ahead
+    std::array<float, kWeaponCount> muzzle{}; // barrels: metres the muzzle of each gun moves ahead
     std::optional<vec3> eye; // sights: where the player looks through, in the gun's space (GunLine: grip at 0, barrel along -Z)
     std::string gain, cost;  // what it is good and bad for, in a few words; tier 1 has no cost
 
+    bool isFor(int which) const { return std::find(guns.begin(), guns.end(), which) != guns.end(); }
     std::string title() const { return tier < kSpecialTier ? name + " " + std::to_string(tier) : name; } // "Long barrel 2"
 };
 
 struct GunModCatalog {
     std::array<std::vector<GunSlot>, kWeaponCount> slots;
-    std::vector<GunSlot> field;   // slots that can be changed away from the bench
-    float fieldTime = 4.0f;       // seconds, standing still
+    std::array<float, kSlotCount> seconds{6.0f, 4.0f, 4.0f, 6.0f}; // it takes to change that part, standing still
     std::array<float, kWeaponCount> weight{};
     std::array<vec3, kWeaponCount> eye{};
     struct Limit { std::string stat; float min = 0.0f, max = 0.0f; };
@@ -57,7 +59,7 @@ struct GunModCatalog {
 
     const GunMod* find(std::string_view id) const; // null: no such mod
     bool has(int gun, GunSlot slot) const;
-    bool inTheField(GunSlot slot) const;
+    float secondsFor(GunSlot slot) const { return slot < GunSlot::Count ? seconds[static_cast<size_t>(slot)] : 0.0f; }
 };
 
 // Reads gun_mods.json. With any mistake in it `out` stays as it was and `error` says what is wrong and where.
@@ -126,7 +128,9 @@ private:
     mutable std::array<Cache, kWeaponCount> m_cache;
 };
 
-// A part being changed away from the bench.
+enum class FitAnswer { Done, Started, Refused }; // to whoever wants a part on a gun: at once, or it takes a while
+
+// A part being changed in the hands.
 class PartChange {
 public:
     void start(int gun, GunSlot slot, std::string id) { m_gun = gun, m_slot = slot, m_id = std::move(id), m_time = 0.0f; }

@@ -135,7 +135,7 @@ int Home::move(const Slot& from, const Slot& to, int count) {
     if (!a || !b || s.empty() || count <= 0 || from == to) return 0;
     const ItemDef *d = m_data.find(s.item), *e = m_data.find(there.item);
     if (!d) return 0;
-    if (d->kind == ItemKind::Mod && e && e->kind == ItemKind::Gun && (to.where != Where::Storage || d->gun == e->id)) {
+    if (d->kind == ItemKind::Mod && e && e->kind == ItemKind::Gun && (to.where != Where::Storage || d->isFor(e->id))) {
         std::string why;
         const bool ok = fitPart(m_data, *a, from.index, *b, to.index, &why);
         notice = ok ? "Fitted: " + d->name : why;
@@ -181,12 +181,44 @@ int Home::send(const Slot& from, int count) {
     const auto place = [&](int i) { return Slot{Where::Kit, i}; };
     if (d->kind == ItemKind::Mod) // onto the gun you take along
         for (int i = Pack::kGuns; i < Pack::kTool; ++i)
-            if (const Stack gun = at(place(i)); gun.item == d->gun && gun.free == 0 && std::find(gun.mods.begin(), gun.mods.end(), s.item) == gun.mods.end()) return move(from, place(i), 1);
+            if (const Stack gun = at(place(i)); d->isFor(gun.item) && gun.free == 0 && std::find(gun.mods.begin(), gun.mods.end(), s.item) == gun.mods.end()) return move(from, place(i), 1);
     if (pack.kit.room(m_data, s.item, 1) > 0) return moveAny(from, Where::Kit, count);
     // Places there is only one of: change what is there.
     for (const int i : {Pack::kTool, Pack::kPack, Pack::kVest, Pack::kBoots})
         if (suits(pack.kit.use(i), *d)) return move(from, place(i), 1);
     return moveAny(from, Where::Pack, count);
+}
+
+bool Home::fitOn(const Slot& gun, const std::string& place, const std::string& part, std::string* why) {
+    const auto no = [&](const std::string& text) {
+        if (why) *why = text;
+        return false;
+    };
+    Store* with = store(gun.where);
+    if (!with || !with->valid(gun.index)) return no("");
+    if (!part.empty()) {
+        for (const Where w : {Where::Storage, Where::Pack, Where::Pouch}) {
+            const Store& from = *store(w);
+            for (size_t i = 0; i < from.slots.size(); ++i) {
+                if (from.slots[i].empty() || from.slots[i].item != part) continue;
+                if (move({w, static_cast<int>(i)}, gun, 1) > 0) return notice.clear(), true;
+                return no(std::exchange(notice, {}));
+            }
+        }
+        return no("You have none left");
+    }
+    Stack& g = with->slots[static_cast<size_t>(gun.index)];
+    const auto on = std::find_if(g.mods.begin(), g.mods.end(), [&](const std::string& m) {
+        const ItemDef* d = m_data.find(m);
+        return d && d->part == place;
+    });
+    if (on == g.mods.end()) return no("It has its standard part already");
+    if (g.free > 0) return no("The free kit's gun keeps its own parts");
+    const std::string id = *on;
+    if (room(id, 1) == 0) return no("The storage is full");
+    g.mods.erase(on); // before the storage grows, which moves its slots
+    add(id, 1);
+    return true;
 }
 
 void Home::strip(const Slot& gun) {

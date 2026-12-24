@@ -58,7 +58,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Use a stim, in a raid (placeholder keys) | J | hold D-pad down |
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
-| Change gun parts | G | D-pad left |
+| Change gun parts | G | D-pad left (without gadgets) |
 | Restart the area | F5 | |
 | Pause, jump to an area | Esc | Start |
 | Old or new movement | F4 | |
@@ -81,24 +81,42 @@ the way home from every site by the time you leave, come from
 
 ## Gun mods
 
-Each gun has slots: Halyard barrel, magazine and sight; Scupper barrel, magazine and stock; Bodkin barrel and
-magazine. One part goes in each, and an empty slot has the standard part. Press **G** at the gun bench, against the
-wall on your left at the firing line, to change any part at once. Anywhere else G offers only sights and magazines, and you
-stand still for 4 s while you change one: the gun comes into your hands, the old part comes off, goes to your belt, and
-the new one goes on. The game goes on behind the page there: a hit, or W, A, S or D, closes it. Another magazine
-empties the gun. All parts are there to try: finding, carrying and losing them is not in this test.
+Every gun has two to four slots: barrel, magazine, sight, stock. One part goes in each, and an empty slot has the
+standard part. Parts are changed in the inventory, on the sheet of a gun (`GunSheet`): right click, F or X on a gun.
 
-The page shows the gun, its slots and, for the slot you look at, a picture of each part with one thing it is good for
-and one it costs. All pictures are taken from the models. Below a part are its tiers; a card shows the best one you have.
+- **In High Staithe**, on the storage page, the sheet takes the place of the pack. A change is made at once and is free.
+  Parts come out of the storage or the pack, and one that comes off goes back into the storage.
+- **In a raid** it stands in the pack page, between what you wear and what you carry; **G** opens it for the gun in your hands.
+  A change takes 4 s for a magazine or a sight and 6 s for a barrel or a stock, standing still, while the raid goes on: the
+  gun comes into your hands, the old part comes off, goes to your belt, and the new one goes on. Moving, firing or
+  going down stops it, and the old part is still on. Only the guns in your two gun places can be changed.
+- **In the yard** nothing is owned, so G opens the sheet on a page of its own with every part there is.
+
+A part can also be dragged from a slot onto the gun or onto the sheet. Another magazine empties the gun. The free kit's gun
+keeps its parts. The sheet shows the gun with a line from each part to its place, and for the place you look at the parts
+you have; of the one you point at it says one thing it is good for and one it costs.
+
+Guns of a class share their parts:
+
+| Parts | Guns |
+|---|---|
+| long, muffled and brake barrel, magnified and open sight | Halyard, Gaff, Longshore, Keelson, Donkey |
+| long magazine | Halyard, Gaff, Longshore, Keelson |
+| choke and short barrel | Scupper, Windlass, Bollard |
+| large cassette | Scupper, Bollard |
+| heavy and folding stock | Scupper, Windlass, Bollard, Gaff, Longshore, Donkey |
+| long and muffled barrel | Bodkin, Fid, Sprat |
+| long magazine for pistols | Bodkin, Fid, Kedge |
+| one of their own | Donkey belt box, Windlass drum, Sprat magazine, Kedge short muffler |
 
 | Tier | Does | Costs you | Built at | In 100 found parts |
 |---|---|---|---|---|
 | 1 | about half | nothing | Gun bench 1 | 50 |
 | 2 | all of it | something | Gun bench 2, with a Weapon drawing | 30 |
 | 3 | as much as tier 2 | half as much as tier 2 | Gun bench 3, with that same drawing | 14 |
-| 4, special | changes what the gun is for, one for each gun | something | Gun bench 3, learned from a Beam emitter | 6 |
+| 4, special | changes what the gun is for, one each for Halyard, Scupper and Bodkin | something | Gun bench 3, learned from a Beam emitter | 6 |
 
-No tier does more damage for being a higher tier. A part's own model shows its tier by the number of blue marks. The ids
+No tier does more damage for being a higher tier. A part's own model shows its tier: plain grey metal, cream shell, light cream with champagne. The ids
 of tier 2 have no number at the end (`halyard_barrel_long`), because saves from before the tiers have those.
 
 `assets/data/gun_mods.json` holds them all and is read again while you play. A file with any mistake is refused as a
@@ -106,18 +124,20 @@ whole, and the message says where it is.
 
 | Key | Means |
 |---|---|
-| `slots`, `in the field`, `seconds in the field` | which gun has which slots, and which can be changed away from the bench |
+| `slots`, `seconds` | which gun has which slots, and how long a change of each takes in a raid |
+| `gun` or `guns` | the one, or all, that a part goes on |
 | `weight`, `eye` | of the standard guns: kg, and where you look through (metres; the shoulder end is 0, the barrel runs along -Z) |
 | `limits` | the lowest and highest a changed number can get |
 | `mods` / `changes` | `stat` as in `weapons.json`, or `Aimed View` or `Weight`, with one of `set`, `mul` or `add` |
 | `only: whole reload` | leave this change out on a gun that loads one round at a time |
 | `tier`, `family` | 1 to 3 and the id all three share; 4 for a special, which has no `family` |
-| `muzzle` | barrels: metres the muzzle moves ahead |
+| `muzzle` | barrels: metres the muzzle moves ahead, one number or one for each gun |
 | `eye` | sights: where you look through |
 | `gain`, `cost` | the few words on the page: what the part is good for, and what it costs (not at tier 1) |
 
 `assets/models/gun-parts/<id>.glb` is the model of a part. Its origin is where it meets the gun and the barrel runs along
--Z; without one the standard part is shown. `assets/data/gun_pieces.json` says where each slot is on a gun and which
+-Z; without one the standard part is shown. Where a part needs another shape on some guns, `models` in `gun_pieces.json` names
+it: `halyard_barrel_long@longshore.glb`. A part is read from the disk the first time it is seen. `assets/data/gun_pieces.json` says where each slot is on a gun and which
 loose pieces of the gun's model are its standard part. The guns' files come in pieces: meshes called `body`, `bolt` or
 `slide` and after the slots are taken as they are, without those boxes. `foretip` is the front end of a body, such as the
 Scupper's magazine cap and barrel clamp, that isn't drawn with a barrel 5 cm or more shorter than the standard one. The
@@ -229,7 +249,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 31, or 40 to 42 for marks and tracks; `--shot 40` to `46` are those of the yard |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), or 40 to 42 for marks and tracks; `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -241,7 +261,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
-| `--bench [--swap ID]` | start at the gun bench with its screen open, and put that part on |
+| `--bench [--swap ID]` | start with the parts of the gun open, and put that part on |
 | `--fit 26 --mods <gun> [--wears BPV]` | the player with any gun, held in a pose; the list of poses, and what `--wears` puts on, are in `FitScene.h` |
 | `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
@@ -252,7 +272,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 15; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 17; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 the parts of a gun |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loading and memory
@@ -316,7 +336,7 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 | Use: call, ring, open, take | E | X |
 | The pack | Tab | View |
 | All ways out, the water in numbers and the clock | hold V | hold LB |
-| Gun parts: only what you carry | G | D-pad left |
+| Gun parts: only what you carry | G | View, then X on a gun |
 | Use a stim | J | hold D-pad down |
 | Only in the test raid: one minute ahead, take 50 damage | T, K | |
 
@@ -440,8 +460,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Searching`: the body and the hands at a container, a wreck or a bag; `SearchView` is what they need to know of it.
 - `GunLevels`: the levels of guns. `GunKinds.h`: whose model, sounds and reload a gun without its own takes. `UpgradeScreen`
   is the page of the upgrade table; its rules are in `Town`.
-- `GunMods`: the parts, what they change and which are fitted. `SimMods`: fitting them. `GunBench` is the screen,
-  `GunParts` the plain shapes, `KillTimes` the balance table.
+- `GunMods`: the parts, what they change and which are fitted. `SimMods`: fitting them. `GunSheet` is the panel for them in the
+  storage and the pack, `GunArt` takes the models apart, `GunParts` draws them in the hands, `KillTimes` the balance table.
 - `Reload`: when each thing in a reload happens and what the gun, the hand and the magazine do then. `Guns` takes its
   sounds from it and `PlayerModel` its picture.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.

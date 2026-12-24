@@ -65,12 +65,11 @@ private:
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
     bool testKeys() const override { return !real(); }
-    bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending) || benchPauses(); }
+    bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending); }
     Soundscape::Place soundPlace() const override { return m_page == Page::Start ? Soundscape::Place::Menu : m_page == Page::End ? Soundscape::Place::Over : YardScene::soundPlace(); }
     void openMenu(bool mainMenu) override;
     void closeMenus() override;
     bool useTaken() const override { return !m_game->prompt().empty() || m_game->loot().target().type != Loot::Target::Type::None; }
-    std::function<bool(int, const std::string&)> benchHas() override;
     void draw(float alpha, float dt) override;
     void updateHud(float dt) override;
 

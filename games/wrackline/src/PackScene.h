@@ -16,11 +16,13 @@ public:
 protected:
     void buildPack(Loot& loot); // it must outlive the scene's last frame
     bool keysTaken() const override { return m_screen.visible(); } // G drops a stack there
+    bool partsShown() const override { return m_screen.visible() && const_cast<PackScreen&>(m_screen).parts() && const_cast<PackScreen&>(m_screen).parts()->visible(); }
     bool handsFull() const override { return m_screen.visible(); }
     void dressPose(PlayerPose& p, float alpha) override { if (m_loot) p.search = searchView(*m_loot, m_screen.openCase(), alpha); }
     void read();      // once a frame: what the pack changes about the devices
     bool tapOpens() const; // a tap of X is enough for the case ahead
     void busyHands(); // before each step: what you can't do with the pack open or a hand on a case
+    void openParts() override; // of the gun in your hands, in the pack
     void openPack(int caseIndex);
     void closePack(); // and back to the game
     void lootEvents();         // after a step of the loot: sounds, and a case that is open

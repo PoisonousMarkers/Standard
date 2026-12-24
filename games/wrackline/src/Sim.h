@@ -108,15 +108,11 @@ public:
     const GunLoadout& loadout() const { return m_loadout; }
     void setGunMods(GunModCatalog catalog); // also while playing: a magazine that is gone gives its rounds back
     void setGunLevels(GunLevels levels) { m_loadout.setLevels(std::move(levels)); }
-    static constexpr vec3 kBench{-57.5f, 0.0f, -39.55f}; // the gun bench, against the wall of the firing lane
-    bool atBench() const;
-    bool startWith(const std::string& id); // fits a mod and fills the guns again, wherever you are; false: no such mod
-    enum class FitAnswer { Done, Started, Refused };
-    // Puts a part on a gun, "" for the standard one: at once at the bench, else over fieldTime seconds
-    // of standing still. `why`: a line for the screen when it is refused.
+    bool startWith(const std::string& id); // fits a mod on every gun it goes on and fills the guns again, wherever you are; false: no such mod
+    // Puts a part on a gun, "" for the standard one, over GunModCatalog::seconds of standing still. `why`: a line for the screen when it is refused.
     FitAnswer fitPart(int gun, GunSlot slot, const std::string& id, std::string* why = nullptr);
     const PartChange& partChange() const { return m_change; }
-    float partProgress() const { return m_change.active() ? math::saturate(m_change.time() / std::max(m_loadout.catalog().fieldTime, 0.01f)) : 1.0f; } // 1 when not changing one
+    float partProgress() const { return m_change.active() ? math::saturate(m_change.time() / std::max(m_loadout.catalog().secondsFor(m_change.slot()), 0.01f)) : 1.0f; } // 1 when not changing one
     // Stand-in for the pack: rounds that came out of a gun with its magazine, since the area started.
     int returnedRounds(int gun) const { return m_returned[static_cast<size_t>(gun)]; }
     vec3 eyeAt(float alpha) const; // where the eye goes behind the fitted sight; nothing looks from there yet
@@ -236,7 +232,6 @@ private:
     std::array<int, kWeaponCount> m_returned{};
     float m_sinceChange = 10.0f;
     float m_view = 0.0f, m_viewBefore = 0.0f; // degrees the sight adds to the aimed view
-    bool m_nearBench = false;
     std::unique_ptr<GunRack> m_guns;
     Recoil m_recoil;
     CameraRig m_camera;

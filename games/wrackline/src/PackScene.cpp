@@ -27,7 +27,7 @@ void PackScene::read() {
     if (open) in.consumePress(SDL_SCANCODE_Q); // the shoulder
     const float yaw = m_sim->yaw(), pitch = m_sim->pitch();
     gather();
-    if (menuOpen() || m_bench.visible()) {
+    if (menuOpen() || m_partsPage.visible()) {
         m_use = m_useHeld = false;
         return;
     }
@@ -90,6 +90,14 @@ void PackScene::openPack(int caseIndex) {
     app().window().setRelativeMouse(false);
 }
 
+void PackScene::openParts() {
+    if (!m_screen.hasParts()) return YardScene::openParts();
+    if (!m_sim->alive()) return;
+    m_screen.openParts(m_sim->guns().current());
+    m_sprintOn = m_aimOn = false;
+    app().window().setRelativeMouse(false);
+}
+
 void PackScene::closePack() {
     m_screen.close();
     if (menuOpen()) return;
@@ -123,7 +131,7 @@ void PackScene::updatePack(float dt) {
 
 void PackScene::lootHud(bool other) {
     LootHudState s;
-    s.visible = !menuOpen() && !m_bench.visible() && !m_screen.visible() && m_sim->alive();
+    s.visible = !menuOpen() && !m_partsPage.visible() && !m_screen.visible() && m_sim->alive();
     s.kg = m_loot->carried();
     s.mostKg = m_loot->pack.carries;
     s.progress = m_loot->openProgress();

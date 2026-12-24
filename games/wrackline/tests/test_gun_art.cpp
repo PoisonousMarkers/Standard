@@ -6,6 +6,7 @@
 #include "Skeletons.h"
 #include <algorithm>
 #include <doctest/doctest.h>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <set>
@@ -46,8 +47,7 @@ struct Cut {
     }
 };
 Cut cut(int gun, const GunPlaces& p) {
-    const char* files[] = {"halyard", "scupper", "bodkin"};
-    const auto model = gltf::parseFile(kAssets + "models/stage-03/" + files[gun] + ".glb");
+    const auto model = gltf::parseFile(kAssets + "models/stage-03/" + weaponItem(gun) + ".glb");
     REQUIRE(model.has_value());
     Cut c;
     for (size_t i = 0; i < model->parts.size(); ++i) {
@@ -60,11 +60,11 @@ Cut cut(int gun, const GunPlaces& p) {
 }
 } // namespace
 
-TEST_CASE("gun art: every slot of the three guns gets a standard part, and no triangle is lost") {
+TEST_CASE("gun art: every slot of every gun gets a standard part, and no triangle is lost") {
     const GunPlaces p = places();
     const GunModCatalog c = mods();
-    for (int g = 0; g < kYardGuns; ++g) {
-        CAPTURE(g);
+    for (int g = 0; g < kWeaponCount; ++g) {
+        CAPTURE(std::string(weaponName(g)));
         const Cut gun = cut(g, p);
         CHECK(gun.of.size() == gun.mesh.indices.size() / 3);
         std::array<int, kGunCuts> count{};
@@ -78,18 +78,23 @@ TEST_CASE("gun art: every slot of the three guns gets a standard part, and no tr
             CHECK((count[s] > 0) == (std::find(slots.begin(), slots.end(), static_cast<GunSlot>(s)) != slots.end()));
         }
         CHECK(count[kGunAction] > 0);
-        CHECK(count[kGunBody] > static_cast<int>(gun.of.size()) / 5); // much of it stays a gun: of the Bodkin the slide is the bigger part
+        CHECK(count[kGunBody] > static_cast<int>(gun.of.size()) / 6); // much of it stays a gun: of the Bodkin the slide is the bigger part
     }
 }
 
 TEST_CASE("gun art: every mod has a model, and it fits where the numbers say") {
     const GunPlaces p = places();
     const GunModCatalog c = mods();
-    std::array<Cut, kYardGuns> guns; // the ones with a model; the others borrow theirs
-    for (int g = 0; g < kYardGuns; ++g) guns[static_cast<size_t>(g)] = cut(g, p);
-    for (const GunMod& mod : c.mods) {
-        CAPTURE(mod.id);
-        const auto model = gltf::parseFile(kAssets + "models/gun-parts/" + mod.id + ".glb");
+    std::array<Cut, kWeaponCount> guns;
+    for (int g = 0; g < kWeaponCount; ++g) guns[static_cast<size_t>(g)] = cut(g, p);
+    std::set<std::string> used;
+    for (const GunMod& mod : c.mods)
+    for (const int g : mod.guns) {
+        const std::string name = partModel(p, g, mod);
+        CAPTURE(name);
+        CAPTURE(std::string(weaponName(g)));
+        used.insert(name + ".glb");
+        const auto model = gltf::parseFile(kAssets + "models/gun-parts/" + name + ".glb");
         REQUIRE(model.has_value());
         AABB box{vec3(1.0e9f), vec3(-1.0e9f)};
         for (size_t i = 0; i < model->parts.size(); ++i)
@@ -102,9 +107,10 @@ TEST_CASE("gun art: every mod has a model, and it fits where the numbers say") {
             CHECK(box.max[k] > -0.03f);
         }
         if (mod.slot != GunSlot::Barrel) continue;
-        const float tip = p[static_cast<size_t>(mod.gun)][static_cast<size_t>(mod.slot)].at.z + box.min.z;
-        CHECK(guns[static_cast<size_t>(mod.gun)].muzzle(static_cast<size_t>(mod.slot)) - tip == doctest::Approx(mod.muzzle).epsilon(0.001).scale(5.0)); // half a centimetre
+        const float tip = p[static_cast<size_t>(g)][static_cast<size_t>(mod.slot)].at.z + box.min.z;
+        CHECK(guns[static_cast<size_t>(g)].muzzle(static_cast<size_t>(mod.slot)) - tip == doctest::Approx(mod.muzzle[static_cast<size_t>(g)]).epsilon(0.001).scale(5.0)); // half a centimetre
     }
+    for (const auto& file : std::filesystem::directory_iterator(kAssets + "models/gun-parts")) CHECK_MESSAGE(used.contains(file.path().filename().string()), file.path().filename().string());
 }
 
 TEST_CASE("gun art: a barrel too short for the end of the body goes on without it") {
@@ -123,15 +129,15 @@ TEST_CASE("gun art: a barrel too short for the end of the body goes on without i
     }
     CHECK(found);
     int shorter = 0;
-    CHECK(GunArt::keepsTip(nullptr));
+    CHECK(GunArt::keepsTip(kScupper, nullptr));
     const GunModCatalog c = mods();
     for (const GunMod& mod : c.mods) {
         if (mod.slot != GunSlot::Barrel) continue;
         CAPTURE(mod.id);
-        CHECK(GunArt::keepsTip(&mod) == (mod.muzzle > -0.05f));
-        if (mod.gun != 1 || GunArt::keepsTip(&mod)) continue;
+        CHECK(GunArt::keepsTip(kScupper, &mod) == (mod.muzzle[kScupper] > -0.05f));
+        if (GunArt::keepsTip(kScupper, &mod)) continue;
         ++shorter;
-        CHECK(tip < gun.muzzle(static_cast<size_t>(GunSlot::Barrel)) - mod.muzzle + 0.02f); // it would stand round the muzzle, or ahead of it
+        CHECK(tip < gun.muzzle(static_cast<size_t>(GunSlot::Barrel)) - mod.muzzle[kScupper] + 0.02f); // it would stand round the muzzle, or ahead of it
     }
     CHECK(shorter == 3);
 }
