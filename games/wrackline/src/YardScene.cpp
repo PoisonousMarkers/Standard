@@ -139,10 +139,6 @@ void YardScene::opened() {
     if (m_options.bench) {
         play(Area::Range);
         openParts();
-        if (const GunMod* mod = m_sim->loadout().catalog().find(m_options.swap)) {
-            m_partsPage.sheet().look(mod->slot);
-            m_partsPage.sheet().choose(mod->id);
-        }
     }
 }
 
@@ -555,6 +551,11 @@ void YardScene::update(float dt) {
     }
     m_mainMenu.update(real);
     m_pauseMenu.update(real);
+    if (m_partsPage.visible() && m_sim->motor().state() == MoveState::Ground && m_sim->motor().horizontalSpeed() < 0.1f)
+        if (const GunMod* mod = m_sim->loadout().catalog().find(std::exchange(m_options.swap, {}))) { // --swap, once you stand
+            m_partsPage.sheet().look(mod->slot);
+            m_partsPage.sheet().choose(mod->id);
+        }
     m_partsPage.update(m_sim->partChange(), m_sim->partProgress(), real);
     m_partBar.update(m_sim->partChange(), m_sim->loadout(), m_sim->partProgress(), menuOpen() || m_partsPage.visible() || partsShown());
 }
