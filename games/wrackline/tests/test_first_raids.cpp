@@ -437,6 +437,27 @@ TEST_CASE("first raids: the last is about what is yours, and only a boat ends it
     CHECK(g.report().first->last);
 }
 
+TEST_CASE("first raids: into the last you take what the town gave, without having packed a thing") {
+    Folder d("gifts");
+    Start a(d);
+    a.to(3);
+    a.game.home.add("bodkin", 1); // from the second, and it is on you
+    REQUIRE(a.game.home.send({Where::Storage, 0}, 1) > 0);
+    {
+        Ground g(a.game);
+        g.out();
+        play(g);
+        CHECK(g.report().first->met);
+    }
+    const Pack& pack = a.game.home.pack;
+    CHECK(pack.count("bodkin") == 1);
+    CHECK(pack.count("bodkin_round") == 24);
+    CHECK(pack.count("bandage") == 2);
+    CHECK(pack.count("small_pack") == 1);
+    CHECK(pack.carries == doctest::Approx(shipped().items.find("small_pack")->most));
+    CHECK(a.game.home.count("bodkin_round") == 0); // none is there twice
+}
+
 TEST_CASE("first raids: leaving without what the raid is about is no end to it") {
     Folder d("empty");
     Start a(d);
@@ -588,6 +609,9 @@ TEST_CASE("first raids: what can't wait takes the place of the hint that shows")
     CHECK(until("crouch", 30.0f) >= 30.0f);
     now.pack = false;
     CHECK(until("crouch", 5.0f) < 1.0f);
+    now.has["bodkin"] = 1; // out of the crate without its rounds
+    CHECK(until("rounds", 5.0f) < shipped().firsts.times.atLeast + 0.2f);
+    now.has["bodkin_round"] = 36;
     now.gunPacked = now.searching = true; // the key that would put it in your hands puts it back into the case
     CHECK(until("packed", 5.0f) >= 5.0f);
     now.searching = false;

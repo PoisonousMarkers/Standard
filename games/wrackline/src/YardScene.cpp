@@ -688,12 +688,12 @@ void YardScene::updateHud(float dt) {
     s.onRobot = aim.onRobot;
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
-    s.weapon = guns.current();
+    s.weapon = guns.bare() ? guns.next() : guns.current(); // out of empty hands there is only the one that comes
     s.bare = guns.bare();
-    s.level = m_sim->loadout().level(guns.current());
-    s.ammo = guns.ammo();
-    s.magazine = guns.weapon().magazine;
-    s.reserve = guns.reserve(guns.current());
+    s.level = m_sim->loadout().level(s.weapon);
+    s.ammo = guns.ammo(s.weapon);
+    s.magazine = guns.weapon(s.weapon).magazine;
+    s.reserve = guns.reserve(s.weapon);
     s.reload = guns.reloadProgress();
     s.swap = guns.swapProgress();
     s.health = m_sim->health();

@@ -217,6 +217,15 @@ void Home::freeKit() {
     fit();
 }
 
+void Home::packUp(const std::string& item, int count) {
+    for (size_t i = 0; i < storage.slots.size() && count > 0;) {
+        const int sent = storage.slots[i].item == item ? send({Where::Storage, static_cast<int>(i)}, std::min(count, storage.slots[i].count)) : 0;
+        count -= sent;
+        if (sent == 0) ++i; // else another may stand there now
+    }
+    notice.clear();
+}
+
 bool Home::hasFreeKit() const {
     const Things all = pack.all();
     return std::any_of(all.begin(), all.end(), [](const Thing& t) { return t.stack.free > 0; });

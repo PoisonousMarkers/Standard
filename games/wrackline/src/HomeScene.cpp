@@ -231,7 +231,20 @@ void HomeScene::openOut(RaidOutFocus from) {
         o.expect = {{"Machines", f->danger}, {ways.size() > 1 ? "Ways home" : "Way home", all(ways)}, {"The sea is back", "In " + std::to_string(std::lround(rules.rules(g.profile.difficulty).minutes)) + " minutes"}};
     }
     o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack.";
-    if (std::none_of(pack.kit.slots.begin() + Pack::kGuns, pack.kit.slots.begin() + Pack::kTool, [](const Stack& s) { return !s.empty(); })) o.load += " You take no gun.";
+    std::string without = "gun"; // what you may have forgotten
+    for (int i = Pack::kGuns; i < Pack::kTool; ++i) {
+        const Stack& gun = pack.kit.slots[static_cast<size_t>(i)];
+        const ItemDef* d = gun.empty() ? nullptr : m_items->find(gun.item);
+        if (!d) continue;
+        if (without == "gun") without.clear();
+        const Things all = pack.all();
+        const bool rounds = gun.rounds > 0 || std::any_of(all.begin(), all.end(), [&](const Thing& t) {
+            const ItemDef* ammo = m_items->find(t.stack.item);
+            return ammo && std::find(ammo->guns.begin(), ammo->guns.end(), gun.item) != ammo->guns.end();
+        });
+        if (!rounds) without += (without.empty() ? "rounds for the " : " and the ") + d->name;
+    }
+    if (!without.empty()) o.load += " You take no " + without + ".";
     if (g.profile.pack) {
         o.pack = carried.lines(g.profile.pack->things);
         o.packNote = std::string("At ") + [&] {

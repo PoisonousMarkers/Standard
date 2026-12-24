@@ -83,6 +83,7 @@
         {"id": "hunted", "text": "It is after you. Get behind something solid, and stay low.", "when": "hunted", "stays": 8, "now": true},
         {"id": "notice", "text": "It has heard you. Stay still, out of its sight.", "when": "noticed 25", "stays": 7, "now": true},
         {"id": "crouch", "text": "{crouch} to crouch. Low, you are harder to notice.", "when": "machine 45", "gone": "crouched"},
+        {"id": "rounds", "text": "Take the pistol rounds too. Without them the Bodkin can't shoot.", "when": "have bodkin", "gone": "have bodkin_round", "now": true, "pack": true},
         {"id": "packed", "text": "{pack}, point at the Bodkin, and {place} puts it in your hands.", "when": "packed", "gone": "gun", "stays": 20, "now": true, "pack": true},
         {"id": "reload", "text": "{reload} to reload.", "when": "rounds 4, gun, have bodkin_round", "gone": "reloaded", "now": true},
         {"id": "aim", "text": "{aim} to aim, {fire} to shoot.", "when": "gun, have bodkin_round", "gone": "fired"},
@@ -111,7 +112,7 @@
         {"line": "Get to the ditch along the wall", "until": "there 5 or gate 30", "mark": "place", "to": {"site": "Causeway", "at": [54, -8.5]}},
         {"line": "Follow it to the road, and slip out of the gate", "mark": "exit"}
       ],
-      "money": 100, "gives": {"bodkin_round": 24, "bandage": 2},
+      "money": 100, "gives": {"small_pack": 1, "bodkin_round": 24, "bandage": 2},
       "done": "The way home is open, and the town saw how you did it.",
       "failed": "The Drover still stands before the gate. Keep to the ditch, or ring the bell.",
       "hints": [

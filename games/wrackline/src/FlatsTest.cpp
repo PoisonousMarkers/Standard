@@ -45,6 +45,7 @@ void FlatsTest::picture(const std::string& name) {
         if (!std::isalnum(static_cast<unsigned char>(c))) c = '-';
     std::error_code ec;
     std::filesystem::create_directories(m_pictures, ec);
+    m_app->renderer().resetHistory(); // a hidden window draws only these frames: the eye would still be used to the last one
     m_app->renderer().requestCapture((std::filesystem::path(m_pictures) / (file + ".png")).string());
 }
 

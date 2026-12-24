@@ -181,6 +181,11 @@ RaidReport Campaign::finish(const RaidGame& game) {
             const ItemDef* d = data.items.find(k.id);
             for (int n = k.count; d && n > 0; n -= d->stack) home.giveBack({k.id, std::min(n, d->stack)});
         }
+        // The next is with your own things: who has never packed any would go out with a gun and no rounds.
+        if (const FirstRaid* next = first.due(); next && !next->safe)
+            for (const bool packs : {true, false}) // a pack first: the others go into it
+                for (const KitItem& k : report.first->gives)
+                    if (const ItemDef* d = data.items.find(k.id); d && (d->kind == ItemKind::Pack) == packs) home.packUp(k.id, k.count);
     }
 
     std::set<std::string> found;
