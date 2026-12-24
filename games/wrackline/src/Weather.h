@@ -31,22 +31,22 @@ WeatherKind weatherOf(u32 seed);
 // Everything the sky is at one moment. Colours are sRGB.
 struct SkyLook {
     float sunHeight = 20.0f, sunSide = 60.0f; // degrees: over the horizon; from the land behind the Flats (-z) towards +x
-    float sun = 4.2f, sunSize = 1.6f;          // strength; degrees across, which makes shadows soft
-    vec3 sunColor{1.0f, 0.96f, 0.91f};
+    float sun = 3.4f, sunSize = 1.6f;          // strength; degrees across, which makes shadows soft
+    vec3 sunColor{1.0f, 0.985f, 0.97f};
     float cover = 0.84f, heavy = 1.0f, cloudShadow = 0.72f;
     vec3 cloud{0.36f, 0.43f, 0.55f};
     vec2 wind{6.0f, 2.5f}; // m/s, of the clouds; rain leans with it
     float bounce = 2.5f, haze = 2.2f;                    // bounce: how much of the sky's light walls and ground throw to and fro
-    vec3 fog{0.36f, 0.41f, 0.48f}, fogSun{0.55f, 0.54f, 0.53f}; // the horizon away from the sun, and under it
+    vec3 fog{0.36f, 0.41f, 0.48f}, fogSun{0.50f, 0.52f, 0.54f}; // the horizon away from the sun, and under it
     float fogNarrow = 2.6f;                             // how narrow that is, 1 .. 8
     float opens = 3.0f, open = 0.40f;                   // far out the clouds end about this many degrees over the horizon; how open, 0..1
     float horizon = 16.0f;                              // how low the haze keeps: 4 half the sky .. 30 a thin band
     float fogDensity = 0.0018f, fogFrom = 30.0f, fogTop = 0.08f, fogWisps = 0.0f; // per metre; metres; how fast it thins upwards; 0..1
     float fogBase = -5.0f;                              // the height it thins out from: it lies on the low ground, and towers stand out of it
-    float shafts = 1.0f;
+    float shafts = 0.7f;
     float rain = 0.0f, wet = 0.5f, puddles = 0.38f;     // 0..1
     float wetLine = 0.0f, wetLineStrength = 0.0f;      // everything below this height has just come out of the sea
-    float exposure = -0.2f, contrast = 1.1f, saturation = 1.0f;
+    float exposure = -0.2f, contrast = 1.06f, saturation = 1.0f;
 };
 inline constexpr float kMostWet = 0.75f; // wetter concrete would shine brighter than the machines' shells
 

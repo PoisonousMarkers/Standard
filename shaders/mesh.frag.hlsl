@@ -728,7 +728,10 @@ float4 main(PSInput input) : SV_Target0 {
             reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
         }
         if (SkyLight.x > 0.0) {  // outdoors: the sky as it is now, cool from above, the ground's own colour from below
-            ambient = lerp(ambient, SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb * (1.0 + ProbeParams.y), SkyLight.x);  // and what ground and walls throw to and fro
+            // And what ground and walls throw to and fro: it comes from all round, so that what turns its back to the sun is not black.
+            float3 sky = SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb;
+            float3 thrown = SkyMap.SampleLevel(SkyMapSampler, skyMapUv(float3(0.0, 1.0, 0.0)), SkyMapParams.y).rgb;
+            ambient = lerp(ambient, sky + thrown * ProbeParams.y, SkyLight.x);
             bounce *= 1.0 - SkyLight.x;
             reflection = lerp(reflection, SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x, SkyLight.x);
         }

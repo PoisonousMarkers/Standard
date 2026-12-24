@@ -325,6 +325,7 @@ void FlatsLand::build(World& world, const Art& art) const {
             l.tiling = 6.0f;
             l.normalStrength = l.name == "road" ? 1.8f : 3.4f; // the ripples have to show in a low sun
             l.roughness = 1.0f;
+            l.color = vec3(l.name == "deep" ? 0.85f : 0.70f); // damp sand is dark, and what is wet shines out of it
             l.heightBlend = 0.8f; // water stands between the ripples where a pool begins
             return l;
         };

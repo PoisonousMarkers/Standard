@@ -40,7 +40,7 @@ Kind kindOf(WeatherKind k) {
     switch (k) {
     case WeatherKind::Overcast: // dark cloud with weight in it, and the sun low over the sea in a gap; it closes with the sea
         b = a;
-        b.sun = 3.4f, b.sunSize = 2.2f, b.sunColor = {1.0f, 0.88f, 0.74f}, b.cover = 0.93f, b.cloud = {0.29f, 0.345f, 0.45f}, b.fog = {0.29f, 0.335f, 0.40f}, b.fogSun = {0.52f, 0.475f, 0.43f};
+        b.sun = 2.9f, b.sunSize = 2.2f, b.sunColor = {1.0f, 0.88f, 0.74f}, b.cover = 0.93f, b.cloud = {0.29f, 0.345f, 0.45f}, b.fog = {0.29f, 0.335f, 0.40f}, b.fogSun = {0.52f, 0.475f, 0.43f};
         b.fogDensity = 0.0028f, b.fogNarrow = 4.0f, b.cloudShadow = 0.75f;
         b.wet = 0.6f, b.puddles = 0.45f, b.wind = {11.0f, 4.0f}, b.exposure = -0.35f, b.contrast = 1.14f;
         break;

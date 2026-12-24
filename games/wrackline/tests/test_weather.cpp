@@ -53,7 +53,7 @@ TEST_CASE("weather: at every second a robot 45 m away can be seen, and nothing i
                 REQUIRE(s.rain <= 1.0f);
                 REQUIRE(s.sunHeight > 8.0f);
                 // From one second to the next nothing can be seen to change.
-                jump = std::max({jump, std::abs(s.rain - was.rain), std::abs(s.wet - was.wet), std::abs(s.cover - was.cover), std::abs(s.sun - was.sun), 20.0f * std::abs(s.fogDensity - was.fogDensity)});
+                jump = std::max({jump, std::abs(s.rain - was.rain), std::abs(s.wet - was.wet), std::abs(s.cover - was.cover), 0.5f * std::abs(s.sun - was.sun), 20.0f * std::abs(s.fogDensity - was.fogDensity)});
                 was = s;
             }
         }

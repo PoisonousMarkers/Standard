@@ -62,6 +62,7 @@ static const float kCloudDeep = 620.0;       // m from its base to the top of th
 static const float kCloudBend = 1.6e-6;      // 1 / m: how the layer curves down to the horizon
 static const float kCloudLump = 1900.0;      // m, one repeat of the volume noise (four lumps across)
 static const float kCloudFine = 460.0;       // m, one repeat of the small billows
+static const float kCloudShred = 145.0;      // m, one repeat of the shreds at its edges
 #ifndef CLOUD_STEPS
 #define CLOUD_STEPS 44
 #endif
@@ -91,7 +92,9 @@ float cloudClosed(float2 xz, float distance, float footprint) {
 }
 
 // Water in the air at a point, 0..1. high: 0 at the layer's base, 1 at the top of the thickest cloud.
-float cloudWater(float3 p, float high, float closed, float lod, bool fine) {
+// grain: the billows there, about a half.
+float cloudWater(float3 p, float high, float closed, float lod, bool fine, out float grain) {
+    grain = 0.5;
     float c = saturate(closed);
     float3 n = cloudVolume(p / kCloudLump, lod);
     high += (n.g - 0.5) * 0.34;  // the base hangs in lumps
@@ -102,8 +105,11 @@ float cloudWater(float3 p, float high, float closed, float lod, bool fine) {
     float d = saturate((n.r * 1.15 - (1.0 - body)) / max(body, 0.05));
     if (fine && d > 0.0) {
         float3 f = cloudVolume(p / kCloudFine + (n.gbr - 0.5) * 0.35, lod + 2.0);
-        float torn = 0.45 * f.r + 0.35 * f.g + 0.20 * f.b;
-        d = saturate((d - torn * (1.0 - d) * 0.9) * 1.25);
+        // Smaller shreds, drawn out along the layer: what makes it look large and far away.
+        float3 g = cloudVolume(p * float3(1.0, 1.9, 1.0) / kCloudShred + (f.gbr - 0.5) * 0.5, lod + 3.7);
+        float torn = 0.34 * f.r + 0.26 * f.g + 0.14 * f.b + 0.16 * g.r + 0.10 * g.g;
+        grain = torn;
+        d = saturate((d - torn * (1.0 - d) * 1.05) * 1.35);
     }
     return d;
 }
@@ -133,7 +139,7 @@ float3 cloudBeams(float3 dir, float3 sunDir, float3 sunLight, float below) {
         all += air;
     }
     float towards = saturate(dot(dir, sunDir));
-    float phase = 0.03 + 0.42 * pow(towards, 6.0) + 0.6 * pow(towards, 30.0);
+    float phase = 0.03 + 0.26 * pow(towards, 8.0) + 0.35 * pow(towards, 60.0);
     float lit = sum / max(all, 1e-4);
     return sunLight * (phase * lit * lit * SunColor.w * smoothstep(0.0, 2500.0, far));
 }
@@ -156,7 +162,7 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     float2 hp = (CameraPos.xz + dir.xz * th + CloudDrift.xy * 1.6) / 5200.0;
     float veil = cloudFbm(mul(kCloudTurn, hp) * float2(0.55, 1.7) + 91.3, 5, th * texel / 5200.0);
     veil = smoothstep(0.30, 0.72, veil);
-    float3 milk = CloudColor.rgb * (1.30 + 0.5 * veil) + sunLight * (0.10 + 0.55 * pow(towards, 8.0)) * veil;
+    float3 milk = CloudColor.rgb * (1.30 + 0.5 * veil) + sunLight * (0.10 + 0.22 * pow(towards, 14.0)) * veil;
     sky *= float3(1.02, 0.93, 1.0);  // one bounce of light makes a low sun's blue too green
     float3 behind = lerp(sky, milk, saturate(0.25 + 0.65 * veil) * saturate(CloudParams.x * 1.4));
     float3 open = viewT * lerp(1.0, 0.35, veil * saturate(CloudParams.x * 1.4));
@@ -171,9 +177,9 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     float3 light = 0.0;
     float through = 1.0;
     // Droplets throw light forwards: thin cloud glows round the sun, and lights up a little everywhere.
-    float ahead = 0.26 + 0.16 * pow(saturate(-dot(dir, sunDir)), 2.0) + 0.8 * pow(towards, 6.0) + 3.0 * pow(towards, 50.0);
+    float ahead = 0.26 + 0.16 * pow(saturate(-dot(dir, sunDir)), 2.0) + 0.55 * pow(towards, 8.0) + 2.6 * pow(towards, 120.0);
     // The layer is thinner where the sun is, so that it mostly finds a gap to break through and is seldom just a pale spot.
-    float thin = 0.55 * pow(towards, 40.0) * saturate(SunColor.w * 4.0);
+    float thin = 0.42 * pow(towards, 160.0) * saturate(SunColor.w * 4.0);
     // Steps grow with the distance; a fixed half step in, because nothing averages noise in this map.
     [loop] for (int i = 0; i < CLOUD_STEPS; ++i) {
         float t = t0 + dt * (i + 0.5);
@@ -184,20 +190,22 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
         if (closed <= 0.0) continue;
         float3 p = float3(xz.x + drift.x, high * kCloudDeep * 1.5, xz.y + drift.y);
         float lod = log2(footprint * kCloudTexels / kCloudLump);
-        float d = cloudWater(p, high, closed, lod, true);
+        float grain, unused;
+        float d = cloudWater(p, high, closed, lod, true, grain);
         if (d <= 0.004) continue;
         // Optical depth towards the sun: two looks, and what the layer has on average beyond them.
         float3 q = p + float3(sunDir.x, sunDir.y * 1.5, sunDir.z) * 90.0;
-        float d1 = cloudWater(q, high + sunDir.y * 90.0 / kCloudDeep, closed, lod + 0.7, false);
+        float d1 = cloudWater(q, high + sunDir.y * 90.0 / kCloudDeep, closed, lod + 0.7, false, unused);
         q += float3(sunDir.x, sunDir.y * 1.5, sunDir.z) * 210.0;
-        float d2 = cloudWater(q, high + sunDir.y * 300.0 / kCloudDeep, closed, lod + 1.2, false);
+        float d2 = cloudWater(q, high + sunDir.y * 300.0 / kCloudDeep, closed, lod + 1.2, false, unused);
         float top = 0.30 + 0.70 * saturate(closed);
         float over = max(top - high, 0.0) * kCloudDeep * saturate(closed) * 0.55;  // metres of cloud straight above
         float toSun = (d * 40.0 + d1 * 130.0 + d2 * 190.0 + max(over - 200.0, 0.0) * 0.8) * thick;
         float sunIn = 0.70 * exp(-toSun) + 0.22 * exp(-toSun * 0.35) + 0.08 * exp(-toSun * 0.12);  // light that has bounced gets further
         float skyIn = 0.22 + 0.78 * exp(-(over * 0.7 + d * 60.0) * thick * 0.42);
-        float3 shade = lerp(float3(0.80, 0.90, 1.16), float3(1.0, 1.0, 1.0), skyIn);  // what is left deep inside is blue
+        float3 shade = lerp(float3(0.80, 0.94, 1.10), float3(1.0, 1.0, 1.0), skyIn);  // what is left deep inside is blue
         float3 s = CloudColor.rgb * skyIn * shade + sunLight * sunIn * ahead;
+        s *= clamp(1.0 + 2.6 * (0.46 - grain), 0.55, 1.5);  // the underside is billows, not one smooth sheet
         s = lerp(s, haze, 1.0 - exp(-t * 1.2e-5));
         float pass = exp(-d * thick * dt);
         light += s * (through * (1.0 - pass));
