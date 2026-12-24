@@ -224,8 +224,10 @@ def on_land(s, key, h):
     gap = (p[:, 1] + y - H) * s.n[i, 1]; hit = (np.abs(gap) < LAND) & ((n * s.n[i]).sum(1) > np.cos(np.radians(2.5))) & (gap > -.012); return i[hit], p[hit], np.abs(gap[hit]), share[hit]
 
 
-def land_faults(s, key, h):
-    i, p, gap, share = on_land(s, key, h)
+def land_faults(s, key, h, solids=()):
+    i, p, gap, share = on_land(s, key, h); up = p + (0, .02, 0); out = np.ones(len(i), bool)
+    for lo, hi in solids: out &= ~np.all((up > lo) & (up < hi), 1)         # inside a wall or under a sill: nobody sees it
+    i, p, gap, share = i[out], p[out], gap[out], share[out]
     if not len(i): return []
     q = np.floor(p[:, [0, 2]] / 2).astype(int); group, inv = np.unique(np.c_[q, s.who[i], s.mat[i]], axis=0, return_inverse=True); inv = inv.ravel(); total = np.bincount(inv, share); out = []
     for g in np.flatnonzero(total > .5):                     # what lies on sand sinks into it somewhere: only where a sheet does it over half a square metre
@@ -241,7 +243,7 @@ def look_at(key, h=None):
     for p in d["props"]: s.add(GAME / "assets" / p["model"], p["at"], p.get("yaw", 0))
     s.done(); s.use &= (s.who == 0) | (s.area > 1e-3)       # the small parts of a prop are looked at by themselves
     solids = [(np.array(q["lo"]), np.array(q["hi"])) for q in d["solids"] if q["kind"] in ("concrete", "ground", "roof")]
-    out = land_faults(s, key, lowered() if h is None else h); away = np.zeros(len(s.P), bool)
+    out = land_faults(s, key, lowered() if h is None else h, solids); away = np.zeros(len(s.P), bool)
     if key == "flats":                                       # what stands behind the edge of the map is never nearer than some 100 m
         away = (np.abs(s.lo[:, [0, 2]]).max(1) > 452) | (np.abs(s.hi[:, [0, 2]]).max(1) > 452); q = s.part(away); q.P = q.P / FARTHER; q.done()
         out += [(a * FARTHER ** 2, g * FARTHER, p * FARTHER, m, n) for a, g, p, m, n in faults(q, AWAY / FARTHER, None, (), AWAY / FARTHER, 1 / FARTHER ** 2)]; s = s.part(~away)
@@ -276,7 +278,7 @@ def job(key):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("site", nargs="*"); a.add_argument("--all", action="store_true"); a.add_argument("--out"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--no-props", action="store_true")
-    o = a.parse_args(); keys = o.site or list(SITES); t = time.time(); bad = 0; props = [] if o.no_props else sorted({p["model"] for k in keys for p in site(k)["props"]})
+    o = a.parse_args(); keys = o.site or list(SITES); t = time.time(); bad = 0; props = [] if o.no_props else sorted({p["model"] for k in keys for p in site(k)["props"] if "/far_" not in p["model"]})      # what is behind the edge is judged with the flats, by its distance
     with ProcessPoolExecutor(o.jobs) as pool:
         for k, f, mb in pool.map(job, sorted(keys, key=lambda k: k != "flats") + props):
             bad += len(f)
