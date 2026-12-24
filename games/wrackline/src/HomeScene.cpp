@@ -133,9 +133,12 @@ void HomeScene::onEnter() {
     m_ledger.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {.goOut = [this] { real() ? openOut() : goOut(); }, .closed = [this] { leave(); }, .changed = [this] { save(); }, .leave = real() ? "Main menu" : "Close",
                                     .back = m_staithe.there() ? std::function<void()>([this] { walk(); }) : nullptr,
-                                    .nameOf = [this](const std::string& id) { const Townsperson* p = m_tale->person(id); return p ? p->name : std::string(); }});
+                                    .nameOf = [this](const std::string& id) { const Townsperson* p = m_tale->person(id); return p ? p->name : std::string(); },
+                                    .gear = {&m_tuning, &m_market->gunLevels, &*m_home}});
     m_staithe.keep([this](const std::string& page) { return page == "Out" || m_screen.has(page) || m_homeOptions.shot >= 30; });
     m_storage.useLevels(m_market->gunLevels);
+    m_storage.worth = [this](const std::string& item) { return m_screen.worthOf(item); };
+    m_storage.wanted = [this](const std::string& item) { return m_screen.wantedFor(item); };
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
     if (!real()) label(m_storage.corner(), "\"Go out\" is a raid nobody plays: the game makes up what you find. F8 starts over. F9 gives you some of everything and 500 chits, to try things.", 16.0f, kSoft);
