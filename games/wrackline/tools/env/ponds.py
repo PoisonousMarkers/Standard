@@ -8,11 +8,13 @@ from causeway import W, E, N, S, big_roof, cast_tower, cowl, flange, bend, litte
 from pieces import bars, drifts, links, ragged, shelter, stand, wall
 from pumphouse import tank
 import works as K
+import fittings as F
 
 COL = dict(a=(-42, -20), b=(-14, 8), c=(14, 36)); ROW = {1: (-42, -18), 2: (-12, 12), 3: (18, 42)}
 DEEP = dict(a1=1.2, b1=1.6, c1=2.0, a2=1.6, b2=2.0, c2=1.2, a3=2.0, b3=1.6, c3=1.6)
 
 
+LAUNDERS = (("z", -14, 1, -3.0, 11.6, -.55), ("x", -12, 1, -9.4, 7.6, -.55), ("z", 8, -1, 19.4, 34.6, -.45), ("z", -14, 1, -41.4, -21, -.45), ("z", 36, -1, 21, 41.4, -.45), ("x", 12, -1, 14.6, 30.2, -.3), ("x", -42, 1, -37.4, -20.6, -.3))      # axis, wall, side, from, to, rim
 SILOS = ((-64.6, -27.4, 6.6), (-64.6, -22.7, 6.6), (-64.6, 27.6, 5.6))          # on the filter hall's roof: x, z, height
 def baffle(s, x, z, along, n, h, floor): s.at("baffle", "concrete", x, z, n if along == "x" else .6, .6 if along == "x" else n, h, floor)
 
@@ -74,7 +76,9 @@ def layout():
     for x, z, a, n, h in ((-9, 28, "z", 8, 1.2), (-3.2, 31, "x", 5, 2.6), (2, 26.6, "z", 6, 1.2), (-8, 37.4, "x", 5, 1.2)): baffle(s, x, z, a, n, h, -1.6)
     for x, z in ((20, 24), (28, 24), (20, 34.4), (28, 36)): s.at("basin_pillar", "concrete", x, z, 1.1, 1.1, 2.6, -1.6)
     baffle(s, 31.6, 33, "z", 4, 1.2, -1.6)
+    for ax, f, sd, a0, a1, y in LAUNDERS: K.launder(s, ax, f, sd, a0, a1, y)
     # --- On the walkways ---
+    for x, z0, z1 in ((-19.85, 20.6, 25.4), (-19.85, 32.6, 38.2), (-14.15, 32.4, 36.4), (-19.85, -9.4, -4.2), (-14.15, 5.0, 11.0), (8.15, -5.0, 3.6), (13.85, 20.6, 27.4)): rail(s, x - .05, x + .05, z0, z1, .06)
     scraper(s, *COL["b"], -1); scraper(s, *COL["c"], 29.6)
     for x, z in ((-17, -15), (11, -15), (-17, 15), (11, 15)): kiosk(s, x, z)
     for x, z, a in ((-3.3, -12.7, "x"), (-3.3, 17.3, "x"), (-19.3, 7.8, "z"), (8.7, -7.8, "z"), (-30.2, -17.3, "x"), (-30.2, 12.7, "x"), (24.8, -12.7, "x"), (24.8, 17.3, "x"), (-14.7, 29.8, "z")): sluice(s, x, z, a)
@@ -103,11 +107,12 @@ def layout():
     s.wall("fire_wall", -67.7, -47.3, -6, -6, H, [(-55.4, 2, 2.4), (-66.6, 1.2, 2.2)], t=.6); s.wall("fire_wall", -67.7, -47.3, 16, 16, H, [(-62.6, 2, 2.4), (-48.6, 1.2, 2.2)], t=.6)
     [s.box("hall_roof", "roof", *a, H, H + .5) for a in ((-68.3, -46.7, -32.3, -20.8), (-68.3, -46.7, -17.4, -5.2), (-68.3, -59.2, -20.8, -17.4), (-55.6, -46.7, -20.8, -17.4))];  s.box("hall_roof", "roof", -68.3, -46.7, 15.2, 32.3, H, H + .5)
     for x0, x1, z0, z1 in ((-65.6, -60.6, -30, -23), (-65.6, -60.6, -20.6, -13.6), (-65.6, -60.6, -3.6, 4), (-65.6, -60.6, 19, 28.6), (-54, -49, -29.4, -23.6), (-54, -49, -16, -9), (-54, -49, -4, 1), (-54, -49, 7.4, 14), (-54, -49, 18.4, 22.6)): s.box("filter_bed", "concrete", x0, x1, z0, z1, 0, 1.2)
-    K.roof_down(s, -58, 8, 5, 4, 1.0, seed=3); K.roof_down(s, -59.4, 7.4, 2, 3, 2.1, seed=5); K.roof_down(s, -66, 12.6, 3, 2, 1.2, seed=8)
+    s.at("ruin", "concrete", -58, 8, 5, 4, 1.0, draw=False); s.at("ruin", "concrete", -59.3, 7.3, 3.2, 2, 2.1, draw=False); K.roof_down(s, -66, 12.6, 3, 2, 1.2, seed=8)
     K.monitor(s, -59.6, -55.2, -31, -22, H + .5); K.monitor(s, -59.6, -55.2, -16.2, -7.4, H + .5); K.monitor(s, -59.6, -55.2, 17.6, 30.6, H + .5)
     [s.at("hopper_body", "hull", x, z, 3.2, 3.2, 5.0, H + .5, draw=False) for x, z, _ in SILOS]
     K.rakes(s, "z", -68.3, -1, (-28, -20, -12, -4, 4, 14, 22, 29), H - 1.2); K.rakes(s, "x", -32.3, -1, (-64, -58), H - 1.2); K.rakes(s, "x", 32.3, 1, (-65, -52), H - 1.2)
-    for z in (-1, 5.2, 10.8): s.box("portal_beam", "roof", -67.7, -47.3, z - .4, z + .4, H - 1, H, leg=(.7, .7), foot=2.6)
+    for x0, x1, d in ((-67.7, -62.2, 1), (-52.6, -47.3, -1)): s.box("portal_stub", "roof", x0, x1, 4.8, 5.6, H - 1, H, side=d)        # the middle one broke when the hopper came through
+    for z in (-1, 10.8): s.box("portal_beam", "roof", -67.7, -47.3, z - .4, z + .4, H - 1, H, leg=(.7, .7), foot=2.6)
     I = dict(drift=0, sink=0); stand(s, "hall_valve_block", -57.4, -12.4, 0, **I); K.spare_valve(s, -56.8, 23.4, "z"); stand(s, "hall_drain_pump", -52, 29.4, 180, **I); wall(s, "rib", -50, 14.9, "x", 2)
     stand(s, "trace_tool_cart", -48.4, 25.2, 80, **I); stand(s, "trace_ladder", -56.8, 9.8, 60, .1, solid=False, **I); stand(s, "trace_lamp_stand", -48.6, 6.6, 220, **I); stand(s, "hall_oilskins", -63.0, -31.2, 0, **I); stand(s, "prop_barrel_a", -47.9, -30.6, 0, **I)
     # --- The control hut and the hatch, the silos ---
@@ -152,8 +157,8 @@ def layout():
                 ("low", "Low water only", [(-3.3, -49, -.2), (-3.3, -40, -1.6), (-5.6, -24, -1.6), (-3.3, -17, -1.6), (-3.3, -10, -2), (-3, 0, -3.2), (-3.3, 11, -2), (-3.3, 15, -1.6), (-4.6, 21, -1.6), (-5, 40, -1.6), (-3.3, 49, -.2)])]
     s.zones = [("Filter hall", -67.4, -47.6, -31.4, 31.4), ("Middle", -20, 14, -18, 18), ("North basins", -42, 36, -42, -18), ("South basins", -42, 36, 18, 42), ("East strip", 36.5, 69, -45, 45), ("Hut", 44.4, 55.6, -7.6, 3.6)]
     s.upper = [("Backwash gallery", -59.4, -55.6, -28.8, -9.2, -1.3), ("Middle basin", -13.8, 7.8, -11.8, 11.8, -.5), ("Bridge", -14, 8, -2, 0, 5.1)]; s.lanes = [(57.2, 69.2, -9, 24)]
-    s.shot("walk", (-17.2, 1.8, 31), (-15.6, 2.6, 4), 70, 9); s.shot("basins", (12.4, 1.8, 21.6), (-12, .6, -8), 68, 9); s.shot("basin", (-11.8, -.3, 9.6), (3, .4, -5), 74, 9); s.shot("filter hall", (-56.8, 1.7, 14.2), (-59, 3.4, -4), 74, 9)
-    s.shot("gallery", (-56.4, -1.2, -11.4), (-58.4, -1.4, -26), 74, 9); s.shot("hut", (39.6, 1.8, 21), (51, 2.6, 2), 64, 9); s.shot("bridge", (-13, 5.3, -1), (10, 3.6, -1.6), 70, 9); s.shot("over", (52, 38, 62), (-4, 0, 0), 55, 9)
+    s.shot("walk", (-18.3, 1.75, 27.2), (-15.7, 1.9, 4), 68, 9); s.shot("basins", (12.4, 1.8, 21.6), (-12, .6, -8), 68, 9); s.shot("basin", (-11.8, -.3, 9.6), (3, .4, -5), 74, 9); s.shot("filter hall", (-56.6, 1.75, 14.9), (-59.4, 2.9, -2), 72, 9)
+    s.shot("gallery", (-58.5, -1.1, -9.9), (-57.0, -1.45, -26), 72, 9); s.shot("hut", (39.6, 1.8, 21), (51, 2.6, 2), 64, 9); s.shot("bridge", (-13, 5.3, -1), (10, 3.6, -1.6), 70, 9); s.shot("over", (52, 38, 62), (-4, 0, 0), 55, 9)
     return s
 
 
@@ -164,14 +169,14 @@ D.LOOKS["court_wall"] = D.block
 @D.look("baffle")
 def baffle_look(m, lo, hi, q):
     """A thin cast wall that made the water go round: a foot, pieces of 3 m, a steel lip for it to run over."""
-    ax = 0 if hi[0] - lo[0] > hi[2] - lo[2] else 2; cr = 2 - ax; p, r = lo.copy(), hi.copy(); r[1] = lo[1] + .26; m.box(p, r, .06)
+    ax = 0 if hi[0] - lo[0] > hi[2] - lo[2] else 2; cr = 2 - ax; p, r = lo.copy(), hi.copy(); r[1] = lo[1] + .26; m.box(p, r, .024)
     top = np.array(hi); k = 0
     for a, b in D.segments(lo[ax], hi[ax], 3.0):
         k += 1; u = (abs(lo[0] * 3 + lo[2] * 7) * .37 + k * .61) % 1         # one length in three has given way: broken down, or out of line
         if u < .22:
             m.push(lo[0] if ax == 2 else (a + b) / 2, lo[1], (a + b) / 2 if ax == 2 else lo[2], 90 if ax == 2 else 0); w = (b - a) / 2; t = hi[cr] - lo[cr]; H = hi[1] - lo[1]; z0, z1 = ((.08, t - .08)); n = 7; f = H - .3 * H * np.sin(np.linspace(.2, 2.9, n + 1)) * m.rng.uniform(.7, 1.2, n + 1); ragged(m, -w, w, z0, z1, .24, f); bars(m, 0, f.min(), t / 2, 6, .45, w * .7); m.pop(); continue
         if u < .4: top[1] = hi[1] - .06
-        p, r = lo.copy(), hi.copy(); p[ax], r[ax] = a, b; p[1] += .24; p[cr] += .08; r[cr] -= .08; m.box(p, r, .05, base=lo[1])
+        p, r = lo.copy(), hi.copy(); p[ax], r[ax] = a, b; p[1] += .24; p[cr] += .08; r[cr] -= .08; m.box(p, r, .024, base=lo[1])
     p, r = lo.copy(), hi.copy(); p[1], r[1] = hi[1] - .22, hi[1] - .1; p[ax] += .1; r[ax] -= .1; p[cr] += .05; r[cr] -= .05; m.box(p, r, .015, "steel", skip=""); D.fringe(m, lo, hi, .4, 2.5)
 
 
@@ -241,15 +246,15 @@ def filter_bed(m, lo, hi, q):
     """A filter bed: cast walls in bays, sand to the brim, steel gutters across it with toothed lips, a header along one side."""
     t = .36; g = m.rng; m.box(lo, (hi[0], lo[1] + .24, hi[2]), .06); p, r = lo + (.07, .2, .07), hi - (.07, .16, .07); m.box(p, r, .02, base=lo[1], skip="bt"); L = hi[2] - lo[2]; W = hi[0] - lo[0]
     for a, b in (((lo[0], lo[2]), (hi[0], lo[2] + t)), ((lo[0], hi[2] - t), (hi[0], hi[2])), ((lo[0], lo[2] + t), (lo[0] + t, hi[2] - t)), ((hi[0] - t, lo[2] + t), (hi[0], hi[2] - t))): m.box((a[0], hi[1] - .24, a[1]), (b[0], hi[1], b[1]), .05, style="clean", skip="")
-    for z in np.linspace(lo[2] + .16, hi[2] - .16, max(2, round(L / 1.7)) + 1): m.box((lo[0], .2, z - .13), (hi[0], hi[1] - .2, z + .13), .04, base=0, skip="bt")
-    for x in np.linspace(lo[0] + .16, hi[0] - .16, max(2, round(W / 1.7)) + 1): m.box((x - .13, .2, lo[2]), (x + .13, hi[1] - .2, hi[2]), .04, base=0, skip="bt")
+    for z in np.linspace(lo[2] + .16, hi[2] - .16, max(2, round(L / 1.7)) + 1): [m.prism([(f, .2), (f + d * .08, .2), (f + d * .08, hi[1] - .26), (f, hi[1] - .2)], "z", z - .13, z + .13, base=0, style="wall") for f, d in ((lo[0] + .07, -1), (hi[0] - .07, 1))]
+    for x in np.linspace(lo[0] + .16, hi[0] - .16, max(2, round(W / 1.7)) + 1): [m.prism([(f, .2), (f + d * .08, .2), (f + d * .08, hi[1] - .26), (f, hi[1] - .2)], "x", x - .13, x + .13, base=0, style="wall") for f, d in ((lo[2] + .07, -1), (hi[2] - .07, 1))]
     y = hi[1] - .17; x0, x1, z0, z1 = lo[0] + t, hi[0] - t, lo[2] + t, hi[2] - t; m.face([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], (0, 1, 0), "sand"); n = max(2, round(L / 1.6)); lost = g.integers(n)
     for i in range(n):
         z = z0 + (z1 - z0) * (i + .5) / n
         if i == lost: m.push((x0 + x1) / 2, y - .02, z, 9); a, b = x0 - (x0 + x1) / 2 + .4, x1 - (x0 + x1) / 2 - .1; z = 0
         else: m.push(0, 0, 0); a, b = x0 + .3, x1
         yy = 0 if i == lost else y
-        for sg in (-1, 1): m.box((a, yy - .05, z + sg * .17 - .012), (b, yy + .19, z + sg * .17 + .012), 0, "steel", skip=""); [m.box((u, yy + .19, z + sg * .17 - .012), (u + .3, yy + .23, z + sg * .17 + .012), 0, "steel", near=True) for u in np.arange(a + .05, b - .1, .6)]
+        for sg in (-1, 1): m.box((a, yy - .05, z + sg * .17 - .012), (b, yy + .19, z + sg * .17 + .012), 0, "steel", skip=""); [m.box((u, yy + .19, z + sg * .17 - .012), (u + .5, yy + .23, z + sg * .17 + .012), 0, "steel", near=True) for u in np.arange(a + .05, b - .1, 1.1)]
         m.face([(a, yy + .05, z - .17), (b, yy + .05, z - .17), (b, yy + .05, z + .17), (a, yy + .05, z + .17)], (0, 1, 0), "seal"); m.pop()
     m.box((x0, y - .05, z0), (x0 + .3, y + .16, z1), .02, "steel"); m.face([(x0 + .04, y + .165, z0 + .05), (x0 + .26, y + .165, z0 + .05), (x0 + .26, y + .165, z1 - .05), (x0 + .04, y + .165, z1 - .05)], (0, 1, 0), "seal")
     for _ in range(3): m.heap(g.uniform(x0 + 1, x1 - .7), g.uniform(z0 + .7, z1 - .7), g.uniform(.5, .9), g.uniform(.4, .8), .1, y, "sand", g.uniform(0, 90), 12, 3)
@@ -260,24 +265,24 @@ def extras(s, m):
     from pumphouse import console                             # its look is there
     H = 8; drifts(s, m); [K.roof_silo(s, m, x, z, H + .5, 1.75, h) for x, z, h in SILOS]
     # chains still hold the blade under the bridge; one hangs off the second bridge into the basin, with a hook on it
-    links(m, [(-4.2, 3.4, -2.2), (-4.3, 1.2, -2.3), (-4.8, -1.75, -2.6), (-6.4, -1.86, -3.6), (-7.6, -1.86, -3.2)], .32, .034); links(m, [(22.6, 3.4, 28.2), (22.6, .4, 28.15), (22.7, -1.35, 28.1)], .32, .034); links(m, [(11.4, .3, -12.3), (12.6, .05, -11.6), (13.8, .06, -11.0), (14.3, -.5, -10.9), (14.5, -1.12, -10.6), (15.6, -1.12, -9.4)], .32, .034)
+    links(m, [(-4.2, 3.4, -2.2), (-4.3, 1.2, -2.3), (-4.8, -1.75, -2.6), (-6.4, -1.86, -3.6), (-7.6, -1.86, -3.2)], .32, .034); links(m, [(22.6, 3.4, 28.2), (22.6, .4, 28.15), (22.7, -1.35, 28.1)], .32, .034); links(m, [(12.4, .05, -11.6), (13.8, .06, -11.0), (14.3, -.5, -10.9), (14.5, -1.12, -10.6)], .32, .034)
     for w in s.walls:
         if w["name"] == "hall_wall":
             out = (-1 if w["at"] in (-68, -32) else 1); K.crest(m, w, .2, .7, {-47: ((-9.4, -7.2), (12.4, 15.0), (21.2, 22.4)), -68: ((-3, .6), (7.6, 12)), -32: (), 32: ((-53, -50.6),)}[w["at"]])
             if w["at"] == -47: D.pilasters(m, w, 4.0, .14, 1.0, (out,), 2.0)
         if w["name"] == "hut_wall" and w["at"] != 50.2: D.pilasters(m, w, 4.0, .12, .8, (-1 if w["at"] in (44, -8) else 1,), 1.4)
     for z in (-28, -23, -17.4, -11.8, 20.4, 27): D.portal(m, "x", z, .8, -67.7, -47.3, H, .8, 1.5)
-    works(s, m)
+    works(s, m); collapse(m); hall_works(m); basins(m); walks(m)
     for z, out in ((-5.2, 1), (15.2, -1)): D.broken_edge(m, -68.1, -46.9, H, H + .5, z, out, 1.6)
     # a kerb along the edge of every basin, a groove and the water's outlet
     for k, d in DEEP.items():
         (x0, x1), (z0, z1) = COL[k[0]], ROW[int(k[1])]
         for a, b, e, f in ((x0 - .45, x1 + .45, z0 - .45, z0 + .06), (x0 - .45, x1 + .45, z1 - .06, z1 + .45), (x0 - .45, x0 + .06, z0 + .06, z1 - .06), (x1 - .06, x1 + .45, z0 + .06, z1 - .06)):
-            along = b - a > f - e
-            for u, v in D.segments(a if along else e, b if along else f, 5.6): m.box((u, -.2, e) if along else (a, -.2, u), (v, .07, f) if along else (b, .07, v), .035, style="clean")
+            along = b - a > f - e; far = (not along and (a < -40 or b > 35)) or (along and (e < -40 or f > 40))        # nobody walks close to the outer ones: a plain edge does
+            for u, v in D.segments(a if along else e, b if along else f, 7.6): m.box((u, -.2, e) if along else (a, -.2, u), (v, .07, f) if along else (b, .07, v), .035 if not far else .024, style="clean")
         # what settled: dark in the middle, silt along the walls
         cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; r = np.random.default_rng(ord(k[0]) * 7 + int(k[1]))
-        m.heap(cx + r.uniform(-1, 1), cz + r.uniform(-1, 1), 8.0, 8.6, .05, -d, "deep", r.uniform(0, 90), 26, 5)
+        m.heap(cx + r.uniform(-1, 1), cz + r.uniform(-1, 1), 8.0, 8.6, .05, -d, "deep", r.uniform(0, 90), 24, 3)
         for _ in range(3): sd = r.integers(0, 4); p = r.uniform(-.7, .7); m.heap(*((cx + p * 9, z0 + .6) if sd == 0 else (cx + p * 9, z1 - .6) if sd == 1 else (x0 + .6, cz + p * 10) if sd == 2 else (x1 - .6, cz + p * 10)), *((3.4, 1.4) if sd < 2 else (1.4, 3.4)), .28, -d, "silt")
         for _ in range(3): m.rubble(cx + r.uniform(-9, 9), cz + r.uniform(-10, 10), 1.0, 5, -d)
         for x in (x0 + 5.5, x1 - 5.5):                         # overflow slots
@@ -291,10 +296,100 @@ def extras(s, m):
     m.face([(-59.5, -2.785, -23.8), (-55.5, -2.785, -23.8), (-55.5, -2.785, -9.1), (-59.5, -2.785, -9.1)], (0, 1, 0), "deep")
     m.tube([(-55.7, -1.1, -23.7), (-55.7, -1.1, -11.4)], .22, 12, "steel")
     for z in (-20, -16.4, -12.8): m.box((-59.6, -.62, z - .25), (-55.4, -.29, z + .25), .06, style="clean", skip="twe"); flange(m, (-55.7, -1.1, z + 1.6), "z", .22, .1, 1.3, False)
-    for x, z, rx, rz, h, a in ((-57, 9, 6, 5, .2, 0), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (63, -10, 6, 8, .22, 0), (62, 12, 7, 8, .22, 0), (58, 32, 8, 5, .25, 0), (54, 46, 10, 3, .25, 0), (57, -46, 12, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0), (-60, -40, 9, 5, .3, 0), (-60, 41, 9, 6, .3, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a)
-    for x, z, rx, rz, a in ((63, 0, 6, 12, 0), (60, 46, 10, 4, 0), (-62, -46, 8, 4, 0), (-64, 46, 7, 4, 0), (66, -44, 5, 6, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 24, 5)
-    m.rubble(-58, 6, 6, 44); m.rubble(-57, 12, 5, 16); m.rubble(-30, 32, 5, 24, -2.0)
-    litter(s, m, 42, 69, -49, 49, 50); litter(s, m, -47, 41, -49, 49, 56); litter(s, m, -69, -47, -49, 49, 28)
+    for x, z, rx, rz, h, a in ((-62.6, 7, 2.6, 2.2, .16, 0), (-52, 5, 3, 1.6, .12, 20), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (63, -10, 6, 8, .22, 0), (62, 12, 7, 8, .22, 0), (58, 32, 8, 5, .25, 0), (54, 46, 10, 3, .25, 0), (57, -46, 12, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0), (-60, -40, 9, 5, .3, 0), (-60, 41, 9, 6, .3, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, *((16, 2) if abs(x) > 44 and abs(x + 57) > 10 else ()))
+    for x, z, rx, rz, a in ((63, 0, 6, 12, 0), (60, 46, 10, 4, 0), (-62, -46, 8, 4, 0), (-64, 46, 7, 4, 0), (66, -44, 5, 6, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 18, 2)
+    m.rubble(-58, 6.4, 4.4, 40); m.rubble(-57, 11, 3, 10); m.rubble(-30, 32, 5, 24, -2.0)
+    litter(s, m, 42, 69, -49, 49, 36); litter(s, m, -47, 41, -49, 49, 44); litter(s, m, -69, -47, -49, 49, 16)
+
+
+@D.look("portal_stub")
+def portal_stub(m, lo, hi, q):
+    """What is left of a beam: its leg, its haunch, a torn end with the bars bent down by what went past."""
+    d = q["side"]; u0, u1 = (lo[0], hi[0]) if d > 0 else (hi[0], lo[0]); y0, y1 = lo[1], hi[1]; z0, z1 = lo[2], hi[2]; P = lambda x, y: (u0 + d * x, y); L = abs(u1 - u0); r = m.rng
+    m.prism([P(0, 2.6), P(.7, 2.6), P(.7, y0 - 1.8), P(2.5, y0), P(L - .5, y0), P(L - .5, y1), P(0, y1)], "z", z0, z1, base=0, style="wall")
+    e = [(L - .5 + r.uniform(.1, .7), y0 + (y1 - y0) * i / 4) for i in range(5)]
+    for sg, z in ((-1, z0), (1, z1)):
+        for (a, ya), (b, yb) in zip(e, e[1:]): k = r.uniform(.8, 1.1); m.face([(*P(L - .5, ya), z), (*P(a, ya), z), (*P(b, yb), z), (*P(L - .5, yb), z)], (0, 0, sg), style="clean")
+    for (a, ya), (b, yb) in zip(e, e[1:]): m.face([(*P(a, ya), z0), (*P(b, yb), z0), (*P(b, yb), z1), (*P(a, ya), z1)], (d, 0, 0), style="clean")
+    m.face([(*P(L - .5, y1), z0), (*P(e[-1][0], y1), z0), (*P(e[-1][0], y1), z1), (*P(L - .5, y1), z1)], (0, 1, 0)); m.face([(*P(L - .5, y0), z0), (*P(e[0][0], y0), z0), (*P(e[0][0], y0), z1), (*P(L - .5, y0), z1)], (0, -1, 0), style="clean")
+    for y, k in ((y0 + .1, 4), (y1 - .1, 3)):
+        for i in range(k): z = z0 + .1 + (z1 - z0 - .2) * i / (k - 1); x = u0 + d * (L - .2); l = r.uniform(.6, 1.5); m.tube([(x, y, z), (x + d * .4, y - .03, z), (x + d * (.4 + l * .45), y - l * .4, z + r.uniform(-.1, .1)), (x + d * (.4 + l * .5), y - l * r.uniform(.8, 1.2), z + r.uniform(-.15, .15))], .016, 4, "steel")
+
+
+def collapse(m):
+    """The third hopper stood on this bay. Its legs rusted, it went through the roof and took a beam and the slab with it; it lies where it stopped."""
+    from pieces import spin
+    r = m.rng; m.heap(-58, 8, 2.9, 2.5, .55, 0, "silt", 0, 18, 4)
+    for x, y, z, yaw, p, q, w, d, t, sd in ((-57.2, .52, 8.9, 14, 4, -13, 3.2, 2.2, .34, 3), (-56.5, .42, 6.9, -28, -9, 11, 2.0, 1.7, .32, 7), (-60.0, .40, 9.5, 48, 13, 6, 1.7, 1.5, .32, 11), (-58.0, .86, 6.6, 70, -16, 5, 1.6, 1.2, .30, 13)): spin(m, x, y, z, yaw, p, q); K.slab_piece(m, w, d, t, sd, 2); m.pop()
+    # the beam's middle, broken over the heap
+    spin(m, -57.0, .98, 7.5, 34, 0, 17); m.box((-2.1, -.38, -.36), (1.9, .38, .36), .05, base=-2, style="clean", skip=""); [m.rebar(sg * 2.0, 0, 0, 5, ("z", .6), (sg, .15, 0), .5, .015) for sg in (-1, 1)]; m.pop()
+    # the hopper on its side, squashed, its cone to the south, collar and legs under it
+    spin(m, -59.2, 1.06, 7.3, -82, -7, 9); R_, o = m.stack[-1]; m.stack[-1] = (R_ @ np.diag((1.08, .92, 1.0)), o)
+    m.lathe((0, 0, 0), "z", [(-1.75, 0), (-1.72, .34), (-1.42, .90), (-1.38, 1.03), (-1.22, 1.03), (-1.2, .98), (.62, .98), (.64, 1.06), (.84, 1.06), (.86, .98), (1.75, .42), (1.95, .40), (1.95, .30), (1.7, .28)], 22, "hull", base=-6.6)
+    for v in (-.7, .05): m.lathe((0, 0, v), "z", [(-.05, .98), (-.05, 1.03), (.05, 1.03), (.05, .98)], 22, "steel")
+    m.lathe((0, 0, 0), "z", [(-1.76, 0), (-1.76, .24), (-1.95, .24), (-1.95, .33), (-1.98, .33), (-1.98, 0)], 12, "steel"); m.pop()
+    for a, b in (((-59.9, .3, 9.1), (-59.6, 1.95, 8.2)), ((-60.2, 1.9, 6.4), (-60.7, .1, 5.5)), ((-58.6, .8, 8.9), (-57.2, 1.3, 9.4)), ((-61.6, .06, 8.9), (-60.2, .12, 10.9))): K.bar(m, [a, b], .16, .14)
+    # what still hangs: a piece of slab on its bars from the roof's edge, a length of gutter
+    for x, y, z, yaw, p, w, d, sd in ((-63.9, 6.75, -4.75, 4, 74, 2.8, 2.0, 21), (-52.2, 6.9, -4.8, -5, 78, 2.0, 1.7, 23)):
+        spin(m, x, y, z, yaw, p, 3); K.slab_piece(m, w, d, .3, sd, 2); m.pop(); g = -1 if z < 0 else 1; [m.tube([(x + u, 8.2, z + g * .5), (x + u * .98, 8.12, z + g * .12), (x + u * .96, y + d * .42, z)], .014, 4, "steel") for u in np.linspace(-w * .4, w * .4, 6)]
+
+
+def trough(m, pts, w=.5, h=.36):
+    """A steel launder on hangers: a U of plate with a rim, a rib under it every metre and a half."""
+    a, b = (np.asarray(p, float) for p in pts); L = np.linalg.norm(b - a); d = (b - a) / L
+    from pieces import spin
+    c = (a + b) / 2; spin(m, *c, math.degrees(math.atan2(-d[2], d[0])), 0, math.degrees(math.asin(d[1]))); e = L / 2; t = .014; k = w / 2
+    m.box((-e, -h, -k), (e, -h + t, k), 0, "steel", skip=""); [m.box((-e, -h, min(s_ * k, s_ * (k - t))), (e, 0, max(s_ * k, s_ * (k - t))), 0, "steel", skip="") or m.box((-e, -.03, min(s_ * k, s_ * (k + .06))), (e, .0, max(s_ * k, s_ * (k + .06))), 0, "steel", skip="") for s_ in (-1, 1)]
+    m.face([(-e, -h + .05, -k + t), (e, -h + .05, -k + t), (e, -h + .05, k - t), (-e, -h + .05, k - t)], (0, 1, 0), "deep")
+    for u in np.arange(-e + .4, e, 1.5): m.box((u - .025, -h - .05, -k - .05), (u + .025, -.03, k + .05), 0, "steel", skip="t")
+    for _ in range(int(L * 1.3)): s_ = m.rng.choice((-1, 1)); K.hang(m, m.rng.uniform(-e, e), -.02, s_ * (k + .06), (0, s_), m.rng.uniform(.1, .4), m.rng.uniform(.2, .8))
+    m.pop()
+
+
+def hall_works(m):
+    """The middle bay: troughs over the walks that fed the beds, a covered drain between them, wash-water pipes, tide marks on all four walls."""
+    trough(m, ((-59.9, 3.35, -5.6), (-59.9, 3.3, 4.6))); trough(m, ((-59.9, 3.2, 4.7), (-59.3, 1.95, 8.2))); trough(m, ((-53.7, 3.35, -5.6), (-53.7, 3.25, 15.6)))
+    for x, zs in ((-59.9, (-3.2, -1.0, 2.0)), (-53.7, (-3.2, -1.0, 10.8, 13.6))):
+        for z in zs:
+            top = 7.0 if z in (-1.0, 10.8) else 3.9
+            if top > 5: [m.tube([(x + sg * .3, 3.0, z), (x + sg * .3, top, z)], .016, 5, "steel") for sg in (-1, 1)]
+            m.box((x - .36, 2.93, z - .04), (x + .36, 2.99, z + .04), 0, "steel", skip="")
+    for z, x, d in ((-.2, -60.1, -1), (-1.4, -53.5, 1), (10.6, -53.5, 1)):      # a spout with its slide over every bed
+        m.box((min(x, x + d * 1.3), 2.98, z - .16), (max(x, x + d * 1.3), 3.0, z + .16), 0, "steel", skip=""); [m.box((min(x, x + d * 1.3), 2.98, z + sg * .16 - .008), (max(x, x + d * 1.3), 3.22, z + sg * .16 + .008), 0, "steel", skip="") for sg in (-1, 1)]; K.hang(m, x + d * 1.3, 3.0, z, (d, 0), .28, 1.2)
+    K.grating(m, (-57.3, -5.5), (-57.3, 4.4), .8, .004); K.grating(m, (-57.3, 10.8), (-57.3, 15.5), .8, .004); K.grating(m, (-67.4, 5.4), (-61.0, 5.4), .5, .004)
+    for a, b, o in (((-67.7, -5.6), (-67.7, 15.6), (1, 0)), ((-47.3, 6.2), (-47.3, 15.6), (-1, 0)), ((-65.8, -5.7), (-56.6, -5.7), (0, 1)), ((-54.2, -5.7), (-47.4, -5.7), (0, 1)), ((-61.4, 15.7), (-49.4, 15.7), (0, -1))): K.band(m, a, b, o, 2.62, .30, "weed", .2, .9, beard=1.1); K.band(m, a, b, o, 3.35, .12, "drift", .3, 1.2, False, 5)
+    for z in (-3.6, 1.6, 12.8): K.leak(m, -67.69, 7.0, z, E, .7, 3.2)
+    K.staff(m, -67.68, .3, 13.9, E, 3.6, .24)
+
+
+def basins(m):
+    """What makes them settling tanks: chains with boards that pushed the mud along, the lines they drew, a tide mark for every level at
+    which the water stood, rings round the round ones."""
+    for x0, x1, z0, z1, d in ((-13.7, -9.9, -41, -20.4, 1.6), (-30.3, -26.4, -41, -19, 1.2), (-25.2, -20.7, 19.4, 38, 2.0), (2.8, 7.4, 19, 34.4, 1.6), (14.8, 19.2, 19, 37, 1.6), (14.8, 19.4, 1.8, 11.4, 1.2), (-5.1, -1.3, 2.9, 11.4, 2.0), (-5.1, -1.3, -11.4, -2.9, 2.0)):
+        K.flights(m, x0, x1, z0, z1, -d); 0
+    for x, z, d in ((25, -30, 2.0), (-31, 0, 1.6)): K.rings(m, x, z, -d + .02, (2.2, 4.1, 4.9, 6.4, 9.6)); K.rings(m, x, z, -d + .015, (3.4, 5.7, 7.0), "silt", .5)
+    for k, d in DEEP.items():
+        (x0, x1), (z0, z1) = COL[k[0]], ROW[int(k[1])]
+        for a, b, o in (((x0, z0), (x1, z0), (0, 1)), ((x0, z1), (x1, z1), (0, -1)), ((x0, z0), (x0, z1), (1, 0)), ((x1, z0), (x1, z1), (-1, 0))):
+            K.band(m, a, b, o, -d * .55, .13, "drift", .35, 1.6, True, 3)
+
+
+def walks(m):
+    """Along the walks: the dosing line on its saddles, a lamp post or two, blades leant on a wall that once were weirs."""
+    for x, z0, z1 in ((-19.3, 19.6, 41.2), (-14.6, -11.2, 3.8), (13.5, -11.4, 1.0)):
+        F.pipe(m, [(x, .17, z0), (x, .17, z1)], .075, 3.1); F.pipe(m, [(x + .22, .13, z0), (x + .22, .13, z1)], .04, 2.3); [m.box((x - .13, 0, z - .07), (x + .34, .13, z + .07), .02, "cast", skip="b") for z in np.arange(z0 + 1.2, z1, 2.7)]
+        for z in np.arange(z0 + 3.4, z1 - 1, 7.0): flange(m, (x, .17, z), "z", .075, .07, 1.7, False); m.tube([(x, .2, z + .25), (x, .36, z + .25)], .02, 5, "steel"); m.tube([(x + .09 * math.cos(a), .36, z + .25 + .09 * math.sin(a)) for a in np.arange(0, 6.2, 1.05)], .012, 3, "steel", True, closed=True)
+    # the court by the hut: piers, three blind outlets and what ran out of them, a tide line; stop-planks leaning
+    for z in (9.2, 11.4, 13.0, 14.6, 16.8): K.rib(m, "z", z, 44.0, -1, 0, 2.05, .34, .10, 0, .36)
+    for z in (10.3, 15.7): K.flap(m, 44.0, 1.25, z, W, .36, m.rng.uniform(3, 14), .05); K.leak(m, 43.985, .95, z, W, .8, .22)
+    K.band(m, (44.0, 8.6), (44.0, 17.4), (-1, 0), 1.7, .22, "weed", .2, .6, beard=.9); K.band(m, (47.4, 18.0), (56, 18.0), (0, 1), 1.75, .22, "weed", .2, .6, beard=.8); K.band(m, (47.4, 17.4), (56, 17.4), (0, -1), 1.75, .22, "weed", .2, .9)
+    for x in (48.0, 50.2, 53.2, 55.6): K.rib(m, "x", x, 18.0, 1, 0, 2.05, .34, .10, 0, .36)
+    # the gallery: a tray of cables, droppers with their cocks, wrack over the main, boards to walk on
+    K.band(m, (-59.6, -23.6), (-59.6, -9.2), (1, 0), -1.15, .24, "weed", .15, .5, beard=.9); K.band(m, (-55.4, -23.6), (-55.4, -11.2), (-1, 0), -1.55, .2, "weed", .2, .5, beard=.9); K.band(m, (-59.6, -23.6), (-59.6, -9.2), (1, 0), -.72, .10, "drift", .3, .9); K.drape(m, (-55.7, -1.1, -23), (-55.7, -1.1, -12), .22, 9, (.25, .8))
+    F.bundle(m, [[(-59.5, -.62 - .085 * k, -23.7), (-59.5, -.62 - .085 * k, -9.3)] for k in range(3)], .032, [((-59.52, -.72, z), (.07, .17, .02)) for z in np.arange(-23, -9.4, 1.7)])
+    for z in (-21.6, -18.2, -14.6): m.tube([(-55.7, -1.1, z), (-55.7, -.35, z)], .07, 8, "steel"); K.wheel(m, (-55.95, -.78, z), "x", .13); m.tube([(-55.7, -.78, z), (-55.95, -.78, z)], .02, 5, "steel", True)
+    for z0, z1, x, a in ((-23.4, -20.6, -57.3, 1.5), (-20.4, -17.4, -57.5, -2), (-16.9, -14.0, -57.25, 2.5), (-13.6, -11.0, -57.45, -1)):
+        m.push(x, -2.8, (z0 + z1) / 2, 90 + a); L = (z1 - z0) / 2; [m.box((-L, .06, u - .11), (L + m.rng.uniform(-.1, .1), .10, u + .11), 0, "timber", skip="b") for u in (-.24, 0, .24)]; [m.box((u - .05, 0, -.36), (u + .05, .06, .36), 0, "timber", skip="b") for u in (-L * .7, L * .7)]; m.pop()
 
 
 def works(s, m):
@@ -313,16 +408,16 @@ def works(s, m):
     for a, b in (((-16.6, -11.4), (-16.6, 11.2)), ((-16.6, 19), (-16.6, 41)), ((-16.6, -41), (-16.6, -19)), ((10.6, -11.4), (10.6, 11.4)), ((10.6, 24), (10.6, 41)), ((-38, -13.2), (-21, -13.2)), ((-9, 13.4), (6, 13.4))): K.grating(m, a, b, .7)
     # the hall, outside: pipes on brackets, louvres, ladders, rain pipes
     w = {q["at"]: q for q in s.walls if q["name"] == "hall_wall"}
-    K.panels(m, w[-47], (-28, -8.9, 12, 20, 29.8), 1, 4.4, 7.0, 2.6, ("louvre", "blind", "louvre", "blind", "louvre")); K.panels(m, w[-68], (-24, -16, -8, 0, 18, 25.6), -1, 3.4, 6.9, 4.4, ("louvre", "blind", "louvre", "blind", "louvre", "blind")); K.panels(m, w[-32], (-61, -52), -1, 3.4, 6.9, 3.6, "louvre"); K.panels(m, w[32], (-61.6, -57.5), 1, 3.6, 6.9, 2.4, "louvre")
+    K.panels(m, w[-47], (-28, -8.9, 12, 20, 29.8), 1, 4.4, 7.0, 2.6, ("louvre", "blind", "louvre", "blind", "louvre")); K.panels(m, w[-68], (-24, -16, -8, 0, 18, 25.6), -1, 3.4, 6.9, 4.4, ("louvre", "blind", "blind", "blind", "louvre", "blind")); K.panels(m, w[-32], (-61, -52), -1, 3.4, 6.9, 3.6, "louvre"); K.panels(m, w[32], (-61.6, -57.5), 1, 3.6, 6.9, 2.4, "louvre")
     K.pipe_run(m, [(-46.3, 3.3, -31.4), (-46.3, 3.3, -23.4), (-46.3, 5.6, -23.4), (-46.3, 5.6, -17), (-46.3, 5.6, -15.4)], .2, (1, 0)); K.pipe_run(m, [(-46.3, 3.2, 18), (-46.3, 3.2, 23.2)], .2, (1, 0)); K.pipe_run(m, [(-46.3, 3.2, 27.2), (-46.3, 3.2, 31.8)], .2, (1, 0))
     for z, k in ((-32, 0), (-10.9, 1), (1.3, 0), (16, 1), (22.7, 0)): K.downpipe(m, -46.7, z + .02 + (.5 if z == -32 else 0), E, 6.9, broken=bool(k))
     for z in (-24, -8, 10, 26): K.downpipe(m, -68.3, z + .55, W, 6.9, broken=z == -8)
     K.ladder(m, -46.7, 3.1, 30.9, E, 5.2); K.ladder(m, -49, 3.1, -32.3, N, 5.2)
     # inside: the backwash main on both sides with a branch and a valve for every bed
-    for z0, z1 in ((-31.6, -6.5), (16.5, 31.6)):
+    for z0, z1 in ((-31.6, -6.5), (-5.5, 15.5), (16.5, 31.6)):
         for x, o in ((-67.2, 1), (-47.8, -1)):
             K.pipe_run(m, [(x, 4.9 if o < 0 else 2.9, z0), (x, 4.9 if o < 0 else 2.9, z1)], .3, (o, 0), 4.2)
-    for x0, x1, z0, z1 in ((-65.6, -60.6, -30, -23), (-65.6, -60.6, -20.6, -13.6), (-65.6, -60.6, 19, 28.6)):
+    for x0, x1, z0, z1 in ((-65.6, -60.6, -30, -23), (-65.6, -60.6, -20.6, -13.6), (-65.6, -60.6, -3.6, 4), (-65.6, -60.6, 19, 28.6)):
         z = (z0 + z1) / 2; m.tube(bend([(-67.2, 2.9, z), (-65.3, 2.9, z), (-65.3, .9, z)], .4, 4), .16, 12, "steel"); flange(m, (-65.3, 2.0, z), "y", .16, bolts=False); K.wheel(m, (-65.3, 2.35, z - .3), "z", .22); m.tube([(-65.3, 2.35, z), (-65.3, 2.35, z - .3)], .03, 5, "steel", True)
     fw = {q["at"]: q for q in s.walls if q["name"] == "fire_wall"}
     for at, sd, z in ((-6, 1, -5.7), (-6, -1, -6.3), (16, -1, 15.7), (16, 1, 16.3)):

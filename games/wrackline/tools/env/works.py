@@ -23,7 +23,7 @@ ring = lambda r, n, a0=0.0: [(r * math.cos(a0 + k * math.tau / n), r * math.sin(
 
 
 # --- Small parts ----------------------------------------------------------------------------------------------------------
-def wheel(m, c, axis="y", r=.3, t=.022, near=True, n=14):
+def wheel(m, c, axis="y", r=.3, t=.022, near=True, n=11):
     """A hand wheel: rim, three spokes, hub."""
     e = np.eye(3); i = "xyz".index(axis); A, U, V = e[i], e[(i + 1) % 3], e[(i + 2) % 3]; c = np.asarray(c, float)
     m.tube([c + U * a + V * b for a, b in ring(r, n)], t, 4, "steel", near, closed=True)
@@ -61,7 +61,7 @@ def louvre(m, x, y, z, yaw, w, h, gone=.12, deep=.13):
         for i in range(n):
             y0 = -H + h * i / n; u = m.rng.uniform(); d = h / n
             if u < gone * .5: continue
-            t = m.rng.uniform(-.7, .7) * d if u < gone else 0; P = [(a + .02, y0 + .02 + t, -deep + .015), (b - .02, y0 + .02 - t, -deep + .015), (b - .02, y0 + d * .85 - t, -.03), (a + .02, y0 + d * .85 + t, -.03)]
+            t = m.rng.uniform(-.7, .7) * d * .12 if u < gone else 0; P = [(a + .02, y0 + .02 + t, -deep + .015), (b - .02, y0 + .02 - t, -deep + .015), (b - .02, y0 + d * .85 - t, -.03), (a + .02, y0 + d * .85 + t, -.03)]
             m.face(P, (0, .7, -1), "steel", base=-1); m.face([(p[0], p[1] - .02, p[2]) for p in P], (0, -.7, 1), "steel", base=-1); m.face([P[0], P[1], (P[1][0], P[1][1] - .03, P[1][2]), (P[0][0], P[0][1] - .03, P[0][2])], (0, 0, -1), "steel", base=-1)
     m.pop()
 
@@ -177,7 +177,7 @@ def panels(m, w, us, side, y0, y1, wide, kind="blind"):
 
 def goose(m, x, y, z, h, r, yaw=0, turn=1.1):
     """A swan-necked vent: up, over and down again, with its mouth open and a grid in it."""
-    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "y", [(0, r + .45), (.35, r + .45), (.5, r + .2), (.5, r)], 16, "cast"); P = bend([(0, .4, 0), (0, h, 0), (0, h, -turn * 2), (0, h - turn * 1.3, -turn * 2)], turn * .98, 5); n = 16 if r > .6 else 10; m.tube(P, r, n, "steel"); flange(m, (0, .75, 0), "y", r, bolts=False); flange(m, (0, h - turn, 0), "y", r, bolts=False)
+    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "y", [(0, r + .45), (.35, r + .45), (.5, r + .2), (.5, r)], 16, "cast"); P = bend([(0, .4, 0), (0, h, 0), (0, h, -turn * 2), (0, h - turn * 1.3, -turn * 2)], turn * .98, 4); n = 11 if r > .6 else 8; m.tube(P, r, n, "steel"); flange(m, (0, .75, 0), "y", r, bolts=False); flange(m, (0, h - turn, 0), "y", r, bolts=False)
     c = np.array([0, h - turn * 1.3, -turn * 2]); m.lathe(c, "y", [(.22, r), (.22, r * 1.12), (-.02, r * 1.12), (-.02, r * .96), (.12, r * .96)], 14); m.face([(c[0] + a, c[1] + .1, c[2] + b) for a, b in ring(r * .96, 14)], (0, -1, 0), "seal")
     for u in (-.5, 0, .5): m.tube([(u * r * 1.6, c[1] + .02, c[2] - r * .8), (u * r * 1.6, c[1] + .02, c[2] + r * .8)], .025, 4, "steel")
     m.pop()
@@ -285,7 +285,7 @@ def hopper(s, x, z, r, foot, legs, h):
 def hopper_look(m, lo, hi, q):
     r, y0, y1 = q["r"], q["legs"], q["top"]; c = (lo + hi) / 2; x, z = c[0], c[2]; f = hi[1]; a, b = np.array([x - r, 0, z - r]), np.array([x + r, f, z + r]); k = r * .5858; o = lambda d: octagon(a, b, k, d)
     loft(m, [(o(.12), 0), (o(.12), .5), (o(0), .7), (o(0), f - .5), (o(.14), f - .36), (o(.14), f)], 0)
-    for i in range(8): p, n = np.array(o(.13)[i]), np.array(o(.13)[(i + 1) % 8]); e = (p + n) / 2 - (x, z); m.weed(tuple(p), tuple(n), tuple(e), 0, .5, 3); g = np.array(o(-.02)[i]); m.push(g[0], 0, g[1], 0); m.box((-.16, .5, -.16), (.16, f - .4, .16), .05, base=0, skip="bt"); m.pop()
+    for i in range(8): p, n = np.array(o(.13)[i]), np.array(o(.13)[(i + 1) % 8]); e = (p + n) / 2 - (x, z); m.weed(tuple(p), tuple(n), tuple(e), 0, .5, 3); g = np.array(o(-.02)[i]); m.push(g[0], 0, g[1], 0); m.prism([(-.16, .5), (.16, .5), (.16, f - .4), (-.16, f - .4)], "z", -.16, .16, base=0, style="wall"); m.pop()
     R = r * .84; G = R * .80; h1 = y1 - 1.0; cone = y0 + (h1 - y0) * .42
     for sx in (-1, 1):
         for sz in (-1, 1):
@@ -349,7 +349,7 @@ def trestle(s, x, z, h, axis="x", wide=1.0, w=.7): [s.at("trestle", "concrete", 
 @D.look("trestle")
 def trestle_look(m, lo, hi, q):
     """Half of a frame that carries a pipe bridge: a cast leg on a foot; the first of the two brings the head beam."""
-    m.box(lo - (0, 0, 0), (hi[0], .5, hi[2]), .08); m.box(lo + (.08, .45, .08), hi - (.08, 0, .08), .1, base=0, skip="b", style="wall"); D.fringe(m, lo, hi, .45, 3.5)
+    m.box(lo - (0, 0, 0), (hi[0], .5, hi[2]), .08); loft(m, [(octagon(lo + (.08, 0, .08), hi - (.08, 0, .08), .1, 0), .45), (octagon(lo + (.08, 0, .08), hi - (.08, 0, .08), .1, 0), hi[1])], 0, top=None); D.fringe(m, lo, hi, .45, 3.5)
     if q["sg"] > 0: return
     c = (lo + hi) / 2; h = hi[1]; W = q["wide"]; i = 2 if q["axis"] == "x" else 0; a, b = lo.copy(), hi.copy(); a[1], b[1] = h - .1, h + .4; a[i] -= .1; b[i] += 2 * W + .1; m.box(a, b, .1, style="clean", skip=""); j = 2 - i
     for ya, yb in ((1.4, h - .5),):
@@ -442,9 +442,9 @@ def launders(s, m):
 
 def hang(m, x, y, z, out, w, l, near=True, mat="weed"):
     """Weed hanging down a face that looks toward `out` (x, z): strands side by side, long in the middle."""
-    o = unit((out[0], 0, out[1])); t = np.array([o[2], 0, -o[0]]); c = np.array([x, y, z], float); n = max(3, int(w / .035)); P, N, U, I = [], [], [], []
+    o = unit((out[0], 0, out[1])); t = np.array([o[2], 0, -o[0]]); c = np.array([x, y, z], float); n = max(2, int(w / .045)); P, N, U, I = [], [], [], []
     for i in range(n):
-        f = (i + .5) / n * 2 - 1 + m.rng.uniform(-.08, .08); e = l * (1 - .6 * f * f) * m.rng.uniform(.45, 1.0); b = m.rng.uniform(.02, .045); a = c + t * f * w / 2 + o * m.rng.uniform(.004, .03); s = t * m.rng.uniform(-.05, .05); k = len(P); u = m.rng.uniform()
+        f = (i + .5) / n * 2 - 1 + m.rng.uniform(-.08, .08); e = l * (1 - .6 * f * f) * m.rng.uniform(.45, 1.0); b = m.rng.uniform(.012, .036); a = c + t * f * w / 2 + o * m.rng.uniform(.004, .03); s = t * m.rng.uniform(-.05, .05); k = len(P); u = m.rng.uniform()
         P += [a - t * b, a + t * b, a + t * b * .8 + s - (0, e * .6, 0) + o * .02, a - t * b * .8 + s - (0, e * .6, 0) + o * .02, a + s * 1.6 - (0, e, 0) + o * .008]; N += [o] * 5; U += [(u, 0), (u + b * 2, 0), (u + b * 1.8, e * .6), (u, e * .6), (u + b, e)]; I += [k, k + 2, k + 1, k, k + 3, k + 2, k + 3, k + 4, k + 2]
     e = np.cross(P[2] - P[0], P[1] - P[0]) @ o; m.raw(P, N, U, I if e > 0 else [q for i in range(0, len(I), 3) for q in I[i:i + 3][::-1]], mat, near)
 
@@ -555,7 +555,7 @@ def thickener_look(m, lo, hi, q):
     for i in range(k):
         a, b = P[i], P[(i + 1) % k]; o = (a[0] + b[0], 0, a[1] + b[1]); m.face([(x + a[0], 0, z + a[1]), (x + b[0], 0, z + b[1]), (x + b[0], h - .6, z + b[1]), (x + a[0], h - .6, z + a[1])], o, style="wall")
         if i % 2 == 0: m.weed((x + a[0], z + a[1]), (x + b[0], z + b[1]), (o[0], o[2]), 0, .5, 4)
-        if i % 5 == 0: m.push(x + a[0], 0, z + a[1], math.degrees(math.atan2(-a[0], -a[1]))); m.box((-.2, 0, -.13), (.2, h - .55, .1), .05, base=0, skip="bst"); m.pop()
+        if i % 5 == 0: m.push(x + a[0], 0, z + a[1], math.degrees(math.atan2(-a[0], -a[1]))); m.prism([(-.2, 0), (.2, 0), (.2, h - .55), (-.2, h - .55)], "z", -.13, .1, base=0, style="wall"); m.pop()
         if m.rng.uniform() < .5: hang(m, x + (r + .5) * a[0] / r, h - .1, z + (r + .5) * a[1] / r, a, .28, m.rng.uniform(.3, .8), False)
     m.lathe((x, 0, z), "y", [(h - .62, r), (h - .3, r + .48), (h, r + .48), (h, r + .38), (h - .22, r + .38), (h - .22, r + .05), (h - .06, r + .05), (h - .06, r - .2), (h - 1.0, r - .2)], 40, "cast"); m.face([(x + a, h - .7, z + b) for a, b in ring(r - .2, 24)], (0, 1, 0), "deep")
     for v in (1.1, 2.3):
@@ -578,11 +578,19 @@ def flume(m, axis, at, a0, a1, y, t=.6, side=1):
 kit.MATERIALS.setdefault("timber", (2, 2))
 
 
-def band(m, a, b, out, y, h=.16, mat="weed", gaps=.25, step=.7, near=True, seed=0, slope=0.0):
+def band(m, a, b, out, y, h=.16, mat="weed", gaps=.25, step=.7, near=True, seed=0, slope=0.0, beard=0.0):
     """How high it stood: a line of algae ("weed"), crust ("shell"), dried mud ("drift") or damp ("deep") along a wall from a to b
-    (x, z), its upper edge level, its lower one ragged, with gaps. y: the height of its upper edge."""
-    a, b = np.array([a[0], a[1]], float), np.array([b[0], b[1]], float); L = np.linalg.norm(b - a); n = max(2, round(L / step)); t = (b - a) / L; o = unit((out[0], 0, out[1])); g = kit.at_random(*(m.stack[-1][0] @ np.array([a[0], y, a[1]]) + m.stack[-1][1]), L, seed + h)
-    u = np.linspace(0, L, n + 1); u[1:-1] += g.uniform(-.3, .3, n - 1) * L / n; ph = g.uniform(0, 6.28, 4); f = .55 + .30 * np.sin(u * .9 + ph[0]) + .22 * np.sin(u * 2.3 + ph[1]) + .15 * np.sin(u * 5.1 + ph[2]) + g.uniform(-.12, .12, n + 1); f = np.where(f < gaps, 0, np.clip(f, 0, 1.15))
+    (x, z), its upper edge level, its lower one ragged, with gaps. y: the height of its upper edge. beard: strands per metre that hang from it."""
+    a, b = np.array([a[0], a[1]], float), np.array([b[0], b[1]], float); L = np.linalg.norm(b - a); n = max(2, round(L / step)); t = (b - a) / L; o = unit((out[0], 0, out[1])); full = h; h = h * .4 if beard else h; g = kit.at_random(*(m.stack[-1][0] @ np.array([a[0], y, a[1]]) + m.stack[-1][1]), L, seed + h)
+    u = np.linspace(0, L, n + 1); u[1:-1] += g.uniform(-.3, .3, n - 1) * L / n; ph = g.uniform(0, 6.28, 4); f = .56 + .24 * np.sin(u * .9 + ph[0]) + .16 * np.sin(u * 2.3 + ph[1]) + g.uniform(-.34, .30, n + 1); f = np.where(f < gaps, 0, np.clip(f, 0, 1.15))
+    if mat == "weed":                                          # not a stripe: blades of wrack side by side, thick here and thin there, each of its own length
+        s_ = np.arange(.05, L - .04, .06 if beard else .075); s_ = s_ + g.uniform(-.03, .03, len(s_)); k = np.interp(s_, u, f); k = np.clip(k * (.62 + .5 * np.sin(s_ * 2.9 + ph[2]) * np.sin(s_ * 1.3 + ph[3])) - .30, 0, 1) * 1.7; s_, k = s_[k > .03], k[k > .03]; P, N, U, I = [], [], [], []
+        for q, w in zip(s_, k):
+            c = np.array([a[0] + t[0] * q, y + slope * q / L + g.uniform(-.05, .02), a[1] + t[1] * q]) + o * g.uniform(.006, .02); T = np.array([t[0], 0, t[1]]); b = g.uniform(.020, .048); l = full * (.07 + (1.0 + .3 * beard) * w * g.uniform(.4, 1)); d = T * g.uniform(-.05, .05) * min(1, l * 3); j = len(P); v = g.uniform()
+            P += [c - T * b, c + T * b, c + T * b * .85 + d - (0, l * .55, 0) + o * .012, c - T * b * .85 + d - (0, l * .55, 0) + o * .012, c + d * 1.7 - (0, l, 0)]; N += [o] * 5; U += [(v, 0), (v + b * 2, 0), (v + b * 1.8, l * .55), (v, l * .55), (v + b, l)]; I += [j, j + 2, j + 1, j, j + 3, j + 2, j + 3, j + 4, j + 2]
+        if P: e = np.cross(P[2] - P[0], P[1] - P[0]) @ o; m.raw(P, N, U, I if e > 0 else [q for z in range(0, len(I), 3) for q in I[z:z + 3][::-1]], mat, near)
+        return
+    if mat == "drift": h *= .34                                # a line that dried on
     P = lambda i, v, d: np.array([a[0] + t[0] * u[i], v + slope * u[i] / L, a[1] + t[1] * u[i]]) + o * d; run = []
     for i in range(n + 1):
         if f[i] > 0 or (i and f[i - 1] > 0) or (i < n and f[i + 1] > 0): run.append(i)
@@ -592,6 +600,7 @@ def band(m, a, b, out, y, h=.16, mat="weed", gaps=.25, step=.7, near=True, seed=
                 if mat == "shell":
                     for i_ in range(k - 1): m.bits(Q[[i_, i_ + 1, k + i_ + 1, k + i_]], [(0, 1, 2), (0, 2, 3)], o, "shell", near)
                 else:
+                    for q in (g.uniform(u[run[0]], u[run[-1]], int((u[run[-1]] - u[run[0]]) * beard) + 1) if beard else ()): hang(m, a[0] + t[0] * q, y - h * .2 + slope * q / L, a[1] + t[1] * q, out, g.uniform(.04, .13), full * g.uniform(.3, 1.6) ** 1.4)
                     e = np.cross(Q[T[0][1]] - Q[T[0][0]], Q[T[0][2]] - Q[T[0][0]]) @ o; w, v = kit.MATERIALS.get(mat, (1, 1)); m.raw(Q, [o] * len(Q), [((q[0] * t[0] + q[2] * t[1]) / w, q[1] / v) for q in Q], [c for q in T for c in (q if e > 0 else q[::-1])], mat, near)
             run = []
 
@@ -649,7 +658,8 @@ def drape(m, p, q, r, n, l=(.3, .9)):
     for _ in range(n):
         c = p + (q - p) * m.rng.uniform(.03, .97); w = m.rng.uniform(.12, .38); top = c + (0, r * .72, 0)
         for sg in (-1, 1): hang(m, *(top + o * sg * r * .74), (o[0] * sg, o[2] * sg), w, m.rng.uniform(*l))
-        m.box(c - np.abs(t) * w / 2 - np.abs(o) * r * .75 + (0, r * .66, 0), c + np.abs(t) * w / 2 + np.abs(o) * r * .75 + (0, r + .025, 0), .01, "weed", skip="b", near=True)
+        A = [c + o * math.sin(v) * (r + .012) + (0, math.cos(v) * (r + .012) + (.02 if abs(v) < .5 else 0), 0) for v in np.linspace(-.92, .92, 6)]
+        for u, v in zip(A, A[1:]): m.face([u - t * w / 2, v - t * w / 2, v + t * w / 2, u + t * w / 2], tuple((u + v) / 2 - c), "weed", near=True)
 
 
 def staff(m, x, y0, z, yaw, h, w=.2):
@@ -704,3 +714,25 @@ def launder_look(m, lo, hi, q):
     for _ in range(int(L * .9)): hang(m, m.rng.uniform(-a + .1, a - .1), h - .19, -w - .02, (0, -1), m.rng.uniform(.08, .3), m.rng.uniform(.15, .75))
     if q["spout"]: m.box((a - .02, .06, -w * .8), (a + .05, h - .05, -.06), .01, "steel", skip="w")
     m.pop()
+
+
+@D.look("trash_rack")
+def trash_rack(m, lo, hi, q):
+    """The part of a screen that held: flat bars from floor to lid in a frame, two of them bent; stubs of the rest hang from the lid."""
+    ax = 0 if hi[0] - lo[0] > hi[2] - lo[2] else 2; c = (lo + hi) / 2; L = hi[ax] - lo[ax]; m.push(c[0], lo[1], c[2], 0 if ax == 0 else 90); H = hi[1] - lo[1]; a = L / 2
+    for y in (.1, H * .55, H - .1): m.box((-a, y - .05, -.06), (a, y + .05, .06), .008, "steel", skip="")
+    for u in np.arange(-a + .06, a, .13): b = m.rng.uniform(-.14, .14) if m.rng.uniform() < .25 else 0; m.tube([(u, 0, 0), (u + b, H * .4, -abs(b)), (u, H, 0)], .018, 4, "steel")
+    d = 1 if ax == 0 else 1
+    for u in np.arange(a + .1, a + 2.3, .26): l = m.rng.uniform(.08, .5); m.tube([(d * u, H, 0), (d * u + m.rng.uniform(-.1, .1), H - l, m.rng.uniform(.05, .3))], .018, 4, "steel", True)
+    for _ in range(6): hang(m, m.rng.uniform(-a, a), H * m.rng.uniform(.4, .9), -.07, (0, -1), .25, m.rng.uniform(.2, .6))
+    m.pop()
+
+
+def duckboards(m, x, y, z, yaw, L=2.8):
+    """Three boards on two battens, laid down to keep feet out of the wet. (x, y, z): the middle, on the floor."""
+    m.push(x, y, z, yaw); L /= 2; [m.box((-L + m.rng.uniform(0, .1), .05, u - .11), (L - m.rng.uniform(0, .12), .09, u + .11), 0, "timber", skip="b") for u in (-.24, 0, .24)]; [m.box((u - .05, 0, -.36), (u + .05, .05, .36), 0, "timber", skip="b") for u in (-L * .7, L * .7)]; m.pop()
+
+
+def collar(m, x, z, r, y, h, mat="weed", beard=0.0, seed=0):
+    """A band round a square pier at (x, z) of half width r."""
+    for k, (a, b, o) in enumerate((((-1, -1), (1, -1), (0, -1)), ((-1, 1), (1, 1), (0, 1)), ((-1, -1), (-1, 1), (-1, 0)), ((1, -1), (1, 1), (1, 0)))): band(m, (x + a[0] * r, z + a[1] * r), (x + b[0] * r, z + b[1] * r), o, y, h, mat, .05, .4, mat != "weed", seed + k, 0, beard)
