@@ -1,7 +1,7 @@
-// Staged moments of found things put to use: --raid-shot 80 to 86. They are played by the real rules up to there.
+// Staged moments of found things put to use: --raid-shot 80 to 86, played by the real rules up to there. The skidding motor
+// (83) is over soon: --frames 15.
 #include "RaidScene.h"
 #include <algorithm>
-#include <array>
 
 namespace wl {
 
@@ -41,32 +41,47 @@ void RaidScene::stageFound() {
     pack.kit.slots[Pack::kQuick + 1] = {"pulse_emitter", 1};
     pack.kit.slots[Pack::kQuick + 2] = {"tinned_food", 3};
 
-    // In front of a machine: near a Picker and its neighbours for the pulse, near a Drover for the motor.
+    // In front of a machine that nothing hides, with no heavy one about: one that a pulse stops, or else a Drover.
     const bool pulse = m_raidShot == kPulse || m_raidShot == kStunned;
-    const RobotKind kind = pulse ? RobotKind::Picker : RobotKind::Drover;
-    const auto& robots = m_sim->robots();
-    const auto one = std::find_if(robots.begin(), robots.end(), [&](const auto& r) { return r->kind() == kind; });
-    if (one == robots.end()) return done();
-    const float away = pulse ? 7.0f : 10.0f;
-    const auto face = [&](float up) {
-        const vec3 d = (*one)->position() - m_sim->motor().feet();
-        m_sim->setLook(std::atan2(-d.x, -d.z), up);
+    const float away = pulse ? 5.5f : 7.5f;
+    const Robot* one = nullptr;
+    vec3 from(0.0f);
+    const auto& all = m_sim->robots();
+    for (size_t k = pulse ? 0 : all.size(); k < 2 * all.size() && !one; ++k) { // first those that stop, then the Drovers
+        const auto& r = all[k % all.size()];
+        if (k < all.size() ? !Robot::stops(r->kind()) || r->kind() == RobotKind::Lark : r->kind() != RobotKind::Drover) continue;
+        if (std::any_of(all.begin(), all.end(), [&](const auto& o) { return (o->kind() == RobotKind::Bulwark || o->kind() == RobotKind::Locker) && glm::length(o->position() - r->position()) < 45.0f; })) continue;
+        const vec3 at = r->position() + vec3(0, 0.8f, 0);
+        for (int i = 0; i < 16 && !one; ++i) {
+            const float a = math::kTau * static_cast<float>(i) / 16.0f;
+            const vec3 way(std::sin(a), 0.0f, std::cos(a));
+            if (physics().sphereCast(at, 0.4f, way, away + 5.0f, kLayerWorld)) continue; // with room for the camera
+            from = at + way * away;
+            from.y = m_land->height(from.x, from.z) + 0.05f;
+            if (std::abs(from.y - r->position().y) < 0.5f) one = r.get();
+        }
+    }
+    if (!one) return done();
+    SD_INFO("the picture is of a {}", robotName(one->kind()));
+    const auto face = [&](float side, float up) {
+        const vec3 d = one->position() - m_sim->motor().feet();
+        m_sim->setLook(std::atan2(-d.x, -d.z) + side, up);
     };
-    const vec3 to = (*one)->position();
-    m_sim->motor().teleport({to.x + 1.0f, m_land->height(to.x + 1.0f, to.z + away) + 0.05f, to.z + away});
-    face(0.0f);
+    m_sim->motor().teleport(from);
+    face(0.0f, 0.0f);
     run(0.3f);
     m_sim->gadgetInput = {.select = static_cast<int>(pulse ? Gadget::PulseEmitter : Gadget::RocketMotor), .held = true};
     for (int i = 0; i < 20; ++i) {
         m_sim->gadgetInput.held = true;
-        face(pulse ? 0.02f : -0.02f);
+        face(0.06f, pulse ? -0.45f : -0.35f);
         step();
     }
     if (m_raidShot == kInHand) return done();
     m_sim->gadgetInput.held = false;
+    face(0.16f, -0.08f); // you beside it, not in front of it
     // Up to just before what the picture is of: its effects are played while it is drawn.
     const GadgetEvent::What wanted = pulse ? GadgetEvent::Pulse : GadgetEvent::Bursts;
-    const float ahead = m_raidShot == kStunned ? -0.8f : m_raidShot == kSkids ? 0.35f : 0.1f;
+    const float ahead = m_raidShot == kStunned ? -0.8f : m_raidShot == kSkids ? 0.6f : 0.45f;
     const float lasts = wanted == GadgetEvent::Pulse ? m_tuning.gadgets.pulseDelay : m_tuning.gadgets.motorBurns;
     for (int i = 0; i < 240; ++i) {
         step();

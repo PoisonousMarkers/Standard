@@ -531,6 +531,7 @@ TEST_CASE("hearing: saved with everything that still sounds") {
     CHECK_FALSE(other.sounding(bell));
 
     Json bad = j;
+    bad.erase("tins"); // came later: a mistake there refuses nothing (test_found.cpp)
     const Json before = other.save();
     int accepted = 0;
     eachPlace(bad, [&](Json& at) {
