@@ -1,6 +1,7 @@
 // The game from raid to raid: town, storage and raid in one file, whatever happens to it and however a raid ends.
 #include "Campaign.h"
 #include "GunMods.h"
+#include "OwnTemp.h"
 #include "TownFiles.h"
 #include "save/SaveSystem.h"
 #include <doctest/doctest.h>
@@ -30,7 +31,7 @@ const Campaign::Data& shipped() {
 
 struct Folder {
     fs::path dir;
-    explicit Folder(const char* name) : dir(fs::temp_directory_path() / (std::string("wrackline-campaign-") + name)) { fs::remove_all(dir); }
+    explicit Folder(const char* name) : dir(ownTemp() / (std::string("wrackline-campaign-") + name)) { fs::remove_all(dir); }
     ~Folder() { fs::remove_all(dir); }
     std::string file() const { return SaveSystem(dir.string()).pathOf(Campaign::kSlot); }
     std::string text(const std::string& path) const {

@@ -420,9 +420,9 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 | Only in the test raid: one minute ahead, take 50 damage | T, K | |
 
 The display names the two nearest ways out that can be used, or the next one to open, and says one line at a time
-(`nearestExits`, `RaidSays` in `RaidHud.h`). Marks round the aim say who has noticed you: three dashes, it searches; a
-bar that fills, it notices you; red, it hunts you, and with two points it is about to fire. They keep off your figure
-(`besideFigure` in `Hud.h`). The page after a raid adds up what you found, or lost, at what the traders pay.
+(`nearestExits`, `RaidSays` in `RaidHud.h`). A thin red
+mark round the aim says from where a machine hunts you that you can't see, a thicker one that it is about to fire; there
+are two at most. The compass has all the others: red, it hunts you; white, it looks for you or notices something. The page after a raid adds up what you found, or lost, at what the traders pay.
 
 What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
 the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes

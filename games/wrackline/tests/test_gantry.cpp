@@ -691,5 +691,9 @@ TEST_CASE("what a step costs with the Gantry on the raid ground") {
     };
     const auto without = cost(false), with = cost(true);
     MESSAGE("a step of the raid, ms: without " << without.first << " (99%: " << without.second << "), with " << with.first << " (99%: " << with.second << ")");
+#ifdef NDEBUG
     CHECK(with.first - without.first < 1.0); // a step may take 16.7
+#else
+    CHECK(with.first < without.first * 3.0 + 1.0); // a build without optimizing says nothing about the game's speed, only about a mistake
+#endif
 }
