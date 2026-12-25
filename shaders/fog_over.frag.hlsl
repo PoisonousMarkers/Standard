@@ -34,7 +34,7 @@ float4 main(PSInput input) : SV_Target0 {
         float metres = length(ray);
         float3 dir = ray / max(metres, 1e-4);
         float left = hazeLeft(CameraPos.xyz, dir, metres);
-        fog = lerp(fog, float4(SKY_HAZE(dir) * (1.0 - left), left), smoothstep(0.15, 0.35, fog.a - left));
+        if (fog.a - left > 0.15) fog = lerp(fog, float4(SKY_HAZE(dir) * (1.0 - left), left), smoothstep(0.15, 0.35, fog.a - left));
     }
     return fog;
 }
