@@ -40,9 +40,9 @@ const char* areaHint(Area a) {
     case Area::Range: return "Targets at 10, 25, 50 and 80 metres, a rack of plates, and a Drover that stands and turns.";
     case Area::Pen: return "One Drover on patrol. Its radiator is in its back, behind louvres that open when it runs hot.";
     case Area::Arena: return "A Drover, a Lark, two Pickers. The Lark leaves you alone under a roof; ledges and jumps beat the Pickers' pulses.";
-    case Area::Heavy: return "Get out of the red line before it freezes. Its radiators, back and roof, open after every shot.";
+    case Area::Heavy: return "It hums and settles before it fires: be out of its way by then. Its radiators, back and roof, open after every shot.";
     case Area::Show: return "Every new model side by side. Only to look at: the Locker fights on its own ground, the Gantry in a raid.";
-    case Area::Locker: return "Its rockets land on the marks. Get behind solid cover, and go round it while it reloads.";
+    case Area::Locker: return "Its rockets sweep the ground. Get behind solid cover, and go round it while it reloads.";
     default: return "";
     }
 }
@@ -58,8 +58,6 @@ MeshData Art::gridBox(const vec3& size) {
 }
 
 void Art::loadModels(Renderer& r, bool pass02) {
-    warnRing = r.loadTexture("fx/fx_warn_ring.png");
-    warnClose = r.loadTexture("fx/fx_warn_close.png");
     beam = r.loadTexture("fx/fx_beam.png");
     beamGround = r.loadTexture("fx/fx_beam_ground.png");
     beamMouth = r.loadTexture("fx/fx_beam_mouth.png");

@@ -830,7 +830,6 @@ TEST_CASE("pack screen: nothing of the display lies under its panels, and they n
             s.screen = size, s.area = wl::Area::Raid, s.packOpen = true, s.showAim = false, s.gadgets = true, s.maxVest = 75.0f, s.vest = 40.0f, s.bandages = 2, s.stims = 1;
             RaidHudState r;
             r.screen = size, r.packOpen = true, r.length = 1500.0, r.seconds = 400.0, r.place = "Between two sites", r.lostPack = true;
-            r.dangers = {{1.0f, true}, {-1.0f, false}};
             tellBody(r, s);
             Input in;
             UiDrawList list;

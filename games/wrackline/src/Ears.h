@@ -2,7 +2,8 @@
 // What your Ears tell you in a raid: a mark on the compass for a machine you hear, a closed supply container that hums, a wreck that
 // still holds a core. The sounds themselves stay as they are: nothing is louder or nearer for it, and nothing is
 // marked from further away than its sound carries.
-// A machine that notices you loses its mark, because the display's own one for those who do takes over (Hud.h).
+// A machine that notices you loses its mark, and nothing takes its place. While one
+// fights you no machine has a mark.
 #include "RaidGame.h"
 
 namespace wl {

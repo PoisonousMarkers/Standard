@@ -152,7 +152,7 @@ void MachineScene::render(Renderer& renderer, float alpha) {
     m_effects.update(dt);
     m_effects.follow(*m_sim, -1.0e9f, dt);
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
-    m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
+    m_effects.drawShells(m_sim->shells());
     for (const FxEvent& e : m_shown) m_effects.play(e, muzzle);
     m_shown.clear();
     m_rocketView.draw(m_sim->rockets(), alpha);

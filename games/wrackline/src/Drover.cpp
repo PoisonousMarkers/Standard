@@ -446,7 +446,7 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         break;
     }
     case Mood::Hostile:
-        status(c, kRed, m_warn > 0.0f || m_ramWarn > 0.0f ? 14.0f : 6.0f);
+        status(c, kRed, 6.0f);
         if (m_disarmed && stranded()) droverAims(c, m_lastSeen + vec3(0, 0.9f, 0), dt);
         else if (m_disarmed) droverRam(c, dt, seen > 0.0f);
         else if (m_kind == RobotKind::Bulwark) bulwarkFight(c, dt, seen > 0.0f);
@@ -487,7 +487,7 @@ void Robot::droverLeaves(RobotContext& c, float dt, bool sees) {
     m_chassis->go(*c.nav, m_position, m_tide.goal(), droverPace(c, n.fight), false);
     if (m_kind == RobotKind::Bulwark) bulwarkLobs(c, dt, sees);
     if (m_mood == Mood::Hostile) {
-        status(c, kRed, m_warn > 0.0f ? 14.0f : 6.0f);
+        status(c, kRed, 6.0f);
         if (m_kind == RobotKind::Drover && !m_disarmed) {
             droverShoot(c, dt, sees);
             if (m_sinceMove >= 2) { // too hot, as ever
@@ -556,7 +556,7 @@ void Robot::droverPose(RobotContext& c, float dt) {
     if (m_disarmed) m_gunPitch = math::damp(m_gunPitch, -0.2f, 4.0f, dt);
     turretPose(w, wrap(m_turretYaw - m_yaw));
     hullShapePose(w);
-    // Before a burst the gun draws back into the turret and its mouth lights up (RobotSigns). It is all the way
+    // Before a burst the gun draws back into the turret. It is all the way
     // back well before the warning ends, and the first shot lets it go.
     m_charge = m_warn > 0.0f ? 1.0f - math::saturate(m_warn / std::max(t.burstWarning, 0.01f)) : 0.0f;
     m_recoil = math::damp(m_recoil, 0.0f, 16.0f, dt);

@@ -376,11 +376,8 @@ void Heron::pose(Robot& r, RobotContext& c, float dt) {
     }
     m_legs.bend(*this, w, r.m_yaw, 0.6f, airborne ? 0.85f * (1.0f - m_sink) : 0.0f);
     aimRams(w);
-    // The rail lights up from the body to the muzzle; the last one is the shot.
-    const float lit = r.m_warn > 0.0f ? (1.0f - math::saturate((r.m_warn - 0.05f) / std::max(t.warning - 0.05f, 0.01f))) * static_cast<float>(kCoils) : 0.0f;
     for (int i = 0; i < kCoils; ++i) {
-        const float on = r.lost(m_rail) || r.m_dead ? 0.0f : math::saturate(lit - static_cast<float>(i));
-        glows(r, c, "part_coil_" + std::to_string(i + 1), r.m_railLocked ? kRed : kCold, 0.5f + 18.0f * on + 12.0f * m_kick);
+        glows(r, c, "part_coil_" + std::to_string(i + 1), kCold, 0.5f + 30.0f * m_kick); // with the shot, not before it
     }
     if (!r.m_dead) glows(r, c, "weak_core", kAmber, 4.5f + 1.2f * std::sin(r.m_clock * 3.1f));
 }

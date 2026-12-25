@@ -34,7 +34,7 @@ Shooting a panel off, or catching a machine while its radiator is open, should b
 | 4 | Drover | Four driven wheels, a turret, plates, louvres that open, wheels and gun that break, sight and hearing | The kill times on board 5 are within 20% in play |
 | 5 | Shotgun and pistol | The other two guns, weapon swapping | Each gun is the best pick for at least one target |
 | 6 | Lark, Picker and water | A flying attacker, a close-range rusher, wading and swimming | A mixed fight stays readable |
-| 7 | Bulwark | A rail gun with a red warning line, lobbed shells, radiators on the back and the roof | You win with cover and timing, not by trading shots |
+| 7 | Bulwark | A rail gun with a warning you hear, lobbed shells, radiators on the back and the roof | You win with cover and timing, not by trading shots |
 | 8 | Line gun (stretch) | Fire a line into a plate and winch it off | Pulling a plate off is quicker than shooting it |
 
 ### Not in this test

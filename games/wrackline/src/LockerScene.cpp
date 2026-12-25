@@ -247,7 +247,7 @@ void LockerScene::render(Renderer& renderer, float alpha) {
     for (const FxEvent& e : m_fx) m_effects.play(e, muzzle);
     m_fx.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, m_player.muzzle());
-    m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
+    m_effects.drawShells(m_sim->shells());
     m_rocketView.draw(m_sim->rockets(), alpha);
     Scene::render(renderer, alpha);
     m_signs.update(*m_sim, world(), camera, alpha, dt);

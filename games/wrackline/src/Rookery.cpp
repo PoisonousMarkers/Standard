@@ -440,9 +440,8 @@ void Rookery::pose(Robot& r, RobotContext& c, float dt) {
             const float out = yawTo(glm::normalize(flat(m_arms[i])));
             node.rotation = upright * turnY(d.yaw) * turnX(d.pitch) * turnZ(d.roll) * turnY(-out);
         }
-        const bool angry = d.is == Is::Warns || d.is == Is::Dives;
-        const float flash = d.is == Is::Warns ? 16.0f + 10.0f * std::sin(d.time * 40.0f) : 14.0f;
-        glows(r, c, std::string("eye_seeker") + kNames[i], angry ? kRed : kLamp, angry ? flash : d.is == Is::Returns ? 3.0f : alive ? (d.fresh > 0.0f ? 0.6f : 2.0f) : 0.0f);
+        const bool angry = d.is == Is::Dives;
+        glows(r, c, std::string("eye_seeker") + kNames[i], angry ? kRed : kLamp, angry ? 14.0f : d.is == Is::Returns ? 3.0f : alive ? (d.fresh > 0.0f ? 0.6f : 2.0f) : 0.0f);
     }
     if (alive) glows(r, c, "weak_core", kAmber, 4.5f + 1.0f * std::sin(r.m_clock * 3.0f));
 }

@@ -199,7 +199,7 @@ public:
     Entity lamp() const { return m_eye; }
     bool diving() const { return m_pass == Pass::Dive; }
     bool climbing() const { return m_pass == Pass::Climb; }
-    // The red line of a rail gun that is charging; false when there is none.
+    // Where a rail gun that is charging points; nothing draws it. False when there is none.
     bool railLine(vec3& from, vec3& way, bool& frozen, const World& world) const;
     size_t tilesLeft() const { return m_tiles.size(); }
     bool leaving() const { return m_rush == Rush::Away; }

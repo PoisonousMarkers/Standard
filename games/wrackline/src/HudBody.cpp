@@ -314,8 +314,7 @@ void HudBody::aid(HudInk& ink, vec2 at, const char* item, int left, bool helps, 
 void HudBody::noise(HudInk& ink, vec2 at) const {
     constexpr float kFar[] = {8.0f, 26.0f, 70.0f};
     const float seen = ease(m_noiseSeen), before = std::exchange(ink.alpha, ink.alpha * seen * ease((m_age - 0.6f) / 0.3f));
-    // Loud: a run and more, or as far as a machine that already looks for you.
-    const bool loud = m_noise >= kLoud || std::any_of(m.watchers.begin(), m.watchers.end(), [&](const HudState::Watcher& w) { return w.metres > 0.0f && w.metres <= m_noise; });
+    const bool loud = m_noise >= kLoud; // a run and more
     const vec4 light = loud ? kWhite : kSoft;
     at.y += 6.0f * (1.0f - seen); // it sinks when you are still
     const vec2 e(146.0f, 58.0f);

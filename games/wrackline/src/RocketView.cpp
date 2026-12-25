@@ -1,14 +1,13 @@
 #include "RocketView.h"
 #include "Props.h"
-#include "ThreatFx.h"
 #include <algorithm>
 
 namespace wl {
 
 namespace {
 
-constexpr size_t kMarks = 58, kRockets = 40; // a Locker's four salvos and two, and all of a Gantry's
-constexpr float kLong = 0.45f, kThick = 0.09f, kTail = 0.55f, kStoppedRadius = 0.35f;
+constexpr size_t kRockets = 40; // all of a Gantry's and more
+constexpr float kLong = 0.45f, kThick = 0.09f, kTail = 0.55f;
 constexpr float kBigger = 1.45f; // a Gantry's missile, against a Locker's rocket
 const vec3 kFlame = color::hex(0xffe6c8);
 
@@ -51,7 +50,6 @@ ParticleEmitter smokeTrail() {
 } // namespace
 
 struct RocketView::Impl {
-    struct Mark { Entity ring = kNullEntity, closing = kNullEntity; };
     struct Flyer {
         std::vector<Entity> small, big; // a Locker's rocket and a Gantry's missile, a mesh for each material
         Entity tail = kNullEntity;
@@ -61,7 +59,6 @@ struct RocketView::Impl {
         u64 used = 0;
     };
     World* world = nullptr;
-    std::vector<Mark> marks;
     std::vector<Flyer> flyers;
     Entity smoke = kNullEntity;
     u64 uses = 0;
@@ -80,9 +77,6 @@ struct RocketView::Impl {
         for (const auto* body : {&f.small, &f.big})
             for (const Entity e : *body) show(e, false);
         show(f.tail, false);
-    }
-    void glow(Entity e, float power) {
-        if (auto* mr = world->tryGet<MeshRenderer>(e)) mr->material.emissiveIntensity = power;
     }
 
     // The one that draws this rocket, or the one that has been free longest.
@@ -124,8 +118,6 @@ void RocketView::build(World& world, const Art& art) {
     b.smoke = world.create(Transform{});
     world.add<NoInterpolation>(b.smoke);
     world.add<ParticleEmitter>(b.smoke, smokeTrail());
-    const MeshRef flat = art.make ? art.make(threatDecal()) : nullptr;
-    for (size_t i = 0; i < kMarks; ++i) b.marks.push_back({b.thing(flat, threatPaint(art.warnRing, kThreat, 2.0f)), b.thing(flat, threatPaint(art.warnClose, kThreat, 2.0f))});
     Material dark;
     dark.color = vec4(0.06f, 0.06f, 0.065f, 1.0f);
     dark.roughness = 0.6f;
@@ -163,23 +155,7 @@ void RocketView::draw(const Rockets& rockets, float alpha) {
     const float every = std::max(kPuffEvery, 45.0f * kSmokeLasts * static_cast<float>(flying) / static_cast<float>(kMostSmoke));
     for (Impl::Flyer& f : b.flyers) f.seen = false;
 
-    size_t used = 0;
     for (const Rocket& r : rockets.all()) {
-        // --- Its mark, until it bursts ---
-        if (used < b.marks.size()) {
-            const Impl::Mark& k = b.marks[used++];
-            const float left = r.left(), radius = r.kind.radius, size = r.stopped ? std::min(kStoppedRadius, radius) : radius;
-            // Each one a little higher than the one before, so they don't flicker where they cross.
-            const vec3 ground = r.mark() + vec3(0, 0.022f + 0.003f * static_cast<float>(r.number) + 0.0015f * static_cast<float>(r.salvo % 2), 0);
-            const quat lies = glm::rotation(math::kUp, r.up);
-            const auto flat = [&](Entity e, float height, float across, float power) {
-                world.get<Transform>(e) = Transform{ground + vec3(0, height, 0), lies, vec3(across, 1.0f, across)};
-                b.glow(e, power);
-                b.show(e, true);
-            };
-            flat(k.ring, 0.0f, size, math::lerp(3.4f, 1.6f, left)); // brighter as it comes
-            flat(k.closing, 0.0005f, std::max(size * left, 0.04f), math::lerp(3.6f, 2.0f, left));
-        }
         if (r.state != Rocket::State::Flying) continue;
         // --- The rocket ---
         Impl::Flyer* f = b.flyer(r);
@@ -199,9 +175,6 @@ void RocketView::draw(const Rockets& rockets, float alpha) {
         b.show(f->tail, true);
         b.trail(*f, at - way * end, every);
     }
-    for (size_t i = used; i < b.marks.size(); ++i)
-        for (const Entity e : {b.marks[i].ring, b.marks[i].closing}) b.show(e, false);
-
     // --- Gone: its smoke goes on to where it burst, and stays ---
     for (Impl::Flyer& f : b.flyers) {
         if (!f.flying || f.seen) continue;
@@ -214,8 +187,6 @@ void RocketView::draw(const Rockets& rockets, float alpha) {
 void RocketView::clear() {
     if (!m) return;
     Impl& b = *m;
-    for (const Impl::Mark& k : b.marks)
-        for (const Entity e : {k.ring, k.closing}) b.show(e, false);
     b.world->get<ParticleEmitter>(b.smoke).clear();
     for (Impl::Flyer& f : b.flyers) {
         b.hide(f);

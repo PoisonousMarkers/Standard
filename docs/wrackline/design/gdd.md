@@ -150,8 +150,8 @@ Six sealed fighters. Each is built around one kind of weapon, and each has its o
 | Picker, 0.55 m, core 60 | Rushes you at close range | Races in, stops, and fires six pulses at knee height, 4 damage each, out to 8 m | Jump the pulses or step onto a ledge, then hit the amber battery on its back as it pulls away | Pulse emitters, battery |
 | Drover, 1.5 m, core 240 | Holds you at medium range | A rotary gun: bursts of 12 shots at 3 damage. Rams for 25 if the gun is gone | Get behind it while its louvres are open, or break its wheels. It cannot climb a ledge | Wheel motor, shell plates, gun barrels |
 | Locker, 1.0 m, core 180 | Closes a lane with rockets | Two pods of nine rockets. Each pod sweeps a 12 m wide strip, 14 damage a rocket. Then it reloads for 6 s | Solid cover stops the rockets. Go round while it reloads and hit the amber core behind the pods. It cannot aim inside 8 m | Rocket motors, wiring |
-| Bulwark, 2.5 m, core 700 | Breaks your cover from far away | Rail gun for 70 along a red warning line. Lobs three shells over cover for 40 each | Stay behind concrete, then hit the radiator on its back or roof while it cools | Rail gun coils, ceramic plate, power cell |
-| Gantry, 14 m, core 1,500 | Turns the ground under it into a trap | A beam straight down inside a red ring, 50 damage a second. 18 missiles land around the ring to close the ways out | Run for a gap in the missile marks. Break a leg drive (900 each) so it kneels, then hit the amber core on its back | Beam emitter, master cell |
+| Bulwark, 2.5 m, core 700 | Breaks your cover from far away | Rail gun for 70; it hums and settles before it fires. Lobs three shells over cover for 40 each | Stay behind concrete, then hit the radiator on its back or roof while it cools | Rail gun coils, ceramic plate, power cell |
+| Gantry, 14 m, core 1,500 | Turns the ground under it into a trap | A beam straight down, 5 m wide, 50 damage a second. 18 missiles land around it to close the ways out | Get out from under it when it stops, between its missiles. Break a leg drive (900 each) so it kneels, then hit the amber core on its back | Beam emitter, master cell |
 
 ### Machines work with each other
 
@@ -179,7 +179,7 @@ White, slow pulse: working. White, sweeping: curious or searching. Red, steady: 
 
 **Warning: No hit without a tell.** 
 
-Every attack has a sound and a movement at least 0.6 s before it lands. Marks on the ground are always red.
+Every attack has a sound and a movement at least 0.6 s before it lands. That is all: no line, no ring on the ground, no light before the shot and nothing on the display (Mark-Ryan, 25 December 2026).
 
 **First map: The tide moves them too.** 
 

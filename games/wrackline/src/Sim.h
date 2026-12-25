@@ -43,11 +43,6 @@ struct Shell {
     }
 };
 enum VestTook { kVestNone = 0, kVestAll = 1, kVestSome = 2 };
-struct RailLine {
-    vec3 from{0.0f}, to{0.0f};
-    bool frozen = false;
-};
-
 enum class Mark { None, Hit, Plate, PlateBreak, Weak, PartBreak, Kill };
 struct RangeBoard {
     float damage = 0.0f;       // dealt since the first hit of this target
@@ -179,7 +174,7 @@ public:
     const std::vector<Bullet>& bullets() const { return m_bullets; }
     const std::vector<Shell>& shells() const { return m_shells; }
     const Rockets& rockets() const { return m_rockets; }
-    std::vector<RailLine> railLines() const; // where rail guns that are charging will hit
+
     const RangeBoard& board() const { return m_board; }
     const Yard& yard() const { return m_yard; }
     float time() const { return m_time; }

@@ -19,12 +19,6 @@ struct RaidHudState {
     double seconds = 0.0, length = 0.0;  // of this raid: how much is over, and all of it
     std::shared_ptr<const HudHazard> hazard; // the map's own, with its words and its instrument; none: only the time runs
     float heading = 0.0f;                // where you look, radians clockwise from north
-    struct Danger {                      // machines, for the compass
-        float angle = 0.0f;              // radians clockwise from straight ahead, as everywhere here
-        bool hostile = false;            // else it only looks for you, or has noticed something
-        float notice = 1.0f;             // 0..1, then: how much
-    };
-    std::vector<Danger> dangers;
     struct Heard {                       // what your ears tell you, for the compass too
         float angle = 0.0f;
         HeardMark mark;
@@ -88,9 +82,9 @@ struct RaidHudState {
     std::string ending;  // "You went down"; everything else is hidden then
 };
 
-// Where the rest of the display has something in the middle of the picture: the use key's card, those who watch you.
+// Where the rest of the display has something in the middle of the picture: the use key's card.
 std::vector<RaidHudState::Busy> busyWith(const HudState& s);
-void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, busy, the machines
+void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, busy
 
 std::string wayName(const std::string& name); // as it is shown in a raid: "Skip, lightship" is "Skip at the lightship"
 

@@ -108,6 +108,40 @@ TEST_CASE("effects: less detail means fewer of them") {
     CHECK(b > 0);
 }
 
+TEST_CASE("effects: rockets and shells are seen, and nothing shows where they will land") {
+    YardWorld y;
+    Art art;
+    art.sphere = art.cube = art.cylinder = MeshRef(std::make_shared<int>(), reinterpret_cast<Mesh*>(&y)); // something to show; nobody looks into it
+    art.make = [&](const MeshData&) { return art.sphere; };
+    Effects effects;
+    RocketView view;
+    const auto seen = [&] {
+        size_t n = 0;
+        for (auto [e, r] : y.world.view<MeshRenderer>().each()) n += r.visible && r.mesh == art.sphere;
+        return n;
+    };
+    effects.build(y.world, art);
+    view.build(y.world, art);
+    const size_t none = seen();
+    Fight f; // for its rules; what is drawn stands in the other world
+    Rockets rockets;
+    for (int i = 0; i < 6; ++i) rockets.mark(f.ctx, 1, i, {0, 1, 0}, {3.0f * static_cast<float>(i), 0, -20}, 0.0f, 1.5f);
+    view.draw(rockets, 1.0f);
+    CHECK(rockets.all().size() == 6);
+    CHECK(seen() == none); // aimed at you, and you are not told
+    rockets.launch(f.ctx, 1, 0, {0, 1, 0});
+    view.draw(rockets, 1.0f);
+    CHECK(seen() == none + 2); // the rocket and its flame
+    view.clear();
+    CHECK(seen() == none);
+    std::vector<Shell> shells(3);
+    for (Shell& s : shells) s.from = {0, 2, 0}, s.to = {0, 0, -30}, s.flight = 2.0f, s.time = 0.5f;
+    effects.drawShells(shells);
+    CHECK(seen() == none + 3); // one thing for each, and that is the shell
+    effects.drawShells({});
+    CHECK(seen() == none);
+}
+
 TEST_CASE("effects: amber is only for a weak point that was hit") {
     // The first picture after the event, everything that glows by itself: its red must not run away from its blue.
     const auto warmth = [](Fx type) {
