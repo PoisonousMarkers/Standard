@@ -109,6 +109,15 @@ def road_slab(m, lo, hi, q):
     m.box(lo, hi, .05, "floor", style="clean")
     for x in (lo[0] + .5, hi[0] - .5):
         for z in (lo[2] + .6, hi[2] - .6): m.box((x - .09, hi[1] - .002, z - .05), (x + .09, hi[1] + .004, z + .05), .002, "seal", near=True)
+    # the sand on its rims (seams.lay heaps the land over them) runs out over it in tongues
+    a, b = hi[0] - lo[0], hi[2] - lo[2]; mid = (lo + hi) / 2
+    for nx, nz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        long, deep = (b, a / 2) if nx else (a, b / 2); n = 10; g = m.rng.uniform(0, 6.28, 2); way = m.rng.uniform(0, 1); P, U = [], []; y = hi[1] + (.012 if nx else .020)
+        for i in range(n + 1):
+            w = (i / n - .5) * long; wide = 1.15 + .28 * math.sin(3.1 * w + g[0]) + .16 * math.sin(7 * w + g[1])
+            for d, u in ((0, .22), (wide * .4, .45), (wide, 1.0)): P.append((mid[0] + nx * (deep - d) + nz * w, y, mid[2] + nz * (deep - d) + nx * w)); U.append((u, way + w / 4))
+        I = [v for i in range(n) for k in (0, 1) for e in (3 * i + k,) for v in (e, e + 1, e + 4, e, e + 4, e + 3)]; T = np.array(I).reshape(-1, 3); X = np.array(P)
+        bad = np.cross(X[T[:, 1]] - X[T[:, 0]], X[T[:, 2]] - X[T[:, 0]])[:, 1] < 0; T[bad] = T[bad][:, ::-1]; m.raw(P, [(0, 1, 0)] * len(P), U, T.reshape(-1).tolist(), "rim", near=True)
 
 
 @D.look("breaker")

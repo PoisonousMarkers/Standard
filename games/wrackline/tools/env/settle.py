@@ -2,7 +2,7 @@
 
 Two pieces drawn with a face in the same plane flicker. Of the two the smaller face comes forward, or the one that is not the ground, by a few millimetres, and the corners
 that it shares with the rest of its piece go with it, so that nothing opens. One that was well behind goes back instead. What is round, or
-runs out thin like a drift, is left alone: `Mesh.heap` sees to that itself. What is left is for layers_check.py to tell.  (NumPy, SciPy)
+runs out thin like a drift or its hem, is left alone: `Mesh.heap` sees to that itself. What is left is for layers_check.py to tell.  (NumPy, SciPy)
 """
 import json, struct, sys
 from types import SimpleNamespace
@@ -11,7 +11,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 import layers_check as L
 
-GROUND = ("floor", "floor_in", "silt")                       # stays where it is: what lies on it was put there by its height
+GROUND = ("floor", "floor_in", "silt", "seal")               # stays where it is: what lies on it was put there by its height. Of seal: the dark bottom of a drain
 SURE = 1.25                                                 # times the limit of layers_check.py
 
 
@@ -22,6 +22,23 @@ def together(n, keys):
 
 
 def number(a): v = np.ascontiguousarray(a).view(np.dtype((np.void, a.dtype.itemsize * a.shape[1]))).ravel(); return np.unique(v, return_inverse=True)[1].ravel()
+
+
+def lift(s, place, step=.004, rounds=9):
+    """The hem of a drift comes up in one piece until it lies clear of all that it covers: lanes of a floor, rails, bars. Its own heap it may meet."""
+    if "rim" not in s.names: return 0
+    rim = s.mat == s.names.index("rim"); ids = np.flatnonzero(rim); piece = np.full(len(s.P), -1); piece[ids] = together(len(ids), (np.repeat(np.arange(len(ids)), 3), place[ids].ravel()))
+    other = ~np.isin(s.mat, [i for i, m in enumerate(s.names) if m in L.THIN]) & (s.n[:, 1] > .9); lo, hi = s.P.min(1), s.P.max(1); up = np.zeros(piece.max() + 1); moved = set()
+    # what could come near any of them on the way up
+    box = lambda k: (lo[k] - (.02, step * (rounds + 1), .02), hi[k] + (.02, step * (rounds + 1), .02)); pairs = []; flat = np.flatnonzero(other & s.use)
+    for t in ids[s.use[ids]]: a, b = box(t); k = flat[(lo[flat] < b).all(1) & (hi[flat] > a).all(1)]; pairs.append(np.c_[np.full(len(k), t), k])
+    pr = np.concatenate(pairs) if pairs else np.zeros((0, 2), int)
+    for _ in range(rounds):
+        if not len(pr): break
+        s.d = (s.n * s.P[:, 0]).sum(1); A, B, area, *_ = L.covered(s, pr, np.full(len(pr), L.NEAR)); r = np.where(rim[A], A, B); much = np.bincount(piece[r], area, len(up)); go = much > .004
+        if not go.any(): break
+        up[:] = np.where(go, step, 0); moved |= set(np.flatnonzero(go)); s.P[ids, :, 1] += up[piece[ids]][:, None]; pr = pr[go[piece[pr[:, 0]]]]
+    return len(moved)
 
 
 def settle(mesh, rounds=6):
@@ -43,6 +60,7 @@ def settle(mesh, rounds=6):
     pr = []
     for q, tile in L.in_tiles(s, 160000): q.number = np.flatnonzero(q.kept) if tile is not None else np.arange(n); found = L.pairs(q, most * SURE); pr.append(q.number[found])
     pr = np.unique(np.concatenate(pr), axis=0); pr = pr[(patch[pr[:, 0]] != patch[pr[:, 1]])]
+    if "rim" in s.names: pr = pr[(s.mat[pr] != s.names.index("rim")).all(1)]      # hems move by themselves (lift), and must not push a drain's bottom up into its grate
     small = np.minimum(s.size[pr[:, 0]], s.size[pr[:, 1]]); limit = np.clip(L.NEAR + .0025 * small, L.NEAR, most); limit = np.where(s.near[pr].any(1), L.NEAR, limit); limit = np.where(s.n[pr[:, 0], 1] > .9, L.NEAR / 2, limit)
     for _ in range(rounds):
         if not len(pr): break
@@ -61,6 +79,7 @@ def settle(mesh, rounds=6):
         # what it lies on keeps its corners; the sides of the moved piece go with it
         stay = np.isin(patch, base) & ~mine
         rest = ~stay & ~mine; d = shift[place]; dot = np.abs((s.n[:, None] * d).sum(-1)); flat = (dot > .95 * np.linalg.norm(d, axis=-1)) & rest[:, None]; d[stay] = 0; d[flat] = 0; d[mine] = shift_n[mine][:, None]; s.P = s.P + d; moved += len(who)
+    moved += lift(s, place)
     # back into the parts: corners that now go two ways become two
     i = 0; s.P = s.P * whole
     for k, (p, t) in zip(keys, parts):

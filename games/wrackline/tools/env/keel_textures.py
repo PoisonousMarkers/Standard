@@ -56,7 +56,8 @@ def barge():
     belt = 1 - smooth(c.z + .34 * c.noise(1.5) + .16 * c.noise(.4), 1.0, 2.0); rgb, h, r = crusted(c, rgb, h, r, sat(belt * sat(.50 + .26 * c.noise(1.0))), 2400, (.004, .012), .76, .010, .7)
     slime = smooth(.55 + .2 * c.noise(.9) + .1 * drip - c.z, -.2, .35)
     rgb = mix(rgb, rgb * rgbf(.62, .66, .46), slime * .8)
-    save("barge", rgb, c.normal(h, False), sat(r), 0.0)
+    live = smooth(rgb.mean(-1), .20, .34)                   # shells and salt stay as they are; paint is counted half as metal, or the low sun and the sky whiten it
+    save("barge", rgb, c.normal(h, False), sat(.70 + .28 * r), .55 * (1 - live))
 
 
 def timber():

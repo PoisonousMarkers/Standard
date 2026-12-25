@@ -601,9 +601,10 @@ class Mesh:
         C = p + t * x[:, None] + o * e[:, None]; under = np.isfinite(s._hit(tri, C + o * (w + .02)[:, None] + up * .12, -up, .20))
         if s.ground_at is not None: under |= np.array([(lambda q: q is not None and abs(q[0] - p[1]) < .08)(s.ground_at(c[0] + o[0] * (d + .02), c[2] + o[2] * (d + .02))) for c, d in zip(C, w)])
         ok &= under; rows = [(C - o * .01 + up * (w * .17 + .004)[:, None], unit(up + o * .35)), (C + o * w[:, None] + up * .0015, up)]
+        if soft == "drift": rows = [(C - o * .01 + up * (w * .17 + .026)[:, None], unit(up + o * .35)), (C + o * (w * 1.9 + .05)[:, None] + up * .022, up)]      # ends raggedly on the floor, like a heap (rim)
         P = np.vstack([r[0] for r in rows]); N = np.vstack([np.repeat(r[1][None], m, 0) for r in rows]); W, H = MATERIALS[soft]; I = [z for i in range(m - 1) if ok[i] or ok[i + 1] for r in (0,) for z in (r + i, r + m + i, r + m + i + 1, r + i, r + m + i + 1, r + i + 1) if np.isfinite(e[i] + e[i + 1]) and under[i] and under[i + 1]]
         if not I: return
-        I = np.array(I).reshape(-1, 3); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = c[:, 1] < 0; I[bad] = I[bad][:, ::-1]; s._own(P, N, np.c_[P[:, 0] / W, -P[:, 2] / H], I, soft, True)
+        I = np.array(I).reshape(-1, 3); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); bad = c[:, 1] < 0; I[bad] = I[bad][:, ::-1]; s._own(P, N, np.c_[np.repeat((.30, 1.0), m), np.tile(w0, 2) / 4] if soft == "drift" else np.c_[P[:, 0] / W, -P[:, 2] / H], I, "rim" if soft == "drift" else soft, True)
 
     def _soft(s, x, z, y=0.0, mat="silt"):
         """What silt looks like here (x, z in the site's own coordinates): like what lies round it on open ground, dry and pale on a floor."""
@@ -622,7 +623,9 @@ class Mesh:
         if mat in ("silt", "sand", "drift") and s.open_at is not None and abs(c[1]) < .06 and s.open_at(c[0], c[2]):
             if h < .24: return
             mat = "drift"
-        near = near or (mat == "drift" and h < .3)
+        was = mat
+        if mat == "silt" and min(rx, rz) > .45 and .04 <= h < 1.2: mat = "drift"      # silt has no hem of its own: it ended in a line
+        near = near or (was == "drift" and h < .3)
         rim = mat == "drift" and h < 1.2 and min(rx, rz) > .45
         w, k0 = MATERIALS[mat]; ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); big = max(rx, rz); hem = mat not in ("weed", "deep") and big > .3 and not rim
         sides = int(np.clip(math.tau * (rx + rz) / 2 / .5, 9, 22)) if hem else sides; rings = 3 if big < 1.2 else rings; pool = mat in ("deep", "floor") and big > .8 and h < .1
@@ -658,7 +661,7 @@ class Mesh:
         s._own(P, N, uv, idx, mat, near)
         if not rim: return
         # its hem: a strip whose picture (textures.rim) ends raggedly in whatever floor it lies on
-        out = min(.62, .34 * big); rows = ((1, 0), (.5, .22), (0, .46), (None, 1.0)); X, U = [], []; way = 0; last = None; up = g.uniform(.030, .042)      # over the wet lanes of the floor
+        out = min(.62, .34 * big); rows = ((1, 0), (.5, .22), (0, .46), (None, 1.0)); X, U = [], []; way = 0; last = None; up = g.uniform(.046, .054)      # over the wet lanes of a floor; settle.lift takes it over the rest
         for j in range(sides + 1):
             a = j * math.tau / sides; r1 = math.hypot(rx * math.cos(a), rz * math.sin(a)); p = put(a, shape(a, 1)); way += math.dist(p, last) if last else 0; last = p
             for f, u in rows:
