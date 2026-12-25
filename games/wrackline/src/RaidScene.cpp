@@ -150,7 +150,7 @@ void RaidScene::buildProps() {
 }
 
 void RaidScene::placeProps(bool jump) {
-    m_props.place(m_game->raid(), jump);
+    m_props.place(m_game->raid(), jump, m_motion);
     m_happeningView.place(*m_game, jump);
 }
 
@@ -398,6 +398,7 @@ void RaidScene::setOut(RaidGame::Kit kit) {
 }
 
 void RaidScene::started() {
+    m_motion = {};
     m_result.reset();
     m_raidHud.clear();
     m_hazard.reset();
@@ -411,6 +412,7 @@ void RaidScene::started() {
 }
 
 void RaidScene::goOn() {
+    m_motion = {};
     std::string error;
     m_raidHud.clear();
     m_hazard.reset();
@@ -473,8 +475,8 @@ void RaidScene::finish() {
     }
     save();
     if (m_result->how == RaidEnd::Left) {
-        openEnd();
-        return;
+        depart();
+        if (!m_motion.leaving()) return openEnd();
     }
     m_page = Page::Ending;
     m_ending = 0.0f;
@@ -563,6 +565,7 @@ void RaidScene::openEnd() {
 
 void RaidScene::takeEvents() {
     for (const RaidEvent& e : m_game->events) {
+        triggerExit(e);
         m_raidSounds.tell(e);
         std::string line = e.text;
         if (e.type == RaidFx::Horn) line = "The Barrage horn sounds";
@@ -576,13 +579,22 @@ void RaidScene::takeEvents() {
 }
 
 void RaidScene::fixedUpdate(float dt) {
+    if (m_motion.film) return;
     if (m_page == Page::Ending) {
         m_ending += dt;
-        if (m_ending >= kSeeTheEnd) openEnd();
+        if (m_motion.leaving()) {
+            m_motion.left = m_ending;
+            m_props.place(m_game->raid(), false, m_motion);
+        }
+        if (m_ending >= (m_motion.leaving() ? ExitMotion::duration : kSeeTheEnd)) openEnd();
         return;
     }
     read();
     if (menuOpen()) return;
+    if (m_motion.reaching()) {
+        m_motion.call += dt;
+        if (!m_motion.reaching()) m_motion = {};
+    }
     const bool skip = std::exchange(m_skip, false);
     if (skip) m_game->skipAhead(60.0f);
     if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
@@ -751,7 +763,14 @@ void RaidScene::draw(float alpha, float dt) {
         }
         return;
     }
-    PackScene::draw(m_game->running() ? alpha : 1.0f, dt); // once it is over the body stands still
+    if (m_motion.film) frameExit();
+    PackScene::draw(m_game->running() ? alpha : 1.0f, m_motion.film ? 1.0f / 30.0f : dt);
+    if (m_motion.film || m_motion.leaving()) {
+        vec3 look;
+        m_motion.view(m_game->raid()->place(static_cast<size_t>(m_motion.index)), m_game->raid()->water(), camera.position, look);
+        camera.fovY = math::radians(50.0f);
+        camera.lookAt(look);
+    }
     if (m_raidShot >= 13 && m_raidShot <= 19) { // a site from above
         const RaidSite& s = RaidGround::sites()[static_cast<size_t>(m_raidShot - 13)];
         camera.position = {-20.0f, s.height + 30.0f, s.from + 22.0f};
@@ -773,7 +792,7 @@ void RaidScene::draw(float alpha, float dt) {
 }
 
 void RaidScene::updateHud(float dt) {
-    const bool bare = m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
+    const bool bare = m_motion.film || m_motion.leaving() || m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
     m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
@@ -782,6 +801,7 @@ void RaidScene::updateHud(float dt) {
     RaidHudState s;
     s.error = m_saveError;
     if (m_page == Page::Ending) {
+        if (m_motion.leaving()) return;
         s.ending = m_result->how == RaidEnd::Down ? "You went down" : "The sea took you";
         m_raidHud.update(s, dt);
         return;
@@ -1054,17 +1074,26 @@ void RaidScene::stage() {
     case 90: // each way out of the ground you are on, called and there: gate, skip, boat, hatch
     case 91:
     case 92:
-    case 93: {
-        const ExitKind kind = std::array{ExitKind::Gate, ExitKind::Skip, ExitKind::Boat, ExitKind::Hatch}[static_cast<size_t>(m_raidShot - 90)];
+    case 93:
+    case 94: // in motion, with the waiting cut down for the film
+    case 95:
+    case 96:
+    case 97: {
+        const ExitKind kind = std::array{ExitKind::Gate, ExitKind::Skip, ExitKind::Boat, ExitKind::Hatch}[static_cast<size_t>((m_raidShot - 90) % 4)];
+        setOut(RaidGame::Kit::Own);
         const auto place = std::find_if(map.exits.begin(), map.exits.end(), [&](const ExitPlace& e) { return e.kind == kind; });
         if (place == map.exits.end()) break;
         const size_t i = static_cast<size_t>(place - map.exits.begin());
         const vec3 board = kind == ExitKind::Skip || kind == ExitKind::Boat ? place->board : place->at;
         const vec3 side = kind == ExitKind::Gate ? yawForward(place->yaw) : yawRight(place->yaw);
-        setOut(RaidGame::Kit::Own);
         give({{"hatch_key", 1}});
         m_game->skipAhead(static_cast<float>(m_game->raid()->window(i).from) + 60.0f);
         for (int n = 0; kind == ExitKind::Hatch && n < 60 && m_game->raid()->water() > board.y - 0.1f; ++n) m_game->skipAhead(20.0f); // to a dry one
+        if (m_raidShot >= 94) {
+            m_motion = exitFilm(*place, static_cast<int>(i), m_game->raid()->water(), 0.0f);
+            m_sim->motor().teleport(m_motion.start);
+            break;
+        }
         const auto from = [&](const vec3& what, float away) {
             vec3 at = what + side * away;
             at.y = std::max({kind == ExitKind::Boat ? m_game->raid()->water() - 1.0f : what.y, m_land->height(at.x, at.z)});

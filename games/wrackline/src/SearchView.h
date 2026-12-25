@@ -9,7 +9,7 @@ namespace wl {
 class Loot;
 
 struct SearchView {
-    enum class Kind { Case, Wreck, Bag } kind = Kind::Case; // Case: any container
+    enum class Kind { Case, Wreck, Bag, Control } kind = Kind::Case; // Case: any container
     int id = -1;              // -1: nothing
     vec3 at{0.0f};            // its middle on the floor
     float yaw = 0.0f;

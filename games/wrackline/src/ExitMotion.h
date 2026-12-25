@@ -1,0 +1,27 @@
+#pragma once
+// Exit timing is visual only. The raid still decides whether the runner got out.
+#include "Raid.h"
+
+namespace wl {
+struct PlayerPose;
+
+struct ExitMotion {
+    static constexpr float duration = 3.0f, approach = 4.0f; // PLACEHOLDER seconds
+    int index = -1;
+    float call = -1.0f, left = -1.0f; // seconds since using the control and since boarding
+    vec3 start{0.0f};
+    bool film = false;
+    float until = 0.0f; // arrival in the staged shot
+
+    bool leaving() const { return left >= 0.0f; }
+    bool reaching() const { return call >= 0.0f && call < 0.85f; }
+    float lid() const;
+    float gate() const;
+    void pose(const ExitPlace& e, float water, PlayerPose& p) const;
+    void view(const ExitPlace& e, float water, vec3& eye, vec3& look) const;
+};
+
+// Negative arrival time means it is already there. A departure starts after the runner gets aboard.
+vec3 ridePosition(const ExitPlace& e, float water, float until, float leaving);
+ExitMotion exitFilm(const ExitPlace& e, int index, float water, float seconds);
+} // namespace wl
