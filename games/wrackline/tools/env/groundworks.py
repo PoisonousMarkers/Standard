@@ -3,6 +3,7 @@ Few pieces with a use, low enough to leave the horizon alone. The looks draw rou
 import math
 import numpy as np
 import dress as D
+import castings
 import hulks as K
 from kit import unit
 from pieces import spin
@@ -46,6 +47,16 @@ def clump(m, lo, hi, q):
             for j in range(8):
                 e = (j + 1) % 8; c = np.add(A[j], A[e]) / 2; m.face([A[j], A[e], B[e], B[j]], (c[0] / a, .35, c[2] / b), base=-y, style="block")
         m.face(P[-1], (0, 1, 0), "cast"); m.face(P[0], (0, -1, 0), style="clean") if i else None
+        # The chain's fairlead sits flush with the battered face, even on a tilted block.
+        side = 1 if (q["seed"] + i) % 2 else -1
+        slope = .045*b2 / (h-k-bot)
+        spin(m, 0, bot, side*b2, 0 if side == 1 else 180, -math.degrees(math.atan(slope)))
+        yc = h*.55 - bot
+        castings.plate(m, 0, yc, .66, .31, -.015, .037, cut=.075)
+        castings.strip(m, 0, yc, .37, .14, .035, .044, "seal")
+        for x in (-.25, .25): castings.tie(m, x, yc, .037)
+        m.tube([(-.17, yc, .035), (-.13, yc, .106), (.13, yc, .106), (.17, yc, .035)], .033, 5, "steel", True)
+        m.pop()
         if i == n - 1 and (H > 1.8 or q["seed"] % 2): eye(m, g.uniform(-.1, .1), h, 0, .19, g.uniform(0, 180))
         m.pop(); y += h
     hang(m, -a, a, -b, b, min(H, 1.35), 2.8)

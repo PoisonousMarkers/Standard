@@ -8,7 +8,7 @@ way of the eye. Between the land and what lies on it it is 25 mm, because the la
 the things behind the edge of the map, some 300 m away, 60 mm and 1 m2. Overlaps are added up by place (2 m) and pair of materials; more than
 0.02 m2 is a fault, or 0.4 m2 where a heap of sand or silt runs out on the ground. Props are looked at in their places against the site and one another, and once each by themselves.  (NumPy, SciPy)
 """
-import argparse, json, resource, struct, sys, time
+import argparse, json, struct, sys, time
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -273,7 +273,13 @@ def tell(key, found, most, to=None):
 
 
 def job(key):
-    if key in SITES: return key, look_at(key)[1], resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+    if key in SITES:
+        found = look_at(key)[1]
+        try:
+            import resource
+        except ImportError:  # Windows does not provide the Unix memory report.
+            return key, found, None
+        return key, found, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
     s = Scene(); s.add(GAME / "assets" / key); return key, faults(s.done()), 0
 
 
@@ -284,7 +290,7 @@ def main():
         for k, f, mb in pool.map(job, sorted(keys, key=lambda k: k != "flats") + props):
             bad += len(f)
             if f or k in SITES: tell(k, f, 10 ** 9 if o.all else 12 if k in SITES else 3); sys.stdout.flush()
-            if k in SITES: print(f"    ({time.time() - t:.0f} s, {mb} MB)", flush=True)
+            if mb is not None and k in SITES: print(f"    ({time.time() - t:.0f} s, {mb} MB)", flush=True)
             if o.out and k in SITES:
                 with open(Path(o.out) / f"layers_{k}.txt", "w") as to: tell(k, f, 10 ** 9, to)
     print(f"{'clean' if not bad else f'{bad} places'}, {time.time() - t:.0f} s"); return 1 if bad else 0
