@@ -1,9 +1,9 @@
 #pragma once
 // Pictures of the Gantry's fight, for screenshots and for model makers: the real rules on the raid's
 // own ground at 6:00, seen by a free camera, and held still at the right moment.
-//   wrackline --gantry N   1 on its round; 2 the ring, from in front; 3 the beam; 4 all eighteen in the air, from above;
+//   wrackline --gantry N   1 on its round; 2 just before the beam, from in front; 3 the beam; 4 all eighteen in the air, from above;
 //                          5 on its knees, from behind; 6 the wreck; 7 the wreck after a kill through the core;
-//                          8 its far missiles, from your end; 9 under it as it walks; 10 the ring and the circle from in it
+//                          8 its far missiles, from your end; 9 under it as it walks; 10 the same and the circle, from in it
 //   --steps N              holds N sixtieths of a second after the picture appears, instead of at its own moment
 // The log says how many frames it took: --frames has to be more than that.
 #include "Effects.h"

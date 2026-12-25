@@ -426,7 +426,7 @@ void Robot::stepLark(RobotContext& c, float dt) {
     }
     if (m_mood == Mood::Searching && !larkSearches(c, dt)) givesUp(c);
     larkFlies(c, dt, seen > 0.0f);
-    if (m_mood == Mood::Hostile) status(c, kRed, m_warn > 0.0f ? 14.0f : 6.0f);
+    if (m_mood == Mood::Hostile) status(c, kRed, 6.0f);
     else status(c, kLamp, m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(m_clock * 1.6f) : 4.0f + 3.0f * std::sin(m_clock * 6.0f));
     larkPose(c, dt);
 }

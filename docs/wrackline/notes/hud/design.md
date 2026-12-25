@@ -19,13 +19,13 @@ Only the tide's own part does, and that belongs to the first map.
 - Two voices: Barlow for words and figures, Routed Gothic (engraved) for what never changes. Engraved print carries nothing you need.
 - No words under 19 units, and nothing under 13 pixels on any screen. Under 16 pixels the print is a little bolder.
   A line that stands still has its baseline on whole pixels. A line that moves is not snapped, so it doesn't hop. All of this is in `HudInk`.
-- Nothing flashes faster than once a second, except the two points of a machine about to fire.
+- Nothing flashes faster than once a second.
 - A thing appears in 150 ms and leaves in 120 ms. It holds 4 s after its last change and fades in 400 ms.
 
 ## Parts
 | Place | Part | Code | Shown |
 |---|---|---|---|
-| Top middle | Compass tape with the bearing. On it: ways out (blue), the lost pack, the task, your course, machines that hunt (red) or search | `HudTop` | always |
+| Top middle | Compass tape with the bearing. On it: ways out (blue), the lost pack, the task, your course. Machines that fight or look for you are never on it | `HudTop` | always |
 | Under it | The clock: time left, and in its window how the raid runs. Marks for when the shown ways out close | `HudTop` | always. The last minutes: it turns round |
 | Under that | One line that says what happened. News of the raid: what is awaited, what is here, what is dangerous | `RaidHud`, `HudTop` | a few seconds, or while it lasts |
 | Top left | The place's name, the hazard's line under it and the hazard's instrument in a mount. Below: the task, and the lost pack | `HudTop`, `HudHazard` | always. No hazard: only the name |
@@ -33,8 +33,8 @@ Only the tide's own part does, and that belongs to the first map.
 | Bottom left | An eight-sided shell: health as twenty cells with the number inside, breath on an inner track. Beside it vest plates, bandages and stims with their keys, how far you are heard | `HudBody` | always. Breath only while used |
 | Bottom right | Gun card: key, name and level, picture from the side, magazine large, reserve, a mark for each round. The other guns as thin strips. Gadget tiles and the line gun beside it | `HudGear` | always. Reload, swap, low and empty change it |
 | Right, over it | What you just picked up, with what still needs it. The load, and when it slows you | `HudGear` | 3 to 4.5 s |
-| Middle | The aim of each kind of gun, five marks for what a shot did, magazine arc and range while aiming. The plate of the machine you aim at: its plates and its core | `HudAim` | gun up |
-| Around it | Who has noticed you, and from where you were hurt, on a ring that keeps off your figure | `HudAim` | when it happens |
+| Middle | The aim of each kind of gun, five marks for what a shot did, magazine arc and range while aiming. Nothing about the machine you aim at | `HudAim` | gun up |
+| Around it | From where you were hurt, on a ring that keeps off your figure | `HudAim` | when it happens |
 | At the thing | The prompt card: key, verb, name, picture, weight, what needs it. A dot on the thing and a line to the card | `HudPrompt` | in reach |
 | Low or middle | One hint with its keys drawn as caps | `HudHint` | while the raid gives one |
 

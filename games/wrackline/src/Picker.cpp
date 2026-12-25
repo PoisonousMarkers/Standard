@@ -312,7 +312,7 @@ void Robot::stepPicker(RobotContext& c, float dt) {
         break;
     }
     if (stranded()) halt(); // in the water: it only turns
-    if (m_mood == Mood::Hostile) status(c, kRed, m_warn > 0.0f || m_rush == Rush::Fire ? 14.0f : 6.0f);
+    if (m_mood == Mood::Hostile) status(c, kRed, 6.0f);
     else status(c, kLamp, m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(m_clock * 1.6f) : 4.0f + 3.0f * std::sin(m_clock * 6.0f));
     pickerPose(c, dt);
 }
@@ -355,12 +355,10 @@ void Robot::pickerPose(RobotContext& c, float dt) {
     }
     pickerLooks(w, dt);
     m_recoil = math::damp(m_recoil, 0.0f, m_shotsLeft > 0 ? 26.0f : 9.0f, dt); // of the side that fired last
-    // The emitters brighten as they charge.
-    const float charge = m_warn > 0.0f ? 1.0f - math::saturate(m_warn / std::max(t.pickerWarning, 0.01f)) : 0.0f;
     auto* model = w.tryGet<RobotModel>(m_root);
     size_t last = static_cast<size_t>((m_shotsLeft + 1) % 2);
     if (lost(m_emitters[last])) last = 1 - last;
-    const float ready = m_rush == Rush::Fire && m_shotsLeft > 0 ? 1.0f : charge * charge; // it stays lit until the burst is over
+    const float ready = m_rush == Rush::Fire && m_shotsLeft > 0 ? 1.0f : 0.0f; // the emitters are lit from the first shot of a burst to its last
     for (size_t i = 0; i < 2; ++i) {
         const float recoil = i == last ? m_recoil : 0.0f;
         w.get<Transform>(w.parent(m_muzzles[i])).position = kStack * vec3(i == 0 ? -1.0f : 1.0f, 1.0f, 1.0f) - kHead + vec3(0.0f, 0.0f, kKicks * recoil);

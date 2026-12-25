@@ -212,7 +212,7 @@ while the game runs. A mistake in the file is told and the numbers before it sta
 - **Used** from the next raid on. `"gives"` is what holds from that step on, in all. Most of it is put on the numbers of
   `movement.json`, `weapons.json` and `gadgets.json` when a raid begins (`SkillEffects::on`), after the difficulty; a gun's
   reload is made shorter after its level and its parts.
-- **The marks** (`Ears`) never change a sound. They join the ring of those who watch you: waves open towards a machine
+- **The marks** (`Ears`) never change a sound. They stand on the compass, and those of machines go while one fights you: waves open towards a machine
   you hear, one for a light and three for a heavy one, later with its name, how far off it is and whether it comes or
   goes. `"sound carries"` is the end of each machine's sound in `sounds.json`; nothing is marked from beyond it.
 - A file from when the three were Legs, Hands and Ears is read: Legs go on as Mobility, Ears as Tech, Hands as Combat.
@@ -329,7 +329,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--bench-flats [file]` | the same for a raid on the real Flats: loading time, memory, and at every site and in a fight with a Locker the frames, the slowest hundredth and every hitch with its cause; `--bench-at NAME` for one place ("Fight"), `--bench-stops N`, `--bench-frames N`; always the same raid, so two runs can be compared |
 | `--fight-film FOLDER` | a fight on the real Flats seen from above, as numbered pictures; `--film-at Keelyard`, `--film-plan fight` or `hide`, `--film-seconds N`, `--film-every N` frames, `--film-eyes` for the player's own view |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
-| `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
+| `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, just before the beam, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the same from inside |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
 | `--bench [--swap ID]` | start with the parts of the gun open, and put that part on |
@@ -420,9 +420,9 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 | Only in the test raid: one minute ahead, take 50 damage | T, K | |
 
 The display names the two nearest ways out that can be used, or the next one to open, and says one line at a time
-(`nearestExits`, `RaidSays` in `RaidHud.h`). A thin red
-mark round the aim says from where a machine hunts you that you can't see, a thicker one that it is about to fire; there
-are two at most. The compass has all the others: red, it hunts you; white, it looks for you or notices something. The page after a raid adds up what you found, or lost, at what the traders pay.
+(`nearestExits`, `RaidSays` in `RaidHud.h`). Nothing marks a
+machine that notices, hunts or aims at you: no bar over it, nothing on the compass or round the aim, no line and no ring where its attack will land, and nothing
+on it lights up before a shot. You have its body, its lamp (white; red once it is after you), its sounds and what it fires. The page after a raid adds up what you found, or lost, at what the traders pay.
 
 What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
 the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes
@@ -693,7 +693,7 @@ on in the yard, a raid's test and `--fit`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), containers (`<kind>`), gadgets, bandages. Without one a box
   stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `shot_rocket` and
   `shot_missile` fly in `RocketView`, `gear_holster` (`tools/guns/export_holster.py`) sits on the hip.
-- `ThreatFx`: the paint of rings, beams and what else warns you; `tools/warn_ring.py` and `tools/beam_mouth.py` make its pictures.
+- `ThreatFx`: the paint of the Gantry's beam; `tools/beam_mouth.py` makes a part of its pictures.
 - `SettingsPage`: the settings and `settings.json`. Any scene opens it over its own page with
   `m_settings.open(*this, m_tuning)` (the yard and a raid: `openSettings()`); `add(sign, name, fill)` before that gives it
   one more part.

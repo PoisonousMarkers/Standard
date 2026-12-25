@@ -143,9 +143,8 @@ void HudTop::update(const RaidHudState& s, const std::vector<size_t>& near, floa
     }
     // Who is in a fight looks at the middle. A glance along the gun is none yet.
     m_aims = s.aim > 0.5f ? m_aims + dt : 0.0f;
-    const bool hostile = std::any_of(s.dangers.begin(), s.dangers.end(), [](const RaidHudState::Danger& d) { return d.hostile; });
     const bool hurt = s.body >= 0.0f && m.body >= 0.0f && s.body < m.body - 0.5f;
-    m_fight = hostile || hurt || m_aims > 0.4f ? kFightStays : std::max(m_fight - dt, 0.0f);
+    m_fight = hurt || m_aims > 0.4f ? kFightStays : std::max(m_fight - dt, 0.0f);
     for (float& t : m_new) t = std::max(t - dt, 0.0f);
     if (const std::string phase = s.hazard ? s.hazard->phase() : ""; phase != m_phase) m_phase = phase, m_new[Clock] = m_new[Place] = kNewStays;
     m_placeAge = s.place == m_place ? 0.0f : m_placeAge + dt;
@@ -286,7 +285,7 @@ void HudTop::compass(HudInk& ink) const {
             }
         }
     }
-    // Machines have their own row, along the upper edge: what you only hear, who looks for you, who hunts you, each over the last.
+    // Machines have their own row, along the upper edge: those you hear that don't know of you. Who looks for you or fights you is not here.
     // Those out of its reach wait at its ends, on one another.
     const float reach = half - 12.0f;
     const auto along = [&](float angle) { return std::clamp(math::degrees(angle) * kDegree, -reach, reach); };
@@ -296,13 +295,6 @@ void HudTop::compass(HudInk& ink) const {
         if (std::abs(d) >= reach && std::exchange(heardAt[d > 0.0f], true)) continue; // the nearest speaks for them there
         drawHeard(ink, h.mark, {x + d, kTape + 10.5f}, h.mark.shown * (std::abs(d) >= reach ? 0.6f : 0.9f));
     }
-    for (const bool hostile : {false, true})
-        for (const RaidHudState::Danger& w : m.dangers) {
-            if (w.hostile != hostile) continue;
-            const float d = along(w.angle), size = hostile ? 1.0f : 0.60f + 0.25f * math::saturate(w.notice);
-            ink.wedge({x + d, kTape + 12.5f * size}, 0.5f * kTurn, 14.5f * size, 11.5f * size, kInk);
-            ink.wedge({x + d, kTape + 10.0f * size}, 0.5f * kTurn, 12.0f * size, 8.5f * size, hostile ? kRed : kWhite);
-        }
     if (m_heardShown > 0.0f) { // in the corner between the tape and the clock, always there
         const float points = 19.0f, wide = heardWidth(ink, m_heard, points), from = x + 0.5f * kClockSize.x + 12.0f;
         if (from + wide + 20.0f < ink.size.x - kSideMargin - kAllWide || half + kStripEnd > 0.5f * kClockSize.x + 32.0f + wide) {

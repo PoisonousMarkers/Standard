@@ -15,7 +15,7 @@ struct SkuaTuning {
     float warning = 0.8f, burstTime = 0.95f, burstEvery = 2.6f;  // s
     int shots = 16;
     float damage = 3.0f, spread = 1.1f;                          // degrees
-    float missileWarning = 1.5f, missileEvery = 9.0f;            // s from the marks until they land; s
+    float missileWarning = 1.5f, missileEvery = 9.0f;            // s from when it aims until they land; s
     float missileDamage = 12.0f, missileRadius = 1.5f, missileSpread = 3.2f; // m
     float onThree = 0.55f;                                       // share of its speed with a motor gone
     friend bool operator==(const SkuaTuning&, const SkuaTuning&) = default;

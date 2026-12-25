@@ -247,7 +247,7 @@ void Automaton::minds(Robot& r, RobotContext& c) const {
 
 void Automaton::lampFor(Robot& r, RobotContext& c) const {
     const bool hostile = r.m_mood == Mood::Hostile;
-    r.status(c, hostile ? kRed : kLamp, r.m_warn > 0.0f || threatens(r) ? 10.0f : hostile ? 3.6f : r.m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(r.m_clock * 1.6f) : 4.0f + 3.0f * std::sin(r.m_clock * 6.0f));
+    r.status(c, hostile ? kRed : kLamp, hostile ? 3.6f : r.m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(r.m_clock * 1.6f) : 4.0f + 3.0f * std::sin(r.m_clock * 6.0f));
 }
 
 void Automaton::glows(Robot& r, RobotContext& c, std::string_view piece, const vec3& colour, float power) const {

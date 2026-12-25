@@ -56,9 +56,9 @@ H. It heals 40 over 3 s. Firing, jumping, rolling, reloading, changing gun or pr
 
 ## 7. Bulwark (area 6, 5 min)
 
-- [ ] Could you see the red line, and tell the moment it stopped following you?
+- [ ] Could you tell from its sound and its body when it would fire?
 - [ ] Hide behind concrete, then behind thin sheet metal. Was it clear which one stops the shot?
-- [ ] Stay hidden until it lobs shells. Did the rings give you time to move?
+- [ ] Stay hidden until it lobs shells. Did the sound and the shells in the air give you time to move?
 - [ ] Hit a radiator while the louvres are open. Then drop from the platform and hit the one on its roof.
 - [ ] Shoot off its gun. Is the ramming scary but fair?
 

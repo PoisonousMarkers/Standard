@@ -25,8 +25,8 @@ public:
     void seenFrom(const vec3& eye) { m_eye = eye; } // before play(); without it the muzzle is taken
     void play(const FxEvent& e, const vec3& muzzle); // muzzle: of the drawn gun, for the flash
     void drawBullets(const std::vector<Bullet>& bullets, float alpha, const vec3& muzzle);
-    // The red line of a charging rail gun, and shells with the circles they will land in.
-    void drawThreats(const std::vector<RailLine>& lines, const std::vector<Shell>& shells);
+    // Shells that were lobbed at you.
+    void drawShells(const std::vector<Shell>& shells); // nothing shows where they come down
     // What goes on as long as something does: smoke from damaged machines, wheels in silt, wakes. `water`: height of the sea.
     void follow(const Sim& sim, float water, float dt);
     void setDetail(float share); // GraphicsSettings::effects

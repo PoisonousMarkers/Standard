@@ -37,7 +37,6 @@ void tellBody(RaidHudState& r, const HudState& s) {
     r.aim = s.aimBlend;
     r.body = s.health + s.vest;
     r.busy = busyWith(s);
-    for (const HudState::Watcher& w : s.watchers) r.dangers.push_back({w.angle, w.mood == Mood::Hostile, w.mood == Mood::Searching ? 1.0f : w.notice});
     r.figure = {s.figureFrom, s.figureTo};
 }
 

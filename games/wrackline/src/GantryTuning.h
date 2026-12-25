@@ -13,7 +13,7 @@ struct GantryTuning {
     float ring = 5.0f, ringWarning = 1.5f;        // m across; s
     float beamTime = 3.0f, beamDamage = 50.0f, ringSpeed = 2.0f; // s; a second; m/s after you
     float circleFrom = 8.0f, circleTo = 12.0f;    // m from it: where the eighteen land
-    float missileWarning = 1.5f, missileDamage = 20.0f, missileRadius = 1.5f; // s from the marks until they land
+    float missileWarning = 1.5f, missileDamage = 20.0f, missileRadius = 1.5f; // s from when it aims until they land
     float farFrom = 15.0f;                        // m: further away it only fires missiles
     int farMissiles = 4;
     float kneel = 8.0f, limps = 0.5f;             // s with a leg broken, down and up again; share of its speed after that

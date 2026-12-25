@@ -687,7 +687,7 @@ void Gantry::step(Robot& r, RobotContext& c, float dt) {
     looks(r, dt);
     pose(r, c);
     const bool hostile = r.m_mood == Mood::Hostile;
-    r.status(c, hostile || ringLit() ? kRed : kLamp, r.m_warn > 0.0f ? 14.0f : burns() ? 10.0f : hostile ? 6.0f : 2.6f + 1.8f * std::sin(r.m_clock * 1.6f));
+    r.status(c, hostile || burns() ? kRed : kLamp, burns() ? 10.0f : hostile ? 6.0f : 2.6f + 1.8f * std::sin(r.m_clock * 1.6f));
     glows(r, c, 5.0f + 1.0f * std::sin(r.m_clock * 5.0f));
 }
 
@@ -695,7 +695,7 @@ void Gantry::glows(Robot& r, RobotContext& c, float power) const {
     if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) {
         model->glow("weak_core", kAmber, power);
         // The strips on its claws and the plate behind the mouth of its beam, which GantryView draws.
-        model->glow("body_mount_turret", kMouth, r.dead() ? 0.0f : burns() ? 10.0f : r.m_warn > 0.0f ? 6.0f : r.m_mood == Mood::Hostile ? 3.0f : 1.2f);
+        model->glow("body_mount_turret", kMouth, r.dead() ? 0.0f : burns() ? 10.0f : r.m_mood == Mood::Hostile ? 3.0f : 1.2f);
     }
     for (const Robot::Piece& p : r.m_pieces)
         if (p.lamp && p.part >= 0)

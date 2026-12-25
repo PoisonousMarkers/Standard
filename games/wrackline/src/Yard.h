@@ -30,7 +30,7 @@ struct Art {
     std::vector<PlateRule> playerPlates; // how the plates of its armour turn with the limbs (Rig.h)
     std::shared_ptr<class Props> props;     // small things: loot, containers, gadgets
     // What burns or is about to, painted white with the shape in the alpha (ThreatFx.h).
-    TextureRef warnRing, warnClose, beam, beamGround;
+    TextureRef beam, beamGround;
     TextureRef beamMouth, beamMouthGlow; // what the Gantry's beam comes out of, and where that is alight
     void loadMachine(Renderer& r, const std::string& file); // "skua"; again does nothing
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only

@@ -104,7 +104,7 @@ TEST_CASE("display: every state of the body, the guns and the hands") {
     for (int w = 0; w < kWeaponCount; ++w) {
         CAPTURE(w);
         CHECK(draw([&](HudState& s) { s.weapon = w, s.level = 1 + w % 4, s.others = {{(w + 1) % kWeaponCount, 4, 0, 6, 0, 2}, {(w + 2) % kWeaponCount, 1, 3, 12, -1, 3}}; }) > 0);
-        CHECK(draw([&](HudState& s) { s.weapon = w, s.aimBlend = 1.0f, s.onRobot = s.onWeak = true, s.aimMetres = 42.0f, s.swap = 0.4f; }) > 0);
+        CHECK(draw([&](HudState& s) { s.weapon = w, s.aimBlend = 1.0f, s.aimMetres = 42.0f, s.swap = 0.4f; }) > 0);
     }
     CHECK(draw([](HudState& s) { s.ammo = 0, s.reserve = 0, s.reload = 0.5f; }) > 0);
     CHECK(draw([](HudState& s) { s.ammo = 0, s.magazine = 0, s.reserve = -1; }) > 0);
@@ -122,10 +122,7 @@ TEST_CASE("display: every state of the body, the guns and the hands") {
         screen.hud.mark(m);
         CHECK(draw([](HudState&) {}) > 0);
     }
-    CHECK(draw([](HudState& s) {
-        for (int i = 0; i < 40; ++i) s.watchers.push_back({0.3f * static_cast<float>(i) - 6.0f, 0.025f * static_cast<float>(i), static_cast<Mood>(i % 4), i % 5 == 0, static_cast<RobotKind>(i % 9), 5.0f * static_cast<float>(i), i % 3 == 0});
-        s.figureFrom = {-100.0f, -100.0f}, s.figureTo = {5000.0f, 5000.0f};
-    }) > 0);
+    CHECK(draw([](HudState& s) { s.figureFrom = {-100.0f, -100.0f}, s.figureTo = {5000.0f, 5000.0f}; }) > 0);
 }
 
 TEST_CASE("display: the names of the keys follow what is in your hand") {
@@ -138,7 +135,7 @@ TEST_CASE("display: the names of the keys follow what is in your hand") {
         for (const std::string& k : HudKeys::of(true, wrong).gadgets) CHECK(k.empty());
 }
 
-TEST_CASE("display: turning, with machines about and hurt from all sides, over many turns") {
+TEST_CASE("display: turning, and hurt from all sides, over many turns") {
     Screen screen;
     HudState s;
     s.area = wl::Area::Raid;
@@ -146,9 +143,6 @@ TEST_CASE("display: turning, with machines about and hurt from all sides, over m
     s.ammo = 0, s.magazine = 28, s.reserve = 40;
     for (int i = 0; i < 40; ++i) {
         s.heading += i % 7 == 0 ? 50.0f : 0.4f; // the scene never wraps it
-        s.watchers.clear();
-        for (int w = 0; w < 5; ++w) s.watchers.push_back({std::remainder(1.2f * static_cast<float>(w) - s.heading, math::kTau), 1.0f, Mood::Hostile, w == i % 5, RobotKind::Drover, 1200.0f * static_cast<float>(w % 2) + 20.0f, w == i % 3});
-        if (i % 2) s.watchers[static_cast<size_t>(i % 3)].at = vec2(960.0f + 3.0f * static_cast<float>(i), 500.0f), s.watchers.back().inView = true, s.watchers.back().at = vec2(-9000.0f, 1.0e6f);
         screen.hud.hurt(0.7f * static_cast<float>(i), 5.0f + static_cast<float>(i), static_cast<VestTook>(i % 3));
         CHECK(screen.draw(s, nullptr, 3) > 0);
     }
@@ -216,9 +210,6 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
     }) > 0);
     CHECK(draw([](RaidHudState& r) { r.exits[0].now = true, r.exits[0].closes = 18.0, r.lostPack = true, r.packDistance = 0.0f; }) > 0);
     CHECK(draw([](RaidHudState& r) { r.lostPack = true, r.packSpot = {3.1f, 900.0f, -30.0f, {}}; }) > 0);
-    CHECK(draw([](RaidHudState& r) {
-        for (int i = 0; i < 60; ++i) r.dangers.push_back({0.1f * static_cast<float>(i) - 3.0f, i % 2 == 0});
-    }) > 0);
     const RaidHudState::Task task{"The way out", "Ring the bell at the buoy", "E", 1, 3, RaidHudState::Spot{0.4f, 30.0f, 1.0f, vec2(900, 500)}, false};
     CHECK(draw([&](RaidHudState& r) { r.task = task; }) > draw([](RaidHudState&) {}, 120));
     CHECK(draw([&](RaidHudState& r) { r.task = task, r.task->done = true, r.task->where.reset(), r.task->line.clear(), r.task->key.clear(); }) > 0);
@@ -241,27 +232,7 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
     CHECK(draw([](RaidHudState& r) { r.ending = "You went down"; }) > 0);
 }
 
-TEST_CASE("display: the bar of the machine you aim at is its core, not its wheels and guns") {
-    HudState::Target t{.id = 3, .name = "Drover", .metres = 30.0f};
-    for (int i = 0; i < 6; ++i) t.pieces.push_back({1.0f, i < 2, false}); // every plate and part whole
-    CHECK(conditionOf(t) == doctest::Approx(1.0f));
-    t.core = 0.08f; // nearly dead all the same
-    CHECK(conditionOf(t) == doctest::Approx(0.08f));
-    for (auto& p : t.pieces) p.left = 0.0f;
-    t.core = 0.9f; // stripped, and still far from dead
-    CHECK(conditionOf(t) == doctest::Approx(0.9f));
-    t.core = -4.0f;
-    CHECK(conditionOf(t) == 0.0f);
-    t.core = std::numeric_limits<float>::infinity();
-    CHECK(conditionOf(t) == 1.0f);
-    Screen screen; // and it draws, dying, with nothing else on it
-    HudState s;
-    s.aimBlend = 1.0f, s.onRobot = true;
-    for (const float core : {1.0f, 0.5f, 0.0f, -1.0f}) {
-        s.target = HudState::Target{.id = 3, .name = "Lark", .metres = 12.0f, .core = core};
-        CHECK(screen.draw(s, nullptr, 30) > 0);
-        CHECK(screen.hud.state().target->core == core);
-    }
+TEST_CASE("display: the key of the line gun") {
     CHECK(HudKeys::of(true).line == "R3");
     CHECK(HudKeys::of(false).line == "F");
 }

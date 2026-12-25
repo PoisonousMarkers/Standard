@@ -47,7 +47,10 @@ void Ears::update(const RaidGame& game, const SkillEffects& can, const SkillRule
     };
 
     if (sim.alive()) {
-        for (const auto& r : sim.robots()) {
+        const auto& robots = sim.robots();
+        const bool fight = std::any_of(robots.begin(), robots.end(), [](const auto& r) { return !r->dead() && r->mood() == Mood::Hostile; });
+        for (const auto& r : robots) {
+            if (fight) break;
             const float carries = soundCarries(rules, r->kind());
             if (r->dead() || carries <= 0.0f || r->mood() != Mood::Working || r->notice() >= 0.05f) continue;
             const vec3 at = r->position();

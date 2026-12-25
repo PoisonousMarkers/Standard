@@ -42,12 +42,12 @@ struct Rhythm {
 Rhythm rhythmOf(Mood mood) {
     Rhythm r;
     for (float t = 0; t < 12.0f; t += kDt) {
-        const LampSign s = lampSign(mood, 100.0f, -1.0f, t);
+        const LampSign s = lampSign(mood, 100.0f, t);
         r.least = std::min(r.least, s.power), r.most = std::max(r.most, s.power), r.turn = std::max(r.turn, std::abs(s.turn));
     }
     const float middle = 0.5f * (r.least + r.most);
     for (float t = kDt; t < 12.0f; t += kDt)
-        if (lampSign(mood, 100.0f, -1.0f, t - kDt).power < middle && lampSign(mood, 100.0f, -1.0f, t).power >= middle) ++r.beats;
+        if (lampSign(mood, 100.0f, t - kDt).power < middle && lampSign(mood, 100.0f, t).power >= middle) ++r.beats;
     return r;
 }
 
@@ -96,18 +96,16 @@ TEST_CASE("a robot's lamp has a rhythm of its own for every mood") {
     CHECK(hostile.most - hostile.least < 0.01f);
     CHECK(hostile.least >= works.most);
     for (float t = 0; t < 5.0f; t += 0.1f) {
-        for (const Mood m : {Mood::Working, Mood::Curious, Mood::Searching}) CHECK(white(lampSign(m, 9.0f, -1.0f, t)));
-        CHECK(red(lampSign(Mood::Hostile, 9.0f, -1.0f, t)));
+        for (const Mood m : {Mood::Working, Mood::Curious, Mood::Searching}) CHECK(white(lampSign(m, 9.0f, t)));
+        CHECK(red(lampSign(Mood::Hostile, 9.0f, t)));
     }
 }
 
-TEST_CASE("a robot's lamp rises sharply when it turns on you, and before it attacks") {
-    const float steady = lampSign(Mood::Hostile, 9.0f, -1.0f, 0.0f).power;
-    CHECK(lampSign(Mood::Hostile, 0.0f, -1.0f, 0.0f).power > 2.5f * steady);
-    CHECK(lampSign(Mood::Hostile, 1.0f, -1.0f, 0.0f).power < 1.1f * steady);
-    CHECK(lampSign(Mood::Hostile, 9.0f, 0.10f, 0.0f).power > 2.5f * steady); // within a tenth of a second
-    for (float t = 0.1f; t < 3.0f; t += 0.1f) CHECK(lampSign(Mood::Hostile, 9.0f, t, 0.0f).power > 2.0f * steady); // and it stays until the shot
-    CHECK(red(lampSign(Mood::Working, 9.0f, 0.2f, 0.0f)));
+TEST_CASE("a robot's lamp rises sharply when it turns on you, and then stays as it is") {
+    const float steady = lampSign(Mood::Hostile, 9.0f, 0.0f).power;
+    CHECK(lampSign(Mood::Hostile, 0.0f, 0.0f).power > 2.5f * steady);
+    CHECK(lampSign(Mood::Hostile, 1.0f, 0.0f).power < 1.1f * steady);
+    for (float t = 0.0f; t < 6.0f; t += 0.1f) CHECK(lampSign(Mood::Hostile, 9.0f, t).power == doctest::Approx(steady)); // nothing says when it will fire
 }
 
 TEST_CASE("one light for a living robot near the camera, none far off, none on a wreck") {

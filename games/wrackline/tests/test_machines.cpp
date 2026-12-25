@@ -122,6 +122,41 @@ TEST_CASE("machines: none attacks without its warning") {
     }
 }
 
+TEST_CASE("machines: nothing on one lights up before it attacks") {
+    std::vector<RobotKind> all(std::begin(kNew), std::end(kNew));
+    all.insert(all.end(), {RobotKind::Drover, RobotKind::Bulwark, RobotKind::Picker, RobotKind::Lark});
+    for (const RobotKind k : all) {
+        CAPTURE(std::string(robotName(k)));
+        Ring f;
+        const bool isNew = Automaton::is(k);
+        const auto bones = [](const char* name) { return bonesOf(modelFile(name), name); };
+        if (k == RobotKind::Drover) f.art.drover = bones("drover");
+        if (k == RobotKind::Bulwark) f.art.bulwark = bones("bulwark");
+        if (k == RobotKind::Picker) f.art.picker = bones("picker");
+        if (k == RobotKind::Lark) f.art.lark = bones("lark");
+        Robot& r = isNew ? f.comes(k, true) : f.add(k, k == RobotKind::Lark ? vec3(-22, 6, -35) : vec3(-20, 0, -35), 0.5f * math::kPi, kOpen);
+        // All that shines by itself, by its name; not the weak points, which have a beat of their own.
+        std::map<std::string, float> was;
+        const auto look = [&](const std::function<void(const std::string&, float)>& each) {
+            if (const auto* model = f.world.tryGet<RobotModel>(r.root()); model && model->model)
+                for (size_t i = 0; i < model->looks.size(); ++i)
+                    if (const std::string& name = model->model->parts[i].name; !name.starts_with("weak_") && !model->looks[i].hidden) each(name, model->looks[i].glow);
+        };
+        if (isNew) f.stand();
+        else f.me.feet = {-40, 0, -35}, r.alert(f.ctx, f.me.feet);
+        REQUIRE(f.until([&] { return r.mood() == Mood::Hostile; }, 14.0f) >= 0.0f);
+        const auto rests = [&] { look([&](const std::string& name, float glow) { was[name] = std::max(was.contains(name) ? was[name] : -1.0f, glow); }); };
+        REQUIRE(f.until([&] { rests(); return r.threatens(); }, 20.0f) >= 0.0f);
+        const size_t shots = f.shots.size();
+        const auto fires = [&] { return f.shots.size() > shots || f.hurt > 0.0f || f.count(Fx::Lob) > 0 || !f.rails.empty() || !f.lobs.empty() || !f.pulses.empty(); };
+        CHECK(f.until([&] {
+            if (fires()) return true;
+            look([&](const std::string& name, float glow) { CAPTURE(name); CHECK_UNARY(glow <= was[name] + 0.01f); });
+            return false;
+        }, 6.0f) >= 0.0f);
+    }
+}
+
 TEST_CASE("machines: every shape is on one of its joints, and every part can break") {
     for (const RobotKind k : kNew) {
         CAPTURE(std::string(robotName(k)));

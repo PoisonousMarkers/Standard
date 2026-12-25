@@ -11,21 +11,21 @@ namespace {
 
 constexpr float kStep = 1.0f / 60.0f;
 constexpr int kLast = 73;
-// 1 calm: slack water, a machine far off works       2 aiming, one hunts you, hits of every kind one after another
+// 1 calm: slack water, walking on                     2 aiming, hits of every kind one after another
 // 3 low health, broken vest, the last water          4 all ways out while V is held
 // 5 a thing to pick up, things just picked up        6 the magazine empties and is changed
-// 7 four machines: searching, noticing, hunting, about to fire      8 gadgets: one in the hand
+// 7 the skip is on its way      8 gadgets: one in the hand
 // 9 bandaging, tired after a sprint                  10 a teaching task      11 your lost pack, near
 // 12 hurt from four sides, one after another         13 changing guns, each of the twelve     14 a calm walk right round
 // For the middle of the picture:
-// 20 every mark of a shot, 0.7 s each, held fire at the end     21 the aim of each gun, from the hip   22 the same, aiming on a machine
-// 23 the muzzle is blocked        24 one machine: notices, hunts, is about to fire, searches, goes     25 all six machines
+// 20 every mark of a shot, 0.7 s each, held fire at the end     21 the aim of each gun, from the hip   22 the same, aiming
+// 23 the muzzle is blocked
 // 26 prompts: near an edge, held, one that can't, without a place, a sign     27 no rounds left      28 a stim
-// 40 you see two of three yourself      41 three from one side      42 a key held half way      43 one that can't
+// 42 a key held half way      43 one that can't
 // 44 hurt while you turn      45 hits, glances and weak points, ten a second      46 the same with a pad in the hand, empty
 // 47 a prompt that wanders over the picture, changes and goes
-// 54 the machine you aim at, plate after plate, jittery hands; then another one, and one that dies     55 the line gun: too far, a plate, a line to fix
-// 56 its winch pulls     57 machines all round     59 eight machines while you look about: before you, hidden, far off     58 hurt a little, more, much, from all sides at once
+// 55 the line gun: too far, a plate, a line to fix
+// 56 its winch pulls     59 you look about and raise the gun, and your ears know of three machines     58 hurt a little, more, much, from all sides at once
 // 48 the line gun is wound in, finds that are needed, a load that slows you     49 a belt gun, the line gun in the hand, too much to carry
 // Another map's hazard, and none:
 // 30 none     31 a storm, which no map has: only to try the place out     32 the storm is near, out in the open     33 none, the last minutes
@@ -33,15 +33,8 @@ constexpr int kLast = 73;
 // 39 a long name, everything out of sight
 // What happens in a raid: 50 three are awaited     51 they are there     52 what is dangerous, and the course you set     53 a load that has come down, the course far off
 
-// The top: 70 a machine hunts you from 1 s to 2.2 s, then it is over     71 a raid's goal, its place wanders out of the picture and behind you
+// The top: 71 a raid's goal, its place wanders out of the picture and behind you
 // 72 V held from 1 s to 2.5 s     73 low health, a flood here and the last minute at once
-
-HudState::Watcher watcher(float degrees, float notice, Mood mood, bool warning, RobotKind kind, float metres) {
-    HudState::Watcher w{math::radians(degrees), notice, mood, warning};
-    w.kind = kind;
-    w.metres = metres;
-    return w;
-}
 
 HudState body(int n, float t, vec2 screen) {
     HudState s;
@@ -58,13 +51,12 @@ HudState body(int n, float t, vec2 screen) {
     s.load = 12.4f, s.loadMost = 45.0f;
     s.gadgets = true, s.gadgetCounts = {3, 3, 3};
     s.noise = 5.0f;
-    if (n == 1 || n == 14) s.watchers = {watcher(14, 0.35f, Mood::Curious, false, RobotKind::Lark, 64)}, s.health = 100, s.noise = 14.0f;
+    if (n == 1 || n == 14) s.health = 100, s.noise = 14.0f;
     if (n == 2) {
         s.aimBlend = 1.0f, s.spreadPixels = (16.0f + 10.0f * std::abs(std::sin(9.0f * t))) * px.y, s.ammo = 28 - static_cast<int>(t * 6.0f) % 20, s.health = 82, s.vest = 31, s.noise = 180;
-        s.onRobot = true, s.onWeak = std::fmod(t, 2.0f) > 1.0f, s.aimMetres = 38.0f;
-        s.watchers = {watcher(4, 1, Mood::Hostile, false, RobotKind::Drover, 38), watcher(-70, 0.7f, Mood::Curious, false, RobotKind::Picker, 25)};
+        s.aimMetres = 38.0f;
     }
-    if (n == 3) s.health = 22.0f - 10.0f * math::saturate(t - 1.5f), s.vest = 0, s.bandages = 1, s.stims = 0, s.ammo = 5, s.reserve = 11, s.watchers = {watcher(150, 1, Mood::Hostile, false, RobotKind::Drover, 22)};
+    if (n == 3) s.health = 22.0f - 10.0f * math::saturate(t - 1.5f), s.vest = 0, s.bandages = 1, s.stims = 0, s.ammo = 5, s.reserve = 11;
     if (n == 73) s.health = 24;
     if (n == 4) s.health = 91;
     if (n == 5) s.prompt = {.key = "E", .verb = "Take", .thing = "Copper cable", .more = "6.0 kg", .item = "copper_cable", .count = 3, .at = vec2(1180, 640) * px}, s.load = 12.4f + (t > 0.5f ? 6.0f : 0.0f);
@@ -74,31 +66,19 @@ HudState body(int n, float t, vec2 screen) {
         s.ammo = u < 1.8f ? static_cast<int>(12.0f * (1.0f - u / 1.8f)) : u < 4.6f ? 0 : 28;
         s.reload = u < 2.2f || u > 4.6f ? 1.0f : (u - 2.2f) / 2.4f;
     }
-    if (n == 7)
-        s.watchers = {watcher(-100, 0, Mood::Searching, false, RobotKind::Picker, 48), watcher(35, 0.2f + 0.7f * math::saturate(0.4f * t), Mood::Curious, false, RobotKind::Lark, 71), watcher(110, 1, Mood::Hostile, false, RobotKind::Bulwark, 44),
-                      watcher(-25, 1, Mood::Hostile, true, RobotKind::Drover, 19)};
     if (n == 8) s.showAim = false, s.gadget = 2, s.gadgetAimed = true, s.gadgetDot = true, s.gadgetCounts = {3, 0, 1}, s.doing = "Limpet charge: let go to stick it on, [R] to put it away";
     if (n == 9) s.health = 41, s.bandage = std::fmod(t / 3.0f, 1.0f), s.stamina = 14.0f + 30.0f * std::fmod(t / 3.0f, 1.0f), s.exhausted = s.stamina < 25.0f, s.noise = 28.0f;
     if (n == 10) s.weapon = kBodkin, s.ammo = 12, s.magazine = 12, s.reserve = 24, s.level = 1, s.others.clear(), s.maxVest = 0, s.vest = 0, s.gunKey = 1;
     if (n == 13) s.weapon = static_cast<int>(t / 0.9f) % kWeaponCount, s.swap = math::saturate(std::fmod(t, 0.9f) / 0.45f), s.magazine = s.ammo = 8 + 9 * (s.weapon % 5), s.others = {{(s.weapon + 1) % kWeaponCount, 1, 6, 6, 48, 2}};
-    if (n == 20) s.aimBlend = 1.0f, s.spreadPixels = 14.0f * px.y, s.onRobot = true, s.onWeak = t > 2.0f && t < 2.8f;
+    if (n == 20) s.aimBlend = 1.0f, s.spreadPixels = 14.0f * px.y;
     if (n == 21 || n == 22) {
         static constexpr int kMagazine[] = {28, 6, 12, 8, 32, 6, 6, 12, 80, 20, 5, 8};
         s.weapon = static_cast<int>(t / 0.5f) % kWeaponCount, s.magazine = kMagazine[s.weapon % 12], s.ammo = std::max(s.magazine * 2 / 3, 1);
         const bool wide = gunLike(s.weapon) == kScupper;
         if (n == 21) s.spreadPixels = (wide ? 70.0f : 44.0f) * px.y;
-        else s.aimBlend = 1.0f, s.spreadPixels = (wide ? 46.0f : 9.0f) * px.y, s.onRobot = std::fmod(t, 0.5f) > 0.1f;
+        else s.aimBlend = 1.0f, s.spreadPixels = (wide ? 46.0f : 9.0f) * px.y;
     }
     if (n == 23) s.blocked = t > 0.2f, s.blockedAt = vec2(985.0f + 20.0f * std::sin(2.0f * t), 580.0f) * px;
-    if (n == 24) {
-        const float u = std::fmod(t, 7.0f);
-        const Mood mood = u < 2.0f ? Mood::Curious : u < 4.5f ? Mood::Hostile : Mood::Searching;
-        if (u < 6.4f) s.watchers = {watcher(52.0f + 14.0f * std::sin(1.3f * t), math::saturate(0.55f * u), mood, u > 3.2f && u < 4.5f, RobotKind::Drover, 31.0f - 3.0f * t)};
-    }
-    if (n == 25) {
-        constexpr RobotKind kKinds[] = {RobotKind::Drover, RobotKind::Lark, RobotKind::Picker, RobotKind::Bulwark, RobotKind::Locker, RobotKind::Gantry};
-        for (int i = 0; i < 6; ++i) s.watchers.push_back(watcher(-75.0f + 30.0f * static_cast<float>(i + (t > 1.0f ? 6 * (i % 2) : 0)), 0.5f, i % 2 ? Mood::Hostile : Mood::Curious, false, kKinds[i], 20.0f + 9.0f * static_cast<float>(i)));
-    }
     if (n == 26) {
         const vec2 shake(3.0f * std::sin(11.0f * t), 2.0f * std::sin(7.0f * t));
         const float u = std::fmod(t, 5.0f);
@@ -112,55 +92,21 @@ HudState body(int n, float t, vec2 screen) {
     if (n == 49) s.weapon = kDonkey, s.level = 3, s.automatic = true, s.ammo = 80 - static_cast<int>(9.0f * t) % 80, s.magazine = 80, s.reserve = 240, s.lineGun = true, s.lineAimed = t > 0.5f && t < 2.0f, s.linesUp = 1, s.load = 46.2f, s.loadFactor = 0.88f;
     if (n == 27) s.ammo = 0, s.reserve = t > 1.0f ? 0 : 40;
     if (n == 28) s.stim = std::fmod(t / 1.5f, 1.0f), s.health = 30.0f;
-    if (n == 40) s.watchers = {watcher(-14, 0.3f + 0.4f * std::fmod(0.4f * t, 1.0f), Mood::Curious, false, RobotKind::Picker, 41), watcher(18, 1, Mood::Hostile, t > 2.0f, RobotKind::Drover, 26), watcher(95, 1, Mood::Hostile, false, RobotKind::Lark, 33)}, s.watchers[0].inView = s.watchers[1].inView = t > 0.4f, s.watchers[0].at = vec2(760.0f + 60.0f * t, 480) * px, s.watchers[1].at = vec2(std::max(1180.0f - 80.0f * t, 900.0f), 505) * px;
-    if (n == 41) s.watchers = {watcher(60, 1, Mood::Hostile, false, RobotKind::Drover, 34), watcher(66, 1, Mood::Hostile, false, RobotKind::Drover, 47), watcher(72, 1, Mood::Hostile, t > 1.5f, RobotKind::Bulwark, 58), watcher(-120, 0.6f, Mood::Curious, false, RobotKind::Gantry, 112)};
     if (n == 42) s.prompt = {.key = "Hold E", .verb = "Open", .thing = "Breaker's locker", .more = "4 s", .sign = "lock", .held = 0.5f, .at = vec2(1240, 610) * px};
     if (n == 43) s.prompt = {.verb = "Take", .thing = "Pump casing", .more = "Too heavy, 18.0 kg", .item = "pump_casing", .at = vec2(1240, 610) * px};
-    if (n == 44) s.heading = math::radians(70.0f) * std::max(t - 0.5f, 0.0f), s.health = 74, s.watchers = {watcher(math::degrees(std::remainder(1.2f - s.heading, hud::kTurn)), 1, Mood::Hostile, false, RobotKind::Drover, 31)};
-    if (n == 45) s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.onRobot = true, s.onWeak = std::fmod(t, 1.6f) > 0.8f, s.ammo = 28 - static_cast<int>(10.0f * t) % 28, s.aimMetres = 57.0f;
+    if (n == 44) s.heading = math::radians(70.0f) * std::max(t - 0.5f, 0.0f), s.health = 74;
+    if (n == 45) s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.ammo = 28 - static_cast<int>(10.0f * t) % 28, s.aimMetres = 57.0f;
     if (n == 46) s.keys = HudKeys::of(true, 1), s.gadget = 1, s.ammo = 0, s.prompt = {.key = "Hold X", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = vec2(1240, 610) * px};
-    const auto target = [&](const char* name, float metres, std::vector<float> plates, std::vector<float> parts, size_t on) {
-        HudState::Target g{.id = 1, .name = name, .metres = metres, .weak = true, .core = 0.62f};
-        for (const float x : plates) g.pieces.push_back({x, true, false});
-        for (const float x : parts) g.pieces.push_back({x, false, false});
-        if (on < g.pieces.size()) g.pieces[on].aimed = true;
-        return g;
-    };
-    if (n == 2 || n == 20 || n == 22 || n == 45) s.target = target("Drover", s.aimMetres, {0.55f, 1, 1, 0, 1, 0.2f}, {1, 1, 1, 0, 1, 1}, s.onWeak ? 99 : 0);
-    if (n == 2) s.target->id = 7, s.watchers[0].id = 7, s.watchers[0].inView = true, s.watchers[0].at = vec2(1010, 400) * px;
-    if (n == 54) {
-        s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.ammo = std::max(28 - static_cast<int>(6.0f * t), 3), s.aimMetres = 41.0f;
-        s.onRobot = std::fmod(t, 0.37f) > 0.12f && t < 5.2f; // hands shake
-        const float u = std::min(t / 3.0f, 1.0f);
-        if (s.onRobot && t < 3.4f) s.target = target("Drover", 41.0f - t, {math::saturate(1.0f - 2.0f * u), 1, math::saturate(2.0f - 2.0f * u), 1, 1, 1}, {1, 1, 1, 1, u > 0.8f ? 0.0f : 1.0f, 1}, u < 0.5f ? 0 : 2), s.target->core = 1.0f - 0.8f * u; // its wheels and guns whole, its core nearly gone
-        else if (s.onRobot) s.target = target("Lark", 63.0f, {}, {1, 0.4f}, 1), s.target->id = 2, s.onWeak = t > 4.4f, s.target->core = math::saturate((5.2f - t) / 1.6f);
-        else s.aimMetres = 96.0f;
-    }
     if (n == 55) {
         const float u = std::fmod(t, 3.0f);
         s.showAim = false, s.lineGun = s.lineAimed = true, s.linesUp = 1;
         s.dotWorks = u > 1.0f, s.atDot = u < 1.0f ? "Too far for the line" : u < 2.0f ? "Strip the plate" : "Fix a line, 15 m";
     }
     if (n == 56) s.showAim = false, s.lineGun = s.lineAimed = true, s.linePulls = std::fmod(t / 2.4f, 1.0f) + 0.01f, s.lineReady = 0.0f;
-    if (n == 57)
-        s.watchers = {watcher(-150, 0.4f, Mood::Curious, false, RobotKind::Mantlet, 88), watcher(-62, 0, Mood::Searching, false, RobotKind::Lurcher, 33), watcher(2, 1, Mood::Hostile, t > 1.0f, RobotKind::Heron, 120), watcher(75, 1, Mood::Hostile, false, RobotKind::Bulwark, 54)};
-    if (n == 59) { // you look about and walk on, and they do too
-        struct Machine { RobotKind kind; float from, metres, walks, joins; bool behind; }; // degrees on the compass; behind: something stands before it
-        static constexpr Machine kAll[] = {{RobotKind::Drover, 10, 24, 6, 0, false}, {RobotKind::Drover, 48, 31, -5, 0.6f, false}, {RobotKind::Bulwark, 150, 44, 3, 1.0f, false}, {RobotKind::Lark, -75, 38, 14, 1.6f, false},
-                                           {RobotKind::Picker, 172, 27, -9, 2.4f, true}, {RobotKind::Lurcher, -20, 19, 11, 3.0f, true}, {RobotKind::Gantry, -140, 138, 1, 0, true}, {RobotKind::Picker, 95, 88, -2, 0, true}};
+    if (n == 59) { // you look about
         const float look = 50.0f * std::sin(0.9f * t) + 22.0f * std::sin(2.3f * t);
         s.heading = math::radians(look);
         s.aimBlend = math::saturate(4.0f * std::sin(1.1f * t)), s.spreadPixels = math::lerp(48.0f, 16.0f, s.aimBlend) * px.y;
-        int id = 0;
-        for (const Machine& a : kAll) {
-            const float off = std::remainder(a.from + a.walks * t - look, 360.0f), beat = std::fmod(t + 0.7f * static_cast<float>(id), 3.1f);
-            const Mood mood = a.metres > 60.0f ? (id % 2 ? Mood::Searching : Mood::Curious) : t > a.joins + 0.8f ? Mood::Hostile : Mood::Curious;
-            HudState::Watcher w = watcher(off, 0.5f, mood, mood == Mood::Hostile && beat > 2.3f, a.kind, a.metres + 3.0f * std::sin(0.6f * t + static_cast<float>(id)));
-            w.id = 100 + id++;
-            w.inView = std::abs(off) < 42.0f && !a.behind && std::fmod(t + 0.4f * static_cast<float>(id), 2.2f) > 0.25f; // a post goes by
-            if (w.inView) w.at = vec2(960.0f + 960.0f * std::tan(math::radians(off)) / std::tan(math::radians(43.0f)), 500.0f - 6.0f * static_cast<float>(id)) * px;
-            if (t > a.joins) s.watchers.push_back(w);
-        }
     }
     if (n == 47 && t < 4.2f) {
         const vec2 at = vec2(1500.0f - 260.0f * t, 640.0f + 40.0f * std::sin(5.0f * t));
@@ -264,7 +210,6 @@ RaidHudState raid(int n, float t, vec2 screen) {
         };
         hears(RobotKind::Drover, 28.0f, 25.0f, 1), hears(RobotKind::Bulwark, -34.0f, 40.0f, -1), hears(RobotKind::Lark, 100.0f, 45.0f, 0);
     }
-    if (n == 70 && t > 1.0f && t < 2.2f) s.dangers = {{math::radians(24.0f), true}, {math::radians(-31.0f), false}};
     if (n == 71) s.goalOf = "First raid", s.goal = "Take the cable from the crew locker", s.mark = true, s.markAhead = t < 2.5f, s.markAt = vec2(0.6f + 0.25f * t, 0.5f), s.markDistance = 34.0f - 9.0f * t;
     if (n == 72) s.all = t > 1.0f && t < 2.5f;
     if (n >= 50 && n <= 53) {

@@ -312,7 +312,7 @@ bool Locker::busy(Robot& r, RobotContext& c, float dt, bool sees) {
     case Stage::Ready: break;
     }
     const bool hostile = r.m_mood == Mood::Hostile;
-    r.status(c, hostile || r.m_warn > 0.0f ? kRed : kLamp, r.m_warn > 0.0f ? 14.0f : m_stage == Stage::Sweep ? 10.0f : hostile ? 6.0f : 2.6f + 1.8f * std::sin(r.m_clock * 1.6f));
+    r.status(c, hostile ? kRed : kLamp, m_stage == Stage::Sweep ? 10.0f : hostile ? 6.0f : 2.6f + 1.8f * std::sin(r.m_clock * 1.6f));
     pose(r, c, dt);
     return true;
 }

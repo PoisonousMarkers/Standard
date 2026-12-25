@@ -601,24 +601,6 @@ float YardScene::bearing(const vec3& p) const {
     return std::atan2(glm::dot(to, yawRight(m_view.yaw)), glm::dot(to, yawForward(m_view.yaw)));
 }
 
-bool YardScene::inSight(int id, const vec3& p) {
-    constexpr int kLooks = 3; // rays a frame, for those that are known; a new one is looked up at once
-    const std::optional<vec2> at = inFront(p);
-    const vec2 size(static_cast<float>(app().window().width()), static_cast<float>(app().window().height()));
-    if (!at || at->x < 0.0f || at->y < 0.0f || at->x > size.x || at->y > size.y) {
-        m_sights.erase(id);
-        return false;
-    }
-    const auto known = m_sights.find(id);
-    if (known != m_sights.end() && (id < m_lookFrom || m_looks >= kLooks)) return known->second;
-    if (known != m_sights.end() && ++m_looks == kLooks) m_lookFrom = id + 1;
-    const vec3 to = p - camera.position;
-    const float far = glm::length(to);
-    const bool clear = !physics().raycast(Ray{camera.position, to / std::max(far, 0.01f)}, far - 0.05f, kLayerWorld) && m_sim->smoke().through(camera.position, p) < 2.0f;
-    m_sights[id] = clear;
-    return clear;
-}
-
 std::string YardScene::useKey(bool tap) const {
     return const_cast<YardScene*>(this)->app().input().lastDevice() != InputDevice::Gamepad ? "E" : tap ? "X" : "Hold X";
 }
@@ -687,7 +669,7 @@ void YardScene::draw(float alpha, float dt) {
         m_effects.follow(*m_sim, skyClock().water, dt);
     }
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
-    m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
+    m_effects.drawShells(m_sim->shells());
     if (m_options.gadgets) {
         m_gadgetView.update(*m_sim, alpha, dt);
         m_lineView.update(*m_sim, m_player, alpha, dt);
@@ -717,22 +699,9 @@ void YardScene::updateHud(float dt) {
     s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
-    s.onRobot = aim.onRobot;
-    s.onWeak = aim.weak && s.showAim;
     if (!aim.nothing) s.aimMetres = glm::length(aim.point - m_view.feet - vec3(0.0f, 1.4f, 0.0f)); // from your shoulder
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
-    for (const auto& r : m_sim->robots()) {
-        if (!s.showAim || r->id() != aim.robot || r->dead() || r->kind() == RobotKind::Board || r->kind() == RobotKind::RackPlate) continue;
-        HudState::Target t{.id = r->id(), .name = robotName(r->kind()), .metres = metresTo(r->position())};
-        t.core = math::saturate(r->body().core / std::max(r->body().maxCore, 1.0f));
-        const std::vector<BodyPart>& parts = r->body().parts;
-        for (const PartKind kind : {PartKind::Plate, PartKind::Part})
-            for (size_t i = 0; i < parts.size(); ++i)
-                if (parts[i].kind == kind) t.pieces.push_back({parts[i].broken ? 0.0f : math::saturate(parts[i].health / std::max(parts[i].maxHealth, 1.0f)), kind == PartKind::Plate, static_cast<int>(i) == aim.part});
-                else if (parts[i].kind == PartKind::Weak) t.weak = t.weak || !parts[i].broken;
-        s.target = std::move(t);
-    }
     s.weapon = guns.bare() ? guns.next() : guns.current(); // out of empty hands there is only the one that comes
     s.bare = guns.bare();
     s.level = m_sim->loadout().level(s.weapon);
@@ -766,19 +735,6 @@ void YardScene::updateHud(float dt) {
     s.alive = m_sim->alive();
     s.noise = m_sim->lastNoise();
     s.loadFactor = motor.loadFactor();
-    bool last = true;
-    for (const auto& r : m_sim->robots()) {
-        if (r->dead() || r->kind() == RobotKind::Board || r->kind() == RobotKind::RackPlate || r->kind() == RobotKind::Dummy) continue;
-        if (r->notice() < 0.05f && r->mood() == Mood::Working) continue;
-        const vec3 eye = r->eye();
-        s.watchers.push_back({bearing(eye), r->notice(), r->mood(), r->warning(), r->kind(), metresTo(r->position()), inSight(r->id(), eye)});
-        s.watchers.back().id = r->id();
-        if (HudState::Watcher& w = s.watchers.back(); w.inView) // where it is drawn, between two steps of the game
-            w.at = inFront(vec3(0.0f, 0.7f, 0.0f) + (r->lamp() != kNullEntity && world().valid(r->lamp()) ? vec3(world().interpolatedWorldMatrix(r->lamp(), m_view.alpha)[3]) : eye));
-        if (r->id() >= m_lookFrom) last = false;
-    }
-    if (last || m_looks < 3) m_lookFrom = 0; // round again
-    m_looks = 0;
     // Where the figure is on the screen, so that nothing is drawn across it.
     const vec3 side = camera.rotation * vec3(0.55f, 0.0f, 0.0f); // the gun on the back sticks out
     const mat4 toClip = camera.projection(s.screen.x / std::max(s.screen.y, 1.0f)) * camera.view();

@@ -551,6 +551,25 @@ TEST_CASE("ears: the machine that notices you has no mark here") {
     for (int i = 0; i < 60; ++i) update();
     CHECK_FALSE(shown());
 }
+TEST_CASE("ears: while a machine fights you none has a mark") {
+    Out o(all(8));
+    const Robot& r = o.machine(RobotKind::Drover);
+    o.stand(r.position() + vec3(15.0f, 0.5f, 0.0f));
+    Ears ears;
+    const auto machines = [&] {
+        for (int i = 0; i < 60; ++i) ears.update(o.game, o.game.help.skills, o.game.help.practice, kDt);
+        return std::count_if(ears.marks().begin(), ears.marks().end(), [](const HeardMark& m) { return m.kind == HeardMark::Kind::Machine; });
+    };
+    CHECK(machines() > 0);
+    Robot* other = nullptr; // another one, wherever it is
+    for (const auto& one : o.game.sim().robots())
+        if (one->id() != r.id() && !one->dead() && one->kind() == RobotKind::Picker) other = one.get();
+    REQUIRE(other);
+    other->feels(o.game.sim().context());
+    REQUIRE(other->mood() == Mood::Hostile);
+    REQUIRE(r.mood() == Mood::Working);
+    CHECK(machines() == 0);
+}
 TEST_CASE("ears: on a walk across the whole ground the marks don't flicker") {
     Out o(all(8));
     o.game.skipAhead(400.0f);

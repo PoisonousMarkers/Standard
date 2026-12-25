@@ -3,7 +3,7 @@
 namespace wl {
 
 namespace {
-constexpr float kPaintedEdge = 0.96f; // tools/warn_ring.py
+constexpr float kPaintedEdge = 0.96f;
 
 void sheet(MeshData& m, const vec3& a, const vec3& b, const vec3& c, const vec3& d, const vec3& n, float low = 1.0f, float high = 0.0f) {
     const u32 first = static_cast<u32>(m.vertices.size());

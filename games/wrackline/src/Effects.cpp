@@ -3,7 +3,6 @@
 #include "Gantry.h"
 #include "SiteFile.h"
 #include "SiteMesh.h"
-#include "ThreatFx.h"
 #include <algorithm>
 
 namespace wl {
@@ -374,9 +373,7 @@ struct Effects::Impl {
     World* world = nullptr;
     std::array<Entity, kKindCount> kinds{};
     std::array<Light, 5> lights;
-    std::vector<Entity> tracers, lines;
-    struct Landing { Entity ring = kNullEntity, closing = kNullEntity, shell = kNullEntity; };
-    std::vector<Landing> landings;
+    std::vector<Entity> tracers, shells;
     Entity beam = kNullEntity;
     float beamLeft = 0.0f;
     size_t nextLight = 0;
@@ -960,10 +957,7 @@ void Effects::build(World& world, const Art& art) {
     glow.emissiveIntensity = 7.0f;
     const MeshRef streak = art.make ? art.make(tracerMesh()) : art.cube;
     for (int i = 0; i < 64; ++i) b.tracers.push_back(b.thing(streak, glow));
-    glow.emissive = kThreat;
-    const MeshRef flat = art.make ? art.make(threatDecal()) : nullptr;
-    for (int i = 0; i < 2; ++i) b.lines.push_back(b.thing(art.cube, glow));
-    for (int i = 0; i < 6; ++i) b.landings.push_back({b.thing(flat, threatPaint(art.warnRing, kThreat, 2.6f)), b.thing(flat, threatPaint(art.warnClose, kThreat, 3.0f)), b.thing(art.sphere, dark)});
+    for (int i = 0; i < 6; ++i) b.shells.push_back(b.thing(art.sphere, dark));
     glow.emissive = kColdGlow;
     glow.emissiveIntensity = 30.0f;
     b.beam = b.thing(art.cube, glow);
@@ -1227,30 +1221,13 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
     for (size_t i = used; i < b.tracers.size(); ++i) b.show(b.tracers[i], false);
 }
 
-void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<Shell>& shells) {
+void Effects::drawShells(const std::vector<Shell>& shells) {
     if (!m) return;
     Impl& b = *m;
-    World& world = *b.world;
-    for (size_t i = 0; i < b.lines.size(); ++i) {
-        const bool on = i < lines.size();
-        b.show(b.lines[i], on);
-        if (!on) continue;
-        const vec3 d = lines[i].to - lines[i].from;
-        const float length = std::max(glm::length(d), 0.01f), wide = lines[i].frozen ? 0.035f : 0.014f;
-        world.get<Transform>(b.lines[i]) = Transform{0.5f * (lines[i].from + lines[i].to), forwardTo(d / length), vec3(wide, wide, length)};
-        if (auto* mr = world.tryGet<MeshRenderer>(b.lines[i])) mr->material.emissiveIntensity = lines[i].frozen ? 16.0f : 6.0f;
-    }
-    for (size_t i = 0; i < b.landings.size(); ++i) {
-        const Impl::Landing& l = b.landings[i];
+    for (size_t i = 0; i < b.shells.size(); ++i) {
         const bool on = i < shells.size();
-        for (const Entity e : {l.ring, l.closing, l.shell}) b.show(e, on);
-        if (!on) continue;
-        const Shell& s = shells[i];
-        const vec3 ground = s.to + vec3(0, 0.03f, 0);
-        const float left = 1.0f - math::saturate(s.time / s.flight);
-        world.get<Transform>(l.ring) = Transform{ground, quat(1, 0, 0, 0), vec3(s.radius, 1.0f, s.radius)};
-        world.get<Transform>(l.closing) = Transform{ground, quat(1, 0, 0, 0), vec3(std::max(s.radius * left, 0.02f), 1.0f, std::max(s.radius * left, 0.02f))};
-        world.get<Transform>(l.shell) = Transform{s.at(), forwardTo(glm::normalize(s.way() + vec3(0, 0, 1.0e-4f))), vec3(0.13f, 0.13f, 0.27f)};
+        b.show(b.shells[i], on);
+        if (on) b.world->get<Transform>(b.shells[i]) = Transform{shells[i].at(), forwardTo(glm::normalize(shells[i].way() + vec3(0, 0, 1.0e-4f))), vec3(0.13f, 0.13f, 0.27f)};
     }
 }
 
@@ -1343,9 +1320,7 @@ void Effects::clear() {
     b.physics = nullptr;
     b.sim = nullptr;
     for (const Entity e : b.tracers) b.show(e, false);
-    for (const Entity e : b.lines) b.show(e, false);
-    for (const Impl::Landing& l : b.landings)
-        for (const Entity e : {l.ring, l.closing, l.shell}) b.show(e, false);
+    for (const Entity e : b.shells) b.show(e, false);
     b.beamLeft = 0.0f;
     b.show(b.beam, false);
     for (const Entity e : b.world->view<Debris>())

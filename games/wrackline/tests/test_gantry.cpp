@@ -2,6 +2,7 @@
 // raid's own ground. Written from the design sheet, not from the code.
 #include "Fight.h"
 #include "Gantry.h"
+#include "GantryView.h"
 #include "KillTimes.h"
 #include "RaidGround.h"
 #include "Rockets.h"
@@ -196,6 +197,36 @@ TEST_CASE("the ring: 5 m wide under it, 1.5 s of warning, then 3 s at 50 a secon
     f.past.assign(16, f.me);
     f.run(0.05f);
     CHECK(f.hurt == 0.0f);
+}
+
+TEST_CASE("the beam is seen when it burns, and nothing before that shows where it will") {
+    BossFight f({306, 0, 0});
+    Art art;
+    art.cylinder = MeshRef(std::make_shared<int>(), reinterpret_cast<Mesh*>(&art)); // something to show; nobody looks into it
+    art.make = [&](const MeshData&) { return art.cylinder; };
+    GantryView view;
+    view.build(f.world, art);
+    const auto seen = [&] {
+        view.draw(&f.g(), f.ctx, kDt);
+        int n = 0;
+        for (auto [e, r] : f.world.view<MeshRenderer>().each()) n += r.visible && r.mesh == art.cylinder;
+        for (auto [e, l] : f.world.view<PointLightComponent>().each()) n += l.enabled;
+        return n;
+    };
+    const int before = seen(); // the mouth of the beam, which is a part of it
+    CHECK(before == 1);
+    REQUIRE(f.gets(Gantry::Stage::Ring));
+    while (!f.g().burns()) {
+        REQUIRE(f.g().ringLit());
+        REQUIRE(seen() == before);
+        f.step();
+    }
+    CHECK(seen() >= before + 5); // floor, core, sheath, haze and their light
+    REQUIRE(f.until([&] { return !f.g().burns(); }, 6.0f) >= 0.0f);
+    CHECK(seen() == before + 1); // the ground is still hot
+    f.run(1.0f);
+    for (int i = 0; i < 300; ++i) view.draw(nullptr, f.ctx, kDt);
+    CHECK(seen() == before);
 }
 
 TEST_CASE("walking off at a jog is enough to get out of the ring, and the beam does not catch up") {

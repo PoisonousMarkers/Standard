@@ -340,7 +340,7 @@ void Bailiff::pose(Robot& r, RobotContext& c, float dt) {
     aimRams(w);
     if (!r.m_dead) {
         glows(r, c, "weak_core", kAmber, 4.5f + 1.2f * std::sin(r.m_clock * 2.2f));
-        glows(r, c, "part_pile", kRed, m_does == Does::Winds ? 5.0f * m_back : 0.0f);
+        glows(r, c, "part_pile", kRed, 0.0f);
     }
 }
 

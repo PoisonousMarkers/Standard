@@ -6,7 +6,7 @@
 namespace wl {
 
 namespace {
-const vec3 kWhite = color::hex(0xeaf1ff), kRed = color::hex(0xff2413), kHot = color::hex(0xffb09a);
+const vec3 kWhite = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
 const vec3 kPaleSpark{9.0f, 9.6f, 11.0f}, kHotSpark{12.0f, 6.6f, 2.2f}; // linear
 
 float sizeOf(RobotKind k) { // the Drover is 1
@@ -57,14 +57,10 @@ TextureRef haloTexture(Renderer& r) {
 }
 } // namespace
 
-LampSign lampSign(Mood mood, float inMood, float inAttack, float clock) {
+LampSign lampSign(Mood mood, float inMood, float clock) {
     LampSign s;
-    s.colour = mood == Mood::Hostile || inAttack >= 0.0f ? kRed : kWhite;
+    s.colour = mood == Mood::Hostile ? kRed : kWhite;
     const auto wave = [&](float seconds) { return 0.5f + 0.5f * std::sin(math::kTau * clock / seconds); };
-    if (inAttack >= 0.0f) { // up in a twelfth of a second, and it stays up
-        s.power = 1.0f + 1.4f * math::saturate(inAttack / 0.08f) + 0.6f * std::exp(-7.0f * std::max(inAttack - 0.08f, 0.0f)) * math::saturate(inAttack / 0.08f);
-        return s;
-    }
     switch (mood) {
     case Mood::Working: { // a breath every four seconds
         const float w = wave(4.0f);
@@ -125,7 +121,6 @@ void RobotSigns::lamp(const Robot& robot, Record& r, World& world, const vec3& e
     r.inMood += dt;
     r.clock += dt;
     if (robot.mood() != r.mood) r.mood = robot.mood(), r.inMood = 0.0f;
-    r.inAttack = robot.threatens() ? std::max(r.inAttack, 0.0f) + (r.inAttack >= 0.0f ? dt : 0.0f) : -1.0f;
     const Entity at = robot.lamp();
     if (!world.valid(at) || world.pendingDestroy(at)) return;
     auto* model = world.tryGet<RobotModel>(robot.root());
@@ -134,7 +129,7 @@ void RobotSigns::lamp(const Robot& robot, Record& r, World& world, const vec3& e
         if (!parts.empty() && model->looks[static_cast<size_t>(parts.front())].hidden) return; // shot off
     }
     Lamp l;
-    l.sign = lampSign(r.mood, r.inMood, r.inAttack, r.clock);
+    l.sign = lampSign(r.mood, r.inMood, r.clock);
     if (model && model->model) model->glow("eye_lamp", l.sign.colour, 6.0f * l.sign.power);
     const mat4 on = world.interpolatedWorldMatrix(at, alpha);
     l.at = vec3(on[3]);
@@ -239,7 +234,6 @@ void RobotSigns::update(const Sim& sim, World& world, const Camera& camera, floa
 void RobotSigns::update(std::span<const Robot* const> robots, World& world, const Camera& camera, const SignsGround& ground, float alpha, float dt) {
     const vec3 eye = camera.position;
     m_lamps.clear();
-    m_charges.clear();
     m_motes.update(dt);
     for (Record& r : m_records) r.seen = false;
     std::vector<std::pair<float, const Robot*>> smoking;
@@ -252,10 +246,6 @@ void RobotSigns::update(std::span<const Robot* const> robots, World& world, cons
         if (robot->root() != kNullEntity) r.root = robot->root();
         const float away = glm::length(robot->position() - eye);
         if (!r.dead) lamp(*robot, r, world, eye, alpha, dt);
-        if (!r.dead && robot->gunCharge() > 0.0f && away < kHaloReach) {
-            const mat4 mouth = robot->mouth(world, alpha);
-            m_charges.push_back({vec3(mouth[3]), -glm::normalize(vec3(mouth[2])), robot->gunCharge(), glm::length(vec3(mouth[3]) - eye)});
-        }
         skin(*robot, r, world, dt);
         if (r.dead) {
             wreck(*robot, r, world, ground, alpha, dt);
@@ -375,27 +365,6 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
         bounds.min = glm::min(bounds.min, at - vec3(size));
         bounds.max = glm::max(bounds.max, at + vec3(size));
     }
-    // --- Guns that charge up ---
-    for (const Charge& g : m_charges) {
-        const float p = g.power, beat = 0.86f + 0.14f * std::sin(math::kTau * 3.0f * p * (1.0f + 1.5f * p)); // quicker and quicker
-        const vec3 toEye = (eye - g.at) / std::max(g.away, 0.01f), colour = glm::mix(color::toLinear(kRed), color::toLinear(kHot), p * p * p);
-        if (g.away < kLightReach) {
-            PointLight light;
-            light.position = g.at + g.way * 0.12f;
-            light.color = kRed;
-            light.castShadows = false;
-            light.radius = 1.6f + 2.0f * p;
-            light.intensity = 5.0f * p * p * beat * math::saturate((kLightReach - g.away) / 10.0f);
-            r.addPointLight(light);
-        }
-        const float least = 0.030f * p, size = std::max(math::lerp(0.08f, 0.42f, p * p) * beat, 2.0f * least * g.away * std::tan(0.5f * cam.fovY));
-        const float facing = math::lerp(0.45f, 1.0f, glm::smoothstep(-0.3f, 0.5f, glm::dot(g.way, toEye)));
-        const vec3 at = g.at + g.way * 0.03f + toEye * std::min(0.05f + 0.004f * g.away, 0.5f * g.away);
-        if (glm::dot(at - eye, ahead) < 0.05f) continue;
-        halos.push_back({vec4(at, size), vec4(colour * (3.0f + 5.0f * p * p), math::saturate(3.0f * p) * facing * math::saturate((kHaloReach - g.away) / 40.0f)), vec4(0.0f), vec4(0.0f)});
-        bounds.min = glm::min(bounds.min, at - vec3(size));
-        bounds.max = glm::max(bounds.max, at + vec3(size));
-    }
     if (!halos.empty()) {
         ParticleDrawParams look;
         look.blend = ParticleBlend::Premultiplied;
@@ -435,7 +404,6 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
 void RobotSigns::clear() {
     m_records.clear();
     m_lamps.clear();
-    m_charges.clear();
     m_lights = 0;
     m_motes.clear();
 }

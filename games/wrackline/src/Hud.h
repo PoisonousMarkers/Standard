@@ -48,24 +48,9 @@ struct HudState {
     bool showAim = true;
     float spreadPixels = 20.0f;          // radius of the spread on the screen
     float aimBlend = 0.0f;
-    bool onRobot = false, blocked = false;
-    bool onWeak = false;                 // a shot would hit a weak point: the only time the aim is amber
+    bool blocked = false;
     float aimMetres = -1.0f;             // to what you aim at; below 0: too far to say
     vec2 blockedAt{0.0f};                // pixels
-    // The machine you aim at: which plates and parts it still has, and how much its core can still take.
-    struct Target {
-        int id = -1;
-        std::string name;                // "Drover"
-        float metres = 0.0f;
-        struct Piece {
-            float left = 1.0f;           // 0: it is off
-            bool plate = true, aimed = false; // no: a wheel, a fan, its gun; and the aim is on it
-        };
-        std::vector<Piece> pieces;       // the plates first
-        bool weak = false;               // it has a weak point somewhere
-        float core = 1.0f;               // what is left of its core, 0 to 1: at 0 it is dead, whatever its parts say
-    };
-    std::optional<Target> target;
     // Gun
     int weapon = 0, ammo = 0, magazine = 0;
     bool bare = false; // you hold none
@@ -104,19 +89,6 @@ struct HudState {
     std::string atDot;                   // what it would do there; empty: not aiming it
     bool dotWorks = false;
     std::string doing;                   // what your hands could do, or are about to
-    // Robots that are noticing or fighting you
-    struct Watcher {
-        float angle = 0.0f;              // radians clockwise from straight ahead
-        float notice = 0.0f;             // 0..1
-        Mood mood = Mood::Working;
-        bool warning = false;            // about to fire
-        RobotKind kind = RobotKind::Drover;
-        float metres = 0.0f;
-        bool inView = false;             // it is in the picture, with nothing before it
-        std::optional<vec2> at;          // pixels: a little over it, then
-        int id = -1;                     // of the machine; below 0: not said
-    };
-    std::vector<Watcher> watchers;
     vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; for what is drawn near it
     // Names over the models in the show area
     struct Label {
@@ -134,9 +106,6 @@ struct HudState {
     std::string line;                    // state of the body for tuning, e.g. "Slide 7.4 m/s"
     std::string notice;                  // one-off message such as "movement.json reloaded": set it for one frame
 };
-
-// What the red bar on the plate of the machine you aim at says, 0 to 1: its core, never its wheels and guns.
-float conditionOf(const HudState::Target& t);
 
 // Barlow and the cream accent. `fonts` is a folder inside the assets ("fonts"). Once, before
 // anything is built: setting a theme restyles every widget that is already there.

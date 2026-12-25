@@ -308,7 +308,7 @@ void Gannet::pose(Robot& r, RobotContext& c, float dt) {
             const std::string n = std::to_string(hung(k) + 1);
             if (isOff("part_bomb_" + n)) continue;
             for (const char* piece : {"part_bomb_", "glow_bomb_"}) model->hide(piece + n, k < m_dropped);
-            glows(r, c, "glow_bomb_" + n, kRed, m_does == Does::Runs ? 6.0f + (std::fmod(r.m_clock, 0.16f) < 0.08f ? 12.0f : 0.0f) : 1.0f);
+            glows(r, c, "glow_bomb_" + n, kRed, 1.0f);
         }
     aimRams(w);
 }

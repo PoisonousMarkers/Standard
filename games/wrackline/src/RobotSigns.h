@@ -1,6 +1,5 @@
 #pragma once
-// How the robots show what they are: the lamp that tells their mood (its light, its halo and its rhythm), the
-// mouth of a gun that is about to fire, what
+// How the robots show what they are: the lamp that tells their mood (its light, its halo and its rhythm), what
 // damage does to their skin, and the smoke and sparks of a wreck. Their tracks and scorches are in Marks.h, what
 // their wheels throw up and the smoke of a damaged one in Effects.h.
 // It only looks at the robots. Nothing here has a body, moves a node or draws from the game's random
@@ -19,15 +18,15 @@ namespace wl {
 class Sim;
 
 // The lamp at one moment. White and slow: it works. White and quick: something caught its eye. White and
-// going from side to side: it looks for you. Red and steady: it is after you, and brighter still: now.
+// going from side to side: it looks for you. Red and steady: it is after
+// you. That it is about to attack it does not say: its body and its sounds do.
 struct LampSign {
     vec3 colour{1.0f};  // sRGB
     float power = 1.0f; // 0 out .. 1 full; up to 3 for a moment
     float turn = 0.0f;  // radians it looks to the side, left is positive
     bool beam = false;  // a searchlight instead of a glow
 };
-// inMood and inAttack: seconds since the mood began, and since a warning began; below 0: there is none.
-LampSign lampSign(Mood mood, float inMood, float inAttack, float clock);
+LampSign lampSign(Mood mood, float inMood, float clock); // inMood: seconds since the mood began
 
 // The ground they are on. Left empty it is dry and level where they stand.
 struct SignsGround {
@@ -48,7 +47,6 @@ public:
 
     size_t lamps() const { return m_lamps.size(); }
     size_t lights() const { return m_lights; }
-    size_t charges() const { return m_charges.size(); }
     const RobotMotes& motes() const { return m_motes; }
     static float smokesFor(int robot); // s
 
@@ -57,7 +55,7 @@ private:
         int id = 0;
         Entity root = kNullEntity;
         Mood mood = Mood::Working;
-        float inMood = 100.0f, inAttack = -1.0f, clock = 0.0f;
+        float inMood = 100.0f, clock = 0.0f;
         bool seen = false, dead = false;
         float deadFor = 0.0f;
         int hidden = -1;
@@ -74,11 +72,6 @@ private:
         bool low = false; // so close to the ground that a light all round would shine through the hull onto it
     };
     Record& recordOf(const Robot& robot);
-    // The mouth of a gun that charges up: a red light in it that grows until it fires.
-    struct Charge {
-        vec3 at{0.0f}, way{0, 0, -1};
-        float power = 0.0f, away = 0.0f; // 0..1; m from the camera
-    };
     void lamp(const Robot& robot, Record& r, World& world, const vec3& eye, float alpha, float dt);
     void skin(const Robot& robot, Record& r, World& world, float dt);
     void wreck(const Robot& robot, Record& r, World& world, const SignsGround& ground, float alpha, float dt);
@@ -86,7 +79,6 @@ private:
 
     std::vector<Record> m_records;
     std::vector<Lamp> m_lamps; // the nearest first
-    std::vector<Charge> m_charges;
     size_t m_lights = 0;       // of those, how many light up what is round them
     RobotMotes m_motes;
     TextureRef m_halo, m_soot;

@@ -1,5 +1,5 @@
 #pragma once
-// The Locker's and the Gantry's rockets as you see them: their marks on the ground, the rockets and their smoke.
+// The Locker's and the Gantry's rockets as you see them: the rockets and their smoke. Nothing shows where they will land.
 // For the eye only, like Effects: removing it changes nothing in the simulation.
 #include "Rockets.h"
 #include "Yard.h"

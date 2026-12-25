@@ -34,7 +34,7 @@ const ComponentInfo& skuaInfo() {
             .field("Shots", &S::shots, range(1, 60, 1))
             .field("Shot Damage", &S::damage, range(0, 100, 0.5f))
             .field("Spread", &S::spread, range(0, 10, 0.05f, "degrees"))
-            .field("Missile Warning", &S::missileWarning, range(0.8f, 6, 0.05f, "s from the marks until they land"))
+            .field("Missile Warning", &S::missileWarning, range(0.8f, 6, 0.05f, "s from when it aims until they land"))
             .field("Missiles Every", &S::missileEvery, range(1, 60, 0.5f, "s"))
             .field("Missile Damage", &S::missileDamage, range(0, 200, 0.5f, "Each. No more than two of a salvo hurt you"))
             .field("Missile Radius", &S::missileRadius, range(0.1f, 6, 0.05f, "m"))

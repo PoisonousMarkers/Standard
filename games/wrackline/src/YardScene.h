@@ -108,7 +108,6 @@ protected: // for scenes that add to this one
     std::optional<vec2> inFront(const vec3& p) const; // pixels, also past the edges; none: behind the camera
     float bearing(const vec3& p) const;  // radians clockwise from straight ahead
     float metresTo(const vec3& p) const { return glm::length(p - m_view.feet); }
-    bool inSight(int id, const vec3& p); // in the picture and nothing before it; looked up a few times a frame
     std::string useKey(bool tap = false) const; // "E"; on a pad "Hold X", or "X" where a tap is enough
     void clearShow();   // nothing of before flies about
     void stage();       // --shot
@@ -161,8 +160,6 @@ protected: // for scenes that add to this one
         vec3 feet{0.0f}, eye{0.0f};
         float yaw = 0.0f, alpha = 1.0f;
     } m_view;                              // by draw()
-    std::map<int, bool> m_sights;          // robots, by their number: whether you see them
-    int m_looks = 0, m_lookFrom = 0;       // looked up in this frame; and which of them is the first in the next
     std::vector<FxEvent> m_shown;
     std::vector<Mark> m_marks;
     float m_shake = 0.0f, m_menuTime = 0.0f, m_gpuMs = 0.0f;

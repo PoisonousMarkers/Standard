@@ -771,18 +771,6 @@ vec3 Sim::railEnd(const vec3& from, const vec3& way, float reach, std::vector<Ra
     return from + way * std::min(gone, reach);
 }
 
-std::vector<RailLine> Sim::railLines() const {
-    std::vector<RailLine> lines;
-    for (const auto& r : m_robots) {
-        RailLine l;
-        vec3 way;
-        if (!r->railLine(l.from, way, l.frozen, m_world)) continue;
-        l.to = railEnd(l.from, way, m_t.robots.railReach);
-        lines.push_back(l);
-    }
-    return lines;
-}
-
 void Sim::fireRail(const vec3& from, const vec3& way, float damage, float reach) {
     std::vector<RayHit> through;
     const vec3 end = railEnd(from, way, reach, &through);

@@ -397,7 +397,7 @@ void Conger::pose(Robot& r, RobotContext& c, float dt) {
     Transform& idle = w.get<Transform>(m_barrels[other]);
     idle.position = m_gunRest[other], idle.rotation = turnX(m_other.y);
     const float flicker = 0.6f + 0.4f * std::sin(97.0f * r.m_clock) * std::sin(61.0f * r.m_clock);
-    glows(r, c, "glow_arc", kArc, r.m_dead ? 0.0f : 0.4f + 26.0f * m_arc * flicker);
+    glows(r, c, "glow_arc", kArc, r.m_dead || m_does == Does::Rears ? 0.0f : 0.4f + 26.0f * m_arc * flicker);
     if (!r.m_dead)
         for (size_t k = 0; k < own; ++k) glows(r, c, "weak_joint_" + num(k + 1), kAmber, 4.0f + 1.4f * std::sin(4.0f * r.m_clock - 0.9f * static_cast<float>(k)));
     for (size_t k = own; k < 5; ++k) glows(r, c, "weak_joint_" + num(k + 1), kAmber, 0.0f);

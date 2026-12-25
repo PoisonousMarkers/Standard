@@ -8,25 +8,25 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 ## What to do next
 
-In this order. The first four are Mark-Ryan's own words from playing version 8, on 25 December.
+In this order. The first three are Mark-Ryan's own words from playing version 8, on 25 December.
 
 1. **Loot of a dead robot only shows after searching it.** *"when a bot dies seeing the loot there is weird"*, *"have it not show you have
    to loot the actual bot then you get it"*. Today a robot's core lies on top of its wreck with a violet light (`Loot.cpp`,
    `kCoreShine`, `kGlows`; `ItemUi`). Take both away. What drops stays the same. Check that every wreck can be reached and
    searched, the flying robots' too. Nothing is written yet.
-2. **No health bars or marks for robots that should stay hidden.** *"i dont like seeing the health bars and stuff for bots that should
-   stay hidden no indicators when in combat with them"*. That is the plate with the name, distance and red bar over the machine you
-   aim at (`HudAim.cpp`), and very likely the marks on the compass (`RaidHud`: `dangers`, `heard`) and the danger lines. The
-   painted warnings of rings and beams on the ground (`ThreatFx`) may be needed to dodge: ask before removing those. Nothing is written yet.
-3. **Animations for the exits.** *"add animations to activating the things that trigger the exits, animations for the exits happening leading up to
+2. **Animations for the exits.** *"add animations to activating the things that trigger the exits, animations for the exits happening leading up to
    it and of the chracter entering and the thing leaving"*. For every way out (gate, skip, boat, hatch): the hand on
    the trigger, what happens while you wait, getting in, and the thing leaving. The rules are in `Raid`, the picture in `RaidScene` and its
    props; `--raid-shot 90` to `93` with `--flats` show the four. Nothing is written yet.
-4. **Look at the map in motion.** Stones and small things changed while you walked past them, and a pillar floated. Both are fixed in
+3. **Look at the map in motion.** Stones and small things changed while you walked past them, and a pillar floated. Both are fixed in
    `main`, but the fix was only checked in still pictures. Walk the Flats and look.
-5. **Make it faster.** On an RTX 4060 at 1080p, High, version 8 runs at 62 to 98 frames a second, version 7 ran at 76 to 138. Shadows grew most, then
+4. **Make it faster.** On an RTX 4060 at 1080p, High, version 8 runs at 62 to 98 frames a second, version 7 ran at 76 to 138. Shadows grew most, then
    light. `wip/graphics-speed` has faster fog, clouds and light. Finish its tests, join it, and measure on the PC with `--bench-flats`.
-6. **Loot, containers, bugs, balance:** the branches below.
+5. **Loot, containers, bugs, balance:** the branches below.
+
+**Done on 25 December, not yet played:** robots have no health bars, aim lines, landing marks or marks on the compass, and nothing on them lights
+up before a shot (*"no indicators when in combat with them"*, *"remove the indicators that show here the robots are aiming or where the attacks are
+going to land"*). What warns you is their movement and sound; the times and damage are as before. If fights feel unfair now, change those numbers, not the display.
 
 **On hold, by Mark-Ryan's word:** making new sounds; the Bulwark's new version (`archive/bulwark-v03`).
 **Wanted, not started:** a much faster CI. Windows takes 45 to 90 minutes and its Debug job three hours. There is no compiler cache, and
