@@ -4,6 +4,7 @@
 #include "Orchard.h"
 #include "TreeMesh.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace ho {
@@ -22,32 +23,6 @@ float hash01(uint32_t x) {
     x *= 0x846ca68bu;
     x ^= x >> 16;
     return static_cast<float>(x & 0xffffff) / static_cast<float>(0x1000000);
-}
-
-// A little wildflower: a few five-petal heads at different heights (both windings).
-MeshData flowerMesh() {
-    MeshData m;
-    for (int k = 0; k < 4; ++k) {
-        const float a = 2.39996f * static_cast<float>(k);
-        const vec3 c{std::cos(a) * 0.07f * static_cast<float>(k), 0.12f + 0.06f * static_cast<float>(k % 3), std::sin(a) * 0.07f * static_cast<float>(k)};
-        const auto base = static_cast<uint32_t>(m.vertices.size());
-        Vertex centre{};
-        centre.position = c + vec3(0, 0.008f, 0);
-        centre.normal = {0, 1, 0};
-        m.vertices.push_back(centre);
-        for (int p = 0; p < 5; ++p) {
-            const float ang = math::kTau * static_cast<float>(p) / 5.0f + a;
-            Vertex v{};
-            v.position = c + vec3(std::cos(ang), 0.0f, std::sin(ang)) * 0.055f;
-            v.normal = glm::normalize(vec3(std::cos(ang) * 0.3f, 1.0f, std::sin(ang) * 0.3f));
-            m.vertices.push_back(v);
-        }
-        for (uint32_t p = 0; p < 5; ++p) {
-            m.indices.insert(m.indices.end(), {base, base + 1 + p, base + 1 + (p + 1) % 5});
-            m.indices.insert(m.indices.end(), {base, base + 1 + (p + 1) % 5, base + 1 + p});
-        }
-    }
-    return m;
 }
 
 // A polar grid of land around the hill, from just inside the terrain's edge out to `r1`.
@@ -87,13 +62,6 @@ MeshData ringMesh(float r0, float r1, int rings, int segments, Fn&& height, floa
 }
 
 } // namespace
-
-void OrchardScene::registerSceneryMeshes() {
-    Renderer& r = app().renderer();
-    MeshData flower = flowerMesh();
-    r.meshes().setData("ho_flower", flower);
-    r.meshes().add("ho_flower", r.createMesh(flower));
-}
 
 void OrchardScene::buildBackdrop() {
     Renderer& r = app().renderer();
@@ -140,6 +108,7 @@ void OrchardScene::buildBackdrop() {
     rock.castShadows = false;
     Entity hills = world().create(Transform{}, "Far mountains");
     world().add<MeshRenderer>(hills, r.createMesh(ringMesh(480.0f, 1150.0f, 36, 200, mountains, 0.75f)), rock);
+    m_farMountains = hills;
     // The lake: still water catching the sky.
     MeshData disc = primitives::sphere(1.0f, 48, 4);
     for (Vertex& v : disc.vertices) {
@@ -263,6 +232,60 @@ void OrchardScene::refreshDecor() {
         world().get<MeshRenderer>(d.bark) = world().get<MeshRenderer>(from.bark);
         world().get<MeshRenderer>(d.leaves) = world().get<MeshRenderer>(from.leaves);
         world().get<MeshRenderer>(d.blossom) = world().get<MeshRenderer>(from.blossom);
+    }
+}
+
+// The wildflowers are out in spring and summer. A layer with no cull distance is skipped when
+// the frame is drawn; its plants stay where they were sown, so nothing is rebuilt.
+void OrchardScene::refreshMeadow() {
+    const Season season = m_cal.season();
+    const bool out = season == Season::Spring || season == Season::Summer;
+    for (FoliageLayer& layer : world().get<Terrain>(m_terrain).foliage)
+        if (layer.name == "Daisies" || layer.name == "Buttercups") layer.cullDistance = out ? kFlowerDistance : 0.0f;
+}
+
+// The Old Grove's year, made from its one model in blossom: the same meshes without the flowers,
+// the leaves in the lower rows' summer and autumn colours, and no leaves in winter. Parts are
+// known by their names. A model with no such parts looks the same all year.
+void OrchardScene::buildGroveLooks(const ModelRef& full) {
+    m_groveLooks.fill(full);
+    const auto named = [](const ModelPart& part, std::initializer_list<std::string_view> words) {
+        std::string name = part.name;
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return std::any_of(words.begin(), words.end(), [&](std::string_view w) { return name.find(w) != std::string::npos; });
+    };
+    const auto isBlossom = [&](const ModelPart& p) { return named(p, {"blossom", "petal", "flower", "bloom"}); };
+    const auto isLeaf = [&](const ModelPart& p) { return !isBlossom(p) && named(p, {"leaf", "leaves", "foliage"}); };
+    // Something has to be left standing in winter.
+    if (std::all_of(full->parts.begin(), full->parts.end(), [&](const ModelPart& p) { return isBlossom(p) || isLeaf(p); })) return;
+
+    const auto look = [&](const ModelRef& from, GroveLook which) {
+        auto model = std::make_shared<Model>(*from);
+        std::erase_if(model->parts, [&](const ModelPart& p) { return isBlossom(p) || (which == GroveLook::Winter && isLeaf(p)); });
+        if (which != GroveLook::Summer && which != GroveLook::Autumn) return model;
+        // Every tree in the art set has its leaves on the same sheet of four by four.
+        const ModelRef& row = m_rowTreeModels[static_cast<size_t>(which == GroveLook::Summer ? Season::Summer : Season::Autumn)];
+        const ModelPart* leaf = nullptr;
+        if (row)
+            if (const auto it = std::find_if(row->parts.begin(), row->parts.end(), isLeaf); it != row->parts.end()) leaf = &*it;
+        for (ModelPart& p : model->parts) {
+            if (!isLeaf(p)) continue;
+            if (leaf && leaf->material.albedo && p.material.albedo) {
+                p.material.albedo = leaf->material.albedo;
+                p.material.color = leaf->material.color;
+            } else {
+                p.material.color *= which == GroveLook::Summer ? vec4(0.8f, 0.9f, 0.7f, 1.0f) : vec4(1.0f, 0.62f, 0.25f, 1.0f);
+            }
+        }
+        return model;
+    };
+    for (GroveLook which : {GroveLook::Leaf, GroveLook::Summer, GroveLook::Autumn, GroveLook::Winter}) {
+        const ModelRef model = look(full, which);
+        if (const auto it = m_lods.find(full.get()); it != m_lods.end()) {
+            const std::array<ModelRef, 2> levels{look(it->second[0], which), look(it->second[1], which)};
+            m_lods.emplace(model.get(), levels);
+        }
+        m_groveLooks[static_cast<size_t>(which)] = model;
     }
 }
 

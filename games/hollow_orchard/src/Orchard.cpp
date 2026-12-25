@@ -111,7 +111,7 @@ void OrchardScene::buildWorld() {
     m_cube = r.createMesh(primitives::cube());
     m_sphere = r.createMesh(primitives::sphere(0.5f, 14, 9));
     m_fruitMesh = r.createMesh(primitives::sphere(1.0f, 10, 7));
-    registerSceneryMeshes();
+    m_flowerModel = optionalModel("meadow_flower.glb"); // before spring needs them
     m_leafModels = {optionalModel("leaf_cluster_spring.glb"), optionalModel("leaf_cluster_summer.glb"), optionalModel("leaf_cluster_autumn.glb")};
     m_sprayModel = optionalModel("blossom_spray.glb");
     m_appleModel = optionalModel("apple.glb");
@@ -181,12 +181,12 @@ void OrchardScene::buildTerrain() {
     // Wildflowers through the meadow (the mockup's daisies and buttercups) and a few stones.
     FoliageLayer daisies;
     daisies.name = "Daisies";
-    daisies.mesh = "mesh:ho_flower";
+    daisies.mesh = "models/meadow_flower.glb"; // tools/make_flowers.py
     daisies.density = 1.1f;
     daisies.scale = {0.8f, 1.3f};
     daisies.layerMask = (1u << 0) | (1u << 3);
     daisies.slope = {0.0f, 30.0f};
-    daisies.cullDistance = 40.0f;
+    daisies.cullDistance = kFlowerDistance;
     daisies.color = color::hex(0xf6f1e4);
     daisies.castShadows = false;
     FoliageLayer buttercups = daisies;
@@ -392,7 +392,9 @@ void OrchardScene::buildOldGrove() {
             world().setParent(model, slot.root, false);
             slot.model = model;
             std::erase_if(m_lodProps, [&](const LodProp& p) { return p.entity == model; }); // placed in tree space
-            m_lodProps.push_back({model, p, world().get<ModelRenderer>(model).model});
+            const ModelRef full = world().get<ModelRenderer>(model).model;
+            m_lodProps.push_back({model, p, full});
+            if (!m_groveLooks[0]) buildGroveLooks(full);
         }
     }
 }
@@ -473,7 +475,7 @@ void OrchardScene::addTree(Tree tree, const vec3& base, float yaw, std::string l
     slot.bark = child("Bark");
     slot.leaves = child("Leaves");
     slot.blossom = child("Blossom");
-    Material bark{color::hex(0x6b4a2f, 1.0f)};
+    Material bark{color::hex(0x66564a, 1.0f)}; // grey-brown: the low sun adds the red
     bark.roughness = 0.95f;
     bark.macroVariation = 0.5f;
     world().add<MeshRenderer>(slot.bark, MeshRef{}, bark);
@@ -496,6 +498,7 @@ void OrchardScene::refreshAllTrees() {
         refreshTree(s);
     }
     refreshDecor();
+    refreshMeadow();
 }
 
 // Leaves, blossom and fruit follow the season and the tree's water; the branch mesh is
@@ -531,6 +534,17 @@ void OrchardScene::refreshTree(TreeSlot& slot) {
     if (slot.model != kNullEntity) { // a whole-tree model stands in
         for (Entity e : {slot.bark, slot.leaves, slot.blossom}) setShown(e, false);
         slot.meshDirty = false;
+        // In leaf from the first of spring to the last of autumn, every tree alike.
+        const GroveLook look = blossom > 0.0f              ? GroveLook::Blossom
+                               : season == Season::Spring ? GroveLook::Leaf
+                               : season == Season::Summer ? GroveLook::Summer
+                               : season == Season::Autumn ? GroveLook::Autumn
+                                                          : GroveLook::Winter;
+        for (LodProp& p : m_lodProps)
+            if (p.entity == slot.model) {
+                p.full = m_groveLooks[static_cast<size_t>(look)];
+                world().get<ModelRenderer>(p.entity).model = lodModel(p.full, p.level);
+            }
         return;
     }
 
