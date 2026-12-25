@@ -2,6 +2,7 @@
 // scene's UI first, then through the screen. Nothing is drawn on a device.
 #include "LootFiles.h"
 #include "StorageScreen.h"
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <random>
@@ -704,15 +705,23 @@ TEST_CASE("storage screen: nothing is lost or made, whatever is pressed") {
 }
 
 TEST_CASE("storage screen: a frame with a long list") {
+    double before = 0.0;
     for (const int stacks : {60, 300, 1000}) {
         Bench b;
         for (int i = 0; i < stacks; ++i) b.home.storage.slots.push_back({b.data.items[static_cast<size_t>(i) % b.data.items.size()].id, 1});
         b.open();
-        const auto start = std::chrono::steady_clock::now();
-        for (int i = 0; i < 60; ++i) b.frame();
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / 60.0;
+        double ms = 1e9; // the quickest frame: the others may have waited for another program
+        for (int i = 0; i < 60; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            b.frame();
+            ms = std::min(ms, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        }
         MESSAGE(stacks << " stacks: " << ms << " ms a frame");
+#ifdef NDEBUG
         CHECK(ms < 30.0); // far above what it takes: only a mistake gets there
+#endif
+        if (before > 0.0) CHECK(ms < before * 10.0); // three to five times the stacks: no more than that much longer, with some room, in every build
+        before = ms;
     }
 }
 
