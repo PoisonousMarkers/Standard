@@ -27,7 +27,7 @@ struct UiVertex {
     vec4 color;     // linear (converted from sRGB when recorded)
     vec2 local;     // position relative to the shape's centre, pixels
     vec2 halfSize;  // half the shape's size, pixels
-    vec4 params;    // x = corner radius, y = border width, z = softness, w = mode (see UiDrawList)
+    vec4 params;    // x = corner radius, y = border width, z = softness, w = mode (see UiDrawList); Arc has its own: ui.frag.hlsl
     vec4 borderColor;
 };
 static_assert(sizeof(UiVertex) == 80);
@@ -56,7 +56,7 @@ struct UiRect {
 
 class UiDrawList {
 public:
-    enum Mode : int { Shape = 0, Shadow = 1, Text = 2 };
+    enum Mode : int { Shape = 0, Shadow = 1, Text = 2, Arc = 3, Levels = 8 };
 
     /// Filled rectangle, optionally with rounded corners and an inner border.
     void rect(vec2 pos, vec2 size, vec4 color, float radius = 0.0f, float border = 0.0f, vec4 borderColor = vec4(0.0f));
@@ -65,6 +65,19 @@ public:
     /// Textured quad tinted by `tint`, optionally with rounded corners.
     void image(const Texture* texture, vec2 pos, vec2 size, vec4 tint = vec4(1.0f), vec2 uv0 = vec2(0.0f),
                vec2 uv1 = vec2(1.0f), float radius = 0.0f);
+    /// The same, turned about its middle: radians, clockwise on the screen.
+    void imageTurned(const Texture* texture, vec2 centre, vec2 size, float angle, vec4 tint = vec4(1.0f),
+                     vec2 uv0 = vec2(0.0f), vec2 uv1 = vec2(1.0f));
+    /// Water on a picture of heights: 0 to 1 in 16 bits, red the upper and green the lower half (load it with srgb = false).
+    /// Blue: how dark the print under it is there, which keeps it readable through the water; 0 when that doesn't matter. What lies under
+    /// `level` gets the `fill`, a line of `edge` along the shore and finer ones beside it; what lies under `next` as well
+    /// is hatched, when that is higher. `unit`: pixels for one unit of the lines. A map's tide, a flood, a contour.
+    struct Level {
+        float level = 0.0f, next = 0.0f;
+        vec4 fill{1.0f}, edge{1.0f};
+        float unit = 1.0f;
+    };
+    void levels(const Texture* heights, vec2 pos, vec2 size, const Level& look, vec2 uv0 = vec2(0.0f), vec2 uv1 = vec2(1.0f));
     /// 9-slice image: `slice` is the border in texture pixels (left, top, right, bottom)
     /// that keeps its size (times `scale`) while the middle stretches.
     void nineSlice(const Texture* texture, vec2 pos, vec2 size, vec4 slice, vec4 tint = vec4(1.0f), float scale = 1.0f);
@@ -72,8 +85,12 @@ public:
     /// (typewriter reveal). opacity multiplies every glyph's alpha; scale scales the layout.
     void text(const TextLayout& layout, vec2 pos, float opacity = 1.0f, size_t visibleBytes = static_cast<size_t>(-1),
               float scale = 1.0f);
-    /// Solid line segment (anti-aliased by the shape shading).
-    void line(vec2 a, vec2 b, vec4 color, float thickness = 1.0f);
+    /// Solid line segment with smooth edges, optionally with rounded ends.
+    void line(vec2 a, vec2 b, vec4 color, float thickness = 1.0f, float radius = 0.0f);
+    /// Piece of a ring around `centre`: `radius` is the middle of its width. Angles are radians
+    /// clockwise from straight up; from + 2 pi is the whole ring. The ends point at the centre.
+    void arc(vec2 centre, float radius, float thickness, float from, float to, vec4 color, float border = 0.0f,
+             vec4 borderColor = vec4(0.0f));
 
     /// Clipping: everything drawn until popClip is cut to the rectangle (intersected
     /// with the enclosing clip).
@@ -93,6 +110,8 @@ public:
 private:
     vec4 convert(vec4 c) const;
     void command(const Texture* texture, const Font* font);
+    void turned(vec2 centre, vec2 half, vec2 pad, vec2 right, vec2 uv0, vec2 uv1, vec4 color, vec2 localAt, vec2 halfSize,
+                vec4 params, vec4 borderColor);
     void quad(vec2 p0, vec2 p1, vec2 uv0, vec2 uv1, vec4 color, vec4 params, vec4 borderColor, vec2 pad);
     std::vector<UiVertex> m_vertices;
     std::vector<UiDrawCmd> m_commands;

@@ -1,0 +1,62 @@
+{
+  "note": "Where the parts of each gun sit, in the space of its model file (metres, +Y up, the barrel runs along -Z). at: the slot, the origin of every part that goes there. standard: boxes; a connected piece of the gun's mesh whose middle lies in one is the standard part of that slot. Everything else is the body. A model whose meshes are named after the slots needs no boxes. models: a family of parts that has a model of its own here, in a file whose name ends with @ and this word.",
+  "HALYARD": {
+    "barrel": {"at": [0, 0.052, -0.414], "standard": [[[-0.01, 0.04, -0.6], [0.01, 0.06, -0.43]], [[-0.01, 0.04, -0.3765], [0.01, 0.06, -0.37]]]},
+    "magazine": {"at": [0, -0.045, 0.266], "standard": [[[-0.05, -0.19, 0.24], [0.05, -0.06, 0.29]]]},
+    "sight": {"at": [0, 0.137, 0.05], "standard": [[[-0.05, 0.15, -0.09], [0.05, 0.19, 0.2]]]}
+  },
+  "SCUPPER": {
+    "barrel": {"at": [0, 0.052, -0.15], "standard": [[[-0.06, -0.02, -0.5], [0.06, 0.12, -0.155]]]},
+    "magazine": {"at": [0, 0, -0.145], "standard": [[[-0.08, -0.12, -0.2], [0.08, -0.02, -0.09]]]},
+    "stock": {"at": [0, 0, 0.441], "standard": [[[-0.01, -0.12, 0.41], [0.01, 0.02, 0.45]], [[-0.01, -0.07, 0.27], [0.01, -0.04, 0.3]]]}
+  },
+  "BODKIN": {
+    "barrel": {"at": [0, 0.036, -0.154], "standard": [[[-0.01, 0.03, -0.22], [0.01, 0.042, -0.16]]]},
+    "magazine": {"at": [0, -0.115, 0.03], "standard": [[[-0.004, -0.13, 0.017], [0.004, -0.075, 0.035]]]}
+  },
+  "GAFF": {
+    "barrel": {"at": [0, 0.052, -0.262]},
+    "magazine": {"at": [0, -0.045, -0.06]},
+    "sight": {"at": [0, 0.133, 0.05]},
+    "stock": {"at": [0, 0.04, 0.235], "models": {"scupper_stock_heavy": "tube", "scupper_stock_folding": "tube"}}
+  },
+  "LONGSHORE": {
+    "barrel": {"at": [0, 0.052, -0.378], "models": {"halyard_barrel_long": "longshore"}},
+    "magazine": {"at": [0, -0.045, -0.065]},
+    "sight": {"at": [0, 0.133, 0.05]},
+    "stock": {"at": [0, 0.04, 0.25], "models": {"scupper_stock_heavy": "tube", "scupper_stock_folding": "tube"}}
+  },
+  "KEELSON": {
+    "barrel": {"at": [0, 0.052, -0.414], "models": {"halyard_barrel_long": "keelson"}},
+    "magazine": {"at": [0, -0.045, 0.266]},
+    "sight": {"at": [0, 0.133, 0.05]}
+  },
+  "DONKEY": {
+    "barrel": {"at": [0, 0.052, -0.344], "models": {"halyard_barrel_long": "donkey"}},
+    "magazine": {"at": [0, -0.045, -0.085]},
+    "sight": {"at": [0, 0.133, 0.05]},
+    "stock": {"at": [0, 0.04, 0.3], "models": {"scupper_stock_heavy": "tube", "scupper_stock_folding": "tube"}}
+  },
+  "WINDLASS": {
+    "barrel": {"at": [0, 0.052, -0.15], "models": {"scupper_barrel_short": "windlass"}},
+    "magazine": {"at": [0, 0, -0.125]},
+    "stock": {"at": [0, 0.05, 0.262], "models": {"scupper_stock_heavy": "tube", "scupper_stock_folding": "tube"}}
+  },
+  "BOLLARD": {
+    "barrel": {"at": [0, 0.052, -0.15], "models": {"scupper_barrel_short": "windlass"}},
+    "magazine": {"at": [0, 0, -0.145]},
+    "stock": {"at": [0, 0.04, 0.262], "models": {"scupper_stock_heavy": "tube", "scupper_stock_folding": "tube"}}
+  },
+  "SPRAT": {
+    "barrel": {"at": [0, 0.04, -0.226]},
+    "magazine": {"at": [0, -0.115, 0.03]}
+  },
+  "FID": {
+    "barrel": {"at": [0, 0.044, -0.062], "models": {"bodkin_barrel_long": "fid", "bodkin_barrel_muffled": "fid"}},
+    "magazine": {"at": [0, -0.115, 0.03]}
+  },
+  "KEDGE": {
+    "barrel": {"at": [0, 0.041, -0.09]},
+    "magazine": {"at": [0, -0.115, 0.03]}
+  }
+}

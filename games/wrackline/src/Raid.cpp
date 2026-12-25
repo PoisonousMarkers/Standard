@@ -1,0 +1,317 @@
+#include "Raid.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace wl {
+
+namespace {
+constexpr float kUpDown = 2.5f; // metres above or below a thing you can still use it from: a swimmer's feet hang low
+std::string secondsText(double s) { return std::to_string(static_cast<int>(std::ceil(std::max(s, 0.0) - 1.0e-6))) + " s"; }
+} // namespace
+
+const char* phaseName(Phase p) {
+    switch (p) {
+    case Phase::Ebb: return "Ebb";
+    case Phase::Slack: return "Slack water";
+    case Phase::Flood: return "Flood";
+    case Phase::LastWater: return "Last water";
+    default: return "Over";
+    }
+}
+
+Json toSave(const LostPack& p) { return {{"at", toSave(p.at)}, {"things", p.things}, {"raid", p.raid}}; }
+
+bool fromSave(const Json& j, LostPack& out) {
+    LostPack p;
+    if (!j.is_object() || !fromSave(j, "at", p.at) || !fromSave(j, "raid", p.raid) || !j.contains("things") || !j["things"].is_array()) return false;
+    p.things = j["things"];
+    out = std::move(p);
+    return true;
+}
+
+Raid::Raid(const RaidRules& rules, Difficulty difficulty, const RaidTide& tide, const RaidMap& map, Carried& carried, int number,
+           std::optional<LostPack> pack)
+    : m_rules(rules), m_t(rules.timesFor(difficulty)), m_difficulty(difficulty), m_tide(tide), m_map(map), m_carried(carried), m_number(number),
+      m_pack(std::move(pack)), m_exits(map.exits.size()) {}
+
+bool Raid::sendBoat(const std::string& exit) {
+    for (size_t i = 0; i < m_map.exits.size(); ++i)
+        if (m_map.exits[i].name == exit && m_map.exits[i].kind == ExitKind::Boat) return m_sent = static_cast<int>(i), true;
+    return false;
+}
+
+bool Raid::sendCar(size_t i, float stays) {
+    if (m_map.exits[i].kind != ExitKind::Skip || m_exits[i].state != ExitState::Idle || !open(i)) return false;
+    constexpr double kDown = 3.0; // s: it is over the place already
+    Exit& e = m_exits[i];
+    e.state = ExitState::Coming;
+    e.comes = m_seconds + kDown;
+    e.goes = e.comes + static_cast<double>(stays);
+    e.winch = m_seconds;
+    e.test = true;
+    return true;
+}
+
+Phase Raid::phaseAt(double s) const {
+    return s < static_cast<double>(m_t.slackFrom)       ? Phase::Ebb
+           : s < static_cast<double>(m_t.floodFrom)     ? Phase::Slack
+           : s < static_cast<double>(m_t.lastWaterFrom) ? Phase::Flood
+           : s < static_cast<double>(m_t.length)        ? Phase::LastWater
+                                                        : Phase::Over;
+}
+
+double Raid::untilFlooded(float ground) const {
+    if (water() > ground) return 0.0;
+    const double at = m_tide.reaches(ground, m_seconds);
+    return at >= kNever ? kNever : std::max(at - m_seconds, 0.0);
+}
+
+// --- Exits ------------------------------------------------------------------------------------
+
+Raid::Window Raid::window(size_t i) const {
+    const ExitPlace& p = m_map.exits[i];
+    const double length = static_cast<double>(m_t.length);
+    Window w;
+    if (p.shut) return w;
+    switch (p.kind) {
+    case ExitKind::Gate: w = {0.0, std::min(m_tide.reaches(p.at.y, m_seconds), length)}; break;
+    case ExitKind::Skip:
+        if (m_exits[i].state != ExitState::Used) w = {static_cast<double>(m_t.skipFrom), static_cast<double>(m_t.skipTo)};
+        break;
+    case ExitKind::Boat:
+        // The sea is deep enough at the very start as well, but no boat comes in on the ebb.
+        // To the last moment a ring still brings one before the last boat leaves.
+        w.from = m_tide.reaches(p.at.y + m_t.boatDepth, static_cast<double>(m_t.floodFrom));
+        w.to = static_cast<double>(m_t.boatTo - m_t.boatWait);
+        break;
+    case ExitKind::Hatch: w = {0.0, length}; break;
+    }
+    if (w.from >= w.to || m_seconds >= w.to) return {};
+    return w;
+}
+
+bool Raid::open(size_t i) const {
+    const Window w = window(i);
+    return m_seconds >= w.from && m_seconds < w.to;
+}
+
+std::string Raid::status(size_t i) const {
+    const Exit& e = m_exits[i];
+    if (e.state == ExitState::Coming) return "Comes in " + secondsText(e.comes - m_seconds);
+    if (e.state == ExitState::Here) return "Here, leaves in " + secondsText(e.goes - m_seconds);
+    if (e.state == ExitState::Used) return "Used";
+    if (m_map.exits[i].shut) return "Out of order";
+    const Window w = window(i);
+    if (w.from >= kNever) return "Closed";
+    if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
+    if (m_map.exits[i].kind == ExitKind::Hatch) return m_carried.count(kHatchKey) > 0 ? "Open with your key" : "Needs a hatch key";
+    return "Open until " + clockText(std::round(w.to)); // the tide does not keep to whole seconds
+}
+
+bool Raid::near(const vec3& feet, const vec3& at, float distance) const {
+    const vec3 p = afloat(at);
+    return glm::length(vec2(feet.x - p.x, feet.z - p.z)) <= distance && std::abs(feet.y - p.y) <= kUpDown;
+}
+
+int Raid::usable(const vec3& feet) const {
+    const bool pack = m_pack && near(feet, m_pack->at, m_t.reach);
+    if (pack && !m_packTried) return -2;
+    for (size_t i = 0; i < m_exits.size(); ++i) {
+        const bool rests = m_exits[i].state == ExitState::Idle || m_exits[i].state == ExitState::Used; // Used: to say so
+        if (m_map.exits[i].kind != ExitKind::Gate && rests && near(feet, m_map.exits[i].at, m_t.reach)) return static_cast<int>(i);
+    }
+    return pack ? -2 : -1;
+}
+
+Raid::Reach Raid::reach(const RaidPlayer& player) const {
+    const int at = !player.alive || ended() ? -1 : usable(player.feet);
+    if (at < 0) return {at == -2, {}};
+    return {false, static_cast<size_t>(at)};
+}
+
+std::string Raid::prompt(const RaidPlayer& player) const {
+    if (!player.alive || ended()) return {};
+    const int at = usable(player.feet);
+    if (at == -2) return "Take your lost pack";
+    if (at < 0) return {};
+    const auto i = static_cast<size_t>(at);
+    const std::string& name = m_map.exits[i].name;
+    if (!open(i)) return name + ": " + status(i);
+    switch (m_map.exits[i].kind) {
+    case ExitKind::Skip: return "Call the skip, " + secondsText(static_cast<double>(m_t.skipWait));
+    case ExitKind::Boat: return "Ring for the boat, " + secondsText(static_cast<double>(m_t.boatWait));
+    case ExitKind::Hatch: return m_carried.count(kHatchKey) > 0 ? "Open the hatch and leave" : name + ": " + status(i);
+    default: return {};
+    }
+}
+
+void Raid::use(const vec3& feet) {
+    const int at = usable(feet);
+    if (at == -2) {
+        Json left = m_carried.add(m_pack->things);
+        const bool all = left.empty();
+        events.push_back({RaidFx::PackTaken, m_pack->at, 0.0f, all ? "You have your lost pack back" : "Not all of your lost pack fits"});
+        if (all) m_pack.reset();
+        else m_pack->things = std::move(left), m_packTried = true;
+        return;
+    }
+    if (at < 0) return;
+    const auto i = static_cast<size_t>(at);
+    const ExitPlace& p = m_map.exits[i];
+    Exit& e = m_exits[i];
+    if (!open(i)) {
+        refuse(p.at, p.name + ": " + status(i));
+        return;
+    }
+    if (p.kind == ExitKind::Hatch) {
+        if (!m_carried.useUp(kHatchKey)) {
+            refuse(p.at, "You need a hatch key");
+            return;
+        }
+        events.push_back({RaidFx::HatchOpened, p.at, 0.0f, {}});
+        finish(RaidEnd::Left, feet, p.name);
+        return;
+    }
+    const bool skip = p.kind == ExitKind::Skip;
+    e.state = ExitState::Coming;
+    e.comes = m_seconds + static_cast<double>(skip ? m_t.skipWait : m_t.boatWait);
+    e.goes = e.comes + static_cast<double>(skip ? m_t.skipStays : m_t.boatStays);
+    if (!skip) e.goes = std::min(e.goes, static_cast<double>(m_t.boatTo));
+    e.winch = m_seconds + static_cast<double>(m_t.winchEvery);
+    if (skip) events.push_back({RaidFx::SkipCalled, afloat(p.at), m_t.skipNoise, "The skip is on its way"});
+    else events.push_back({RaidFx::BellRung, afloat(p.at), m_t.boatNoise, "A boat is on its way"});
+}
+
+void Raid::stepExit(size_t i, const vec3& feet) {
+    const ExitPlace& p = m_map.exits[i];
+    Exit& e = m_exits[i];
+    if (p.kind == ExitKind::Gate) {
+        const bool through = std::abs(feet.x - p.at.x) <= p.half.x && std::abs(feet.z - p.at.z) <= p.half.y && std::abs(feet.y - p.at.y) <= kUpDown;
+        if (through && open(i)) finish(RaidEnd::Left, feet, p.name);
+        return;
+    }
+    const bool skip = p.kind == ExitKind::Skip;
+    if (sent(i) && e.state == ExitState::Idle && open(i)) {
+        e.state = ExitState::Here;
+        e.comes = m_seconds;
+        e.goes = static_cast<double>(m_t.boatTo);
+        events.push_back({RaidFx::BoatHere, afloat(p.board), 0.0f, "Your boat waits for you: " + p.name});
+    }
+    if (e.state == ExitState::Coming) {
+        while (skip && e.winch < std::min(m_seconds, e.comes)) {
+            events.push_back({RaidFx::Winch, afloat(p.at), m_t.skipNoise, {}});
+            e.winch += static_cast<double>(m_t.winchEvery);
+        }
+        if (m_seconds < e.comes) return;
+        e.state = ExitState::Here;
+        events.push_back({skip ? RaidFx::CarHere : RaidFx::BoatHere, afloat(p.board), 0.0f, e.test ? "A test car stands at " + p.name + ": step in" : skip ? "The skip is here" : "The boat is here"});
+    }
+    if (e.state != ExitState::Here) return;
+    if (m_seconds < e.goes) {
+        if (near(feet, p.board, m_t.boards)) finish(RaidEnd::Left, feet, p.name);
+        return;
+    }
+    const bool test = e.test;
+    e = {};
+    if (skip && !test) e.state = ExitState::Used; // each pylon works once a raid; a buoy can be rung again
+    events.push_back({skip ? RaidFx::CarGone : RaidFx::BoatGone, afloat(p.board), 0.0f, test ? "The test car is gone" : skip ? "The skip left without you" : "The boat left without you"});
+}
+
+// --- The clock --------------------------------------------------------------------------------
+
+void Raid::clock(double before) {
+    const Phase was = phaseAt(before), now = phase();
+    if (now != was && now != Phase::Over) events.push_back({RaidFx::PhaseBegins, vec3(0.0f), 0.0f, phaseName(now)});
+    for (const float horn : {m_t.floodFrom, m_t.lastWaterFrom, m_t.lastHorn})
+        if (before < static_cast<double>(horn) && m_seconds >= static_cast<double>(horn)) events.push_back({RaidFx::Horn, vec3(0.0f), 0.0f, {}});
+}
+
+void Raid::step(const RaidPlayer& player, float dt) {
+    if (m_paused || ended()) return;
+    const double before = m_seconds;
+    m_seconds = std::min(m_seconds + static_cast<double>(dt), static_cast<double>(m_t.length));
+    clock(before);
+    if (!player.alive) {
+        finish(RaidEnd::Down, player.feet);
+        return;
+    }
+    if (player.use) use(player.feet);
+    for (size_t i = 0; i < m_exits.size() && !ended(); ++i) stepExit(i, player.feet);
+    if (!ended() && m_seconds >= static_cast<double>(m_t.length)) finish(RaidEnd::Sea, player.feet);
+}
+
+void Raid::finish(RaidEnd how, const vec3& feet, const std::string& exit) {
+    RaidResult r;
+    r.how = how;
+    r.exit = exit;
+    r.seconds = m_seconds;
+    r.lasts = static_cast<double>(m_t.length);
+    r.difficulty = m_difficulty;
+    const WhenDown rule = m_rules.rules(m_difficulty).whenDown;
+    r.home = m_carried.takeHome(how == RaidEnd::Left                  ? Keeps::All
+                                : rule == WhenDown::KeepAllButLoot ? Keeps::PouchAndOwn
+                                                                   : Keeps::Pouch);
+    r.lost = m_carried.rest();
+    const bool found = rule == WhenDown::OneRaidToFetch && (how != RaidEnd::Sea || m_t.seaLeavesPack);
+    if (how != RaidEnd::Left && found && !r.lost.empty()) r.pack = LostPack{m_map.wrack ? m_map.wrack(feet, m_t.wrackLine) : feet, r.lost, m_number};
+    events.push_back({how == RaidEnd::Left ? RaidFx::Left : how == RaidEnd::Down ? RaidFx::Down : RaidFx::SeaTook, feet, 0.0f, {}});
+    m_result = std::move(r);
+}
+
+// --- Saving -----------------------------------------------------------------------------------
+
+Json Raid::save() const {
+    Json exits = Json::array();
+    for (size_t i = 0; i < m_exits.size(); ++i) {
+        const Exit& e = m_exits[i];
+        exits.push_back({{"name", m_map.exits[i].name}, {"state", static_cast<int>(e.state)}, {"comes", e.comes}, {"goes", e.goes}, {"winch", e.winch}});
+        if (e.test) exits.back()["test"] = true;
+    }
+    return {{"seconds", m_seconds},
+            {"difficulty", static_cast<int>(m_difficulty)},
+            {"number", m_number},
+            {"length", static_cast<double>(m_t.length)},
+            {"exits", std::move(exits)},
+            {"boat", m_sent >= 0 ? m_map.exits[static_cast<size_t>(m_sent)].name : std::string()},
+            {"pack", m_pack ? toSave(*m_pack) : Json()}};
+}
+
+bool Raid::load(const Json& j) {
+    double seconds = 0.0, length = 0.0;
+    int difficulty = 0, number = 0;
+    if (!j.is_object() || !fromSave(j, "seconds", seconds) || !fromSave(j, "difficulty", difficulty) || !fromSave(j, "number", number) || !fromSave(j, "length", length)) return false;
+    const auto exits = j.find("exits"), pack = j.find("pack");
+    if (difficulty != static_cast<int>(m_difficulty) || !(seconds >= 0.0) || !(length > 0.0)) return false;
+    if (exits == j.end() || !exits->is_array() || exits->size() != m_exits.size() || pack == j.end()) return false;
+    // The rules may have been tuned since: the clock keeps its share of the raid.
+    const double k = static_cast<double>(m_t.length) / length;
+    std::vector<Exit> next(m_exits.size());
+    for (size_t i = 0; i < next.size(); ++i) {
+        const Json& e = (*exits)[i];
+        std::string name;
+        int state = 0;
+        if (!e.is_object() || !fromSave(e, "name", name) || name != m_map.exits[i].name || !fromSave(e, "state", state) || state < 0 || state > static_cast<int>(ExitState::Used) ||
+            !fromSave(e, "comes", next[i].comes) || !fromSave(e, "goes", next[i].goes) || !fromSave(e, "winch", next[i].winch))
+            return false;
+        next[i].state = static_cast<ExitState>(state);
+        next[i].test = e.contains("test");
+        if (k != 1.0)
+            for (double* at : {&next[i].comes, &next[i].goes, &next[i].winch}) *at = seconds * k + (*at - seconds);
+    }
+    std::optional<LostPack> lost;
+    if (!pack->is_null() && !fromSave(*pack, lost.emplace())) return false;
+    if (seconds * k >= static_cast<double>(m_t.length)) return false;
+    std::string boat; // not in the files of before
+    if (j.contains("boat") && !fromSave(j, "boat", boat)) return false;
+    m_sent = -1;
+    if (!boat.empty() && !sendBoat(boat)) return false;
+    m_seconds = seconds * k;
+    m_number = number;
+    m_exits = std::move(next);
+    m_pack = std::move(lost);
+    m_result.reset();
+    return true;
+}
+
+} // namespace wl

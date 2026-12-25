@@ -34,6 +34,7 @@ include(Dlss)
 include(Testing)
 
 add_subdirectory(engine)
+add_subdirectory(tools/cook) # makes a game's pictures ready for the graphics card
 
 if(SD_BUILD_SANDBOX)
   add_subdirectory(sandbox)
@@ -48,6 +49,7 @@ endif()
 
 if(SD_BUILD_GAMES)
   add_subdirectory(games/hollow_orchard) # HOLLOW ORCHARD, the orchard sim
+  add_subdirectory(games/wrackline)      # WRACKLINE, the robot shooter: movement and shooting test
 endif()
 
 if(SD_BUILD_TESTS)

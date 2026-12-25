@@ -847,19 +847,20 @@ TEST_CASE("water volume: bodies and splashes leave rings, particle liquid is abs
     run(scene, 30);
     float disturbed = 0.0f;
     for (float r = 0.5f; r < 2.0f; r += 0.1f)
-        disturbed = std::max(disturbed, std::abs(scene.fluids().sampleWater({1.0f + r, 0.0f, 1.0f}).surfaceHeight - 1.0f));
+        disturbed = std::max(disturbed, std::abs(scene.fluids().sampleWater({1.0f + r, 0.2f, 1.0f}).surfaceHeight - 1.0f));
     CHECK(disturbed > 0.003f);
     // A splash outside the volume does nothing.
     scene.fluids().splash({30.0f, 1.0f, 0.0f}, 0.2f, 0.4f);
 
     // A crate dropped in makes rings of its own.
     run(scene, 900); // let the first ones die
-    CHECK(std::abs(scene.fluids().sampleWater({-2.0f, 0.0f, -2.0f}).surfaceHeight - 1.0f) < 0.002f);
+    // (asked a little over the bed: a point right on it is under the water no more once that stands a hair higher)
+    CHECK(std::abs(scene.fluids().sampleWater({-2.0f, 0.2f, -2.0f}).surfaceHeight - 1.0f) < 0.002f);
     addBox(w, {-2.0f, 1.6f, -2.0f}, vec3(0.25f), RigidBody::dynamic(60.0f));
     float rings = 0.0f;
     for (int i = 0; i < 90; ++i) {
         run(scene, 1);
-        rings = std::max(rings, std::abs(scene.fluids().sampleWater({-1.2f, 0.0f, -2.0f}).surfaceHeight - 1.0f));
+        rings = std::max(rings, std::abs(scene.fluids().sampleWater({-1.2f, 0.2f, -2.0f}).surfaceHeight - 1.0f));
     }
     CHECK(rings > 0.002f);
 

@@ -85,17 +85,19 @@ void UiContext::collectRemoved(UiNode& n) {
 
 // --- Scaling, theme, fonts -----------------------------------------------------
 
-float UiContext::computeScale(vec2 screen, vec2 reference, float match) {
+float UiContext::computeScale(vec2 screen, vec2 reference, float match, float matchWhenWider) {
     if (screen.x <= 0.0f || screen.y <= 0.0f || reference.x <= 0.0f || reference.y <= 0.0f) return 1.0f;
+    if (matchWhenWider >= 0.0f && screen.x * reference.y > screen.y * reference.x) match = matchWhenWider;
     match = std::clamp(match, 0.0f, 1.0f);
     const float lw = std::log2(screen.x / reference.x), lh = std::log2(screen.y / reference.y);
     return std::exp2(lw + (lh - lw) * match);
 }
 
-void UiContext::setReferenceResolution(vec2 size, float matchWidthOrHeight) {
+void UiContext::setReferenceResolution(vec2 size, float matchWidthOrHeight, float matchWhenWider) {
     m_reference = size;
     m_match = matchWidthOrHeight;
-    m_scale = computeScale(m_screen, m_reference, m_match);
+    m_matchWider = matchWhenWider;
+    m_scale = computeScale(m_screen, m_reference, m_match, m_matchWider);
 }
 
 void UiContext::setTheme(const UiTheme& theme, bool restyle) {
@@ -449,7 +451,7 @@ void UiContext::updateScreen(UiNode& n, float s, vec2 t, const UiRect& clip, flo
 void UiContext::layout(vec2 screenSize) {
     SD_PROFILE_SCOPE("UI layout");
     if (screenSize.x > 0.0f && screenSize.y > 0.0f) m_screen = screenSize;
-    m_scale = computeScale(m_screen, m_reference, m_match);
+    m_scale = computeScale(m_screen, m_reference, m_match, m_matchWider);
     collectRemoved(*m_root);
     collectRemoved(*m_popupLayer);
     const UiRect full{vec2(0.0f), size()};

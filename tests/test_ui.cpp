@@ -308,6 +308,8 @@ TEST_CASE("layout: reference resolution scaling") {
     CHECK(near(UiContext::computeScale({1920, 540}, {1920, 1080}, 0.0f), 1.0f)); // match width
     CHECK(near(UiContext::computeScale({1920, 540}, {1920, 1080}, 1.0f), 0.5f)); // match height
     CHECK(near(UiContext::computeScale({1920, 540}, {1920, 1080}, 0.5f), std::sqrt(0.5f)));
+    CHECK(near(UiContext::computeScale({3440, 1440}, {1920, 1080}, 0.5f, 1.0f), 1440.0f / 1080.0f)); // wider: by its height
+    CHECK(near(UiContext::computeScale({1280, 1024}, {1920, 1080}, 0.5f, 1.0f), UiContext::computeScale({1280, 1024}, {1920, 1080}, 0.5f)));
 
     Ui ui;
     auto& br = ui.ctx.root().add<UiNode>().setSize(px(200), px(100)).anchorTo(anchor::BottomRight, vec2(-20, -10));
@@ -800,6 +802,102 @@ TEST_CASE("dialogue box: typewriter reveal, skip, continue and choices") {
     ui.tapKey(SDL_SCANCODE_RETURN);
     REQUIRE(chosen.size() == 2);
     CHECK(chosen[1] == 1);
+}
+
+TEST_CASE("draw list: slanted lines, arcs and turned images are boxes that lie as they should") {
+    using V = std::vector<UiVertex>;
+    const auto near = [](vec2 a, vec2 b, float by = 0.01f) { return glm::length(a - b) < by; };
+    const auto corners = [](const V& v) { return std::array{v[0], v[1], v[2], v[5]}; }; // round the box, from the upper left
+    {
+        UiDrawList list;
+        list.line({10, 10}, {40, 50}, vec4(1), 4.0f, 9.0f); // 50 long
+        REQUIRE(list.vertices().size() == 6);
+        const auto c = corners(list.vertices());
+        CHECK(c[0].halfSize == vec2(25, 2));
+        CHECK(c[0].params.x == 2.0f); // no rounder than it is thick
+        CHECK(c[0].params.w == UiDrawList::Shape);
+        CHECK(near((c[0].position + c[2].position) * 0.5f, {25, 30}));
+        CHECK(near(glm::normalize(c[1].position - c[0].position), {0.6f, 0.8f}));
+        for (const UiVertex& v : c) { // a pixel more all round, for the soft edge, which the shader is told
+            CHECK(std::abs(v.local.x) == doctest::Approx(26.0f));
+            CHECK(std::abs(v.local.y) == doctest::Approx(3.0f));
+        }
+        list.line({10, 10}, {40, 10}, vec4(1), 4.0f); // a level one is a plain box, on the pixels it says
+        REQUIRE(list.vertices().size() == 12);
+        CHECK(list.vertices()[6].halfSize == vec2(15, 2));
+        list.line({10, 10}, {10, 10}, vec4(1), 4.0f);
+        list.line({10, 10}, {40, 50}, vec4(0), 4.0f);
+        CHECK(list.vertices().size() == 12); // nothing to see
+        CHECK(list.commands().size() == 1);
+    }
+    {
+        // Every point of the ring's piece is inside its box, whichever way it is turned and however long it is.
+        constexpr float kPi = 3.14159265f, radius = 40.0f, thick = 6.0f;
+        const vec2 centre(100, 200);
+        for (int from = 0; from < 12; ++from)
+            for (const float length : {0.02f, 0.4f, 1.5f, kPi, 4.0f, 2.0f * kPi}) {
+                const float a = static_cast<float>(from) * kPi / 6.0f;
+                CAPTURE(from);
+                CAPTURE(length);
+                UiDrawList list;
+                list.arc(centre, radius, thick, a, a + length, vec4(1));
+                REQUIRE(list.vertices().size() == 6);
+                const auto c = corners(list.vertices());
+                CHECK(c[0].params.w == UiDrawList::Arc);
+                CHECK(c[0].params.x == doctest::Approx(length * 0.5f));
+                CHECK(c[0].halfSize == vec2(radius, thick * 0.5f));
+                const vec2 right = glm::normalize(c[1].position - c[0].position), down = glm::normalize(c[3].position - c[0].position), size(glm::length(c[1].position - c[0].position), glm::length(c[3].position - c[0].position));
+                int out = 0;
+                for (int i = 0; i <= 40; ++i)
+                    for (const float r : {radius - thick * 0.5f, radius + thick * 0.5f}) {
+                        const float t = a + length * static_cast<float>(i) / 40.0f; // clockwise from straight up
+                        const vec2 d = centre + r * vec2(std::sin(t), -std::cos(t)) - c[0].position;
+                        out += glm::dot(d, right) < 0.0f || glm::dot(d, down) < 0.0f || glm::dot(d, right) > size.x || glm::dot(d, down) > size.y;
+                    }
+                CHECK(out == 0);
+                // What the shader measures from: the ring's own middle.
+                const vec2 zero = c[0].position - right * c[0].local.x - down * c[0].local.y;
+                CHECK(near(zero, centre));
+            }
+        UiDrawList list;
+        list.arc(centre, radius, thick, 1.0f, 0.5f, vec4(1), 1.0f, vec4(0, 0, 0, 1)); // the other way round is the same piece
+        REQUIRE(list.vertices().size() == 6);
+        CHECK(list.vertices()[0].params.x == doctest::Approx(0.25f));
+        CHECK(list.vertices()[0].params.y == 1.0f);
+        list.arc(centre, 0.0f, thick, 0.0f, 1.0f, vec4(1));
+        list.arc(centre, radius, 0.0f, 0.0f, 1.0f, vec4(1));
+        list.arc(centre, radius, thick, 1.0f, 1.0f, vec4(1));
+        list.arc(centre, radius, thick, 0.0f, 1.0f, vec4(0));
+        CHECK(list.vertices().size() == 6);
+    }
+    {
+        UiDrawList list;
+        list.imageTurned(nullptr, {50, 50}, {20, 10}, 3.14159265f * 0.5f, vec4(1), {0.25f, 0.0f}, {0.75f, 1.0f}); // a quarter turn to the right
+        REQUIRE(list.vertices().size() == 6);
+        const auto c = corners(list.vertices());
+        CHECK(near(c[0].position, {55, 40}, 1.5f)); // its upper left is at the upper right now
+        CHECK(near(c[1].position, {55, 60}, 1.5f)); // and a pixel more all round
+        CHECK(near(c[2].position, {45, 60}, 1.5f));
+        CHECK(near(c[0].uv, {0.25f, 0.0f}, 0.15f));
+        CHECK(near(c[2].uv, {0.75f, 1.0f}, 0.15f));
+        list.imageTurned(nullptr, {50, 50}, {0, 10}, 0.0f);
+        CHECK(list.vertices().size() == 6);
+    }
+}
+
+TEST_CASE("draw list: a turned picture, and water on a picture of heights") {
+    UiDrawList list;
+    list.imageTurned(nullptr, {100, 50}, {40, 20}, math::kPi * 0.5f);
+    REQUIRE(list.vertices().size() == 6);
+    vec2 lo(1e9f), hi(-1e9f);
+    for (const UiVertex& v : list.vertices()) lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+    CHECK((lo.x + hi.x) * 0.5f == doctest::Approx(100.0f));
+    CHECK((lo.y + hi.y) * 0.5f == doctest::Approx(50.0f));
+    CHECK(hi.x - lo.x < hi.y - lo.y); // it stands on its end now
+    CHECK(list.vertices()[0].halfSize == vec2(20, 10)); // and is shaded as it was
+    list.imageTurned(nullptr, {0, 0}, {0, 20}, 1.0f);
+    list.levels(nullptr, {0, 0}, {100, 100}, {}); // no heights, no water
+    CHECK(list.vertices().size() == 6);
 }
 
 TEST_CASE("draw list: rounded rects, shadows, images, text and clip commands") {

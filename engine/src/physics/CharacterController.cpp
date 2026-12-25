@@ -7,6 +7,8 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 
 namespace sd {
 
@@ -28,6 +30,18 @@ private:
     u32 m_mask;
 };
 
+float capsuleRadius(const CharacterSettings& s) { return std::max(s.radius, 0.05f); }
+
+// A capsule standing on the character position (the feet).
+JPH::RefConst<JPH::Shape> standingCapsule(const CharacterSettings& s) {
+    const float radius = capsuleRadius(s);
+    const float halfHeight = std::max(0.5f * s.height - radius, 0.0f);
+    JPH::RefConst<JPH::Shape> capsule;
+    if (halfHeight > 1.0e-3f) capsule = new JPH::CapsuleShape(halfHeight, radius);
+    else capsule = new JPH::SphereShape(radius);
+    return new JPH::RotatedTranslatedShape(JPH::Vec3(0.0f, halfHeight + radius, 0.0f), JPH::Quat::sIdentity(), capsule);
+}
+
 } // namespace
 
 struct CharacterController::State {
@@ -40,14 +54,8 @@ CharacterController::CharacterController(PhysicsWorld& physics, const vec3& feet
     m_state->physics = physics.sharedImpl();
     PhysicsWorld::Impl& im = *m_state->physics;
 
-    // A capsule standing on the character position (the feet).
-    const float radius = std::max(m_settings.radius, 0.05f);
-    const float halfHeight = std::max(0.5f * m_settings.height - radius, 0.0f);
-    JPH::RefConst<JPH::Shape> capsule;
-    if (halfHeight > 1.0e-3f) capsule = new JPH::CapsuleShape(halfHeight, radius);
-    else capsule = new JPH::SphereShape(radius);
-    JPH::RefConst<JPH::Shape> shape =
-        new JPH::RotatedTranslatedShape(JPH::Vec3(0.0f, halfHeight + radius, 0.0f), JPH::Quat::sIdentity(), capsule);
+    const float radius = capsuleRadius(m_settings);
+    const JPH::RefConst<JPH::Shape> shape = standingCapsule(m_settings);
 
     JPH::CharacterVirtualSettings cs;
     cs.SetEmbedded();
@@ -108,6 +116,17 @@ void CharacterController::fixedUpdate(const vec3& moveVelocity, bool jump, float
     const float beforeY = ch.GetPosition().GetY();
     ch.ExtendedUpdate(dt, toJolt(gravity), update, {}, {}, bodyFilter, {}, im.tempAllocator);
 
+    // Over an edge with no floor within a step below: sticking to the floor would still pull the
+    // character down onto the corner it is leaving, all at once. Fall from there instead.
+    if (standing && ch.GetGroundState() != JPH::CharacterBase::EGroundState::OnGround) {
+        const vec3 now = fromJolt(JPH::Vec3(ch.GetPosition()));
+        const float fallen = beforeY + velocity.y * dt;
+        if (now.y < fallen - 0.02f) {
+            ch.SetPosition(toJolt(vec3(now.x, fallen, now.z)));
+            ch.RefreshContacts({}, {}, bodyFilter, {}, im.tempAllocator);
+        }
+    }
+
     // Bumped a ceiling: stop rising instead of hanging there until gravity wins.
     const float risen = (ch.GetPosition().GetY() - beforeY) / dt;
     if (velocity.y > 0.0f && risen < velocity.y - 0.5f) {
@@ -116,12 +135,52 @@ void CharacterController::fixedUpdate(const vec3& moveVelocity, bool jump, float
     }
 }
 
-void CharacterController::setFeet(const vec3& feet) {
+void CharacterController::place(const vec3& feet) {
     PhysicsWorld::Impl& im = *m_state->physics;
     m_state->character->SetPosition(toJolt(feet));
     const CharacterBodyFilter bodyFilter(m_settings.layer, m_settings.collidesWith);
     m_state->character->RefreshContacts({}, {}, bodyFilter, {}, im.tempAllocator);
+}
+
+void CharacterController::setFeet(const vec3& feet) {
+    place(feet);
     m_prevFeet = feet;
+}
+
+void CharacterController::moveFeet(const vec3& to) {
+    m_prevFeet = feet();
+    place(to);
+}
+
+bool CharacterController::setHeight(float height) {
+    if (!(height > 0.0f)) return false;
+    if (std::abs(height - m_settings.height) < 1.0e-4f) return true;
+    PhysicsWorld::Impl& im = *m_state->physics;
+    CharacterSettings wanted = m_settings;
+    wanted.height = height;
+    const JPH::RefConst<JPH::Shape> shape = standingCapsule(wanted);
+    // Shrinking stays inside the old capsule. Growing may touch things a little (the walls
+    // and the floor it already leans on), but not push into them.
+    const float maxPenetration = height < m_settings.height ? FLT_MAX : 0.03f;
+    const CharacterBodyFilter bodyFilter(m_settings.layer, m_settings.collidesWith);
+    if (!m_state->character->SetShape(shape, maxPenetration, {}, {}, bodyFilter, {}, im.tempAllocator)) return false;
+    m_state->character->SetInnerBodyShape(shape);
+    m_settings.height = height;
+    return true;
+}
+
+void CharacterController::setMovement(const CharacterSettings& settings) {
+    m_settings.maxSlopeDegrees = settings.maxSlopeDegrees;
+    m_settings.stepHeight = settings.stepHeight;
+    m_settings.jumpSpeed = settings.jumpSpeed;
+    m_settings.acceleration = settings.acceleration;
+    m_settings.airControl = settings.airControl;
+    m_settings.gravityScale = settings.gravityScale;
+    m_settings.mass = settings.mass;
+    m_settings.pushForce = settings.pushForce;
+    m_state->character->SetMaxSlopeAngle(math::radians(m_settings.maxSlopeDegrees));
+    m_state->character->SetMass(m_settings.mass);
+    m_state->character->SetMaxStrength(m_settings.pushForce);
 }
 
 vec3 CharacterController::feet() const { return fromJolt(JPH::Vec3(m_state->character->GetPosition())); }

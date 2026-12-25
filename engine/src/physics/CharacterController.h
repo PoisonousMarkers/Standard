@@ -50,6 +50,17 @@ public:
     vec3 velocity() const;
     void setVelocity(const vec3& v);
 
+    // Changes the capsule's height, keeping the feet where they are (crouching). False,
+    // and nothing changes, when there is no room to grow. Shrinking always works.
+    bool setHeight(float height);
+    // Moves the feet somewhere for this fixed step without collision, blending there from
+    // where they were (climbing a ledge along a path you made). Use it instead of
+    // fixedUpdate for that step; setFeet is the teleport.
+    void moveFeet(const vec3& feet);
+    // New walking values while playing (speeds, slope, steps, gravity, mass). Radius, height,
+    // layers and entity stay as they are: they belong to the body that was made.
+    void setMovement(const CharacterSettings& settings);
+
     bool onGround() const;         // standing on ground it can walk on
     vec3 groundNormal() const;     // zero while in the air
     Entity groundEntity() const;   // entity of the body it stands on, if any
@@ -58,6 +69,7 @@ public:
 
 private:
     struct State;
+    void place(const vec3& feet);
     CharacterSettings m_settings;
     std::unique_ptr<State> m_state;
     vec3 m_prevFeet{0.0f};

@@ -1,0 +1,79 @@
+{
+  "Raid": {
+    "Length": 1500,
+    "Slack Water From": 240,
+    "Flood From": 780,
+    "Last Water From": 1200,
+    "Last Horn": 1440,
+    "Skips From": 240,
+    "Skips To": 1200,
+    "Skip Wait": 40,
+    "Skip Noise": 120,
+    "Skip Stays": 20,
+    "Winch Heard Every": 4,
+    "Boat Depth": 2,
+    "Boats To": 1470,
+    "Boat Wait": 45,
+    "Boat Noise": 200,
+    "Boat Stays": 20,
+    "Reach": 2.5,
+    "Boarding Distance": 1.8,
+    "Wrack Line": 7,
+    "Sea Leaves The Pack": true,
+    "Autosave Every": 60
+  },
+  "Tide": {
+    "Start": 2,
+    "Low": -9,
+    "High": 7
+  },
+  "Difficulty": {
+    "Calm": {
+      "Name": "Calm Water",
+      "Raid Minutes": 32,
+      "Damage Taken": 0.6,
+      "Notice Time": 1.5,
+      "When Down": "Keep all but loot"
+    },
+    "Fair": {
+      "Name": "Fair Tide",
+      "Raid Minutes": 25,
+      "Damage Taken": 1,
+      "Notice Time": 1,
+      "When Down": "One raid to fetch it"
+    },
+    "Spring": {
+      "Name": "Spring Tide",
+      "Raid Minutes": 20,
+      "Damage Taken": 1.3,
+      "Notice Time": 0.75,
+      "When Down": "Lose it for good"
+    }
+  },
+  "Free Kit": [
+    {
+      "item": "gaff",
+      "count": 1
+    },
+    {
+      "item": "bodkin",
+      "count": 1
+    },
+    {
+      "item": "halyard_round",
+      "count": 72
+    },
+    {
+      "item": "bodkin_round",
+      "count": 60
+    },
+    {
+      "item": "bandage",
+      "count": 2
+    },
+    {
+      "item": "small_pack",
+      "count": 1
+    }
+  ]
+}

@@ -3,7 +3,11 @@
 #include "core/Profile.h"
 #include "render/Color.h"
 #include "render/Texture.h"
+#include "render/WaterGrid.h"
+#include "render/SeaWaves.h"
+#include "assets/AsyncLoader.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -16,8 +20,6 @@ constexpr float kSphereScale = 2.0f;   // drawn sphere radius / particle radius:
 constexpr float kBlurReach = 2.0f;     // blur radius in drawn sphere radii
 constexpr float kBlurRange = 3.0f;     // depths further apart than this many sphere radii are not mixed
 constexpr float kThicknessReach = 3.0f; // thickness blur reach / particle radius
-constexpr u32 kMaxWaterCells = 160;    // grid cells per side of a water surface
-constexpr float kWaterCell = 0.2f;     // metres per cell where the volume is small enough
 constexpr int kDetailSize = 256;
 constexpr u64 kRippleKeepFrames = 120;
 
@@ -42,17 +44,23 @@ struct WaterConstants {
     mat4 viewProj;
     vec4 centre;  // xyz, w time
     vec4 shape;   // half x, half z, depth, edge fade
-    vec4 turn;    // cos yaw, sin yaw, grid cells, detail
+    vec4 turn;    // cos yaw, sin yaw, grid cells along x, detail
     vec4 waveA[kWaterWaveCount];
     vec4 waveB[kWaterWaveCount];
     vec4 ripple;  // origin x, origin z, cell, cells per side
-    vec4 flow;
+    vec4 flow;    // xy drift of the small ripples, z grid cells along z
     LiquidLookGpu look;
+    vec4 grid;    // centre x, centre z, cells before it along x and z (WaterGrid)
+    vec4 gridCell; // metres at the centre (0 = an even grid), even cells to either side, growth
+    vec4 seaWind;  // xy where the wind blows to, z spread of the short waves' slopes (0 = no open sea), w metres of height with it
+    vec4 seaBedAt; // corner, 1 / size
+    vec4 seaBedHeight; // lowest, range
+    vec4 froth[WaterDraw::kMaxFroth]; // x, z, radius, share
 };
 
 struct UnderwaterConstants {
     LiquidLookGpu look;
-    vec4 volume; // surface height at the camera, depth
+    vec4 volume; // surface height at the camera, depth, 1 = open sea
 };
 
 struct ParticleVSConstants {
@@ -151,6 +159,48 @@ Image makeDetailImage() {
     return image;
 }
 
+// Foam as it lies on water: r lace (bubbles gather in strands round open holes, large ones and small ones),
+// g fine bubbles, b blotches. Tiles.
+Image makeFoamImage() {
+    const int n = 512;
+    // Distance to the wall between the nearest two of a period's scattered points: 0 on the strand.
+    const auto cells = [](float x, float y, int period, u32 seed) {
+        const int cx = static_cast<int>(std::floor(x)), cy = static_cast<int>(std::floor(y));
+        float first = 9.0f, second = 9.0f;
+        for (int j = -1; j <= 1; ++j)
+            for (int i = -1; i <= 1; ++i) {
+                const float fx = static_cast<float>(cx + i), fy = static_cast<float>(cy + j);
+                const float px = fx + 0.1f + 0.8f * tilingNoise(fx, fy, period, seed), py = fy + 0.1f + 0.8f * tilingNoise(fx, fy, period, seed + 7u);
+                const float d = std::hypot(px - x, py - y);
+                if (d < first) second = first, first = d;
+                else second = std::min(second, d);
+            }
+        return second - first;
+    };
+    Image image;
+    image.width = image.height = static_cast<u32>(n);
+    image.pixels.resize(static_cast<size_t>(n) * n * 4);
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            const float u = static_cast<float>(x) / n, v = static_cast<float>(y) / n;
+            // Strands wander, and are nowhere a net: bubbles crowd in some places and leave others open.
+            const auto noise = [&](int period, u32 seed) { return tilingNoise(u * static_cast<float>(period), v * static_cast<float>(period), period, seed); };
+            const float wu = u + 0.10f * (noise(5, 3u) - 0.5f) + 0.05f * (noise(14, 5u) - 0.5f) + 0.022f * (noise(37, 8u) - 0.5f);
+            const float wv = v + 0.10f * (noise(5, 4u) - 0.5f) + 0.05f * (noise(14, 6u) - 0.5f) + 0.022f * (noise(37, 9u) - 0.5f);
+            const float blotch = 0.45f * noise(4, 51u) + 0.33f * noise(11, 52u) + 0.22f * noise(29, 53u);
+            const float big = 1.0f - std::clamp(cells(wu * 7, wv * 7, 7, 21u) * 1.7f, 0.0f, 1.0f);
+            const float small = 1.0f - std::clamp(cells(wu * 23, wv * 23, 23, 31u) * 1.5f, 0.0f, 1.0f);
+            const float bubbles = 1.0f - std::clamp(cells(u * 80, v * 80, 80, 41u) * 1.3f, 0.0f, 1.0f);
+            const float strand = math::lerp(small, big, std::clamp((noise(6, 57u) - 0.3f) * 2.5f, 0.0f, 1.0f));
+            u8* p = &image.pixels[(static_cast<size_t>(y) * n + x) * 4];
+            p[0] = static_cast<u8>(std::lround(255.0f * std::clamp(1.35f * blotch - 0.34f + 0.34f * strand + 0.14f * bubbles, 0.0f, 1.0f)));
+            p[1] = static_cast<u8>(std::lround(255.0f * bubbles));
+            p[2] = static_cast<u8>(std::lround(255.0f * blotch));
+            p[3] = 255;
+        }
+    return image;
+}
+
 float waveHeight(const WaterDraw& water, float x, float z) {
     float h = 0.0f;
     for (const WaterWave& w : water.waves)
@@ -174,9 +224,9 @@ float waterEdge(const WaterDraw& water, vec2 local) {
 FluidRenderer::FluidRenderer(Renderer& renderer) : m_renderer(renderer), m_device(renderer.m_device.handle()) {
     GpuDevice& device = renderer.m_device;
     SDL_GPUShader* fullscreenVS = device.loadShader({"fullscreen", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0, 0});
-    SDL_GPUShader* waterVS = device.loadShader({"water", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
-    SDL_GPUShader* waterFS = device.loadShader({"water", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 2, 0, 0});
-    SDL_GPUShader* underFS = device.loadShader({"water_under", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2, 0, 0});
+    SDL_GPUShader* waterVS = device.loadShader({"water", SDL_GPU_SHADERSTAGE_VERTEX, 2, 1, 0, 0});
+    SDL_GPUShader* waterFS = device.loadShader({"water", SDL_GPU_SHADERSTAGE_FRAGMENT, 13, 2, 0, 0});
+    SDL_GPUShader* underFS = device.loadShader({"water_under", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 2, 0, 0});
     SDL_GPUShader* particleVS = device.loadShader({"fluid_particle", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
     SDL_GPUShader* depthFS = device.loadShader({"fluid_depth", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0, 0});
     SDL_GPUShader* thicknessFS = device.loadShader({"fluid_thickness", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0, 0});
@@ -291,7 +341,22 @@ FluidRenderer::FluidRenderer(Renderer& renderer) : m_renderer(renderer), m_devic
         if (s) SDL_ReleaseGPUShader(m_device, s);
     if (!m_ok) return;
 
-    m_detail = std::make_shared<Texture>(device, makeDetailImage(), false, true);
+    m_patterns = std::make_shared<Patterns>();
+    m_detailJob.start(renderer.asyncLoader().jobSystem(), [p = m_patterns] { p->detail = makeDetailImage(); });
+    m_foamJob.start(renderer.asyncLoader().jobSystem(), [p = m_patterns] { p->foam = makeFoamImage(); });
+    SDL_GPUTextureCreateInfo tiles{};
+    tiles.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
+    tiles.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM;
+    tiles.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    tiles.width = tiles.height = SeaWaves::kSize;
+    tiles.layer_count_or_depth = SeaWaves::kTiles;
+    tiles.num_levels = SeaWaves::kMips;
+    m_seaTiles = createGpuTexture(m_device, &tiles);
+    if (!m_seaTiles) {
+        SD_ERROR("No texture for the sea's waves: {}", SDL_GetError());
+        m_ok = false;
+        return;
+    }
 
     SDL_GPUTextureCreateInfo flat{};
     flat.type = SDL_GPU_TEXTURETYPE_2D;
@@ -300,7 +365,7 @@ FluidRenderer::FluidRenderer(Renderer& renderer) : m_renderer(renderer), m_devic
     flat.width = flat.height = 1;
     flat.layer_count_or_depth = 1;
     flat.num_levels = 1;
-    m_flatRipple = SDL_CreateGPUTexture(m_device, &flat);
+    m_flatRipple = createGpuTexture(m_device, &flat);
     if (m_flatRipple) { // cleared to height 0
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
         SDL_GPUColorTargetInfo ci{};
@@ -317,9 +382,12 @@ FluidRenderer::~FluidRenderer() {
     for (SDL_GPUGraphicsPipeline* p : {m_waterPipeline, m_underwaterPipeline, m_depthPipeline, m_thicknessPipeline, m_blurPipeline, m_smoothPipeline, m_compositePipeline})
         if (p) SDL_ReleaseGPUGraphicsPipeline(m_device, p);
     for (auto& [id, ripple] : m_ripples)
-        if (ripple.texture) SDL_ReleaseGPUTexture(m_device, ripple.texture);
-    if (m_flatRipple) SDL_ReleaseGPUTexture(m_device, m_flatRipple);
-    if (m_particleBuffer) SDL_ReleaseGPUBuffer(m_device, m_particleBuffer);
+        if (ripple.texture) releaseGpuTexture(m_device, ripple.texture);
+    for (SDL_GPUTexture* t : {m_flatRipple, m_seaTiles, m_seaBed})
+        if (t) releaseGpuTexture(m_device, t);
+    if (m_particleBuffer) releaseGpuBuffer(m_device, m_particleBuffer);
+    for (const Staging* s : {&m_seaStaging, &m_staging})
+        if (s->buffer) SDL_ReleaseGPUTransferBuffer(m_device, s->buffer);
 }
 
 void FluidRenderer::releaseTargets() {
@@ -349,12 +417,33 @@ void FluidRenderer::beginFrame() {
     m_fluids.clear();
     m_particles.clear();
     m_stats = {};
+    m_underWater = false;
+    m_seaStarted = false;
     ++m_frame;
+}
+
+void FluidRenderer::startSea(const WaterDraw& sea) {
+    if (!m_sea) m_sea = std::make_shared<SeaWaves>();
+    m_seaJob.finish(); // that of a frame that was never drawn
+    m_seaStarted = true;
+    m_seaJob.start(m_renderer.asyncLoader().jobSystem(), [waves = m_sea, time = sea.time, windAngle = sea.windAngle] { waves->update(time, windAngle); });
+}
+
+SDL_GPUTransferBuffer* FluidRenderer::room(Staging& staging, u32 bytes) {
+    if (staging.buffer && bytes <= staging.size) return staging.buffer;
+    if (staging.buffer) SDL_ReleaseGPUTransferBuffer(m_device, staging.buffer);
+    SDL_GPUTransferBufferCreateInfo info{};
+    info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    info.size = std::max(bytes + bytes / 2, 64u * 1024u);
+    staging.buffer = SDL_CreateGPUTransferBuffer(m_device, &info);
+    staging.size = staging.buffer ? info.size : 0;
+    return staging.buffer;
 }
 
 void FluidRenderer::submit(const WaterDraw& water) {
     if (!m_ok) return;
     m_waters.push_back(water);
+    if (water.wind > 0.0f && !m_seaStarted) startSea(water);
     // The heights are copied: the caller's may change before the frame is drawn.
     m_rippleData.emplace_back(water.ripples.begin(), water.ripples.end());
     WaterDraw& stored = m_waters.back();
@@ -383,8 +472,89 @@ SDL_GPUTexture* FluidRenderer::rippleTexture(const WaterDraw& water) const {
     return it != m_ripples.end() && it->second.texture && it->second.resolution == water.rippleResolution ? it->second.texture : m_flatRipple;
 }
 
+float FluidRenderer::seaLevel() const {
+    for (const WaterDraw& w : m_waters)
+        if (w.wind > 0.0f) return w.centre.y;
+    return -1.0e6f;
+}
+
+// This frame's short waves, and the ground when it is another one.
+void FluidRenderer::prepareSea(SDL_GPUCommandBuffer* cmd) {
+    const auto sea = std::find_if(m_waters.begin(), m_waters.end(), [](const WaterDraw& w) { return w.wind > 0.0f; });
+    if (sea == m_waters.end()) return;
+    SD_PROFILE_SCOPE("Sea waves");
+    m_seaJob.finish();
+    const SeaWaves& waves = *m_sea;
+
+    const WaterBed* bed = sea->bed != m_seaBedOf && sea->bed && sea->bed->width > 1 && sea->bed->height > 1 &&
+                                  sea->bed->heights.size() == static_cast<size_t>(sea->bed->width) * static_cast<size_t>(sea->bed->height)
+                              ? sea->bed.get()
+                              : nullptr;
+    if (sea->bed != m_seaBedOf) {
+        if (m_seaBed) releaseGpuTexture(m_device, m_seaBed);
+        m_seaBed = nullptr;
+        m_seaBedOf = sea->bed;
+        m_seaBedRange = vec2(0.0f);
+        if (bed) {
+            const auto [low, high] = std::minmax_element(bed->heights.begin(), bed->heights.end());
+            m_seaBedRange = vec2(*low, std::max(*high - *low, 0.01f));
+            SDL_GPUTextureCreateInfo info{};
+            info.type = SDL_GPU_TEXTURETYPE_2D;
+            info.format = SDL_GPU_TEXTUREFORMAT_R16_UNORM;
+            info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            info.width = static_cast<u32>(bed->width);
+            info.height = static_cast<u32>(bed->height);
+            info.layer_count_or_depth = 1;
+            info.num_levels = 1;
+            m_seaBed = createGpuTexture(m_device, &info);
+            if (!m_seaBed) bed = nullptr;
+        }
+    }
+    const size_t tileBytes = waves.texels(0).size() * sizeof(std::int16_t), bedCount = bed ? bed->heights.size() : 0;
+    SDL_GPUTransferBuffer* transfer = room(m_seaStaging, static_cast<u32>(SeaWaves::kTiles * tileBytes + bedCount * sizeof(u16)));
+    if (!transfer) return;
+    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, transfer, true));
+    for (int t = 0; t < SeaWaves::kTiles; ++t) std::memcpy(mapped + static_cast<size_t>(t) * tileBytes, waves.texels(t).data(), tileBytes);
+    auto* ground = reinterpret_cast<u16*>(mapped + SeaWaves::kTiles * tileBytes);
+    for (size_t i = 0; i < bedCount; ++i) ground[i] = static_cast<u16>(std::lround((bed->heights[i] - m_seaBedRange.x) / m_seaBedRange.y * 65535.0f));
+    SDL_UnmapGPUTransferBuffer(m_device, transfer);
+
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const auto upload = [&](SDL_GPUTexture* to, u32 offset, u32 w, u32 h, u32 layer, u32 mip) {
+        SDL_GPUTextureTransferInfo src{};
+        src.transfer_buffer = transfer;
+        src.offset = offset;
+        src.pixels_per_row = w;
+        src.rows_per_layer = h;
+        SDL_GPUTextureRegion dst{};
+        dst.texture = to;
+        dst.mip_level = mip;
+        dst.layer = layer;
+        dst.w = w;
+        dst.h = h;
+        dst.d = 1;
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    };
+    u32 offset = 0;
+    for (u32 t = 0; t < SeaWaves::kTiles; ++t)
+        for (u32 mip = 0, size = SeaWaves::kSize; mip < SeaWaves::kMips; ++mip, size /= 2) {
+            upload(m_seaTiles, offset, size, size, t, mip);
+            offset += size * size * 8;
+        }
+    if (bedCount) upload(m_seaBed, offset, static_cast<u32>(bed->width), static_cast<u32>(bed->height), 0, 0);
+    SDL_EndGPUCopyPass(copy);
+}
+
 void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
     if (!m_ok) return;
+    if (m_patterns && !empty()) {
+        m_detailJob.finish();
+        m_foamJob.finish();
+        m_detail = std::make_shared<Texture>(m_renderer.m_device, m_patterns->detail, false, true);
+        m_foam = std::make_shared<Texture>(m_renderer.m_device, m_patterns->foam, false, true);
+        m_patterns.reset();
+    }
+    prepareSea(cmd);
     // Ripple textures that are out of date.
     struct Upload {
         RippleTexture* target;
@@ -400,7 +570,7 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
         RippleTexture& ripple = m_ripples[water.id];
         ripple.lastUsed = m_frame;
         if (!ripple.texture || ripple.resolution != water.rippleResolution) {
-            if (ripple.texture) SDL_ReleaseGPUTexture(m_device, ripple.texture);
+            if (ripple.texture) releaseGpuTexture(m_device, ripple.texture);
             SDL_GPUTextureCreateInfo info{};
             info.type = SDL_GPU_TEXTURETYPE_2D;
             info.format = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
@@ -408,7 +578,7 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
             info.width = info.height = static_cast<u32>(water.rippleResolution);
             info.layer_count_or_depth = 1;
             info.num_levels = 1;
-            ripple.texture = SDL_CreateGPUTexture(m_device, &info);
+            ripple.texture = createGpuTexture(m_device, &info);
             ripple.resolution = water.rippleResolution;
             ripple.revision = ~water.rippleRevision;
         }
@@ -420,7 +590,7 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
     }
     for (auto it = m_ripples.begin(); it != m_ripples.end();) {
         if (m_frame - it->second.lastUsed > kRippleKeepFrames) {
-            if (it->second.texture) SDL_ReleaseGPUTexture(m_device, it->second.texture);
+            if (it->second.texture) releaseGpuTexture(m_device, it->second.texture);
             it = m_ripples.erase(it);
         } else {
             ++it;
@@ -429,12 +599,9 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
     if (bytes == 0) return;
 
     if (particleBytes) m_renderer.ensureBuffer(m_particleBuffer, m_particleCapacity, particleBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    SDL_GPUTransferBufferCreateInfo tinfo{};
-    tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tinfo.size = bytes;
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &tinfo);
+    SDL_GPUTransferBuffer* transfer = room(m_staging, bytes);
     if (!transfer) return;
-    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, transfer, false));
+    auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device, transfer, true));
     if (particleBytes) std::memcpy(mapped, m_particles.data(), particleBytes);
     for (const Upload& u : uploads) {
         auto* out = reinterpret_cast<u16*>(mapped + u.offset);
@@ -461,7 +628,6 @@ void FluidRenderer::prepare(SDL_GPUCommandBuffer* cmd) {
         SDL_UploadToGPUTexture(copy, &src, &dst, true);
     }
     SDL_EndGPUCopyPass(copy);
-    SDL_ReleaseGPUTransferBuffer(m_device, transfer);
 }
 
 // The liquids read the scene they are drawn onto: colour and depth as they are now.
@@ -516,6 +682,7 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
             }
         }
     }
+    m_underWater = inside != nullptr;
     if (visible.empty() && !inside) return;
 
     if (!visible.empty()) {
@@ -538,12 +705,12 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
         SDL_PushGPUFragmentUniformData(cmd, 0, r.m_frameData, r.m_frameDataSize);
         for (const WaterDraw* water : visible) {
             const vec2 half = water->size * 0.5f;
-            const u32 cells = std::clamp(static_cast<u32>(std::ceil(std::max(water->size.x, water->size.y) / kWaterCell)), 8u, kMaxWaterCells);
+            const WaterGrid grid = WaterGrid::build(water->size, waterLocal(*water, eye.x, eye.z));
             WaterConstants c;
             c.viewProj = r.m_viewProj;
             c.centre = vec4(water->centre, water->time);
             c.shape = vec4(half.x, half.y, std::max(water->depth, 0.01f), std::max(water->edgeFade, 1e-3f));
-            c.turn = vec4(std::cos(water->yaw), std::sin(water->yaw), static_cast<float>(cells), std::clamp(water->detail, 0.0f, 1.0f));
+            c.turn = vec4(std::cos(water->yaw), std::sin(water->yaw), static_cast<float>(grid.cells.x), std::clamp(water->detail, 0.0f, 1.0f));
             for (int i = 0; i < kWaterWaveCount; ++i) {
                 const WaterWave& w = water->waves[static_cast<size_t>(i)];
                 c.waveA[i] = vec4(w.direction, w.wavenumber, w.frequency);
@@ -553,11 +720,29 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
                             static_cast<float>(std::max(water->rippleResolution, 1)));
             SDL_GPUTexture* ripple = rippleTexture(*water);
             if (ripple == m_flatRipple) c.ripple.z = 0.0f;
-            c.flow = vec4(water->flow, 0.0f, 0.0f);
+            c.flow = vec4(water->flow, static_cast<float>(grid.cells.y), 0.0f);
+            c.grid = vec4(grid.centre, grid.before);
+            c.gridCell = vec4(grid.followsCamera ? WaterGrid::kCoreCell : 0.0f, WaterGrid::kCoreCells, WaterGrid::kGrowth, 0.0f);
+            c.seaWind = c.seaBedAt = c.seaBedHeight = vec4(0.0f);
+            std::copy(water->froth.begin(), water->froth.end(), c.froth);
+            if (water->wind > 0.0f && m_sea) {
+                // Measured over the open sea (Cox and Munk): the spread of all slopes together grows with the wind.
+                // The silt flats lie sheltered, and the waves have only a few hundred metres to grow.
+                const float spread = std::sqrt(0.0015f + 0.0042f * water->wind), angle = glm::radians(water->windAngle);
+                c.seaWind = vec4(std::cos(angle), std::sin(angle), spread, spread * m_sea->heightSpread());
+                if (m_seaBed && m_seaBedOf) {
+                    const vec2 cells(static_cast<float>(m_seaBedOf->width), static_cast<float>(m_seaBedOf->height));
+                    c.seaBedAt = vec4(m_seaBedOf->origin - 0.5f * m_seaBedOf->cell, 1.0f / (cells * m_seaBedOf->cell));
+                    c.seaBedHeight = vec4(m_seaBedRange, 0.0f, 0.0f);
+                }
+            }
+            SDL_GPUTexture* bed = m_seaBed ? m_seaBed : m_flatRipple;
+            const SDL_GPUTextureSamplerBinding shape[2] = {{m_seaTiles, r.m_sampler}, {bed, r.m_linearClamp}};
+            SDL_BindGPUVertexSamplers(pass, 0, shape, 2);
             c.look = gpuLook(water->look);
             SDL_PushGPUVertexUniformData(cmd, 0, &c, sizeof(c));
             SDL_PushGPUFragmentUniformData(cmd, 1, &c, sizeof(c));
-            SDL_GPUTextureSamplerBinding textures[8] = {
+            SDL_GPUTextureSamplerBinding textures[13] = {
                 {m_sceneColor.texture, r.m_linearClamp},
                 {m_sceneDepth.texture, r.m_pointClamp},
                 {r.m_probe.texture, r.m_trilinearClamp},
@@ -566,11 +751,16 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
                 {r.m_history[r.m_historyIndex ^ 1u].texture, r.m_linearClamp},
                 {ripple, r.m_linearClamp},
                 {m_detail->handle(), r.m_sampler},
+                {r.m_skyMap.texture, r.m_trilinearClamp},
+                {r.m_roomLight.texture, r.m_linearClamp},
+                {m_seaTiles, r.m_sampler},
+                {bed, r.m_linearClamp},
+                {m_foam->handle(), r.m_sampler},
             };
-            SDL_BindGPUFragmentSamplers(pass, 0, textures, 8);
-            SDL_DrawGPUPrimitives(pass, cells * cells * 6, 1, 0, 0);
+            SDL_BindGPUFragmentSamplers(pass, 0, textures, 13);
+            SDL_DrawGPUPrimitives(pass, grid.triangles() * 3, 1, 0, 0);
             r.m_stats.drawCalls++;
-            r.m_stats.triangles += cells * cells * 2;
+            r.m_stats.triangles += grid.triangles();
             m_stats.waterVolumes++;
         }
         SDL_EndGPURenderPass(pass);
@@ -580,7 +770,7 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
         copyScene(cmd); // with the surface seen from below in it
         UnderwaterConstants c;
         c.look = gpuLook(inside->look);
-        c.volume = vec4(insideSurface, inside->depth, 0.0f, 0.0f);
+        c.volume = vec4(insideSurface, inside->depth, inside->wind > 0.0f ? 1.0f : 0.0f, 0.0f);
         SDL_GPUColorTargetInfo target{};
         target.texture = r.m_hdr.texture;
         target.load_op = SDL_GPU_LOADOP_LOAD;
@@ -589,8 +779,9 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
         SDL_BindGPUGraphicsPipeline(pass, m_underwaterPipeline);
         SDL_PushGPUFragmentUniformData(cmd, 0, r.m_frameData, r.m_frameDataSize);
         SDL_PushGPUFragmentUniformData(cmd, 1, &c, sizeof(c));
-        SDL_GPUTextureSamplerBinding textures[2] = {{m_sceneColor.texture, r.m_linearClamp}, {m_sceneDepth.texture, r.m_pointClamp}};
-        SDL_BindGPUFragmentSamplers(pass, 0, textures, 2);
+        SDL_GPUTextureSamplerBinding textures[4] = {{m_sceneColor.texture, r.m_linearClamp}, {m_sceneDepth.texture, r.m_pointClamp},
+                                                    {r.m_skyMap.texture, r.m_trilinearClamp}, {r.m_roomLight.texture, r.m_linearClamp}};
+        SDL_BindGPUFragmentSamplers(pass, 0, textures, 4);
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
         r.m_stats.drawCalls++;

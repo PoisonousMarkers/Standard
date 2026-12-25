@@ -124,6 +124,21 @@ TEST_CASE("navigation: unreachable target gives no path") {
     CHECK(scene.navigation().findPath({-5.0f, 0.0f, -5.0f}, {50.0f, 0.0f, 50.0f}).empty());
 }
 
+TEST_CASE("navigation: a very long way is found to its end") {
+    Scene scene;
+    World& w = scene.world();
+    // Walls 2 m apart that are open at one end and then at the other: some 7 km to walk, more polygons than one search takes.
+    addBox(w, {0.0f, -0.5f, 0.0f}, {60.0f, 0.5f, 60.0f});
+    for (int i = 0; i < 59; ++i) addBox(w, {i % 2 ? -1.0f : 1.0f, 1.0f, -58.0f + 2.0f * static_cast<float>(i)}, {59.0f, 1.0f, 0.1f});
+    REQUIRE(scene.navigation().build());
+    const vec3 from{0.0f, 0.0f, -59.0f}, to{0.0f, 0.0f, 59.0f};
+    const std::vector<vec3> path = scene.navigation().findPath(from, to);
+    REQUIRE_FALSE(path.empty());
+    CHECK(glm::distance(path.back(), to) < 0.5f);
+    CHECK(pathLength(path) > 5000.0f);
+    CHECK(scene.navigation().isReachable(from, to));
+}
+
 TEST_CASE("navigation: nearest point and random points within a radius") {
     Scene scene;
     buildLevel(scene.world());

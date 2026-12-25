@@ -149,4 +149,24 @@ private:
     std::vector<Entity> m_pendingMarks;       // by entity index: the pending entity there, or null
 };
 
+// The world matrices of one moment, each worked out once: for code that asks for those of many entities that hang
+// on one another, such as the parts of a machine. Keep one and call begin() each time; nothing may move until then.
+class WorldMatrices {
+public:
+    void begin(const World& world, float alpha = -1.0f); // blended between the last two steps, or below 0: as they are now
+    mat4 operator()(Entity e) { return world(e, 0); }
+
+private:
+    struct Slot {
+        mat4 at{1.0f};
+        u32 round = 0;
+    };
+    const mat4& world(Entity e, int depth);
+    const World* m_world = nullptr;
+    float m_alpha = -1.0f;
+    u32 m_round = 0;
+    std::vector<Slot> m_slots; // by the entity's number
+    const mat4 m_none{1.0f};
+};
+
 } // namespace sd

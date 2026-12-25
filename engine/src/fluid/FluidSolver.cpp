@@ -241,7 +241,7 @@ size_t FluidSolver::addBox(const AABB& box, const vec3& velocity, size_t limit, 
         for (int z = 0; z < n.z; ++z)
             for (int x = 0; x < n.x; ++x) {
                 vec3 p = start + vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * d;
-                if (jitter > 0.0f) p += vec3(random(), random(), random()) * (d * 0.5f * jitter);
+                if (jitter > 0.0f) p += vec3{random(), random(), random()} * (d * 0.5f * jitter);
                 if (!add(p, velocity, limit)) return added;
                 ++added;
             }

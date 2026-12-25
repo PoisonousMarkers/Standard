@@ -1,0 +1,177 @@
+// Where loot comes from and what limits the pack. Read again while the game runs, like the other numbers.
+{
+  "rules": {
+    // From the design document.
+    "Pack Slots": 20,
+    "Pack Weight": 45,
+    "Pouch Slots": 2,
+    "Pouch Slot Weight": 1,
+    "Case Open Time": 1,             // s. Mark-Ryan, 23 December: one press, and it takes a second. The document says 3
+    "Item Search Time": 0.5,         // s until the next thing in it turns up; PLACEHOLDER
+    "Case Heard From": 15,
+    "Fewest Cases": 3,
+    "Most Cases": 5,
+    "Mod In A Case": 0.33,
+    "Mod Tiers": [50, 30, 14, 6],    // shares of tier 1 to 4 among those; PLACEHOLDERS, like all below
+    // PLACEHOLDERS
+    "Weight Is A Limit": true,       // the pack takes nothing past 45 kg. false: it does, and you can only walk
+    "Case Keeps Progress": false,    // leaving it half open starts it over
+    "Wreck Heard From": 20,          // m, while you search one
+    "Fewest In A Case": 2,           // stacks, without the mod
+    "Most In A Case": 4,
+    "Reach": 1.9,                    // m
+    "Kit Weight": "on top",          // guns and gear: "on top" of the pack's limit, "inside" it, or "none" (they weigh nothing)
+    "Storage Slots": 0,              // at home. 0: no limit
+    "Pocket Slots": 4,               // when you wear no pack
+    "Pocket Weight": 10
+  },
+
+  // The same as in raid.json: free every time, and handed back after the raid. The Gaff is the simplest and cheapest rifle.
+  // How many of each is a PLACEHOLDER.
+  "free kit": [{"item": "gaff"}, {"item": "bodkin"}, {"item": "halyard_round", "count": 72}, {"item": "bodkin_round", "count": 60}, {"item": "bandage", "count": 2}, {"item": "small_pack"}],
+
+  // Places are [x, y, z, degrees, kind of container] on the site's own ground; the kinds are in containers.json, and
+  // where none is named it is a "sealed_case". Some of the places have something in a raid. "kinds" are shares, PLACEHOLDERS throughout;
+  // which kinds a site has comes from board 07. Mods are drawn on their own.
+  "sites": {
+    "yard": {
+      "name": "Test yard",
+      "kinds": {"scrap": 3, "part": 3, "power": 1, "goods": 3, "plan": 1},
+      "places": [[-50, 0, 11.5, 180], [-38, 0, 4, 180, "wood_crate"], [-26, 0, 11.5, 180, "stores_box"], [-13, 0, 4, 180, "steel_drum"],
+                 [-2, 0, 11, 180, "crew_locker"], [5, 0, 1.5, 180, "tool_drawers"], [9, 0, 24, -90], [18, 0, 32.5, 0, "cargo_box"],
+                 [-35.5, 0, 23.5, 180, "switch_cabinet"], [-23.3, 0, -26.5, 90, "safe"]]
+    },
+    // The ten and nine case spots of the grey layouts of 22 December. The way they face is a placeholder.
+    "cable_halls": {
+      "name": "Cable Halls",
+      "kinds": {"scrap": 4, "part": 4, "power": 2},
+      "places": [[-22, 3.6, 20, 0], [41.6, 0, 20.5, 90], [38.8, 0, -18.4, 90], [17.2, 3.6, -8, 90], [32.5, 0, -40, 0],
+                 [-41, 0, 30.5, 0], [-6, 0, -31, 0], [30, 0, 34.9, 0], [11.2, -1.6, 16.4, 90], [9.6, -1.6, 19.4, 0]]
+    },
+    "keelyard": {
+      "name": "Keelyard",
+      "kinds": {"scrap": 3, "part": 5, "power": 2, "plan": 1},
+      "places": [[3.6, 3, -28.1, 0], [-4.4, 0, 22, 90], [0, 0, -14.6, 0], [35, 0, -38, 0], [69, 0, 28, 0],
+                 [100, 0, -28, 0], [-31, 0, 11, 0], [-58, 1, -28, 0], [-7.8, -2, 34.5, 0]]
+    },
+    // No layout yet, so no places and no cases.
+    "causeway":  {"name": "Causeway", "kinds": {"scrap": 3, "part": 1, "goods": 3}, "places": []},
+    "lightship": {"name": "Marigold lightship", "kinds": {"scrap": 2, "part": 2, "goods": 4}, "places": []},
+    "pumphouse": {"name": "Pumphouse Nine", "kinds": {"scrap": 3, "part": 4}, "places": []},
+    "ponds":     {"name": "Settling Ponds", "kinds": {"scrap": 2, "part": 2, "goods": 5}, "places": []},
+    "outfall":   {"name": "Outfall", "kinds": {"scrap": 2, "part": 5, "plan": 2}, "places": []},
+
+    // What lies between the sites on the real Flats.
+    "flats":     {"name": "The Long Flats", "kinds": {"scrap": 4, "part": 2, "goods": 2}, "places": []},
+
+    // The same seven sites on the grey raid ground (RaidGround.cpp), which is far smaller than the layouts above,
+    // so it has places and numbers of cases of its own ("cases": fewest and most, instead of the 3 to 5 in "rules").
+    // "kinds" are those of the site above. x and z from the site's middle. PLACEHOLDERS, all of them.
+    "raid_causeway": {
+      "name": "Causeway", "cases": [1, 2],
+      "kinds": {"scrap": 3, "part": 1, "goods": 3},
+      "places": [[8, 0, -5.5, 0], [-26, 0, -12, 90, "stores_box"], [-9.8, 0, -21.8, 0, "wood_crate"], [23, 0, -21.3, 0, "cargo_box"],
+                 [-43.5, 0, 2, -90, "steel_drum"]]
+    },
+    "raid_lightship": {
+      "name": "Marigold lightship", "cases": [1, 3],
+      "kinds": {"scrap": 2, "part": 2, "goods": 4},
+      "places": [[-26.5, 0, 3.5, -90, "stores_box"], [2, 0, -3.5, 180, "chart_drawers"], [-7, 3.5, 3, 0],
+                 [-30.5, 0, -23, 180, "crew_locker"], [13.8, 0, 13.8, 0, "safe"], [-5, 0, -19.4, 0, "wood_crate"]]
+    },
+    "raid_pumphouse": {
+      "name": "Pumphouse Nine", "cases": [1, 3],
+      "kinds": {"scrap": 3, "part": 4},
+      "places": [[7.8, 0, 1.5, 0, "tool_drawers"], [-9.8, 0, -12.5, -90, "switch_cabinet"], [-18, 0, 12.5, 0, "steel_drum"],
+                 [-43.5, 0, 6, -90], [17.5, 0, -19, 180, "stores_box"], [12.5, 0, 21.5, 180, "crew_locker"]]
+    },
+    "raid_ponds": {
+      "name": "Settling Ponds", "cases": [1, 3],
+      "kinds": {"scrap": 2, "part": 2, "goods": 5},
+      "places": [[-15, 0, 18, 0, "wood_crate"], [7, 0, 18, 0, "steel_drum"], [-28, 0, -19, 180, "stores_box"], [-5, 0, -19, 180],
+                 [21.6, 0, -8, 90, "switch_cabinet"], [-42.5, 0, -17, 0, "cargo_box"]]
+    },
+    "raid_cable_halls": {
+      "name": "Cable Halls", "cases": [1, 3],
+      "kinds": {"scrap": 4, "part": 4, "power": 2},
+      "places": [[-12.5, 0, 17, -90, "switch_cabinet"], [12.8, 0, 3.5, 90, "tool_drawers"], [10.4, 0, -21, 90],
+                 [-4, 0, -21.8, 180, "crew_locker"], [22.5, 0, -6, 0, "cargo_box"], [-43, 0, 8, -90, "steel_drum"],
+                 [-22.5, 0, -17.5, 180, "stores_box"]]
+    },
+    "raid_keelyard": {
+      "name": "Keelyard", "cases": [2, 3],
+      "kinds": {"scrap": 3, "part": 5, "power": 2, "plan": 1},
+      "places": [[-42.6, 0, -22, -90, "cargo_box"], [-10, 0, -2, 90, "tool_drawers"], [6, 0, 12, -90, "steel_drum"], [-2, 0, 14.6, 180],
+                 [22, 0, -20.5, 0, "crew_locker"], [-43, 0, 1, -90, "stores_box"], [22, 0, 22, 180, "wood_crate"]]
+    },
+    "raid_outfall": {
+      "name": "Outfall", "cases": [2, 3],
+      "kinds": {"scrap": 2, "part": 5, "plan": 2},
+      "places": [[-28, 0, -24, 180], [-9, 0, -24, 180, "switch_cabinet"], [4, 0, -24, 180, "stores_box"], [14, 0, -24, 180, "wood_crate"],
+                 [-43.6, 0, -9, -90, "steel_drum"], [25, 0, 0, 90, "cargo_box"]]
+    }
+  },
+
+  // The words on the loot of the real sites (assets/sites): the items they stand for. "mods sight" is any tier 1 sight,
+  // "mods" any tier 1 gun part. Two of three stacks come from here, the others from the site's "kinds",
+  // and so does everything under "any" or a word that is not here. PLACEHOLDERS.
+  "labels": {
+    "tools": ["tools", "bolts"],
+    "copper": ["copper_cable", "wiring"],
+    "copper cable": ["copper_cable"],
+    "scrap": ["shell_plate", "bolts", "ceramic_plate"],
+    "motors": ["wheel_motor", "fan_motor"],
+    "gate motor": ["wheel_motor"],
+    "turbine spares": ["fan_motor", "gun_coil", "copper_cable"],
+    "turbine control": ["gun_coil", "power_cell", "workshop_drawing"],
+    "valves": ["pump_valve"],
+    "valve controls": ["pump_valve", "wiring"],
+    "pump parts": ["pump_valve", "wheel_motor"],
+    "filter parts": ["pump_valve", "bolts"],
+    "engine spares": ["fan_motor", "bolts"],
+    "instruments": ["camera_glass", "wiring"],
+    "salvage": ["shell_plate", "copper_cable", "bolts"],
+    "salvage tools": ["tools", "bolts", "copper_cable"],
+    "chain locker": ["shell_plate", "bolts"],
+    "hopper": ["bolts", "shell_plate", "pump_valve"],
+    "backwash gallery": ["pump_valve", "mods"],
+    "ammunition": ["halyard_round", "scupper_round", "bodkin_round", "longshore_round"],
+    "gun coils": ["gun_coil"],
+    "gun parts": ["mods", "gun_barrels", "gun_coil"],
+    "optics": ["camera_glass", "mods sight"],
+    "splice optics": ["camera_glass", "pulse_emitter", "mods sight"],
+    "power cells": ["power_cell", "battery", "capacitor_bank"],
+    "medicine": ["medicine", "bandage", "stim"],
+    "weapon plans": ["weapon_drawing"],
+    "ledger pages": ["ledger_page"],
+    "ledger": ["ledger_page"],
+    "sump": ["pump_valve", "power_cell", "tools"],
+    "washed in": ["tinned_food", "books", "shell_plate"],
+    "washed out": ["tinned_food", "books", "shell_plate"],
+    "washed into the drain": ["tinned_food", "copper_cable", "mods"],
+    "stores": ["tinned_food", "medicine"],
+    "crew's things": ["books", "tinned_food", "medicine"],
+    "lightship's strongbox": ["ledger_page", "camera_glass", "mods"],
+    "sealed store": ["mods", "power_cell", "medicine"],
+    "cargo": ["tinned_food", "medicine", "tools", "books"]
+  },
+
+  // What the wreck of each robot holds: you go to it and press the use key once, as with a case.
+  // "parts" is what board 03 says you take from each machine; they are ordinary things.
+  // "core" is the one thing only that robot has: no case holds it and no trader sells it. A wreck with one in it glows violet.
+  // The cores, all chances, "open" (s) and "size" (m: across, up, along; from where you can reach it) are PLACEHOLDERS.
+  "machines": {
+    "lark":    {"name": "Lark",    "core": "lark_core",    "core chance": 0.25, "open": 1.0, "size": [0.6, 0.4, 0.8],
+                "parts": [{"item": "camera_glass", "chance": 0.8}, {"item": "fan_motor", "chance": 0.6}]},
+    "picker":  {"name": "Picker",  "core": "picker_core",  "core chance": 0.25, "open": 1.0, "size": [0.9, 0.8, 1.1],
+                "parts": [{"item": "pulse_emitter", "chance": 0.8}, {"item": "battery", "chance": 0.6}]},
+    "drover":  {"name": "Drover",  "core": "drover_core",  "core chance": 0.4,  "open": 1.0, "size": [1.3, 1.2, 1.8],
+                "parts": [{"item": "wheel_motor", "chance": 0.8}, {"item": "shell_plate", "chance": 1.0}, {"item": "gun_barrels", "chance": 0.5}]},
+    "locker":  {"name": "Locker",  "core": "locker_core",  "core chance": 0.6,  "open": 1.2, "size": [2.0, 1.8, 2.8],
+                "parts": [{"item": "rocket_motor", "chance": 0.9}, {"item": "wiring", "chance": 0.8}]},
+    "bulwark": {"name": "Bulwark", "core": "bulwark_core", "core chance": 1.0,  "open": 1.4, "size": [2.4, 1.8, 3.5],
+                "parts": [{"item": "gun_coil", "chance": 1.0}, {"item": "ceramic_plate", "chance": 1.0}, {"item": "power_cell", "chance": 0.7}]},
+    "gantry":  {"name": "Gantry",  "core": "master_cell",  "core chance": 1.0,  "open": 2.0, "size": [4.0, 2.5, 4.0],
+                "parts": [{"item": "beam_emitter", "chance": 1.0}]}
+  }
+}

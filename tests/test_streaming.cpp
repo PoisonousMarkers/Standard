@@ -240,6 +240,31 @@ TEST_CASE("async loads are deduplicated through the cache and uploaded on update
     CHECK(uploads == 2);
 }
 
+TEST_CASE("an asset let go while it loads, and asked for again, still arrives") {
+    JobSystem jobs(2);
+    AsyncLoader loader(&jobs);
+    std::unordered_map<std::string, std::weak_ptr<FakeAsset>> cache;
+    int uploads = 0;
+    auto load = [&] {
+        return loader.load<FakeAsset, int>(
+            cache, "a", [] { return std::make_shared<FakeAsset>(); }, []() -> std::optional<int> { return 5; },
+            [&uploads](FakeAsset& a, int* v) { ++uploads, a.value = *v, a.ready = true; }, {});
+    };
+    load(); // a scene that was left at once
+    REQUIRE(loader.inFlight("a"));
+    Ref<FakeAsset> again = load(); // the next one wants it too
+    jobs.waitIdle();
+    CHECK(loader.update() == 1);
+    CHECK(again->ready);
+    CHECK(again->value == 5);
+    CHECK(uploads == 1);
+    // Nobody wants it any more: it goes nowhere.
+    again.reset();
+    load();
+    loader.finishAll();
+    CHECK(uploads == 1);
+}
+
 TEST_CASE("the upload budget spreads uploads over frames") {
     JobSystem jobs(2);
     AsyncLoader loader(&jobs);
@@ -263,6 +288,43 @@ TEST_CASE("the upload budget spreads uploads over frames") {
     CHECK(loader.update() == 0);
     for (auto& a : held) CHECK(a->ready);
     CHECK(loader.stats().totalLoaded == 3);
+}
+
+TEST_CASE("nothing more is decoded while too much waits to be uploaded") {
+    JobSystem jobs(2);
+    AsyncLoader loader(&jobs);
+    loader.setBudget(25, 0.0);
+    loader.setAhead(50); // each asset is 10
+    std::unordered_map<std::string, std::weak_ptr<FakeAsset>> cache;
+    std::vector<Ref<FakeAsset>> held;
+    std::atomic<int> decodes{0};
+    for (int i = 0; i < 60; ++i)
+        held.push_back(loader.load<FakeAsset, int>(
+            cache, "k" + std::to_string(i), [] { return std::make_shared<FakeAsset>(); },
+            [&decodes, i]() -> std::optional<int> {
+                ++decodes;
+                return i;
+            },
+            [](FakeAsset& a, int* v) {
+                a.value = *v;
+                a.ready = true;
+            },
+            [](const int&) { return u64(10); }));
+    jobs.waitIdle();
+    CHECK(decodes >= 5);
+    CHECK(decodes <= 13); // what was with the workers already comes through
+    // One that waits for its turn can be had at once.
+    CHECK_FALSE(held[59]->ready);
+    CHECK(loader.finish("k59"));
+    CHECK(held[59]->value == 59);
+    for (int frame = 0; frame < 200 && loader.inFlightCount() > 0; ++frame) {
+        loader.update();
+        jobs.waitIdle();
+    }
+    CHECK(decodes == 60);
+    for (int i = 0; i < 60; ++i) CHECK(held[static_cast<size_t>(i)]->value == i);
+    // Left with most of them not begun.
+    for (int i = 0; i < 60; ++i) loader.request("late" + std::to_string(i), [] { return AsyncLoader::Decoded{.bytes = 10}; });
 }
 
 TEST_CASE("a failed decode keeps the placeholder and is reported") {

@@ -1,12 +1,16 @@
 // Final image: chromatic aberration, sharpening, bloom, exposure, white balance,
 // contrast/saturation, tonemapping (AgX / ACES / Reinhard), lift-gamma-gain, split toning,
 // vignette, film grain and dithering. Upscales from the render resolution.
+// What happens to the lens for a moment (drops, a shock ring, swaying, dark edges) is here too: it costs
+// nothing while it is off.
 #include "common.hlsli"
 #include "post.hlsli"
 
 SD_TEXTURE2D(Scene, 0);
 SD_TEXTURE2D(Bloom, 1);
 SD_TEXTURE2D(ExposureTex, 2);
+SD_TEXTURE2D(Glare, 3);     // a small, wide level of the bloom
+SD_TEXTURE2D(LensDirt, 4);  // r smudges, g specks
 
 cbuffer CompositeFS : register(b0, space3) {
     float4 ExposureParams;  // x manual EV, y bloom intensity, z tonemapper, w debug (1 = raw)
@@ -17,7 +21,11 @@ cbuffer CompositeFS : register(b0, space3) {
     float4 ShadowTint;      // rgb, w sharpen
     float4 HighlightTint;   // rgb, w time
     float4 Output;          // x shader applies sRGB encoding, y frame, zw scene texel size
-    float4 Flags;           // x grading on, y bloom on, z aspect ratio
+    float4 Flags;           // x grading on, y bloom on, z aspect ratio, w 1 = crisp filters
+    float4 Lens;            // x dirt, y halo, z the brightness both begin at, w radial blur
+    float4 Shock;           // xy middle (uv), z radius of the ring (picture heights), w strength
+    float4 Wet;             // x drops, y their clock, z swaying
+    float4 Shade;           // xy the side the dark comes from, z strength
 };
 
 // --- AgX (Troy Sobotka; fit by Benjamin Wrensch) ---
@@ -63,11 +71,67 @@ float hash12(float2 p) {
     return frac((p3.x + p3.y) * p3.z);
 }
 
+float wetNoise(float2 p) {  // smooth, 0..1
+    const float2 i = floor(p), f = p - i, u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return lerp(lerp(hash12(i), hash12(i + float2(1, 0)), u.x), lerp(hash12(i + float2(0, 1)), hash12(i + float2(1, 1)), u.x), u.y);
+}
+
+// How thick the water still stands on the glass, 0..1: a film that tears from the top into runs, each of its own
+// width and speed, and is gone as Wet.x goes. y down. The middle, where you aim, is dry first.
+float waterFilm(float2 p) {
+    const float bent = wetNoise(p * float2(2.3, 3.1) + 7.0) - 0.5;
+    const float wide = wetNoise(float2(p.x * 5.0 + 1.6 * bent, p.y * 1.1 - Wet.y * 0.55));
+    const float thin = wetNoise(float2(p.x * 17.0 + 2.5 * bent, p.y * 2.3 - Wet.y * 1.30));
+    const float dry = 1.12 - Wet.x * (0.72 + 0.35 * p.y + 0.25 * smoothstep(0.1, 0.7, length(p)));
+    return smoothstep(dry, dry + 0.42, wide * 0.68 + thin * 0.42);
+}
+float2 dropsBend(float2 uv) {
+    const float2 p = (uv - 0.5) * float2(Flags.z, 1.0);
+    const float e = 0.004, here = waterFilm(p);
+    const float2 slope = float2(waterFilm(p + float2(e, 0.0)) - here, waterFilm(p + float2(0.0, e)) - here) / e;
+    return clamp(slope, -9.0, 9.0) * float2(-0.0042, -0.0030) / float2(Flags.z, 1.0);
+}
+
+// Where the picture at `uv` comes from.
+float2 lensBend(float2 uv) {
+    const float2 square = float2(Flags.z, 1.0);
+    float2 from = uv;
+    if (Wet.z > 0.0) from += float2(sin(uv.y * 9.0 + Wet.y * 1.9), cos(uv.x * 7.0 + Wet.y * 1.4)) * 0.0045 * Wet.z;
+    if (Wet.x > 0.0) from += dropsBend(uv);
+    if (Shock.w > 0.0) {
+        float2 d = (uv - Shock.xy) * square;
+        const float r = max(length(d), 1e-3);
+        from -= d / r * exp(-pow2((r - Shock.z) / 0.08)) * 0.016 * Shock.w / square;
+    }
+    return from;
+}
+
+// Catmull-Rom through five linear samples, in a tonemapped space so that nothing bright rings: a picture
+// smaller than the window stays sharp when it is enlarged.
+float3 sceneSharp(float2 uv, float2 texel) {
+    const float2 pos = uv / texel, mid = floor(pos - 0.5) + 0.5, f = pos - mid;
+    const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (1.5 * f - 2.5);
+    const float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (0.5 * f - 0.5);
+    const float2 w12 = w1 + w2, a = (mid - 1.0) * texel, b = (mid + w2 / w12) * texel, c = (mid + 2.0) * texel;
+    const float2 at[5] = {float2(b.x, a.y), float2(a.x, b.y), b, float2(c.x, b.y), float2(b.x, c.y)};
+    const float w[5] = {w12.x * w0.y, w0.x * w12.y, w12.x * w12.y, w3.x * w12.y, w12.x * w3.y};
+    float3 sum = 0.0;
+    float total = 0.0;
+    [unroll] for (int i = 0; i < 5; ++i) {
+        const float3 s = SAMPLE_LOD(Scene, at[i], 0).rgb;
+        sum += s / (1.0 + luminance(s)) * w[i];
+        total += w[i];
+    }
+    sum = max(sum / total, 0.0);
+    return sum / max(1.0 - luminance(sum), 1e-3);
+}
+
 float4 main(PSInput input) : SV_Target0 {
-    float2 uv = input.uv;
+    float2 uv = lensBend(input.uv);
     float2 t = Output.zw;
 
-    float3 center = SAMPLE_LOD(Scene, uv, 0).rgb;
+    const bool crisp = Flags.w > 0.5;
+    float3 center = crisp ? sceneSharp(uv, t) : SAMPLE_LOD(Scene, uv, 0).rgb;
     float3 color = center;
     float ca = Gain.w;
     if (ca > 0.0) {
@@ -78,15 +142,32 @@ float4 main(PSInput input) : SV_Target0 {
     }
     float sharpen = ShadowTint.w;
     if (sharpen > 0.0) {
-        float3 n = SAMPLE_LOD(Scene, uv + float2(0, -t.y), 0).rgb + SAMPLE_LOD(Scene, uv + float2(0, t.y), 0).rgb +
-                   SAMPLE_LOD(Scene, uv + float2(-t.x, 0), 0).rgb + SAMPLE_LOD(Scene, uv + float2(t.x, 0), 0).rgb;
+        const float3 up = SAMPLE_LOD(Scene, uv + float2(0, -t.y), 0).rgb, down = SAMPLE_LOD(Scene, uv + float2(0, t.y), 0).rgb;
+        const float3 left = SAMPLE_LOD(Scene, uv + float2(-t.x, 0), 0).rgb, right = SAMPLE_LOD(Scene, uv + float2(t.x, 0), 0).rgb;
+        float3 n = up + down + left + right;
         // Limit in a tonemapped space so bright edges don't ring.
         float3 tc = center / (1.0 + center), tn = n / (4.0 + n);
         float k = sharpen * 0.5;
         float3 sharpT = saturate(tc + (tc - tn) * k * 4.0 * 0.25);
+        if (crisp) { // no brighter or darker than what is around it, but for a little
+            float3 lo = min(min(min(up, down), min(left, right)), center), hi = max(max(max(up, down), max(left, right)), center);
+            lo /= 1.0 + lo;
+            hi /= 1.0 + hi;
+            // Where dark stands against bright it is sharp already, and more would draw a dark line round it.
+            const float room = sqrt(saturate(min(luminance(lo), 1.0 - luminance(hi)) / max(luminance(hi), 1e-4)));
+            sharpT = lerp(tc, sharpT, room);
+            sharpT = saturate(clamp(sharpT, lo * 0.94, hi * 1.04));
+        }
         float3 sharp = sharpT / max(1.0 - sharpT, 1e-3);
         color += sharp - center;
         color = max(color, 0.0);
+    }
+    if (Lens.w > 0.0) { // away from the blast, and only towards the edges
+        const float2 way = uv - Shock.xy;
+        const float amount = Lens.w * smoothstep(0.25, 0.75, length((uv - 0.5) * float2(Flags.z, 1.0)));
+        float3 sum = color;
+        [unroll] for (int i = 1; i <= 5; ++i) sum += SAMPLE_LOD(Scene, uv - way * (0.018 * i * amount), 0).rgb;
+        color = lerp(color, sum / 6.0, saturate(amount * 4.0));
     }
 
     if (Flags.y > 0.5) color = lerp(color, SAMPLE_LOD(Bloom, uv, 0).rgb, ExposureParams.y);
@@ -98,6 +179,19 @@ float4 main(PSInput input) : SV_Target0 {
 
     float ev = SAMPLE_LOD(ExposureTex, float2(0.5, 0.5), 0).r + ExposureParams.x;
     color *= exp2(ev);
+    if (Lens.x + Lens.y > 0.0) { // only what is far brighter than the rest gets here
+        const float3 wide = max(SAMPLE_LOD(Glare, uv, 0).rgb * exp2(ev) - Lens.z, 0.0);
+        const float3 glow = wide / (1.0 + 0.35 * luminance(wide));
+        const float2 dirt = SAMPLE_LOD(LensDirt, input.uv, 0).rg;
+        color += glow * (dirt.r * 0.10 + dirt.g * 0.30) * Lens.x;
+        if (Lens.y > 0.0) {
+            float3 streak = 0.0;
+            [unroll] for (int i = -4; i <= 4; ++i)
+                streak += max(SAMPLE_LOD(Glare, uv + float2(i * 0.045 / Flags.z, 0.0), 0).rgb * exp2(ev) - Lens.z, 0.0) * (1.0 - abs(i) / 5.0);
+            streak /= 5.0;
+            color += streak / (1.0 + 0.35 * luminance(streak)) * float3(0.92, 0.97, 1.0) * 0.12 * Lens.y;
+        }
+    }
 
     if (Flags.x > 0.5) {
         // White balance (simple warm/cool and green/magenta gains, luminance-preserving).
@@ -132,6 +226,15 @@ float4 main(PSInput input) : SV_Target0 {
         float r2 = dot(d, d);
         float v = 1.0 / pow2(1.0 + r2 * Lift.w * 1.6);
         e *= v;
+    }
+
+    // Dark edges for a moment. In shares of the picture's sides, so that a wide screen is no darker, and
+    // nothing at all in the middle half (see edgeShadeAt in RenderSettings.h).
+    if (Shade.z > 0.0) {
+        const float2 d = (input.uv - 0.5) * 2.0;
+        const float rim = smoothstep(0.5, 1.45, length(d));
+        const float side = saturate(dot(d, Shade.xy)) * rim * 1.6;
+        e *= 1.0 - saturate(Shade.z * lerp(rim, min(side, 1.0), saturate(length(Shade.xy))));
     }
 
     // Film grain: stronger in the mids and shadows, as on film.

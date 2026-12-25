@@ -4,16 +4,26 @@
 namespace sd {
 
 // Position / rotation / scale. Also used as the ECS transform component.
+// a * b for matrices whose last row is 0 0 0 1, as every Transform's is: a third less work than for any others.
+inline mat4 affineMul(const mat4& a, const mat4& b) {
+    mat4 m;
+    for (int c = 0; c < 4; ++c) {
+        for (int r = 0; r < 3; ++r) m[c][r] = a[0][r] * b[c][0] + a[1][r] * b[c][1] + a[2][r] * b[c][2];
+        m[c][3] = 0.0f;
+    }
+    for (int r = 0; r < 3; ++r) m[3][r] += a[3][r];
+    m[3][3] = 1.0f;
+    return m;
+}
+
 struct Transform {
     vec3 position{0.0f};
     quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     vec3 scale{1.0f};
 
     mat4 matrix() const {
-        mat4 m = glm::translate(mat4(1.0f), position);
-        m *= glm::mat4_cast(rotation);
-        m = glm::scale(m, scale);
-        return m;
+        const mat3 r = glm::mat3_cast(rotation);
+        return {vec4(r[0] * scale.x, 0.0f), vec4(r[1] * scale.y, 0.0f), vec4(r[2] * scale.z, 0.0f), vec4(position, 1.0f)};
     }
 
     vec3 forward() const { return rotation * math::kForward; }

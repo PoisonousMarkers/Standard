@@ -5,6 +5,7 @@
 #include "core/Profile.h"
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <bit>
@@ -130,7 +131,7 @@ void Renderer::ensureBakedLighting() {
     ci.width = ci.height = size;
     ci.layer_count_or_depth = layers;
     ci.num_levels = mips;
-    m_bakedProbes.texture = SDL_CreateGPUTexture(dev, &ci);
+    m_bakedProbes.texture = createGpuTexture(dev, &ci, true);
     m_bakedProbes.width = m_bakedProbes.height = size;
     m_bakedProbes.format = ci.format;
     m_bakedProbeMips = mips;
@@ -144,7 +145,7 @@ void Renderer::ensureBakedLighting() {
     vi.height = static_cast<u32>(atlas.y);
     vi.layer_count_or_depth = static_cast<u32>(atlas.z);
     vi.num_levels = 1;
-    m_lightVolume.texture = SDL_CreateGPUTexture(dev, &vi);
+    m_lightVolume.texture = createGpuTexture(dev, &vi, true);
     m_lightVolume.width = vi.width;
     m_lightVolume.height = vi.height;
     m_lightVolume.format = vi.format;
@@ -371,7 +372,7 @@ bool Renderer::passProbeCapture(SDL_GPUCommandBuffer* cmd, const std::vector<Bat
             ci.width = ci.height = size;
             ci.layer_count_or_depth = 6;
             ci.num_levels = levels;
-            t.texture = SDL_CreateGPUTexture(dev, &ci);
+            t.texture = createGpuTexture(dev, &ci, true);
             t.width = t.height = size;
             t.format = m_hdrFormat;
             return t;

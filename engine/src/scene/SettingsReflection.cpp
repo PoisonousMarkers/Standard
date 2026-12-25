@@ -43,6 +43,23 @@ const ComponentInfo& environmentInfo() {
             .field("Sky Intensity", &Environment::skyIntensity, {.min = 0, .max = 20, .speed = 0.01f})
             .field("Sky Haze", &Environment::skyHaze, {.min = 0, .max = 10, .speed = 0.01f, .tooltip = "0 crisp blue .. 4 hazy horizon"})
             .field("Ground Color", &Environment::groundColor, {.hint = Hint::Color, .tooltip = "Below the horizon"})
+            .field("Cloud Cover", &Environment::cloudCover, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 no clouds .. 1 a closed layer (needs Sky)"})
+            .field("Cloud Density", &Environment::cloudDensity, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 a thin bright veil .. 1 heavy, dark underneath"})
+            .field("Cloud Scale", &Environment::cloudScale, {.min = 50, .max = 5000, .speed = 1.0f, .tooltip = "Metres across the big clumps"})
+            .field("Cloud Color", &Environment::cloudColor, {.hint = Hint::Color, .tooltip = "The underside where it is thin"})
+            .field("Cloud Wind", &Environment::cloudWind, {.speed = 0.05f, .tooltip = "Drift over the ground along X and Z, m/s"})
+            .field("Cloud Horizon", &Environment::cloudHorizon, {.min = 1, .max = 60, .speed = 0.1f, .tooltip = "How low the haze at the horizon stays: 4 half the sky .. 30 a thin band"})
+            .field("Cloud Shadows", &Environment::cloudShadows, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Share of the sunlight that thick cloud keeps from the ground"})
+            .field("Cloud Break", &Environment::cloudBreak, {.min = 0, .max = 30, .speed = 0.05f, .tooltip = "Far out the layer opens: light under it up to about this many degrees (0 off)"})
+            .field("Cloud Break Open", &Environment::cloudBreakOpen, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "How open it is there"})
+            .field("Sky Light", &Environment::skyLight, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Ambient light and reflections from the live sky instead of the ambient colour and the probe"})
+            .field("Fog Of Sky", &Environment::fogOfSky, {.tooltip = "Fog has the colour of the sky behind it; Fog Color is then the horizon"})
+            .field("Fog Sun Color", &Environment::fogSunColor, {.hint = Hint::Color, .tooltip = "The horizon towards the sun (black: the same all round)"})
+            .field("Fog Sun Narrow", &Environment::fogSunNarrow, {.min = 0.5f, .max = 16, .speed = 0.02f})
+            .field("Wetness", &Environment::wetness, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Rain-wet surfaces, on top of each material's own"})
+            .field("Puddles", &Environment::puddles, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Standing water on level ground"})
+            .field("Puddle Scale", &Environment::puddleScale, {.min = 0.01f, .max = 5, .speed = 0.005f, .tooltip = "Puddles per metre"})
+            .field("Rain", &Environment::rain, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Rings of drops on puddles and water"})
             .field("Reflections", &Environment::reflections, {.tooltip = "Reflection probe captured around the camera"})
             .field("Probe Follows Camera", &Environment::probeFollowsCamera)
             .field("Probe Position", &Environment::probePosition, {.speed = 0.05f, .tooltip = "Used when the probe does not follow the camera"})
@@ -72,6 +89,8 @@ const ComponentInfo& postProcessInfo() {
             .field("Tonemapper", &PostProcess::tonemapper, enumNames({"AgX", "ACES", "Reinhard", "None"}))
             .field("Bloom Intensity", &PostProcess::bloomIntensity, {.min = 0, .max = 2, .speed = 0.001f})
             .field("Bloom Radius", &PostProcess::bloomRadius, {.min = 0, .max = 1, .speed = 0.005f})
+            .field("Lens Dirt", &PostProcess::lensDirt, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Smudges on the glass that show in the glow of the sun or a flash"})
+            .field("Lens Halo", &PostProcess::lensHalo, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "A soft, wide streak across them"})
             .field("Contrast", &PostProcess::contrast, {.min = 0, .max = 3, .speed = 0.005f})
             .field("Saturation", &PostProcess::saturation, {.min = 0, .max = 3, .speed = 0.005f})
             .field("Temperature", &PostProcess::temperature, {.min = -1, .max = 1, .speed = 0.005f, .tooltip = "-1 cool .. +1 warm"})
@@ -100,7 +119,13 @@ const ComponentInfo& postProcessInfo() {
             .field("Pigment Edges", &PostProcess::pigmentEdges, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Darker rims where colours meet"})
             .field("Paper Grain", &PostProcess::paperGrain, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Paper texture showing through the paint"})
             .field("Wobble", &PostProcess::wobble, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Hand-drawn wobble of the edges, pixels at 1080p"})
-            .field("Boil", &PostProcess::boil, {.min = 0, .max = 24, .speed = 0.05f, .tooltip = "Times a second the wobble is redrawn (0 = still)"});
+            .field("Boil", &PostProcess::boil, {.min = 0, .max = 24, .speed = 0.05f, .tooltip = "Times a second the wobble is redrawn (0 = still)"})
+            .field("Style", &PostProcess::style,
+                   enumNames({"None", "Old Film", "Comic", "Cartoon", "Pencil", "Engraving", "Pixels", "One Bit", "Tape", "Tube", "Night Vision", "Heat", "Survey", "Letters",
+                              "Miniature", "Warm Only", "Two Tone"}))
+            .field("Style Amount", &PostProcess::styleAmount, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 the picture as it was .. 1 all of the style"})
+            .field("Style Ink", &PostProcess::styleInk, {.hint = Hint::Color, .tooltip = "The dark one of the styles with two colours"})
+            .field("Style Paper", &PostProcess::stylePaper, {.hint = Hint::Color, .tooltip = "The light one"});
         return i;
     }();
     return info;
@@ -113,6 +138,7 @@ const ComponentInfo& renderSettingsInfo() {
         ComponentBuilder<RenderSettings>(i)
             .field("Render Scale", &RenderSettings::renderScale, {.min = 0.5f, .max = 1, .speed = 0.005f})
             .field("Anti-Aliasing", &RenderSettings::antiAliasing, enumNames({"None", "TAA", "DLSS"}))
+            .field("Crisp Filters", &RenderSettings::crisp, {.tooltip = "Bicubic history and enlarging: clearer in motion and below full size"})
             .field("DLSS Mode", &RenderSettings::dlssMode, enumNames({"DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"}))
             .field("Ray Tracing", &RenderSettings::rayTracing)
             .field("RT Samples", asInt(&RenderSettings::rtSamples), {.min = 1, .max = 16, .speed = 0.05f, .tooltip = "Light paths per pixel"})

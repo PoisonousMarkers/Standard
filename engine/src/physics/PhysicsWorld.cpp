@@ -70,10 +70,14 @@ vec3 signedScale(const vec3& scale) {
     return s;
 }
 
+// The scale of a part that hangs on a turning one comes out of its world matrix, and its last digit with every turn
+// another. Taken for a change, that made every body of every machine anew in every step.
+bool sameScale(const vec3& a, const vec3& b) { return glm::all(glm::lessThanEqual(glm::abs(a - b), glm::abs(a) * 1.0e-4f)); }
+
 // Changes that need a new body; everything else is applied in place.
 bool needsRebuild(const BodyRecord& rec, const Transform& t, const RigidBody& rb, const CollisionShape& shape) {
     return rec.body.type != rb.type || rec.body.mass != rb.mass || rec.body.lockRotation != rb.lockRotation ||
-           rec.scale != t.scale || !(rec.shape == shape);
+           !sameScale(rec.scale, t.scale) || !(rec.shape == shape);
 }
 
 // Ray and character filter on the kLayer* bits.
@@ -646,20 +650,36 @@ void PhysicsWorld::sync() { syncBodies(0.0f, false); }
 
 void PhysicsWorld::syncBodies(float dt, bool full) {
     terrain::syncColliders(*m_world); // terrains keep their height field bodies up to date
-    auto view = m_world->registry().view<Transform, RigidBody, CollisionShape>();
-    m_dirty = false;
-    if (!m_impl && view.begin() == view.end()) return; // no physics in this world: stay unallocated
+    entt::registry& reg = m_world->registry();
+    const bool fresh = std::exchange(m_dirty, false);
+    // No physics in this world: stay unallocated.
+    if (auto any = reg.view<Transform, RigidBody, CollisionShape>(); !m_impl && any.begin() == any.end()) return;
     Impl& im = impl();
     JPH::BodyInterface& bodies = im.bodyInterface();
 
     int added = 0;
-    for (auto [e, local, rbComponent, shape] : view.each()) {
+    // What keeps its promise to stay as it is (FixedInPlace) only needs a body, once.
+    if (fresh)
+        for (auto [e, local, rb, shape] : reg.view<Transform, RigidBody, CollisionShape, FixedInPlace>().each()) {
+            if (im.find(e)) continue;
+            RigidBody layered = rb;
+            if (rb.layer == kLayerDefault)
+                if (const EntityLayer* layer = reg.try_get<EntityLayer>(e); layer && layer->index > 0) layered.layer = layer->bit();
+            bool parented = false;
+            if (im.createBody(e, bodyTransform(e, local, &parented), layered, shape)) {
+                ++added;
+                im.bodies[e].parented = parented;
+            }
+        }
+    static thread_local WorldMatrices matrices;
+    matrices.begin(*m_world);
+    for (auto [e, local, rbComponent, shape] : reg.view<Transform, RigidBody, CollisionShape>(entt::exclude<FixedInPlace>).each()) {
         // A body left on the Default layer bit takes the entity's Layer (scene/Components.h).
         RigidBody rb = rbComponent;
         if (rb.layer == kLayerDefault)
             if (const EntityLayer* layer = m_world->registry().try_get<EntityLayer>(e); layer && layer->index > 0) rb.layer = layer->bit();
-        bool parented = false;
-        Transform t = bodyTransform(e, local, &parented);
+        bool parented = m_world->parent(e) != kNullEntity;
+        Transform t = parented ? Transform::fromMatrix(matrices(e)) : local;
         if (parented && rb.type == RigidBody::Type::Dynamic) {
             // Simulated bodies live in world space: take it out of the hierarchy.
             SD_WARN("Physics: Dynamic body '{}' has a Parent; detaching it (world pose kept)",
@@ -854,7 +874,7 @@ void PhysicsWorld::teleport(Entity e, const Transform& t) {
     m_world->setTransformImmediate(e, t);
     SD_PHYSICS_BODY(rec, e);
     const Transform w = bodyTransform(e, t);
-    if (rec->scale != w.scale) return; // the next step rebuilds the body at the new size
+    if (!sameScale(rec->scale, w.scale)) return; // the next step rebuilds the body at the new size
     m_impl->bodyInterface().SetPositionAndRotation(rec->id, toJolt(w.position), toJolt(w.rotation),
                                                    rec->body.type == RigidBody::Type::Static ? JPH::EActivation::DontActivate
                                                                                              : JPH::EActivation::Activate);

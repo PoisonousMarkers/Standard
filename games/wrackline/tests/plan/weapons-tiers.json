@@ -1,0 +1,561 @@
+{
+ "note": "Proposal of 23 December 2026, nobody has played it. Stat names match weapons.json. For guns 'in the design', board 06 gives damage, shots a minute, magazine, plates and weight; the rest of their stats is new. Scupper: 6 rounds and one 2.4 s reload, design default 6.",
+ "guns": {
+  "BODKIN": {
+   "Kind": "pistol",
+   "Tier": 1,
+   "Weight": 1,
+   "Ammunition": "pistol rounds",
+   "State": "built",
+   "Stats": {
+    "Damage": 20,
+    "Pellets": 1,
+    "Steps Between Shots": 12,
+    "Automatic": false,
+    "Magazine": 12,
+    "Reload": 1.5,
+    "Reload From Empty": 1.5,
+    "Shell By Shell": false,
+    "Bullet Speed": 340,
+    "Bullet Drop": 1,
+    "Full Damage To": 25,
+    "Least Damage From": 50,
+    "Least Damage": 0.6,
+    "Damage To Plates": 0.5,
+    "Time To Aim": 0.16,
+    "Hip Spread": 1.8,
+    "Aimed Spread": 0.25,
+    "Spread Per Shot": 0.5,
+    "Most Aimed Spread": 2,
+    "Recoil Up": 1.1,
+    "Recoil Sideways": 0.3,
+    "Heard From": 110,
+    "Swap Time": 0.3
+   }
+  },
+  "SCUPPER": {
+   "Kind": "shotgun",
+   "Tier": 1,
+   "Weight": 4,
+   "Ammunition": "shells",
+   "State": "built",
+   "Stats": {
+    "Damage": 9,
+    "Pellets": 9,
+    "Steps Between Shots": 54,
+    "Automatic": false,
+    "Magazine": 6,
+    "Reload": 2.4,
+    "Reload From Empty": 2.4,
+    "Shell By Shell": false,
+    "Bullet Speed": 300,
+    "Bullet Drop": 1,
+    "Full Damage To": 10,
+    "Least Damage From": 22,
+    "Least Damage": 0.3,
+    "Damage To Plates": 1.4,
+    "Time To Aim": 0.24,
+    "Hip Spread": 3,
+    "Aimed Spread": 2.4,
+    "Spread Per Shot": 0,
+    "Most Aimed Spread": 2.4,
+    "Recoil Up": 3.2,
+    "Recoil Sideways": 0.6,
+    "Heard From": 150,
+    "Swap Time": 0.45
+   }
+  },
+  "GAFF": {
+   "Kind": "rifle",
+   "Tier": 1,
+   "Weight": 3.2,
+   "Ammunition": "rifle rounds",
+   "State": "new",
+   "Stats": {
+    "Damage": 32,
+    "Pellets": 1,
+    "Steps Between Shots": 22,
+    "Automatic": false,
+    "Magazine": 8,
+    "Reload": 2.0,
+    "Reload From Empty": 2.4,
+    "Shell By Shell": false,
+    "Bullet Speed": 480,
+    "Bullet Drop": 1,
+    "Full Damage To": 50,
+    "Least Damage From": 100,
+    "Least Damage": 0.7,
+    "Damage To Plates": 0.6,
+    "Time To Aim": 0.22,
+    "Hip Spread": 3.0,
+    "Aimed Spread": 0.1,
+    "Spread Per Shot": 0.5,
+    "Most Aimed Spread": 1.2,
+    "Recoil Up": 1.5,
+    "Recoil Sideways": 0.3,
+    "Heard From": 170,
+    "Swap Time": 0.4
+   }
+  },
+  "HALYARD": {
+   "Kind": "rifle",
+   "Tier": 2,
+   "Weight": 4,
+   "Ammunition": "rifle rounds",
+   "State": "built",
+   "Stats": {
+    "Damage": 18,
+    "Pellets": 1,
+    "Steps Between Shots": 7,
+    "Automatic": true,
+    "Magazine": 28,
+    "Reload": 2.2,
+    "Reload From Empty": 2.7,
+    "Shell By Shell": false,
+    "Bullet Speed": 420,
+    "Bullet Drop": 1,
+    "Full Damage To": 40,
+    "Least Damage From": 80,
+    "Least Damage": 0.7,
+    "Damage To Plates": 0.6,
+    "Time To Aim": 0.22,
+    "Hip Spread": 2.4,
+    "Aimed Spread": 0.15,
+    "Spread Per Shot": 0.22,
+    "Most Aimed Spread": 1.6,
+    "Recoil Up": 0.55,
+    "Recoil Sideways": 0.25,
+    "Heard From": 180,
+    "Swap Time": 0.45
+   }
+  },
+  "SPRAT": {
+   "Kind": "pistol",
+   "Tier": 2,
+   "Weight": 2.5,
+   "Ammunition": "pistol rounds",
+   "State": "in the design",
+   "Stats": {
+    "Damage": 12,
+    "Pellets": 1,
+    "Steps Between Shots": 4,
+    "Automatic": true,
+    "Magazine": 32,
+    "Reload": 1.7,
+    "Reload From Empty": 2.0,
+    "Shell By Shell": false,
+    "Bullet Speed": 340,
+    "Bullet Drop": 1,
+    "Full Damage To": 15,
+    "Least Damage From": 35,
+    "Least Damage": 0.5,
+    "Damage To Plates": 0.35,
+    "Time To Aim": 0.16,
+    "Hip Spread": 2.6,
+    "Aimed Spread": 0.5,
+    "Spread Per Shot": 0.2,
+    "Most Aimed Spread": 2.4,
+    "Recoil Up": 0.4,
+    "Recoil Sideways": 0.35,
+    "Heard From": 130,
+    "Swap Time": 0.3
+   }
+  },
+  "FID": {
+   "Kind": "pistol",
+   "Tier": 2,
+   "Weight": 1.6,
+   "Ammunition": "pistol rounds",
+   "State": "new",
+   "Stats": {
+    "Damage": 44,
+    "Pellets": 1,
+    "Steps Between Shots": 24,
+    "Automatic": false,
+    "Magazine": 6,
+    "Reload": 1.9,
+    "Reload From Empty": 1.9,
+    "Shell By Shell": false,
+    "Bullet Speed": 360,
+    "Bullet Drop": 1,
+    "Full Damage To": 25,
+    "Least Damage From": 50,
+    "Least Damage": 0.6,
+    "Damage To Plates": 1.0,
+    "Time To Aim": 0.2,
+    "Hip Spread": 2.4,
+    "Aimed Spread": 0.3,
+    "Spread Per Shot": 0.9,
+    "Most Aimed Spread": 2.4,
+    "Recoil Up": 2.6,
+    "Recoil Sideways": 0.5,
+    "Heard From": 160,
+    "Swap Time": 0.35
+   }
+  },
+  "LONGSHORE": {
+   "Kind": "rifle",
+   "Tier": 3,
+   "Weight": 5.5,
+   "Ammunition": "long rounds",
+   "State": "in the design",
+   "Stats": {
+    "Damage": 64,
+    "Pellets": 1,
+    "Steps Between Shots": 45,
+    "Automatic": false,
+    "Magazine": 6,
+    "Reload": 3.0,
+    "Reload From Empty": 3.4,
+    "Shell By Shell": false,
+    "Bullet Speed": 800,
+    "Bullet Drop": 1,
+    "Full Damage To": 120,
+    "Least Damage From": 200,
+    "Least Damage": 0.8,
+    "Damage To Plates": 0.9,
+    "Time To Aim": 0.38,
+    "Hip Spread": 5,
+    "Aimed Spread": 0.03,
+    "Spread Per Shot": 0.6,
+    "Most Aimed Spread": 1.5,
+    "Recoil Up": 3.6,
+    "Recoil Sideways": 0.5,
+    "Heard From": 240,
+    "Swap Time": 0.6
+   }
+  },
+  "WINDLASS": {
+   "Kind": "shotgun",
+   "Tier": 3,
+   "Weight": 5.5,
+   "Ammunition": "shells",
+   "State": "new",
+   "Stats": {
+    "Damage": 8,
+    "Pellets": 6,
+    "Steps Between Shots": 18,
+    "Automatic": true,
+    "Magazine": 12,
+    "Reload": 3.2,
+    "Reload From Empty": 3.6,
+    "Shell By Shell": false,
+    "Bullet Speed": 300,
+    "Bullet Drop": 1,
+    "Full Damage To": 8,
+    "Least Damage From": 20,
+    "Least Damage": 0.3,
+    "Damage To Plates": 1.1,
+    "Time To Aim": 0.28,
+    "Hip Spread": 3.2,
+    "Aimed Spread": 2.4,
+    "Spread Per Shot": 0,
+    "Most Aimed Spread": 2.4,
+    "Recoil Up": 2.0,
+    "Recoil Sideways": 0.6,
+    "Heard From": 170,
+    "Swap Time": 0.6
+   }
+  },
+  "DONKEY": {
+   "Kind": "heavy",
+   "Tier": 3,
+   "Weight": 14,
+   "Ammunition": "rifle rounds",
+   "State": "in the design",
+   "Stats": {
+    "Damage": 26,
+    "Pellets": 1,
+    "Steps Between Shots": 6,
+    "Automatic": true,
+    "Magazine": 80,
+    "Reload": 5.0,
+    "Reload From Empty": 5.0,
+    "Shell By Shell": false,
+    "Bullet Speed": 420,
+    "Bullet Drop": 1,
+    "Full Damage To": 50,
+    "Least Damage From": 100,
+    "Least Damage": 0.7,
+    "Damage To Plates": 1.1,
+    "Time To Aim": 0.45,
+    "Hip Spread": 2.4,
+    "Aimed Spread": 0.5,
+    "Spread Per Shot": 0.1,
+    "Most Aimed Spread": 1.8,
+    "Recoil Up": 0.5,
+    "Recoil Sideways": 0.4,
+    "Heard From": 250,
+    "Swap Time": 0.8
+   }
+  },
+  "KEELSON": {
+   "Kind": "rifle",
+   "Tier": 4,
+   "Weight": 6.5,
+   "Ammunition": "long rounds",
+   "State": "new",
+   "Stats": {
+    "Damage": 30,
+    "Pellets": 1,
+    "Steps Between Shots": 12,
+    "Automatic": true,
+    "Magazine": 20,
+    "Reload": 2.8,
+    "Reload From Empty": 3.3,
+    "Shell By Shell": false,
+    "Bullet Speed": 520,
+    "Bullet Drop": 1,
+    "Full Damage To": 60,
+    "Least Damage From": 120,
+    "Least Damage": 0.7,
+    "Damage To Plates": 1.0,
+    "Time To Aim": 0.32,
+    "Hip Spread": 3.4,
+    "Aimed Spread": 0.12,
+    "Spread Per Shot": 0.3,
+    "Most Aimed Spread": 1.6,
+    "Recoil Up": 1.0,
+    "Recoil Sideways": 0.4,
+    "Heard From": 220,
+    "Swap Time": 0.6
+   }
+  },
+  "BOLLARD": {
+   "Kind": "shotgun",
+   "Tier": 4,
+   "Weight": 5.5,
+   "Ammunition": "shells",
+   "State": "new",
+   "Stats": {
+    "Damage": 9,
+    "Pellets": 10,
+    "Steps Between Shots": 66,
+    "Automatic": false,
+    "Magazine": 5,
+    "Reload": 2.8,
+    "Reload From Empty": 2.8,
+    "Shell By Shell": false,
+    "Bullet Speed": 340,
+    "Bullet Drop": 1,
+    "Full Damage To": 18,
+    "Least Damage From": 35,
+    "Least Damage": 0.4,
+    "Damage To Plates": 1.4,
+    "Time To Aim": 0.32,
+    "Hip Spread": 2.6,
+    "Aimed Spread": 0.9,
+    "Spread Per Shot": 0,
+    "Most Aimed Spread": 0.9,
+    "Recoil Up": 4.2,
+    "Recoil Sideways": 0.7,
+    "Heard From": 190,
+    "Swap Time": 0.55
+   }
+  },
+  "KEDGE": {
+   "Kind": "pistol",
+   "Tier": 4,
+   "Weight": 1.8,
+   "Ammunition": "pistol rounds",
+   "State": "new",
+   "Stats": {
+    "Damage": 34,
+    "Pellets": 1,
+    "Steps Between Shots": 18,
+    "Automatic": false,
+    "Magazine": 8,
+    "Reload": 1.7,
+    "Reload From Empty": 1.7,
+    "Shell By Shell": false,
+    "Bullet Speed": 300,
+    "Bullet Drop": 1,
+    "Full Damage To": 25,
+    "Least Damage From": 50,
+    "Least Damage": 0.6,
+    "Damage To Plates": 0.7,
+    "Time To Aim": 0.18,
+    "Hip Spread": 2.0,
+    "Aimed Spread": 0.2,
+    "Spread Per Shot": 0.6,
+    "Most Aimed Spread": 2,
+    "Recoil Up": 1.6,
+    "Recoil Sideways": 0.4,
+    "Heard From": 40,
+    "Swap Time": 0.32
+   }
+  }
+ },
+ "levels": {
+  "note": "Each gun can be raised from level I to IV at the upgrade table, apart from its parts. Work out in this order: the gun's Stats, then every level up to the gun's own, then the parts from gun_mods.json, then its limits. The level belongs to one single gun and is lost with it. Proposal, nobody has played it.",
+  "II": {
+   "needs": "upgrade table",
+   "mul": {
+    "Reload": 0.9,
+    "Reload From Empty": 0.9,
+    "Time To Aim": 0.9,
+    "Swap Time": 0.9
+   }
+  },
+  "III": {
+   "needs": "upgrade table and Gun bench 2",
+   "mul": {
+    "Recoil Up": 0.8,
+    "Recoil Sideways": 0.8,
+    "Spread Per Shot": 0.8
+   }
+  },
+  "IV": {
+   "needs": "upgrade table and Gun bench 2",
+   "set, by gun": {
+    "BODKIN": {
+     "Full Damage To": 32,
+     "Least Damage From": 60
+    },
+    "SCUPPER": {
+     "Full Damage To": 12,
+     "Least Damage From": 27
+    },
+    "GAFF": {
+     "Full Damage To": 60,
+     "Least Damage From": 115
+    },
+    "HALYARD": {
+     "Full Damage To": 48,
+     "Least Damage From": 92
+    },
+    "SPRAT": {
+     "Hip Spread": 2.0
+    },
+    "FID": {
+     "Damage To Plates": 1.15
+    },
+    "LONGSHORE": {
+     "Time To Aim": 0.28
+    },
+    "DONKEY": {
+     "Reload": 3.8,
+     "Reload From Empty": 3.8
+    },
+    "WINDLASS": {
+     "Full Damage To": 10,
+     "Least Damage From": 24
+    },
+    "KEELSON": {
+     "Full Damage To": 72,
+     "Least Damage From": 140
+    },
+    "BOLLARD": {
+     "Full Damage To": 22,
+     "Least Damage From": 42
+    },
+    "KEDGE": {
+     "Damage To Plates": 0.85
+    }
+   }
+  },
+  "upgrade table cost": {
+   "parts": {
+    "tools": 2,
+    "shell_plate": 4
+   },
+   "chits": 40
+  },
+  "cost by the gun's tier": {
+   "1": {
+    "II": {
+     "parts": {
+      "bolts": 4,
+      "shell_plate": 2
+     },
+     "chits": 10
+    },
+    "III": {
+     "parts": {
+      "gun_coil": 1,
+      "shell_plate": 2
+     },
+     "chits": 10
+    },
+    "IV": {
+     "parts": {
+      "gun_barrels": 1,
+      "gun_coil": 1
+     },
+     "chits": 20
+    }
+   },
+   "2": {
+    "II": {
+     "parts": {
+      "gun_coil": 1,
+      "shell_plate": 2
+     },
+     "chits": 25
+    },
+    "III": {
+     "parts": {
+      "gun_coil": 1,
+      "wheel_motor": 1
+     },
+     "chits": 45
+    },
+    "IV": {
+     "parts": {
+      "gun_barrels": 1,
+      "gun_coil": 2
+     },
+     "chits": 70
+    }
+   },
+   "3": {
+    "II": {
+     "parts": {
+      "gun_coil": 2
+     },
+     "chits": 65
+    },
+    "III": {
+     "parts": {
+      "gun_barrels": 1,
+      "gun_coil": 2
+     },
+     "chits": 95
+    },
+    "IV": {
+     "parts": {
+      "gun_barrels": 2,
+      "gun_coil": 2,
+      "power_cell": 1
+     },
+     "chits": 140
+    }
+   },
+   "4": {
+    "II": {
+     "parts": {
+      "gun_coil": 2,
+      "ceramic_plate": 1
+     },
+     "chits": 100
+    },
+    "III": {
+     "parts": {
+      "gun_barrels": 1,
+      "gun_coil": 2,
+      "ceramic_plate": 2
+     },
+     "chits": 135
+    },
+    "IV": {
+     "parts": {
+      "gun_barrels": 2,
+      "gun_coil": 3,
+      "capacitor_bank": 1
+     },
+     "chits": 230
+    }
+   }
+  }
+ }
+}

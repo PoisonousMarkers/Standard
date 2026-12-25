@@ -10,6 +10,7 @@
 #include "math/Geometry.h"
 #include "render/Mesh.h"
 #include "render/Renderer.h"
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -63,15 +64,30 @@ struct ModelData {
     };
     std::vector<Part> parts;
     std::vector<Image> images;      // decoded textures; colour space depends on use
+    // With gltf::Images::Shared, as long as images: the full path of a picture that lies in a file of its own and has
+    // not been decoded (its Image is empty), or "".
+    std::vector<std::string> imageFiles;
     Skeleton skeleton;              // joints of every skin in the file; empty without skins
     std::vector<AnimationClip> animations; // only loaded when there is a skeleton
+};
+
+// What to change in a model between reading and uploading it (Renderer::loadModel). `apply` runs on a worker thread
+// when the load is asynchronous, and again on every hot reload; `name` tells the edits of one file apart.
+struct ModelEdit {
+    std::string name;
+    std::function<void(ModelData&)> apply;
+    bool shapesOnly = false; // it drops the pictures anyway: don't read them
 };
 
 namespace gltf {
 // Parse a .glb/.gltf file. `directory` resolves external .bin/.png files for .gltf.
 // Returns nullopt and logs a warning on failure.
-std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory);
-std::optional<ModelData> parseFile(const std::string& fullPath);
+// Images: decode every picture into the result, or leave those in files of their own to the caller, who can then load
+// a file once for all the models that use it (the Renderer does). Shared also takes cooked pictures (Image::cooked)
+// for those inside the model. None: only the shapes are wanted; the pictures keep their numbers and stay empty.
+enum class Images { Decode, Shared, None };
+std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory, Images images = Images::Decode);
+std::optional<ModelData> parseFile(const std::string& fullPath, Images images = Images::Decode);
 } // namespace gltf
 
 } // namespace sd

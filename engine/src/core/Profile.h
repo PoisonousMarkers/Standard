@@ -58,6 +58,8 @@ public:
     // One scope by name; zeros if it never ran.
     Entry find(std::string_view name) const;
     u64 frames() const { return m_frames; }
+    // From one endFrame() to the next: the frame that the entries' lastMs belong to.
+    double lastFrameMs() const { return m_lastFrameMs; }
 
     // Off: scopes cost a branch and record nothing.
     void setEnabled(bool on) { m_enabled = on; }
@@ -80,6 +82,8 @@ private:
 
     std::vector<Slot> m_slots;
     u64 m_frames = 0;
+    double m_lastFrameMs = 0.0;
+    std::chrono::steady_clock::time_point m_frameStart = std::chrono::steady_clock::now();
     bool m_enabled = true;
 };
 
@@ -155,9 +159,10 @@ private:
     u64 m_frames = 0;
 };
 
-// True on JobSystem worker threads (core/Jobs.h). ProfileStats is main-thread only,
-// so scopes there record nothing (they still become Tracy zones with SD_PROFILE=ON).
-inline thread_local bool tl_profileWorkerThread = false;
+// The thread the program started on. ProfileStats is main-thread only, so scopes on any other thread (a JobSystem
+// worker's, a std::thread's, std::async's) record nothing; they still become Tracy zones with SD_PROFILE=ON.
+inline const std::thread::id kMainThread = std::this_thread::get_id();
+inline bool onMainThread() { return std::this_thread::get_id() == kMainThread; }
 
 // RAII timer that adds its lifetime to ProfileStats::global() (and ProfileRecorder::global()
 // while it is on). Use SD_PROFILE_SCOPE.
@@ -165,7 +170,7 @@ class ProfileScope {
 public:
     explicit ProfileScope(const char* name) : m_name(name) {
         if (ProfileRecorder& rec = ProfileRecorder::global(); rec.enabled()) m_zone = rec.begin(name);
-        if (!tl_profileWorkerThread && ProfileStats::global().enabled()) {
+        if (onMainThread() && ProfileStats::global().enabled()) {
             m_active = true;
             m_start = std::chrono::steady_clock::now();
         }

@@ -34,6 +34,22 @@ TEST_CASE("a tap between fixed steps is latched until consumed") {
     CHECK_FALSE(in.pressedSinceLastStep(SDL_SCANCODE_SPACE));
 }
 
+TEST_CASE("a click shorter than a frame is latched until consumed, unless the UI has the mouse") {
+    Input in;
+    in.beginFrame();
+    in.onMouseButton(MouseButton::Left, true);
+    in.onMouseButton(MouseButton::Left, false);
+    CHECK(in.pressedSinceLastStep(MouseButton::Left));
+    CHECK_FALSE(in.pressedSinceLastStep(MouseButton::Right));
+    in.beginFrame();
+    CHECK(in.pressedSinceLastStep(MouseButton::Left));
+    in.blockMouse();
+    CHECK_FALSE(in.pressedSinceLastStep(MouseButton::Left));
+    in.beginFrame();
+    in.consumeStepEdges();
+    CHECK_FALSE(in.pressedSinceLastStep(MouseButton::Left));
+}
+
 TEST_CASE("a mouse click within one frame is a press, then a release") {
     Input in;
     in.beginFrame();

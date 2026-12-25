@@ -32,6 +32,7 @@ void Input::onKey(Key key, bool down) {
 void Input::onMouseButton(MouseButton button, bool down) {
     const auto i = static_cast<size_t>(idx(button));
     if (i < m_mouse.size()) {
+        if (down && !m_mouse[i]) m_latchedMouse[i] = true;
         // Pressed and released within one frame (a quick click, or a slow frame): keep it down
         // until the next frame, so there is a press to see and then a release.
         m_releaseNext[i] = !down && m_mouse[i] && !m_prevMouse[i];
@@ -172,6 +173,7 @@ void Input::consumePress(GamepadButton b) {
 
 void Input::consumeStepEdges() {
     m_latchedPressed.fill(false);
+    m_latchedMouse.fill(false);
     for (Pad& p : m_pads) p.latched.fill(false);
 }
 

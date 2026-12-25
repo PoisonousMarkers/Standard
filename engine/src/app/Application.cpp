@@ -26,6 +26,8 @@
 namespace sd {
 
 namespace {
+int s_captureFrom = -1; // --capture-from: the first picture that is saved, -1 = only the last
+
 MouseButton toMouseButton(Uint8 b) {
     switch (b) {
     case SDL_BUTTON_LEFT: return MouseButton::Left;
@@ -83,6 +85,7 @@ Application::Application(AppConfig config, int argc, char** argv)
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) m_config.maxFrames = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--capture") && i + 1 < argc) m_config.capturePath = argv[++i];
+        else if (!std::strcmp(argv[i], "--capture-from") && i + 1 < argc) s_captureFrom = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--hidden")) m_config.window.hidden = true;
         else if (!std::strcmp(argv[i], "--novsync")) m_config.vsync = false;
         else if (!std::strcmp(argv[i], "--size") && i + 1 < argc) {
@@ -123,11 +126,10 @@ Application::Application(AppConfig config, int argc, char** argv)
     m_jobs = std::make_unique<JobSystem>(m_config.jobWorkers);
     m_window = std::make_unique<Window>(m_config.window);
     m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug, m_config.srgbSwapchain);
-    m_renderer = std::make_unique<Renderer>(*m_gpu);
+    m_renderer = std::make_unique<Renderer>(*m_gpu, m_jobs.get());
     if (render.any()) m_renderer->setSettingsOverride([render](RenderSettings& s) { render.apply(s); });
     if (gpuTiming) m_renderer->setGpuTiming(true);
     m_renderer->setAssetWatcher(&m_assetWatcher);
-    m_renderer->asyncLoader().setJobSystem(m_jobs.get());
     m_assetWatcher.setEnabled(m_config.hotReload);
     m_audio = std::make_unique<Audio>();
     m_saves = std::make_unique<SaveSystem>(m_config.orgName,
@@ -165,7 +167,7 @@ void Application::setScene(std::unique_ptr<Scene> scene) {
         m_scene = std::move(scene);
         if (m_scene) {
             applyScenePhysics(*m_scene);
-            m_scene->onEnter();
+            enterScene();
         }
     } else {
         m_pendingScene = std::move(scene);
@@ -200,7 +202,7 @@ std::unique_ptr<Scene> Application::replaceSceneNow(std::unique_ptr<Scene> scene
     if (m_scene) {
         m_scene->m_app = this;
         applyScenePhysics(*m_scene);
-        m_scene->onEnter();
+        enterScene();
     }
     return old;
 }
@@ -243,6 +245,11 @@ void Application::applyPendingScene() {
     m_scene = std::move(m_pendingScene);
     m_scene->m_app = this;
     applyScenePhysics(*m_scene);
+    enterScene();
+}
+
+void Application::enterScene() {
+    const GpuUploads together(*m_gpu); // hundreds of meshes and pictures
     m_scene->onEnter();
 }
 
@@ -406,6 +413,7 @@ int Application::run() {
         m_assetWatcher.update(frame); // reloads happen here, outside any render pass
         {
             SD_PROFILE_SCOPE("Async uploads + job continuations");
+            const GpuUploads together(*m_gpu);
             m_renderer->asyncLoader().update();                         // GPU uploads within their budget
             m_jobs->runMainThreadTasks(m_config.jobContinuationBudgetMs); // e.g. streamed cells
         }
@@ -470,6 +478,14 @@ int Application::run() {
         if (!m_window->minimized()) {
             bool lastFrame = m_config.maxFrames > 0 && m_timing.frameIndex + 1 >= static_cast<u64>(m_config.maxFrames);
             if ((lastFrame || m_benchmarkLast) && !m_config.capturePath.empty()) m_renderer->requestCapture(m_config.capturePath);
+            else if (s_captureFrom >= 0 && m_timing.frameIndex >= static_cast<u64>(s_captureFrom) && !m_config.capturePath.empty()) {
+                // --capture-from 200 --capture a.png: every picture from there on, a.00200.png and so on, to look for flicker.
+                char number[16];
+                std::snprintf(number, sizeof(number), ".%05llu", static_cast<unsigned long long>(m_timing.frameIndex));
+                std::string path = m_config.capturePath;
+                const size_t dot = path.rfind('.');
+                m_renderer->requestCapture(path.insert(dot == std::string::npos ? path.size() : dot, number));
+            }
             const float alpha = m_paused ? 1.0f : static_cast<float>(m_timestep.alpha());
             {
                 SD_PROFILE_SCOPE("Scene render");

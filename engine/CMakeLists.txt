@@ -6,12 +6,13 @@ add_library(standard_engine STATIC ${SD_ENGINE_SOURCES})
 add_library(Standard::Engine ALIAS standard_engine)
 
 target_include_directories(standard_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdlog::spdlog nlohmann_json::nlohmann_json PRIVATE stb fastgltf::fastgltf Jolt Luau.VM Luau.Compiler
+target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdlog::spdlog nlohmann_json::nlohmann_json PRIVATE stb bc7enc fastgltf::fastgltf Jolt Luau.VM Luau.Compiler
   RecastNavigation::Recast RecastNavigation::Detour RecastNavigation::DetourCrowd)
 # Jolt, Luau and Recast/Detour are PRIVATE: their headers stay out of game code
 # (see physics/PhysicsWorld.h, scripting/ScriptEngine.h, navigation/Navigation.h).
 target_compile_definitions(standard_engine PUBLIC
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL
+  $<$<NOT:$<CONFIG:Debug>>:GLM_FORCE_INLINE> # else a product of two matrices is 28 calls: a third of the processor's frame
   SD_HAVE_DXIL=$<BOOL:${SD_HAVE_DXIL}>)
 if(WIN32)
   target_link_libraries(standard_engine PUBLIC ws2_32) # net/LocalSocket
@@ -36,8 +37,8 @@ endif()
 
 sd_add_shaders(standard_shaders
   mesh mesh_skinned prepass shadow overlay fullscreen
-  ssao ssao_blur fog fog_blur probe probe_filter sun_shadow sky taa camerafx dof_coc dof_prefilter dof_gather
-  bloom_down bloom_up lum lum_down exposure composite particle lines ui
+  ssao ssao_blur fog fog_blur fog_over probe probe_filter sun_shadow sky taa camerafx dof_coc dof_prefilter dof_gather
+  skymap skylight bloom_down bloom_up lum lum_down exposure composite stylize particle decal lines ui
   terrain terrain_prepass terrain_probe foliage foliage_prepass
   paintmask paint_tensor paint_guide paint_flat paint_dabs painterly)
 # Liquids (render/FluidRenderer.cpp): water volumes and particle liquids.

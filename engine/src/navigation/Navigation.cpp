@@ -12,10 +12,12 @@
 #include <DetourNavMesh.h>
 #include <DetourNavMeshBuilder.h>
 #include <DetourNavMeshQuery.h>
+#include <DetourNode.h>
 #include <Recast.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -29,8 +31,11 @@ namespace {
 
 constexpr unsigned short kWalkFlag = 1;
 constexpr int kMaxPathPolys = 512;
+constexpr int kNodes = 4096;       // one search looks at no more polygons than this
+constexpr int kFarPathPolys = 4096, kFarNodes = 32768; // and the ways right across a landscape
 constexpr u32 kFileMagic = 0x4d4e4453; // "SDNM"
-constexpr u32 kFileVersion = 2; // 2: NavMeshSettings::includeAllMeshes (in what was padding)
+constexpr u32 kFileVersion = 3; // 2: NavMeshSettings::includeAllMeshes (in what was padding), 3: bandHeight at its end
+constexpr int kMaxBands = 62;   // Recast areas 1..62 (0 is no ground, 63 its plain walkable)
 
 // Recast reports problems through a context; only warnings and errors are logged.
 class NavContext final : public rcContext {
@@ -107,11 +112,13 @@ struct Navigation::Impl {
     ~Impl() {
         dtFreeCrowd(crowd);
         dtFreeNavMeshQuery(query);
+        dtFreeNavMeshQuery(farQuery);
         dtFreeNavMesh(mesh);
     }
 
     dtNavMesh* mesh = nullptr;
     dtNavMeshQuery* query = nullptr;
+    dtNavMeshQuery* farQuery = nullptr; // made when the first way is too long for the other
     dtCrowd* crowd = nullptr;
     dtQueryFilter filter;
 
@@ -134,6 +141,20 @@ struct Navigation::Impl {
         vec3 written{0.0f};      // Transform position written by the last step
     };
     std::unordered_map<Entity, Agent> agents;
+
+    // Which level band a height is in, as a Recast / Detour area. Voxels sit up to one
+    // cellHeight above the real surface and never below it, but for rounding.
+    unsigned char bandArea(const NavMeshSettings& s, float y) const {
+        const float band = std::floor((y + 0.25f * s.cellHeight) / s.bandHeight) - firstBand(s);
+        return static_cast<unsigned char>(1.0f + std::clamp(band, 0.0f, static_cast<float>(kMaxBands - 1)));
+    }
+    float firstBand(const NavMeshSettings& s) const { return std::floor(origin.y / s.bandHeight); }
+    // Bands with an area up to this one are under the flood level.
+    int closedArea(const NavMeshSettings& s, float level) const {
+        if (s.bandHeight <= 0.0f) return 0;
+        return static_cast<int>(std::clamp(std::floor(level / s.bandHeight + 1.0e-4f) - firstBand(s), 0.0f, static_cast<float>(kMaxBands - 1)));
+    }
+    int closed = 0; // what the polygons' flags say now
 
     dtPolyRef nearest(const vec3& p, const vec3& extents, vec3* snapped) const {
         if (!query) return 0;
@@ -331,6 +352,10 @@ bool Navigation::buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, c
     hf.reset();
     if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf)) return false;
 
+    if (s.bandHeight > 0.0f)
+        for (int i = 0; i < chf->spanCount; ++i)
+            if (chf->areas[i] == RC_WALKABLE_AREA) chf->areas[i] = im.bandArea(s, chf->bmin[1] + static_cast<float>(chf->spans[i].y) * chf->ch);
+
     // Obstacles, grown by the agent radius (the area is already eroded).
     for (const Obstacle& o : m_obstacles) {
         if (!overlapsXZ(o.bounds(), tile)) continue;
@@ -370,7 +395,7 @@ bool Navigation::buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, c
     }
     for (int i = 0; i < pmesh->npolys; ++i) {
         if (pmesh->areas[i] == RC_WALKABLE_AREA) pmesh->areas[i] = 0;
-        pmesh->flags[i] = pmesh->areas[i] == 0 ? kWalkFlag : 0;
+        pmesh->flags[i] = pmesh->areas[i] == 0 || (s.bandHeight > 0.0f && pmesh->areas[i] > im.closed) ? kWalkFlag : 0;
     }
 
     dtNavMeshCreateParams params{};
@@ -450,6 +475,7 @@ bool Navigation::beginBuild(const NavMeshSettings& settings) {
 
     auto impl = std::make_unique<Impl>();
     impl->origin = bounds.min;
+    impl->closed = impl->closedArea(s, m_floodLevel);
     impl->tileWorld = static_cast<float>(s.tileSize) * s.cellSize;
     impl->tilesX = std::max(1, static_cast<int>(std::ceil((bounds.max.x - bounds.min.x) / impl->tileWorld)));
     impl->tilesZ = std::max(1, static_cast<int>(std::ceil((bounds.max.z - bounds.min.z) / impl->tileWorld)));
@@ -509,6 +535,7 @@ void Navigation::finishBuild() {
     m_impl = std::move(p->impl);
     m_settings = p->settings;
     m_impl->agents = std::move(agents);
+    applyFlood(*m_impl, m_settings); // the water may have moved during a time-sliced build
     if (polygonCount() == 0) {
         SD_WARN("Navigation: the scene has no walkable area for these agent settings");
         m_impl.reset();
@@ -528,9 +555,11 @@ void Navigation::finishBuild() {
 void Navigation::recreateCrowd() {
     Impl& im = *m_impl;
     dtFreeNavMeshQuery(im.query);
+    dtFreeNavMeshQuery(im.farQuery);
     dtFreeCrowd(im.crowd);
+    im.farQuery = nullptr;
     im.query = dtAllocNavMeshQuery();
-    im.query->init(im.mesh, 4096);
+    im.query->init(im.mesh, kNodes);
     im.filter.setIncludeFlags(kWalkFlag);
     im.filter.setExcludeFlags(0);
     float maxRadius = m_settings.agentRadius * 2.0f;
@@ -551,6 +580,39 @@ void Navigation::recreateCrowd() {
         a.idx = -1;
         a.requested = false;
     }
+}
+
+// --- Rising water ----------------------------------------------------------------
+
+void Navigation::setFloodLevel(float y) {
+    m_floodLevel = y;
+    if (hasNavMesh()) applyFlood(*m_impl, m_settings);
+}
+
+void Navigation::applyFlood(Impl& im, const NavMeshSettings& s) const {
+    const int closed = im.closedArea(s, m_floodLevel);
+    if (closed == im.closed) return;
+    im.closed = closed;
+    if (s.bandHeight <= 0.0f) return;
+    for (int i = 0; i < im.mesh->getMaxTiles(); ++i) {
+        const dtMeshTile* tile = std::as_const(*im.mesh).getTile(i);
+        if (!tile || !tile->header) continue;
+        const dtPolyRef base = im.mesh->getPolyRefBase(tile);
+        for (int p = 0; p < tile->header->polyCount; ++p)
+            im.mesh->setPolyFlags(base | static_cast<dtPolyRef>(p), tile->polys[p].getArea() > closed ? kWalkFlag : 0);
+    }
+}
+
+size_t Navigation::floodedPolygonCount() const {
+    if (!hasNavMesh() || m_impl->closed == 0) return 0;
+    const dtNavMesh* mesh = m_impl->mesh;
+    size_t n = 0;
+    for (int i = 0; i < mesh->getMaxTiles(); ++i) {
+        const dtMeshTile* tile = mesh->getTile(i);
+        if (!tile || !tile->header) continue;
+        for (int p = 0; p < tile->header->polyCount; ++p) n += tile->polys[p].flags & kWalkFlag ? 0 : 1;
+    }
+    return n;
 }
 
 size_t Navigation::tileCount() const {
@@ -757,7 +819,7 @@ bool Navigation::load(const std::string& path) {
     auto impl = std::make_unique<Impl>();
     dtNavMeshParams params{};
     int count = 0;
-    get(&settings, sizeof settings);
+    get(&settings, version < 3 ? offsetof(NavMeshSettings, bandHeight) : sizeof settings);
     if (version < 2) settings.includeAllMeshes = false;
     get(&impl->origin, sizeof impl->origin);
     get(&impl->tileWorld, sizeof impl->tileWorld);
@@ -791,9 +853,11 @@ bool Navigation::load(const std::string& path) {
         SD_WARN("Navigation: could not read '{}'", path);
         return false;
     }
+    impl->closed = -1; // the file has the flags of when it was saved
     if (m_impl) impl->agents = std::move(m_impl->agents);
     m_impl = std::move(impl);
     m_settings = settings;
+    applyFlood(*m_impl, m_settings);
     recreateCrowd();
     m_physics->sync();
     trackStatics();
@@ -807,27 +871,36 @@ bool Navigation::load(const std::string& path) {
 std::vector<vec3> Navigation::findPath(const vec3& start, const vec3& end, bool allowPartial) const {
     std::vector<vec3> out;
     if (!hasNavMesh()) return out;
-    const Impl& im = *m_impl;
+    Impl& im = *m_impl;
     const vec3 extents(2.0f, 4.0f, 2.0f);
     vec3 sp, ep;
     const dtPolyRef startRef = im.nearest(start, extents, &sp);
     const dtPolyRef endRef = im.nearest(end, extents, &ep);
     if (!startRef || !endRef) return out;
-    dtPolyRef polys[kMaxPathPolys];
+    std::vector<dtPolyRef> polys(kMaxPathPolys);
     int n = 0;
-    im.query->findPath(startRef, endRef, &sp.x, &ep.x, &im.filter, polys, &n, kMaxPathPolys);
+    const dtStatus st = im.query->findPath(startRef, endRef, &sp.x, &ep.x, &im.filter, polys.data(), &n, kMaxPathPolys);
+    // Given up, not looked at everywhere: "no way" would be wrong. Who takes a part of the way finds the rest later.
+    if (!allowPartial && (dtStatusDetail(st, DT_OUT_OF_NODES) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL))) {
+        if (!im.farQuery) {
+            im.farQuery = dtAllocNavMeshQuery();
+            im.farQuery->init(im.mesh, kFarNodes);
+        }
+        polys.resize(kFarPathPolys);
+        im.farQuery->findPath(startRef, endRef, &sp.x, &ep.x, &im.filter, polys.data(), &n, kFarPathPolys);
+    }
     if (n <= 0) return out;
-    if (polys[n - 1] != endRef) {
+    if (polys[static_cast<size_t>(n - 1)] != endRef) {
         if (!allowPartial) return out;
         float closest[3];
-        im.query->closestPointOnPoly(polys[n - 1], &ep.x, closest, nullptr);
+        im.query->closestPointOnPoly(polys[static_cast<size_t>(n - 1)], &ep.x, closest, nullptr);
         ep = vec3(closest[0], closest[1], closest[2]);
     }
-    float straight[kMaxPathPolys * 3];
+    std::vector<float> straight(polys.size() * 3);
     int count = 0;
-    im.query->findStraightPath(&sp.x, &ep.x, polys, n, straight, nullptr, nullptr, &count, kMaxPathPolys);
+    im.query->findStraightPath(&sp.x, &ep.x, polys.data(), n, straight.data(), nullptr, nullptr, &count, static_cast<int>(polys.size()));
     out.reserve(static_cast<size_t>(count));
-    for (int i = 0; i < count; ++i) out.emplace_back(straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]);
+    for (size_t i = 0; i < static_cast<size_t>(count); ++i) out.emplace_back(straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]);
     return out;
 }
 
@@ -871,6 +944,39 @@ std::optional<vec3> Navigation::randomPoint() {
     m_rng = t_rng;
     if (dtStatusFailed(st)) return std::nullopt;
     return vec3(pt[0], pt[1], pt[2]);
+}
+
+std::optional<NavHighGround> Navigation::nearestHighGround(const vec3& from, float minHeight, float radius,
+                                                          const std::function<bool(const vec3&)>& accept) const {
+    if (!hasNavMesh()) return std::nullopt;
+    const Impl& im = *m_impl;
+    vec3 start;
+    const dtPolyRef startRef = im.nearest(from, vec3(2.0f, 4.0f, 2.0f), &start);
+    if (!startRef) return std::nullopt;
+    // Everything that can be reached, nearest first. On a map too big for the query's node
+    // pool the farthest ground is left out.
+    std::vector<dtPolyRef> polys(static_cast<size_t>(im.query->getNodePool()->getMaxNodes()));
+    std::vector<float> costs(polys.size());
+    int n = 0;
+    im.query->findPolysAroundCircle(startRef, &start.x, radius, &im.filter, polys.data(), nullptr, costs.data(), &n, static_cast<int>(polys.size()));
+    std::optional<NavHighGround> best;
+    for (int i = 0; i < n; ++i) {
+        const dtMeshTile* tile = nullptr;
+        const dtPoly* poly = nullptr;
+        im.mesh->getTileAndPolyByRefUnsafe(polys[static_cast<size_t>(i)], &tile, &poly);
+        vec3 middle(0.0f);
+        for (int v = 0; v < poly->vertCount; ++v) {
+            const float* p = &tile->verts[poly->verts[v] * 3];
+            middle += vec3(p[0], p[1], p[2]) / static_cast<float>(poly->vertCount);
+        }
+        im.query->getPolyHeight(polys[static_cast<size_t>(i)], &middle.x, &middle.y);
+        const bool enough = middle.y >= minHeight;
+        if ((!enough && best && middle.y <= best->point.y) || (accept && !accept(middle))) continue;
+        // To its middle: the search measures to the edge it came in by.
+        best = NavHighGround{middle, std::max(costs[static_cast<size_t>(i)], horizontalDistance(start, middle)), enough};
+        if (enough) break;
+    }
+    return best;
 }
 
 NavRayHit Navigation::raycast(const vec3& start, const vec3& end) const {
@@ -1023,6 +1129,13 @@ void Navigation::step(float dt) {
         if (a.idx < 0) continue;
         const dtCrowdAgent* ag = im.crowd->getAgent(a.idx);
         if (!ag || !ag->active) continue;
+        // Nothing left to stand on (flooded): it stays where it is and joins again once there is.
+        if (ag->state == DT_CROWDAGENT_STATE_INVALID) {
+            im.crowd->removeAgent(a.idx);
+            a.idx = -1;
+            a.requested = false;
+            continue;
+        }
         const vec3 pos(ag->npos[0], ag->npos[1], ag->npos[2]);
         const vec3 vel(ag->vel[0], ag->vel[1], ag->vel[2]);
         const NavAgent& params = m_world->get<NavAgent>(e);
@@ -1037,6 +1150,8 @@ void Navigation::step(float dt) {
         if (a.hasTarget && a.requested && ag->targetState == DT_CROWDAGENT_TARGET_FAILED) {
             a.hasTarget = false; // no path at all: give up (arrived() turns true)
             a.requested = false;
+        } else if (a.hasTarget && a.requested && ag->targetState == DT_CROWDAGENT_TARGET_NONE) {
+            a.requested = false; // the ground there went away: syncAgents looks for it once more
         } else if (a.hasTarget && a.requested && ag->targetState == DT_CROWDAGENT_TARGET_VALID) {
             const float* end = ag->corridor.getTarget(); // the target, or the closest reachable point
             const vec3 goal(end[0], end[1], end[2]);
@@ -1063,7 +1178,7 @@ void Navigation::debugLines(std::vector<DebugLine>& out) const {
         if (!tile || !tile->header) continue;
         for (int p = 0; p < tile->header->polyCount; ++p) {
             const dtPoly& poly = tile->polys[p];
-            if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION) continue;
+            if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION || !(poly.flags & kWalkFlag)) continue;
             for (int j = 0; j < poly.vertCount; ++j) {
                 const unsigned short nei = poly.neis[j];
                 const bool edge = nei == 0;
@@ -1124,7 +1239,7 @@ void Navigation::debugTriangles(std::vector<vec3>& out) const {
         if (!tile || !tile->header) continue;
         for (int p = 0; p < tile->header->polyCount; ++p) {
             const dtPoly& poly = tile->polys[p];
-            if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION) continue;
+            if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION || !(poly.flags & kWalkFlag)) continue;
             const dtPolyDetail& pd = tile->detailMeshes[p];
             for (int j = 0; j < pd.triCount; ++j) {
                 const unsigned char* t = &tile->detailTris[(pd.triBase + static_cast<unsigned>(j)) * 4];

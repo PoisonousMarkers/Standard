@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace sd {
@@ -208,7 +209,7 @@ void World::setSiblingIndex(Entity e, int index) {
 mat4 World::worldMatrix(Entity e) const {
     mat4 m(1.0f);
     for (int depth = 0; depth < 1024 && e != kNullEntity; ++depth) {
-        if (const auto* t = m_registry.try_get<Transform>(e)) m = t->matrix() * m;
+        if (const auto* t = m_registry.try_get<Transform>(e)) m = affineMul(t->matrix(), m);
         e = parent(e);
     }
     return m;
@@ -278,25 +279,56 @@ void World::setTransformImmediate(Entity e, const Transform& t) {
     if (auto* prev = m_registry.try_get<PreviousTransform>(e)) prev->value = t;
 }
 
+namespace {
+// On its parent; nothing for an entity without a Transform.
+std::optional<mat4> localMatrix(const entt::registry& registry, Entity e, float alpha) {
+    const auto* t = registry.try_get<Transform>(e);
+    if (!t) return {};
+    const auto* prev = alpha < 0.0f || registry.all_of<NoInterpolation>(e) ? nullptr : registry.try_get<PreviousTransform>(e);
+    return (prev && moved(prev->value, *t) ? Transform::lerp(prev->value, *t, alpha) : *t).matrix();
+}
+} // namespace
+
 mat4 World::interpolatedWorldMatrix(Entity e, float alpha) const {
     mat4 m(1.0f);
     for (int depth = 0; depth < 1024 && e != kNullEntity; ++depth) {
-        if (const auto* t = m_registry.try_get<Transform>(e)) {
-            const auto* prev = m_registry.all_of<NoInterpolation>(e) ? nullptr : m_registry.try_get<PreviousTransform>(e);
-            m = (prev && moved(prev->value, *t) ? Transform::lerp(prev->value, *t, alpha) : *t).matrix() * m;
-        }
+        if (const auto local = localMatrix(m_registry, e, std::max(alpha, 0.0f))) m = affineMul(*local, m);
         e = parent(e);
     }
     return m;
 }
 
+void WorldMatrices::begin(const World& world, float alpha) {
+    m_world = &world;
+    m_alpha = alpha;
+    if (++m_round == 0) m_slots.clear(), m_round = 1;
+    const auto* transforms = world.registry().storage<Transform>();
+    if (transforms && m_slots.size() < transforms->size()) m_slots.resize(transforms->size() + transforms->size() / 2);
+}
+
+const mat4& WorldMatrices::world(Entity e, int depth) {
+    if (e == kNullEntity || depth >= 1024) return m_none;
+    const size_t index = entt::to_entity(e);
+    // Growing would move what the callers further up hold on to; they take it again below.
+    if (index >= m_slots.size()) m_slots.resize(index + index / 2 + 64);
+    if (m_slots[index].round == m_round) return m_slots[index].at;
+    const Entity up = m_world->parent(e);
+    mat4 m = up == kNullEntity ? mat4(1.0f) : world(up, depth + 1);
+    if (const auto local = localMatrix(m_world->registry(), e, m_alpha)) m = up == kNullEntity ? *local : affineMul(m, *local);
+    Slot& slot = m_slots[index];
+    slot = {m, m_round};
+    return slot.at;
+}
+
 void World::render(Renderer& renderer, float alpha) {
     SD_PROFILE_SCOPE("World::render");
     // Interpolate each local transform, then apply the parent chain.
+    static thread_local WorldMatrices at;
+    at.begin(*this, alpha);
     for (auto [e, t, light] : m_registry.view<Transform, PointLightComponent>().each()) {
         if (!light.enabled || pendingDestroy(e)) continue;
         // The offset is rotated but not scaled by the entity, as before hierarchies.
-        Transform wt = Transform::fromMatrix(interpolatedWorldMatrix(e, alpha));
+        Transform wt = Transform::fromMatrix(at(e));
         PointLight pl;
         pl.position = wt.position + wt.rotation * light.offset;
         pl.color = light.color;
@@ -319,7 +351,7 @@ void World::render(Renderer& renderer, float alpha) {
         if (pendingDestroy(e)) continue;
         LocalReflectionProbe lp;
         lp.key = static_cast<u32>(entt::to_integral(e));
-        lp.box = probeBox(interpolatedWorldMatrix(e, alpha), probe.size);
+        lp.box = probeBox(at(e), probe.size);
         lp.blendDistance = probe.blendDistance;
         lp.intensity = probe.intensity;
         lp.boxProjection = probe.boxProjection;
@@ -344,16 +376,16 @@ void World::render(Renderer& renderer, float alpha) {
     // Brush strokes are laid out on the world, but on the mesh itself for whatever has moved
     // since it was first drawn (and from then on, so its paint doesn't jump when it stops).
     const bool painted = renderer.painterly();
-    auto carriesPaint = [&](Entity e, const mat4& at) {
+    auto carriesPaint = [&](Entity e, const mat4& now) {
         if (!painted) return false;
-        PaintRest& rest = m_registry.get_or_emplace<PaintRest>(e, at, false);
-        for (int c = 0; c < 4 && !rest.moved; ++c) rest.moved = glm::any(glm::greaterThan(glm::abs(at[c] - rest.at[c]), vec4(1e-3f)));
+        PaintRest& rest = m_registry.get_or_emplace<PaintRest>(e, now, false);
+        for (int c = 0; c < 4 && !rest.moved; ++c) rest.moved = glm::any(glm::greaterThan(glm::abs(now[c] - rest.at[c]), vec4(1e-3f)));
         return rest.moved;
     };
 
     for (auto [e, t, mr] : m_registry.view<Transform, MeshRenderer>().each()) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
-        const mat4 world = interpolatedWorldMatrix(e, alpha);
+        const mat4 world = at(e);
         const PaintLayer* paint = paintOf(e);
         if (paint && paint->loss <= 0.0f) paint = nullptr;
         const bool moves = carriesPaint(e, world);
@@ -369,7 +401,7 @@ void World::render(Renderer& renderer, float alpha) {
 
     for (auto [e, t, mr] : m_registry.view<Transform, ModelRenderer>().each()) {
         if (!mr.visible || !mr.model || pendingDestroy(e)) continue;
-        mat4 world = interpolatedWorldMatrix(e, alpha);
+        const mat4 world = at(e);
         // Skinned parts take the pose of the entity's Animator, or the rest pose without one
         // (also until its first update, or if it plays another model).
         std::span<const mat4> skin;

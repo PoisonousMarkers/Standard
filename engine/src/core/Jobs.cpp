@@ -1,6 +1,7 @@
 #include "core/Jobs.h"
 #include "core/Log.h"
 #include "core/Profile.h"
+#include <utility>
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -130,7 +131,6 @@ bool JobSystem::tryRunOne() {
 }
 
 void JobSystem::workerLoop(int index) {
-    tl_profileWorkerThread = true;
 #if defined(SD_PROFILE_TRACY)
     const std::string name = "Job worker " + std::to_string(index);
     tracy::SetThreadName(name.c_str());
@@ -167,6 +167,32 @@ void JobSystem::waitIdle() {
         m_finished.wait_for(lock, std::chrono::milliseconds(1),
                             [&] { return m_pending.load(std::memory_order_acquire) == 0 || !m_queue.empty(); });
     }
+}
+
+void AheadJob::State::work() {
+    int asked = 0;
+    if (!stage.compare_exchange_strong(asked, 1)) return;
+    try {
+        fn();
+    } catch (...) {
+        error = std::current_exception();
+    }
+    fn = nullptr;
+    stage.store(2);
+    stage.notify_all();
+}
+
+void AheadJob::start(JobSystem* jobs, std::function<void()> fn) {
+    m_state = std::make_shared<State>();
+    m_state->fn = std::move(fn);
+    if (jobs) jobs->submit([state = m_state] { state->work(); });
+}
+
+void AheadJob::finish() {
+    if (!m_state) return;
+    m_state->work();
+    m_state->stage.wait(1);
+    if (std::exception_ptr error = std::exchange(m_state->error, nullptr)) std::rethrow_exception(error);
 }
 
 } // namespace sd
