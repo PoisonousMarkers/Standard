@@ -5,6 +5,7 @@ How the game works is in [`games/wrackline/README.md`](../../games/wrackline/REA
 | | |
 |---|---|
 | [`STATUS.md`](STATUS.md) | **Start here.** What is done, what is open and in which order, and what each branch holds |
+| [`TASKS.md`](TASKS.md) | The open work, cut into tasks that can be handed out: order, dependencies, files, how to join them |
 | [`design/`](design) | The design document: [one page](design/one-pager.md), [whole](design/gdd.md), [movement and shooting](design/movement-and-shooting.md), [art direction](design/art-direction.md), [decisions](design/decisions.md). Plans for assets, weapon tiers, gun parts, places. Pictures in `design/pictures` |
 | [`notes/`](notes) | Reports written while each part was made, one folder a part: what was tried, measured and left open |
 | [`model-sources/`](model-sources) | Blender and Python scripts that made models. More are in `tools/art/` and `games/wrackline/tools/` |
