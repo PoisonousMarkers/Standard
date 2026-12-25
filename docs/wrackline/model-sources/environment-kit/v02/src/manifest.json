@@ -1,0 +1,22 @@
+{
+  "env_block_high_4": {
+    "size_m": [
+      4,
+      0.8,
+      2.5
+    ],
+    "origin": "left end",
+    "triangles": 3076,
+    "colliders": 1
+  },
+  "env_block_high_4b": {
+    "size_m": [
+      4,
+      0.8,
+      2.5
+    ],
+    "origin": "left end",
+    "triangles": 3076,
+    "colliders": 1
+  }
+}

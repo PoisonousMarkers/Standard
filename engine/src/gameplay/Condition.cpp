@@ -266,7 +266,7 @@ private:
         return nullptr;
     }
 
-    static constexpr int kMaxDepth = 200; // keeps "((((...": from overflowing the stack
+    static constexpr int kMaxDepth = 32; // keeps "((((..." from overflowing the stack: 200 was too many for a Windows debug build
     const std::string& m_text;
     size_t m_pos = 0;
     int m_depth = 0;

@@ -1,0 +1,690 @@
+{
+ "status": "Proposal by Claude, 22 December 2026. Untested starting values.",
+ "combine": [
+  "set",
+  "mul",
+  "add",
+  "clamp",
+  "round Magazine and Steps Between Shots"
+ ],
+ "rules": {
+  "onePerSlot": true,
+  "modFitsOnlyItsGun": true,
+  "standardPartInEmptySlot": true
+ },
+ "slots": {
+  "halyard": [
+   "barrel",
+   "magazine",
+   "sight"
+  ],
+  "scupper": [
+   "barrel",
+   "magazine",
+   "stock"
+  ],
+  "bodkin": [
+   "barrel",
+   "magazine"
+  ]
+ },
+ "standard": {
+  "halyard": {
+   "Damage": 18,
+   "Pellets": 1,
+   "Steps Between Shots": 7,
+   "Magazine": 28,
+   "Reload": 2.2,
+   "Reload From Empty": 2.7,
+   "Bullet Speed": 420,
+   "Full Damage To": 40,
+   "Least Damage From": 80,
+   "Least Damage": 0.7,
+   "Damage To Plates": 0.6,
+   "Time To Aim": 0.22,
+   "Hip Spread": 2.4,
+   "Aimed Spread": 0.15,
+   "Spread Per Shot": 0.22,
+   "Most Aimed Spread": 1.6,
+   "Recoil Up": 0.55,
+   "Recoil Sideways": 0.25,
+   "Heard From": 180,
+   "Swap Time": 0.45,
+   "Aimed View": 40,
+   "Weight": 4
+  },
+  "scupper": {
+   "Damage": 9,
+   "Pellets": 9,
+   "Steps Between Shots": 54,
+   "Magazine": 6,
+   "Reload": 2.4,
+   "Reload From Empty": 2.4,
+   "Bullet Speed": 300,
+   "Full Damage To": 10,
+   "Least Damage From": 22,
+   "Least Damage": 0.3,
+   "Damage To Plates": 1.4,
+   "Time To Aim": 0.24,
+   "Hip Spread": 3,
+   "Aimed Spread": 2.4,
+   "Spread Per Shot": 0,
+   "Most Aimed Spread": 2.4,
+   "Recoil Up": 3.2,
+   "Recoil Sideways": 0.6,
+   "Heard From": 150,
+   "Swap Time": 0.45,
+   "Aimed View": 40,
+   "Weight": 4
+  },
+  "bodkin": {
+   "Damage": 20,
+   "Pellets": 1,
+   "Steps Between Shots": 12,
+   "Magazine": 12,
+   "Reload": 1.5,
+   "Reload From Empty": 1.5,
+   "Bullet Speed": 340,
+   "Full Damage To": 25,
+   "Least Damage From": 50,
+   "Least Damage": 0.6,
+   "Damage To Plates": 0.5,
+   "Time To Aim": 0.16,
+   "Hip Spread": 1.8,
+   "Aimed Spread": 0.25,
+   "Spread Per Shot": 0.5,
+   "Most Aimed Spread": 2,
+   "Recoil Up": 1.1,
+   "Recoil Sideways": 0.3,
+   "Heard From": 110,
+   "Swap Time": 0.3,
+   "Aimed View": 40,
+   "Weight": 1
+  }
+ },
+ "limits": {
+  "Time To Aim": [
+   0.1,
+   0.45
+  ],
+  "Swap Time": [
+   0.2,
+   0.8
+  ],
+  "Magazine": [
+   1,
+   99
+  ],
+  "Steps Between Shots": [
+   4,
+   120
+  ],
+  "Aimed Spread": [
+   0.05,
+   6
+  ],
+  "Hip Spread": [
+   0.5,
+   8
+  ],
+  "Heard From": [
+   30,
+   250
+  ],
+  "Aimed View": [
+   20,
+   55
+  ],
+  "Reload": [
+   0.8,
+   5
+  ],
+  "Reload From Empty": [
+   0.8,
+   5
+  ],
+  "Recoil Up": [
+   0.1,
+   6
+  ],
+  "Damage To Plates": [
+   0.2,
+   2
+  ]
+ },
+ "mods": [
+  {
+   "id": "halyard_barrel_long",
+   "gun": "halyard",
+   "slot": "barrel",
+   "name": "Long barrel",
+   "changes": [
+    {
+     "stat": "Full Damage To",
+     "op": "add",
+     "value": 20
+    },
+    {
+     "stat": "Least Damage From",
+     "op": "add",
+     "value": 30
+    },
+    {
+     "stat": "Aimed Spread",
+     "op": "mul",
+     "value": 0.6
+    },
+    {
+     "stat": "Time To Aim",
+     "op": "add",
+     "value": 0.08
+    },
+    {
+     "stat": "Swap Time",
+     "op": "add",
+     "value": 0.1
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.6
+    }
+   ]
+  },
+  {
+   "id": "halyard_barrel_muffled",
+   "gun": "halyard",
+   "slot": "barrel",
+   "name": "Muffled barrel",
+   "changes": [
+    {
+     "stat": "Heard From",
+     "op": "mul",
+     "value": 0.6
+    },
+    {
+     "stat": "Damage To Plates",
+     "op": "mul",
+     "value": 0.75
+    },
+    {
+     "stat": "Full Damage To",
+     "op": "add",
+     "value": -15
+    },
+    {
+     "stat": "Least Damage From",
+     "op": "add",
+     "value": -20
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.4
+    }
+   ]
+  },
+  {
+   "id": "halyard_magazine_long",
+   "gun": "halyard",
+   "slot": "magazine",
+   "name": "Long magazine",
+   "changes": [
+    {
+     "stat": "Magazine",
+     "op": "add",
+     "value": 12
+    },
+    {
+     "stat": "Reload",
+     "op": "add",
+     "value": 0.7
+    },
+    {
+     "stat": "Reload From Empty",
+     "op": "add",
+     "value": 0.7
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.7
+    }
+   ]
+  },
+  {
+   "id": "halyard_magazine_heavy",
+   "gun": "halyard",
+   "slot": "magazine",
+   "name": "Heavy rounds",
+   "changes": [
+    {
+     "stat": "Damage",
+     "op": "set",
+     "value": 26
+    },
+    {
+     "stat": "Steps Between Shots",
+     "op": "set",
+     "value": 12
+    },
+    {
+     "stat": "Magazine",
+     "op": "add",
+     "value": -8
+    },
+    {
+     "stat": "Recoil Up",
+     "op": "mul",
+     "value": 1.6
+    },
+    {
+     "stat": "Recoil Sideways",
+     "op": "mul",
+     "value": 1.6
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.3
+    }
+   ]
+  },
+  {
+   "id": "halyard_sight_magnified",
+   "gun": "halyard",
+   "slot": "sight",
+   "name": "Magnified sight",
+   "changes": [
+    {
+     "stat": "Aimed View",
+     "op": "set",
+     "value": 25
+    },
+    {
+     "stat": "Time To Aim",
+     "op": "add",
+     "value": 0.08
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.4
+    }
+   ]
+  },
+  {
+   "id": "halyard_sight_open",
+   "gun": "halyard",
+   "slot": "sight",
+   "name": "Open sight",
+   "changes": [
+    {
+     "stat": "Time To Aim",
+     "op": "add",
+     "value": -0.07
+    },
+    {
+     "stat": "Aimed View",
+     "op": "set",
+     "value": 46
+    },
+    {
+     "stat": "Aimed Spread",
+     "op": "add",
+     "value": 0.2
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": -0.1
+    }
+   ]
+  },
+  {
+   "id": "scupper_barrel_choke",
+   "gun": "scupper",
+   "slot": "barrel",
+   "name": "Choke",
+   "changes": [
+    {
+     "stat": "Aimed Spread",
+     "op": "mul",
+     "value": 0.65
+    },
+    {
+     "stat": "Hip Spread",
+     "op": "mul",
+     "value": 0.8
+    },
+    {
+     "stat": "Full Damage To",
+     "op": "add",
+     "value": 4
+    },
+    {
+     "stat": "Least Damage From",
+     "op": "add",
+     "value": 6
+    },
+    {
+     "stat": "Damage To Plates",
+     "op": "mul",
+     "value": 0.75
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.3
+    }
+   ]
+  },
+  {
+   "id": "scupper_barrel_short",
+   "gun": "scupper",
+   "slot": "barrel",
+   "name": "Short barrel",
+   "changes": [
+    {
+     "stat": "Time To Aim",
+     "op": "add",
+     "value": -0.07
+    },
+    {
+     "stat": "Aimed Spread",
+     "op": "mul",
+     "value": 1.4
+    },
+    {
+     "stat": "Hip Spread",
+     "op": "mul",
+     "value": 1.3
+    },
+    {
+     "stat": "Full Damage To",
+     "op": "add",
+     "value": -4
+    },
+    {
+     "stat": "Least Damage From",
+     "op": "add",
+     "value": -7
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": -0.5
+    }
+   ]
+  },
+  {
+   "id": "scupper_magazine_slug",
+   "gun": "scupper",
+   "slot": "magazine",
+   "name": "Slug cassette",
+   "changes": [
+    {
+     "stat": "Pellets",
+     "op": "set",
+     "value": 1
+    },
+    {
+     "stat": "Damage",
+     "op": "set",
+     "value": 70
+    },
+    {
+     "stat": "Aimed Spread",
+     "op": "set",
+     "value": 0.4
+    },
+    {
+     "stat": "Hip Spread",
+     "op": "set",
+     "value": 4
+    },
+    {
+     "stat": "Most Aimed Spread",
+     "op": "set",
+     "value": 0.4
+    },
+    {
+     "stat": "Full Damage To",
+     "op": "add",
+     "value": 20
+    },
+    {
+     "stat": "Least Damage From",
+     "op": "add",
+     "value": 38
+    },
+    {
+     "stat": "Least Damage",
+     "op": "set",
+     "value": 0.5
+    },
+    {
+     "stat": "Damage To Plates",
+     "op": "set",
+     "value": 1.0
+    },
+    {
+     "stat": "Magazine",
+     "op": "add",
+     "value": -2
+    },
+    {
+     "stat": "Recoil Up",
+     "op": "mul",
+     "value": 1.3
+    }
+   ]
+  },
+  {
+   "id": "scupper_magazine_large",
+   "gun": "scupper",
+   "slot": "magazine",
+   "name": "Large cassette",
+   "changes": [
+    {
+     "stat": "Magazine",
+     "op": "add",
+     "value": 3
+    },
+    {
+     "stat": "Reload",
+     "op": "add",
+     "value": 1.0
+    },
+    {
+     "stat": "Reload From Empty",
+     "op": "add",
+     "value": 1.0
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.8
+    }
+   ]
+  },
+  {
+   "id": "scupper_stock_heavy",
+   "gun": "scupper",
+   "slot": "stock",
+   "name": "Heavy stock",
+   "changes": [
+    {
+     "stat": "Recoil Up",
+     "op": "mul",
+     "value": 0.6
+    },
+    {
+     "stat": "Recoil Sideways",
+     "op": "mul",
+     "value": 0.6
+    },
+    {
+     "stat": "Swap Time",
+     "op": "add",
+     "value": 0.15
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.8
+    }
+   ]
+  },
+  {
+   "id": "scupper_stock_folding",
+   "gun": "scupper",
+   "slot": "stock",
+   "name": "Folding stock",
+   "changes": [
+    {
+     "stat": "Swap Time",
+     "op": "add",
+     "value": -0.17
+    },
+    {
+     "stat": "Recoil Up",
+     "op": "mul",
+     "value": 1.4
+    },
+    {
+     "stat": "Recoil Sideways",
+     "op": "mul",
+     "value": 1.4
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": -0.4
+    }
+   ]
+  },
+  {
+   "id": "bodkin_barrel_long",
+   "gun": "bodkin",
+   "slot": "barrel",
+   "name": "Long barrel",
+   "changes": [
+    {
+     "stat": "Full Damage To",
+     "op": "add",
+     "value": 15
+    },
+    {
+     "stat": "Least Damage From",
+     "op": "add",
+     "value": 20
+    },
+    {
+     "stat": "Aimed Spread",
+     "op": "mul",
+     "value": 0.6
+    },
+    {
+     "stat": "Time To Aim",
+     "op": "add",
+     "value": 0.06
+    },
+    {
+     "stat": "Swap Time",
+     "op": "add",
+     "value": 0.08
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.2
+    }
+   ]
+  },
+  {
+   "id": "bodkin_barrel_muffled",
+   "gun": "bodkin",
+   "slot": "barrel",
+   "name": "Muffled barrel",
+   "changes": [
+    {
+     "stat": "Heard From",
+     "op": "mul",
+     "value": 0.4
+    },
+    {
+     "stat": "Full Damage To",
+     "op": "add",
+     "value": -10
+    },
+    {
+     "stat": "Least Damage From",
+     "op": "add",
+     "value": -15
+    },
+    {
+     "stat": "Bullet Speed",
+     "op": "mul",
+     "value": 0.75
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.2
+    }
+   ]
+  },
+  {
+   "id": "bodkin_magazine_long",
+   "gun": "bodkin",
+   "slot": "magazine",
+   "name": "Long magazine",
+   "changes": [
+    {
+     "stat": "Magazine",
+     "op": "add",
+     "value": 6
+    },
+    {
+     "stat": "Reload",
+     "op": "add",
+     "value": 0.6
+    },
+    {
+     "stat": "Reload From Empty",
+     "op": "add",
+     "value": 0.6
+    },
+    {
+     "stat": "Weight",
+     "op": "add",
+     "value": 0.3
+    }
+   ]
+  },
+  {
+   "id": "bodkin_magazine_breaker",
+   "gun": "bodkin",
+   "slot": "magazine",
+   "name": "Breaker rounds",
+   "changes": [
+    {
+     "stat": "Damage To Plates",
+     "op": "set",
+     "value": 1.1
+    },
+    {
+     "stat": "Damage",
+     "op": "set",
+     "value": 17
+    },
+    {
+     "stat": "Magazine",
+     "op": "add",
+     "value": -4
+    }
+   ]
+  }
+ ]
+}

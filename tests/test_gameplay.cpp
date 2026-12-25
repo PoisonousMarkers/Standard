@@ -326,6 +326,7 @@ TEST_CASE("condition: errors name the column and evaluate to false") {
     CHECK(error("a $ b") == "col 3: unexpected '$'");
     CHECK_FALSE(Condition(std::string(5000, '(')).valid()); // no stack overflow
     CHECK_FALSE(Condition(std::string(5000, '!')).valid());
+    CHECK(Condition(std::string(20, '(') + "a" + std::string(20, ')')).eval(s));
 
     Condition c("a &&");
     c = "a";
