@@ -375,9 +375,10 @@ void World::render(Renderer& renderer, float alpha) {
 
     // Brush strokes are laid out on the world, but on the mesh itself for whatever has moved
     // since it was first drawn (and from then on, so its paint doesn't jump when it stops).
-    const bool painted = renderer.painterly();
+    // Water lies in pools on what stands still, and the tide wets it, but not what has walked in since.
+    const bool painted = renderer.painterly(), wet = renderer.soaks();
     auto carriesPaint = [&](Entity e, const mat4& now) {
-        if (!painted) return false;
+        if (!painted && !wet) return false;
         PaintRest& rest = m_registry.get_or_emplace<PaintRest>(e, now, false);
         for (int c = 0; c < 4 && !rest.moved; ++c) rest.moved = glm::any(glm::greaterThan(glm::abs(now[c] - rest.at[c]), vec4(1e-3f)));
         return rest.moved;
