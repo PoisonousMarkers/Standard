@@ -32,7 +32,14 @@ class Prop(Kit):
                 along += np.minimum(dx,0) + np.maximum(dz,0)
             else:
                 along = x
-            return self._band("low", p, normals, along/8+.45, np.maximum(y,.02))
+            # Distance round the barrel keeps paint chips round across the crown.
+            arc = np.arccos(np.clip(-normals[:, 1], -1, 1))
+            return self._band("low", p, normals, along/8+.45, .37 + .64*arc)
+        if mat == "frame":
+            t = unit((axis[2],0,-axis[0])) if abs(axis[1]) < .9 else X
+            uv = np.c_[p @ t / 3 + .37, p @ np.cross(axis,t) / 3 + .31]
+            self.out.setdefault("frame", []).append((p, normals, uv))
+            return
         if mat != "cast":
             return super()._map(p, normals, axis, mat)
         # Keep the tide line at the site's height, even on a sloping face.
@@ -55,7 +62,7 @@ class Prop(Kit):
         binary = bytearray(raw[28 + size:])
         doc["asset"]["generator"] = "wrackline tools/props"
         for i, key in enumerate(self.out):
-            if key == "cast_low":
+            if key in ("cast_low", "frame"):
                 doc["materials"][i]["name"] = key
                 for image in doc["images"][3*i:3*i+3]:
                     image["uri"] = image["uri"].replace("relic", key)
@@ -146,10 +153,14 @@ def freight(k, opened):
     for sign in SIDES:
         k.push(yaw=90*(sign+1))
         k.box((-2.91, -1.04, 1.045), (2.91, 1.39, 1.095), .01, "slate")
-        k.box((-3, 1.32, 1.06), (3, 1.49, 1.19), .017, "shell")
-        k.box((2.87, -1.1, -1.2), (3.04, 1.50, -1.025), .016, "shell")
-        k.box((2.87, -1.1, 1.025), (3.04, 1.50, 1.2), .016, "shell")
+        k.box((-3, 1.32, 1.06), (3, 1.49, 1.19), .017, "frame")
+        k.box((2.87, -1.1, -1.2), (3.04, 1.50, -1.025), .016, "frame")
+        k.box((2.87, -1.1, 1.025), (3.04, 1.50, 1.2), .016, "frame")
         if not k.far:
+            for z in (-1.12,1.12):
+                for y in (.24, 1.08):
+                    k.box((2.864,y-.07,z-.091),(3.048,y+.07,z+.091),.01,"slate")
+                    k.bolt((3.047,y,z),X,.032)
             for x in np.linspace(-2.67, 2.67, 20):
                 dent = k.g.uniform(.01, .075) if k.g.random() < .25 else .075
                 def fold(y, depth):
@@ -161,12 +172,12 @@ def freight(k, opened):
         if opened and sign < 0:
             # One door is missing, the other buckled inward.
             k.push((2.89, 0, -1.04), yaw=-28)
-            k.box((-.08,-1,0), (0,1.33,1.04), .022, "shell")
+            k.box((-.08,-1,0), (0,1.33,1.04), .022, "frame")
             k.pop()
         else:
             for side in SIDES:
                 z = .52*side
-                k.box((2.81,-1,z-.51), (2.91,1.36,z+.51), .021, "shell")
+                k.box((2.81,-1,z-.51), (2.91,1.36,z+.51), .021, "frame")
                 if k.far:
                     continue
                 for y in (.12,.61,1.08):
@@ -200,10 +211,34 @@ def cast_block(k, lo, hi, broken=False):
     crown[3] = min(w,d)*.37
     rings = [ring(-h,bevel,cuts),ring(-h+bevel,0,cuts),
              ring(h-min(.28,h*.8),0,cuts),ring(h-bevel,0,crown),ring(h,bevel,crown)]
+    if broken and h > .47:
+        # Retain a full-height bearing surface, with a snapped shoulder and
+        # aggregate breaking out across both faces of the opposite end.
+        side = k.g.choice(SIDES)
+        bite = min(.36, w*.58)
+        for layer in rings[-2:]:
+            for corner in layer:
+                if corner[0]*side > 0:
+                    corner[0] -= side*bite
+                    corner[1] -= min(.18, h*.24)
+        scar = []
+        for fraction, depth in ((.18,.02), (.32,.24), (.38,.11), (.42,.36), (.67,.19), (.72,.03)):
+            layer = ring(-h+2*h*fraction,0,cuts)
+            for corner in layer:
+                if corner[0]*side < 0:
+                    corner[0] += side*depth*min(w,.54)
+                    corner[1] += k.g.uniform(-.02,.02)
+            scar.append(layer)
+        rings[2:3] = scar + [ring(h*.54,0,cuts),ring(h*.61,0,cuts*1.5)]
+        for zbar in (-d*.58,d*.58):
+            p = V(side*(w-bite*.44),h*.50,zbar)
+            k.tube([p-Y*.14,p,p+Y*.23+side*X*.04,p+Y*(h*.5+.17)+side*X*.17],.021,"mud",7,caps=True)
+            p = V(-side*(w-.042),-h*.72,zbar)
+            k.tube([p,p+Y*.72*h-X*side*.037,p+Y*1.29*h],.018,"mud",7,caps=True)
     k.loft(rings, "cast")
     if broken:
         for p in [V(w*.68,h,-d*.76), V(w*.47,h,-d*.74)]:
-            k.tube([p-Y*.30,p+Y*.055,p+Y*k.g.uniform(.09,.19)+X*.14],.015,"mud",7,caps=True)
+            k.tube([p-Y*min(.54*h,.68),p+Y*.055,p+Y*k.g.uniform(.09,.19)+X*.14],.015,"mud",7,caps=True)
     else:
         for s in SIDES:
             k.grip((s*w*.55-.06,h-.016,0),(s*w*.55+.06,h-.016,0),Y,.018,.068)
@@ -212,10 +247,10 @@ def cast_block(k, lo, hi, broken=False):
         for height in np.linspace(-h*.35,h*.45,max(1,int(h*2.8))):
             if y+height < -.12:
                 continue
-            for px in (-w*.59,w*.59):
+            for px in (-w*.49,w*.49):
                 p = V(px,height,d)
                 k.turned(p,Z,[(0,.045),(.008,.038),(.008,.024),(.003,.024),(.003,0,"black")],"mud",10)
-        if w>.43:
+        if w>.43 and not broken:
             k.beam((-w+.12,.01,d),(w-.12,.01,d),.022,.026,"cast",c=.006)
         k.pop()
     k.pop()
