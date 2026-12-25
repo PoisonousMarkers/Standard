@@ -658,7 +658,7 @@ class Mesh:
         s._own(P, N, uv, idx, mat, near)
         if not rim: return
         # its hem: a strip whose picture (textures.rim) ends raggedly in whatever floor it lies on
-        out = min(.62, .34 * big); rows = ((.76, 0), (.88, .22), (1.0, .46), (None, 1.0)); X, U = [], []; way = 0; last = None; up = g.uniform(.003, .015)      # two that overlap do not lie in one plane
+        out = min(.62, .34 * big); rows = ((.76, 0), (.88, .22), (1.0, .46), (None, 1.0)); X, U = [], []; way = 0; last = None; up = g.uniform(.018, .030)      # over the wet lanes of the floor
         for j in range(sides + 1):
             a = j * math.tau / sides; r1 = math.hypot(rx * math.cos(a), rz * math.sin(a)); p = put(a, shape(a, 1)); way += math.dist(p, last) if last else 0; last = p
             for f, u in rows:
