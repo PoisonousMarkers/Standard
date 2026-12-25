@@ -55,7 +55,8 @@ SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_
         for (const std::string& file : s.models) {
             ++set;
             m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, kSiteLittle, lamps, set});
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle, 1.0e9f, lamps, set});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle, kFarther, lamps, set});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), kFartherCell)), Transform{s.at}, true, kFarther, 1.0e9f, lamps, set});
         }
         for (const SiteFile::Prop& p : s.props) {
             const Transform at{p.at.position, glm::angleAxis(p.at.yaw, math::kUp)};
@@ -66,7 +67,9 @@ SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_
             m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop()), at, false, 0.0f, kSome, vec3(1.0f), set});
             m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.04f)), at, false, kSome, kLittle, vec3(1.0f), set});
             m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.12f)), at, false, kLittle, two ? kFar : 1.0e9f, vec3(1.0f), set});
-            if (two) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop()), at, false, kFar, 1.0e9f});
+            const bool behind = two && std::filesystem::path(p.model).filename().string().starts_with("far_"); // the town and the hills: as large as the map, and most of it far off
+            if (two) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop()), at, false, kFar, behind ? kFarther : 1.0e9f});
+            if (behind) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop(kFartherCell)), at, false, kFarther, 1.0e9f});
         }
         hang(s);
         lid(s, renderer);
