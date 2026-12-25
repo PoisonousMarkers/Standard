@@ -1738,6 +1738,7 @@ void Renderer::renderFrame() {
     updateFrameConstants();
     passDone("Upload");
     passSkyMap(pc);
+    passDone("Sky map");
     // With ray tracing, shadow maps and the probe are only for what is still rasterized:
     // transparent meshes, lit particles, liquids and the fog.
     const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });

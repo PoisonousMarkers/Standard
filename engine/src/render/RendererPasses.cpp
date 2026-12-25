@@ -245,7 +245,7 @@ void Renderer::updateFrameConstants() {
 
 void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline, const Target& dst,
                           std::initializer_list<SDL_GPUTexture*> textures, const void* uniforms, u32 uniformSize,
-                          u32 dstLevel, bool load, std::initializer_list<SDL_GPUSampler*> samplers) {
+                          u32 dstLevel, bool load, std::initializer_list<SDL_GPUSampler*> samplers, std::initializer_list<SDL_Rect> only) {
     SDL_GPUColorTargetInfo ci{};
     ci.texture = dst.texture;
     ci.mip_level = dstLevel;
@@ -266,9 +266,13 @@ void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pi
     }
     if (n) SDL_BindGPUFragmentSamplers(pass, 0, b, n);
     if (uniforms && uniformSize) SDL_PushGPUFragmentUniformData(cmd, 0, uniforms, uniformSize);
-    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    if (only.size() == 0) SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    for (const SDL_Rect& part : only) {
+        SDL_SetGPUScissor(pass, &part);
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    }
     SDL_EndGPURenderPass(pass);
-    m_stats.drawCalls++;
+    m_stats.drawCalls += std::max(static_cast<u32>(only.size()), 1u);
 }
 
 namespace {
@@ -862,18 +866,20 @@ void Renderer::passSkyMap(SDL_GPUCommandBuffer* cmd) {
     std::memcpy(&fc, m_skyMapNextFrame.data(), sizeof(fc)); // the whole picture is of one moment
     fc.renderSize = vec4(vec2(static_cast<float>(size)), vec2(1.0f / static_cast<float>(size)));
     fc.skyMapParams = vec4(static_cast<float>(size), static_cast<float>(mips - 1), 0.0f, 0.0f);
-    fc.options = vec4(static_cast<float>(m_skyMapShare), all ? 1.0f : static_cast<float>(shares), 0.0f, 0.0f);
-    fullscreen(cmd, m_skyMapPipeline, m_skyMapNext, {m_cloudNoise.texture}, &fc, sizeof(fc), 0, m_skyMapShare > 0, {m_sampler});
+    // A share is two strips half the map apart: between them they always have as much sky (the diamond), and so take as long.
+    const int side = static_cast<int>(size), rows = all ? side / 2 : side / (2 * shares), from = all ? 0 : static_cast<int>(m_skyMapShare) * rows;
+    fullscreen(cmd, m_skyMapPipeline, m_skyMapNext, {m_cloudNoise.texture}, &fc, sizeof(fc), 0, m_skyMapShare > 0, {m_sampler},
+               {SDL_Rect{0, from, side, rows}, SDL_Rect{0, side / 2 + from, side, rows}});
     if (all || static_cast<int>(++m_skyMapShare) >= shares) {
         m_skyMapShare = 0;
         SDL_GenerateMipmapsForGPUTexture(cmd, m_skyMapNext.texture);
         fullscreen(cmd, m_skyLightPipeline, m_skyLight, {m_skyMapNext.texture}, &fc, sizeof(fc), 0, false, {m_trilinearClamp});
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureLocation from{.texture = m_skyLight.texture};
+        const SDL_GPUTextureLocation light{.texture = m_skyLight.texture};
         SDL_GPUTextureLocation to{};
         to.texture = m_skyMapNext.texture;
         to.mip_level = mips - 1;
-        SDL_CopyGPUTextureToTexture(copy, &from, &to, kSkyLightSize, kSkyLightSize, 1, false);
+        SDL_CopyGPUTextureToTexture(copy, &light, &to, kSkyLightSize, kSkyLightSize, 1, false);
         SDL_EndGPUCopyPass(copy);
         std::swap(m_skyMap, m_skyMapNext);
         std::swap(m_skyMapFrame, m_skyMapNextFrame);

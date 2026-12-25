@@ -478,6 +478,7 @@ public:
     RenderSettings& settings() { return m_settings; }
     const RenderSettings& settings() const { return m_settings; }
     // The frame being drawn is painted (PostProcess::painterly); between beginFrame and endFrame.
+    bool soaks() const { return m_env.wetness > 0.0f || m_env.wetLineStrength > 0.0f; } // the ground is wet from rain or tide
     bool painterly() const { return m_settings.painterly && m_env.post.painterly > 0.0f; }
     void setSettings(const RenderSettings& s) { m_settings = s; }
     // Changes the settings for the duration of every endFrame, whatever the game sets them to
@@ -803,7 +804,8 @@ private:
     void passLines(SDL_GPUCommandBuffer* cmd);
     void fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline, const Target& dst,
                     std::initializer_list<SDL_GPUTexture*> textures, const void* uniforms, u32 uniformSize,
-                    u32 dstLevel = 0, bool load = false, std::initializer_list<SDL_GPUSampler*> samplers = {});
+                    u32 dstLevel = 0, bool load = false, std::initializer_list<SDL_GPUSampler*> samplers = {},
+                    std::initializer_list<SDL_Rect> only = {}); // only: these parts of the target (none: all of it)
     void writeCapture(SDL_GPUTransferBuffer* download, u32 width, u32 height);
     static InstanceData makeInstance(const mat4& model, const Material& material);
 

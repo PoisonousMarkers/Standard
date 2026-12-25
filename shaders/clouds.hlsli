@@ -128,10 +128,10 @@ float3 hazeBase(float3 dir) {
 // the same shadow that lies on the ground there, so a beam ends in a bright patch. Towards the sun they fan out.
 float3 cloudBeams(float3 dir, float3 sunDir, float3 sunLight, float below) {
     if (SunColor.w <= 0.0 || CloudParams.x <= 0.0) return 0.0;
-    const int kSteps = 24;
     float far = min(below, 7000.0), sum = 0.0, all = 0.0;
-    [loop] for (int i = 0; i < kSteps; ++i) {
-        float t = far * (i + 0.5) / kSteps;
+    const int steps = (int)clamp(ceil(far / 290.0), 6.0, 24.0);  // as fine as the smallest of its gaps
+    [loop] for (int i = 0; i < steps; ++i) {
+        float t = far * (i + 0.5) / steps;
         float3 p = float3(CameraPos.x, 0.0, CameraPos.z) + dir * t;
         float2 xz = p.xz + sunDir.xz * ((kCloudHeight - p.y) / max(sunDir.y, 0.1));
         float air = exp(-t * 1.1e-4 - p.y * 1.0e-3);  // most of it lies low

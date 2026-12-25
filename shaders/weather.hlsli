@@ -76,6 +76,9 @@ static float gHolds = 1.0;
 // 1 where the ground's own material is as smooth as water: a creek that still runs, whatever the weather is.
 static float gStream = 0.0;
 
+// 0 on what walks about: the last tide did not go over it, so only rain makes it wet.
+static float gStood = 1.0;
+
 struct WeatherWet {
     float wet;     // 0 dry .. 1 soaked: darker and glossier
     float damp;    // 0..1: only darker, as round a puddle
@@ -104,7 +107,7 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
     if (WetLine.z > 0.0) {
         float ragged = (valueNoise(P * float3(0.7, 0.2, 0.7)) - 0.5) * WetLine.y * 1.5;
         float below = 1.0 - smoothstep(WetLine.x - WetLine.y, WetLine.x + WetLine.y, P.y + ragged);
-        w.wet = max(w.wet, below * WetLine.z * stays);
+        w.wet = max(w.wet, below * WetLine.z * stays * gStood);
         pools = max(pools, below * WetLine.w * lerp(0.6, 1.0, open));  // a floor under a roof drips dry
     }
     w.wet *= lerp(0.40, 1.0, gHolds);
@@ -159,7 +162,7 @@ void applyWeather(inout float3 albedo, inout float roughness, inout float3 norma
     float3 toEye = CameraPos.xyz - P;
     float grazing = 1.0 - saturate(abs(toEye.y) / max(length(toEye), 0.1) * 5.0);
     // It does not lie everywhere: bands of shine and of bare sand, drawn out along the shore, one behind the other.
-    float bands = smoothstep(0.36, 0.60, valueNoise(float3(P.x * 0.022, P.z * 0.075, 5.0)) * 0.62 + valueNoise(float3(P.x * 0.09, P.z * 0.31, 9.0)) * 0.38);
+    float bands = grazing * w.wet * flatness <= 0.0 ? 0.0 : smoothstep(0.36, 0.60, valueNoise(float3(P.x * 0.022, P.z * 0.075, 5.0)) * 0.62 + valueNoise(float3(P.x * 0.09, P.z * 0.31, 9.0)) * 0.38);
     float film = w.wet * bands * lerp(0.08, 1.0, gHolds) * grazing * smoothstep(0.93, 0.995, geomN.y) * flatness;
     roughness = lerp(roughness, min(roughness, 0.14), film * 0.85);
     normal = normalize(lerp(normal, geomN, film * 0.6));
