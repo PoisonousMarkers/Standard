@@ -63,7 +63,7 @@
         {"name": "Quick fingers",   "does": "Open and search faster", "gives": {"open time": 0.7, "search time": 0.6}},
         {"name": "Good ears",       "does": "Marks for containers", "gives": {"hears cases": 20, "hears machines": 60}},
         {"name": "Long fuse",       "does": "Longer bells and fog", "gives": {"bell time": 1.5, "fog time": 1.5}},
-        {"name": "Still warm",      "does": "Marks for cores", "gives": {"hears cores": 35}, "new": "Marks cores you found and left in a wreck."}
+        {"name": "Still warm",      "does": "Marks for cores", "gives": {"hears cores": 35}, "new": "Marks searched wrecks that still hold a core."}
       ]
     },
     "combat": {
