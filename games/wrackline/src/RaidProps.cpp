@@ -269,6 +269,7 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
                     m_world->get<PointLightComponent>(e).color = vec3(color::hex(lamp, 1.0f));
                 }
         }
+        const auto afloat = [&](const vec3& at) { return vec3(at.x, std::max(at.y, sea.position.y), at.z); };
         const bool coming = m.film ? m.until > 0.0f : raid && raid->exit(i).state == Raid::ExitState::Coming;
         const float t = m.film ? m.call : raid ? static_cast<float>(raid->seconds()) + std::max(m.left, 0.0f) : 0.0f;
         if (place.kind == ExitKind::Hatch) {
@@ -291,7 +292,6 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
             move(m_exitProps[i], "lanyard", glm::rotation(math::kUp, glm::normalize(top - grip)), 0.5f * (top + grip), {0.023f, glm::length(top - grip), 0.023f});
             move(m_exitProps[i], "grip", quat(1, 0, 0, 0), grip, {0.075f, 0.17f, 0.075f});
         }
-        const auto afloat = [&](const vec3& at) { return vec3(at.x, std::max(at.y, sea.position.y), at.z); };
         if (m_exitProps[i].root != kNullEntity) put(m_exitProps[i], place.kind == ExitKind::Boat ? afloat(place.at) : place.at, true, jump, place.yaw);
         if (m_rides[i].root == kNullEntity) continue;
         const bool here = m.film ? m.until <= 0.0f : raid && raid->exit(i).state == Raid::ExitState::Here;
