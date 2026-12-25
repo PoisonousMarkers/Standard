@@ -355,7 +355,7 @@ def ground(m, s, step=4.0):
                 if ends: soft_floor(m, x0, x1, z0, z1, 0, k, ends)
                 else: m.face(q(0), (0, 1, 0), k)
             if c is None: continue
-            y = c[0]; m.face(q(y), (0, 1, 0), "silt" if c[1] or y > -2.05 else "deep")
+            y = c[0]; m.face(q(y), (0, 1, 0), "floor" if getattr(s, "cast_cuts", False) else "silt" if c[1] or y > -2.05 else "deep")
             if c[1]: m.face(q(-.3), (0, -1, 0))
             for (ax, sd) in ((0, -1), (0, 1), (2, -1), (2, 1)):
                 e = 1e-3; p = [cx, cz]; p[0 if ax == 0 else 1] = (x0 if sd < 0 else x1) + sd * e if ax == 0 else (z0 if sd < 0 else z1) + sd * e
@@ -451,7 +451,7 @@ def floor_under(s):
     def at(x, z):
         if not (s.x0 < x < s.x1 and s.z0 < z < s.z1): return None
         c = level(x, z)
-        if c is not None and not c[1]: return c[0], "silt" if c[0] > -2.05 else "deep"
+        if c is not None and not c[1]: return c[0], "floor" if getattr(s, "cast_cuts", False) else "silt" if c[0] > -2.05 else "deep"
         return 0.0, next((f[4] for f in reversed(s.floors) if f[0] < x < f[1] and f[2] < z < f[3]), "silt")
     return at
 

@@ -24,7 +24,7 @@ DECK_END = 6.0                                              # where the barge's 
 def layout():
     s = Site("keelyard", "Keelyard", -6, -70, 106, -50, 50, floor=-2.8); DRIFT[0] = "sand"
     # --- Dry dock: floor 2 m down, walls 3 m up, steps of 1 m whose corners are cut 45 degrees ---
-    s.cut(-12, 12, -20, 36, -2)
+    s.cut(-12, 12, -20, 36, -2); s.cast_cuts = True        # a dock's bottom is cast; what lies on it was washed in
     s.box("dock_wall", "concrete", -16, -12, -30, 36, 0, 3); s.box("dock_wall", "concrete", 12, 16, -30, 36, 0, 3)
     s.box("dock_head", "concrete", -12, 12, -30, -20, 0, 3)
     for i, top in enumerate(STEPS):
@@ -173,6 +173,7 @@ def layout():
                 ("low", "Low water only", [(-4, -49), (-18.5, -31), (-19, -12), (-18.4, -12, 1.2), (-14, -12, 3), (-7.6, -12, -2), (-1.8, -5, -2), (-1.8, 18, -2), (0, 30, -2), (1, 49)])]
     s.zones = [("Barge hold", -5.6, 5.6, -15.6, 23.6), ("West yard", -47, -17, -40, 40), ("East apron", 17, 50, -40, 42), ("Gantry ground", 64, 104, -20, 20), ("Repair bays", -63.6, -48.5, -35.6, 11.6)]
     s.lanes = [(-46.7, -34.7, -3, 35), (50.5, 62.5, -22, 23)]
+    s.shot("way", (8.3, .5, -17.6), (5.9, .1, 6), 68, 9)      # as the third picture of the design
     s.shot("dock", (-8.0, -.3, 28.5), (-7.2, 1.9, -6), 65, 9); s.shot("stern", (8.0, -.3, -14), (6.6, .7, 20), 65, 9); s.shot("gate", (-7.6, -.3, 24), (2.4, .7, 37), 65, 9); s.shot("hold", (-1.6, 1.7, 23.0), (1.4, 2.1, 8), 74, 9)
     s.shot("bays", (-33.5, 1.7, 1), (-56, 3.6, -14), 65, 9); s.shot("cabin", (4.2, 4.7, -23.4), (-3.4, 4.0, -26.6), 70, 9); s.shot("wall top", (-14, 4.7, 17), (-7.5, 4.3, -14), 65, 9)
     s.shot("apron", (29, 1.7, 13), (43, 1.5, -2), 62, 9); s.shot("gantry ground", (67.5, 1.7, 17.5), (88, 1.6, -18), 62, 9); s.shot("trench", (-26.2, .85, -39.4), (-25.1, .2, -22), 68, 9)
@@ -905,6 +906,11 @@ def extras(s, m):
         if q["name"] != "lamp_post": continue
         x, z = (q["lo"][0] + q["hi"][0]) / 2, (q["lo"][2] + q["hi"][2]) / 2; l = min((l for l in s.lamps if l["mount"] == "none"), key=lambda l: abs(l["at"][0] - x) + abs(l["at"][2] - z))["at"]; d = 1 if l[0] > x else -1
         m.tube([(x, 5.2, z), (x + d * .5, 5.32, z), (l[0] - d * .3, 5.28, z)], .035, 6, "steel"); m.box((l[0] - .42, 5.18, z - .11), (l[0] + .42, 5.32, z + .11), .04, "steel", skip=""); m.box((l[0] - .34, 5.155, z - .07), (l[0] + .34, 5.19, z + .07), .01, "lamp", skip="t")
+    # sand that the ebb leaves along the foot of the dock's steps
+    g = np.random.default_rng(47)
+    for sg in (-1, 1):
+        z = -17.0
+        while z < 32: l = g.uniform(1.6, 3.6); m.heap(sg * g.uniform(8.45, 8.7), z + l, g.uniform(.5, .95), l, g.uniform(.10, .22), -2, "drift", g.uniform(-3, 3)); z += l * g.uniform(1.7, 2.6)
     # tracks: the Gantry's two great ruts, the Bulwark's loop, the Drovers' ways
     for d in (-5.0, 5.0): rut(m, [(84, -49.5), (84.3, -30), (83.8, -8), (84.2, 12), (83.9, 32), (84, 49.5)], 1.5, d, lip=.1)
     for d in (-6.6, 3.4): rut(m, [(82, 20), (79, 8), (80.5, -6), (84, -17)], 1.3, d, lip=.07)
