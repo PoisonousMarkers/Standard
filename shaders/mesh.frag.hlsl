@@ -156,7 +156,11 @@ void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
     float2 uv = t * (1.0 - texel) + 0.5 * texel;
     float up = P.y - (StandOrigin.y + StandHeight.SampleLevel(StandHeightSampler, uv, 0).r * StandOrigin.w);
     if (up > 4.0 || up < -1.0) return;
-    float wide = valueNoise(float3(P.xz * 0.9, 2.3)), fine = valueNoise(P * float3(7.0, 5.0, 7.0)), grain = valueNoise(P * 41.0);
+    // Nothing below reaches higher than this, and most walls do: they need none of the noise.
+    if (up > 4.5 * reach + 0.03) return;
+    float wide = valueNoise(float3(P.xz * 0.9, 2.3));
+    if (up > reach * max(2.0 + 2.4 * wide, 1.91 + 1.58 * wide * wide) + 0.03) return;
+    float fine = valueNoise(P * float3(7.0, 5.0, 7.0)), grain = valueNoise(P * 41.0);
     float upward = saturate(geomN.y);
     float top = reach * (0.12 + 1.05 * wide * wide + 0.22 * fine) * lerp(0.75, 1.5, upward);
     float sand = 1.0 - smoothstep(top * 0.45, top, up + (grain - 0.5) * 0.05);
@@ -166,18 +170,25 @@ void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
     s.roughness = lerp(s.roughness, min(s.roughness, 0.45), band * (1.0 - sand) * 0.7);
     float3 ground = lerp(StandLow.rgb, StandHigh.rgb, saturate(wide * 1.3 - 0.1)) * (0.72 + 0.42 * fine + 0.16 * grain);
     float foot = sand * (1.0 - smoothstep(0.0, 0.10, up));      // at the very bottom it lies nearly level
+    float run = 0.0, thin = 0.0, grown = 0.0;
     // What stood in the sea is still green and brown low down: weed film in runs that thin out upward, and barnacles in close patches at the foot.
-    float run = valueNoise(float3(P.x * 5.0, P.y * 0.7, P.z * 5.0)), thin = valueNoise(float3(P.x * 23.0, P.y * 2.2, P.z * 23.0));
-    float high = reach * (0.7 + 2.4 * wide + 1.3 * run);
-    float grown = (1.0 - smoothstep(high * 0.25, high, up)) * (1.0 - smoothstep(0.0, 3.0, P.y)) * (1.0 - 0.8 * upward);
-    grown = smoothstep(0.18, 0.62, grown * (0.55 + 0.75 * thin));
-    float crust = smoothstep(0.60, 0.72, valueNoise(P * 68.0)) * smoothstep(0.50, 0.68, valueNoise(P * float3(4.3, 6.0, 4.3) + 11.0)) * smoothstep(0.3, 0.8, grown);
-    float3 weed = lerp(float3(0.030, 0.032, 0.014), float3(0.018, 0.015, 0.008), saturate(run * 1.5 - 0.3)) * (0.45 + 0.6 * thin + 0.5 * grain) * (reach > 0.5 ? 1.9 : 1.0); // on rust it has to be thicker to show
-    s.albedo = lerp(s.albedo, s.albedo * float3(0.30, 0.31, 0.23) + weed * 0.75, grown);
-    s.albedo = lerp(s.albedo, float3(0.15, 0.14, 0.12) * (0.7 + 0.6 * grain), crust * 0.75);
-    s.metallic *= 1.0 - max(grown, crust);
-    s.roughness = lerp(s.roughness, lerp(0.55, 0.92, crust), grown * 0.8);
-    s.normal = normalize(s.normal + (float3(valueNoise(P * 31.0), valueNoise(P * 31.0 + 5.3), valueNoise(P * 31.0 + 8.8)) - 0.5) * 0.7 * grown);
+    [branch] if (P.y < 3.0) {
+        run = valueNoise(float3(P.x * 5.0, P.y * 0.7, P.z * 5.0));
+        thin = valueNoise(float3(P.x * 23.0, P.y * 2.2, P.z * 23.0));
+        float high = reach * (0.7 + 2.4 * wide + 1.3 * run);
+        grown = (1.0 - smoothstep(high * 0.25, high, up)) * (1.0 - smoothstep(0.0, 3.0, P.y)) * (1.0 - 0.8 * upward);
+        grown = smoothstep(0.18, 0.62, grown * (0.55 + 0.75 * thin));
+    }
+    [branch] if (grown > 0.0) {
+        float crust = smoothstep(0.60, 0.72, valueNoise(P * 68.0)) * smoothstep(0.50, 0.68, valueNoise(P * float3(4.3, 6.0, 4.3) + 11.0)) * smoothstep(0.3, 0.8, grown);
+        float3 weed = lerp(float3(0.030, 0.032, 0.014), float3(0.018, 0.015, 0.008), saturate(run * 1.5 - 0.3)) * (0.45 + 0.6 * thin + 0.5 * grain) * (reach > 0.5 ? 1.9 : 1.0); // on rust it has to be thicker to show
+        s.albedo = lerp(s.albedo, s.albedo * float3(0.30, 0.31, 0.23) + weed * 0.75, grown);
+        s.albedo = lerp(s.albedo, float3(0.15, 0.14, 0.12) * (0.7 + 0.6 * grain), crust * 0.75);
+        s.metallic *= 1.0 - max(grown, crust);
+        s.roughness = lerp(s.roughness, lerp(0.55, 0.92, crust), grown * 0.8);
+        s.normal = normalize(s.normal + (float3(valueNoise(P * 31.0), valueNoise(P * 31.0 + 5.3), valueNoise(P * 31.0 + 8.8)) - 0.5) * 0.7 * grown);
+    }
+    [branch] if (sand <= 0.0) return;
     s.albedo = lerp(s.albedo, ground, sand);
     s.metallic *= 1.0 - sand;
     s.roughness = lerp(s.roughness, 0.82, sand);
@@ -793,7 +804,9 @@ float4 main(PSInput input) : SV_Target0 {
 
 #ifndef PROBE
         float4 found = 0.0;
-        if (Options.y > 0.5 && s.roughness < 0.6) {
+        // How much of what it finds would show: hardly any from straight above on something dull. That is not looked for.
+        float shows = max(specWeight.r, max(specWeight.g, specWeight.b)) * saturate(1.0 - (s.roughness - 0.25) / 0.35);
+        if (Options.y > 0.5 && s.roughness < 0.6 && shows > 0.012) {
             float conf;
             // A grain that is not a mirror itself would send each pixel's ray somewhere else, and the picture sparkle.
             float calm = 0.85 * smoothstep(0.06, 0.25, s.roughness);
@@ -809,6 +822,10 @@ float4 main(PSInput input) : SV_Target0 {
             float3 side = normalize(cross(traced, abs(traced.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
             traced = normalize(traced + (side * cos(turn) + cross(traced, side) * sin(turn)) * min(spread, 0.25));
             float3 ssr = traceReflection(input.worldPos, traced, v, s.roughness, noise, kSelfBias, conf);
+            conf *= smoothstep(0.012, 0.024, shows);
+            // A lamp in a dull floor is a glow and no spark: one ray in many that hits it would be a white dot.
+            float most = lerp(64.0, 3.0, smoothstep(0.05, 0.20, s.roughness));
+            ssr *= min(1.0, most / max(max(ssr.r, max(ssr.g, ssr.b)), 1e-4));
             found = float4(ssr, 1.0) * conf;
         }
         found = sharedByFour(found, pixel);
