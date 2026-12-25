@@ -1,7 +1,8 @@
 # Working in this repository
 
 For any coding agent or person who picks this up with nothing but the repository. Read this, then
-[`docs/wrackline/STATUS.md`](docs/wrackline/STATUS.md): what is done, what comes next, and what each branch holds.
+[`docs/wrackline/STATUS.md`](docs/wrackline/STATUS.md), what is done and what each branch holds, and
+[`docs/wrackline/TASKS.md`](docs/wrackline/TASKS.md), the open work cut into tasks. If you were handed one task, its part of `TASKS.md` is enough.
 
 ## What is here
 
@@ -16,8 +17,33 @@ The owner is Mark-Ryan (`PoisonousMarkers` on GitHub), who plays the builds on W
 
 ## Build and test
 
+### In a cloud machine (Codex and the like)
+
+```bash
+bash tools/cloud/setup.sh        # packages, libraries and a first build; again: only what changed
+
+cmake --build --preset cloud --target wrackline wrackline_tests engine_tests
+ctest --preset cloud -L unit -R wrackline --parallel 4        # the game; without -R all that is built
+bash tools/cloud/shot.sh --flats --raid-shot 165 --size 1600 900 --frames 60 --capture /tmp/raid.png
+bash tools/cloud/shot.sh --raid --selftest --hidden           # a raid played by itself
+```
+
+The `cloud` preset is optimized, has no debug information, links the assets instead of copying them, and leaves out the editor: 1 GB
+beside about 3 GB for the clone. The first build takes about 15 minutes on 4 cores, twice that or more on 2.
+The other presets need 15 GB or more. It draws with Mesa's software Vulkan, so a picture takes a minute or two and a raid played by itself many.
+
+- **Internet:** the setup needs Ubuntu's package servers and `github.com`. Building, testing and taking pictures need none.
+- **After a new source or test file** run `cmake --preset cloud` again: files are found by pattern.
+- **Models and places** are made by Python: `python3 -m venv ~/venv && ~/venv/bin/pip install numpy pillow scipy`, then for example
+  `cd games/wrackline && ~/venv/bin/python tools/env/build.py keelyard` (two minutes; without a change it writes the same files again). Scripts that say `bpy` need
+  Blender as a module: Python 3.13 and `pip install bpy`.
+- **Only the PC can** build for Windows by hand, run Direct3D 12, ray tracing and DLSS, measure real frame rates, and play the sounds. GitHub's checks do build and test on Windows. Collect what the PC
+  should check and give Mark-Ryan the list.
+
 The repository is large: a whole clone is about 1.7 GB of history and 1 GB of files. This gets old versions only when needed:
 `git clone --filter=blob:none https://github.com/PoisonousMarkers/Standard.git`. Don't use `--depth`: joining branches needs the history.
+
+### On Windows and Linux
 
 **Windows** (Developer PowerShell for VS 2026; one-time setup in `README.md`):
 
@@ -87,8 +113,8 @@ three hours (Windows Debug). Push when you mean it, not after every small step.
 - Numbers belong in `games/wrackline/assets/data/*.json` or in a tuning struct. One that nobody decided is marked `// PLACEHOLDER`.
 - Every change of behaviour comes with a test. Never skip, loosen or delete a test to get green.
 - Comments are plain English, short, and say why. Match the code around you.
-- After changing a shader, build on Linux with `glslangValidator` and commit the renewed files in `shaders/prebuilt`. Two branches that both changed them
-  always conflict there: take either side and build them anew.
+- After changing a shader, build on Linux and commit the renewed files: `rsync --existing build/cloud/bin/shaders/*.spv shaders/prebuilt/` (a new shader: `cp` it once). Two branches
+  that both changed them always conflict there: take either side and build them anew.
 - After changing anything solid on the map, print the robots' ways and the paper map again:
   `wrackline --bake-ways games/wrackline/assets/sites/ways` and `python3 games/wrackline/tools/map/chart.py`.
 - A new game begins in the town. The first teaching raids are switched off with `Campaign::teaches`; the self-tests still play them.
@@ -101,5 +127,6 @@ and the frame rate.
 
 - Work on a branch, open a pull request, and merge only when Mark-Ryan says so. Merge with a merge commit, not a squash: the branches in `STATUS.md` build on these commits.
 - Don't rewrite history that has been pushed.
-- One thing at a time, finished and checked, rather than many half done. Unfinished work goes on a `wip/…` branch with a line in `STATUS.md`.
-- Update `STATUS.md` in the same pull request.
+- Few things finished and checked rather than many half done. Unfinished work goes on a `wip/…` branch with a line in `STATUS.md`.
+- Several threads at once: who may touch what, and how branches are joined, is at the end of `TASKS.md`.
+- Update `STATUS.md` and `TASKS.md` in the same pull request.

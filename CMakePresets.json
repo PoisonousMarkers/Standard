@@ -51,6 +51,22 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "SD_RENDER_TESTS": "ON"
       }
+    },
+    {
+      "name": "cloud",
+      "displayName": "Small build for a cloud machine without a graphics card (tools/cloud/setup.sh)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cloud",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -DNDEBUG",
+        "FETCHCONTENT_UPDATES_DISCONNECTED": "ON",
+        "SD_BUILD_BENCH": "OFF",
+        "SD_BUILD_EDITOR": "OFF",
+        "SD_LINK_ASSETS": "ON",
+        "SD_RENDER_TESTS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -79,6 +95,10 @@
     {
       "name": "ninja-render",
       "configurePreset": "ninja-render"
+    },
+    {
+      "name": "cloud",
+      "configurePreset": "cloud"
     }
   ],
   "testPresets": [
@@ -127,6 +147,13 @@
     {
       "name": "ninja-render",
       "configurePreset": "ninja-render",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "cloud",
+      "configurePreset": "cloud",
       "output": {
         "outputOnFailure": true
       }

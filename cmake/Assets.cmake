@@ -15,6 +15,11 @@
 # itself: the file list is globbed with CONFIGURE_DEPENDS, and its hash is part of the
 # copy command, so a changed list reruns it). The sandbox keeps the default bin/assets.
 
+# With SD_LINK_ASSETS the folder next to the executable is a link to <source_dir> instead of a copy, and nothing is
+# compressed (sd_cook_textures): over 2 GB less, for machines without a graphics card and with a small disk (the `cloud`
+# preset). Not on Windows, where making a link needs special rights.
+option(SD_LINK_ASSETS "Link the assets next to the executables instead of copying them, and don't compress pictures" OFF)
+
 function(sd_add_assets target source_dir)
   cmake_parse_arguments(ARG "" "FOLDER" "" ${ARGN})
   # Resolved here, not at include time: include() variables are scoped to the directory
@@ -22,6 +27,15 @@ function(sd_add_assets target source_dir)
   set(SD_SYNC_ASSETS_SCRIPT ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/SyncAssets.cmake)
   if(NOT ARG_FOLDER)
     set(ARG_FOLDER ${target}_assets)
+  endif()
+  if(SD_LINK_ASSETS)
+    set(link ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${ARG_FOLDER})
+    if(IS_DIRECTORY ${link} AND NOT IS_SYMLINK ${link})
+      message(FATAL_ERROR "SD_LINK_ASSETS: ${link} is a copy from an earlier build. Use a new build folder.")
+    endif()
+    file(MAKE_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    file(CREATE_LINK ${source_dir} ${link} SYMBOLIC)
+    return()
   endif()
   file(GLOB_RECURSE asset_files CONFIGURE_DEPENDS ${source_dir}/*)
   set(stamp ${CMAKE_CURRENT_BINARY_DIR}/${target}_${ARG_FOLDER}.stamp)
@@ -53,7 +67,7 @@ function(sd_cook_textures target)
   if(NOT ARG_FOLDER)
     set(ARG_FOLDER ${target}_assets)
   endif()
-  if(SD_SANITIZE)
+  if(SD_SANITIZE OR SD_LINK_ASSETS)
     return()
   endif()
   set(cook "$<IF:$<CONFIG:Debug>,${CMAKE_COMMAND};-E;true,$<TARGET_FILE:sd_cook>;$<TARGET_FILE_DIR:${target}>/${ARG_FOLDER}>")
