@@ -131,7 +131,6 @@ bool JobSystem::tryRunOne() {
 }
 
 void JobSystem::workerLoop(int index) {
-    tl_profileWorkerThread = true;
 #if defined(SD_PROFILE_TRACY)
     const std::string name = "Job worker " + std::to_string(index);
     tracy::SetThreadName(name.c_str());

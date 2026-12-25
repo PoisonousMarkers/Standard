@@ -4,6 +4,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace sd;
 
@@ -105,6 +106,26 @@ TEST_CASE("SD_PROFILE_SCOPE times its block into the global stats") {
 } // TEST_SUITE
 
 TEST_SUITE("profile") {
+
+TEST_CASE("ProfileStats: scopes on threads of any kind leave it alone") {
+    // A loader's own std::threads once grew the list at the same time as the main thread, which damaged the heap.
+    ProfileStats& stats = ProfileStats::global();
+    stats.clear();
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i)
+        threads.emplace_back([] {
+            CHECK(!onMainThread());
+            for (int k = 0; k < 1000; ++k) { SD_PROFILE_SCOPE("On a thread of its own"); }
+        });
+    { SD_PROFILE_SCOPE("On the main thread"); }
+    for (std::thread& t : threads) t.join();
+    CHECK(onMainThread());
+    stats.endFrame();
+    CHECK(stats.find("On the main thread").lastCalls == 1);
+    CHECK(stats.find("On a thread of its own").lastCalls == 0);
+    CHECK(stats.top().size() == 1);
+    stats.clear();
+}
 
 TEST_CASE("ProfileRecorder keeps nested scopes per frame") {
     ProfileRecorder& rec = ProfileRecorder::global();
