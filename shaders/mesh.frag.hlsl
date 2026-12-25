@@ -415,6 +415,15 @@ PaintMaskOutput main(PSInput input) {
     o.anchor = float4(input.localPos, input.seam.w);
     return o;
 }
+#elif defined(MOVERS)
+// motion.frag.hlsl: only meshes that move are drawn, over the prepass depth.
+cbuffer MotionFS : register(b0, space3) {
+    float4x4 LastViewProj;  // unjittered
+    float4 Screen;          // xy 1 / size, zw this frame's jitter (uv)
+};
+float2 main(PSInput input) : SV_Target0 {
+    return projectToUv(input.prevWorld, LastViewProj).xy - (input.position.xy * Screen.xy - Screen.zw);
+}
 #else
 PrepassOutput main(PSInput input) {
 #ifdef TERRAIN
@@ -632,6 +641,39 @@ float contactShadow(float3 P, float3 N, float3 L, float noise) {
 #endif
 }
 
+#if !defined(PROBE) && !defined(TERRAIN) && !defined(FOLIAGE)
+// Nothing real has a perfectly sharp edge. Where the plane of a face goes on into thin air a few
+// centimetres further, the face ends: there the normal leans over, so the edge catches the light,
+// and it is worn.
+void softenEdges(inout Surface s, float3 P, float3 geomN, float2 pixel) {
+    const float away = distance(P, CameraPos.xyz);
+    const float near = 1.0 - smoothstep(14.0, 24.0, away);
+    if (near <= 0.0) return;
+    const float3 up = abs(geomN.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
+    const float3 T = normalize(cross(up, geomN)), B = cross(geomN, T);
+    const float uneven = valueNoise(P * 7.0) * 0.65 + valueNoise(P * 23.0) * 0.35;
+    const float wide = lerp(0.012, 0.055, uneven * uneven) + 0.0012 * away;  // m; further off no thinner than a pixel
+    const float turn = ign(pixel, frameIndex()) * 1.0471976;
+    float3 over = 0.0;
+    [unroll] for (int i = 0; i < 6; ++i) {
+        float sn, cs;
+        sincos(i * 1.0471976 + turn, sn, cs);
+        const float3 dir = T * cs + B * sn;
+        const float2 at = projectToUv(P + dir * wide * (i & 1 ? 1.0 : 0.6), ViewProj).xy;
+        // Measured from the middle of the texel, and square to the face: a floor that runs away from the eye is flat.
+        const float2 texel = (floor(at * RenderSize.xy) + 0.5) * RenderSize.zw;
+        const float3 there = worldFromDepth(texel, SceneDepth.SampleLevel(SceneDepthSampler, texel, 0).r, InvViewProj);
+        over += dir * saturate((dot(P - there, geomN) - 0.004 - 0.0006 * away) * 200.0);
+    }
+    const float edge = saturate(length(over) * 0.4) * near;
+    if (edge <= 0.0) return;
+    s.normal = normalize(s.normal + over * 0.45 * near);
+    const float worn = edge * smoothstep(0.35, 0.7, uneven);
+    s.albedo = lerp(s.albedo, s.albedo * 1.3 + 0.012, worn);
+    s.roughness = lerp(s.roughness, max(s.roughness, 0.7), worn);
+}
+#endif
+
 float4 main(PSInput input) : SV_Target0 {
 #ifdef TERRAIN
     input.normal = terrainNormal(input.worldPos);  // the vertex shader has none; shadows bias along it
@@ -662,6 +704,10 @@ float4 main(PSInput input) : SV_Target0 {
     if (input.emissive.w > 0.5) {
         result = s.albedo + s.emissive;  // unlit
     } else {
+#if !defined(PROBE) && !defined(TERRAIN) && !defined(FOLIAGE)
+        if (ProbeParams.z > 0.0 && input.seam.w <= 0.0 && input.emissive.w < 0.3)
+            softenEdges(s, input.worldPos, normalize(input.frontFace ? input.normal : -input.normal), pixel);
+#endif
         float3 n = s.normal;
         float3 v = normalize(CameraPos.xyz - input.worldPos);
         float NoV = max(dot(n, v), 1e-4);

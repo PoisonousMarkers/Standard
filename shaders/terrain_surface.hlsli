@@ -67,8 +67,12 @@ Surface readSurface(PSInput input) {
     int count = (int)TerrainGrid.w;
 
     // Steep ground is textured from the side, so the texture doesn't stretch down cliffs.
-    float steep = saturate((0.72 - geomN.y) * 4.0) * TerrainOptions.x;
-    float2 sideBlend = pow(abs(geomN.xz), 4.0);
+    // A step between two height samples is steeper than the smooth normal, which looks further, knows.
+    float3 facet = cross(ddx(input.worldPos), ddy(input.worldPos));
+    facet *= (facet.y < 0.0 ? -1.0 : 1.0) / max(length(facet), 1e-9);
+    const float3 slopeN = facet.y < geomN.y ? facet : geomN;
+    float steep = saturate((0.72 - slopeN.y) * 4.0) * TerrainOptions.x;
+    float2 sideBlend = pow(abs(slopeN.xz), 4.0);
     sideBlend /= max(sideBlend.x + sideBlend.y, 1e-4);
 
     float3 dpx = ddx(input.worldPos), dpy = ddy(input.worldPos);

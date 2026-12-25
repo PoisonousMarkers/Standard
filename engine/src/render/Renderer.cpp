@@ -290,6 +290,33 @@ void Renderer::createPipelines() {
         if (!m_paintMaskPipeline || !m_skinnedPaintMaskPipeline) SD_WARN("Paint mask pipeline: {}", SDL_GetError());
     }
 
+    // The motion of what moves by itself, for the temporal pass and motion blur, over the prepass depth.
+    {
+        SDL_GPUShader* vs = m_device.loadShader({"motion", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
+        SDL_GPUShader* skinnedVs = m_device.loadShader({"motion_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 4, 0});
+        SDL_GPUShader* fs = m_device.loadShader({"motion", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
+        if (vs && skinnedVs && fs) {
+            SDL_GPUColorTargetDescription target{};
+            target.format = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
+            SDL_GPUGraphicsPipelineCreateInfo mo = info;
+            mo.fragment_shader = fs;
+            mo.depth_stencil_state.enable_depth_write = false;
+            mo.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+            // Another vertex shader than the prepass's: the last bit of the depth may differ.
+            mo.rasterizer_state.enable_depth_bias = true;
+            mo.rasterizer_state.depth_bias_constant_factor = -8.0f;
+            mo.rasterizer_state.depth_bias_slope_factor = -1.0f;
+            mo.target_info.color_target_descriptions = &target;
+            mo.target_info.num_color_targets = 1;
+            m_skinnedMotionPipeline = skinnedVariant(mo, skinnedVs);
+            mo.vertex_shader = vs;
+            m_motionPipeline = SDL_CreateGPUGraphicsPipeline(dev, &mo);
+        }
+        if (!m_motionPipeline || !m_skinnedMotionPipeline) SD_WARN("Motion pipeline: {}", SDL_GetError());
+        for (SDL_GPUShader* s : {vs, skinnedVs, fs})
+            if (s) SDL_ReleaseGPUShader(dev, s);
+    }
+
     // The prepass of ray tracing and DLSS: also the surface and its motion.
     if (RayTracer::possible(m_device)) {
         SDL_GPUShader* vs = m_device.loadShader({"gbuffer", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
@@ -472,7 +499,7 @@ void Renderer::createPipelines() {
 
     // Fullscreen passes.
     const auto hdr = m_hdrFormat;
-    m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
+    m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM, {}, 2);
     m_ssaoBlurPipeline = makeFullscreenPipeline("ssao_blur", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
     m_fogPipeline = makeFullscreenPipeline("fog", 5, hdr);
     m_fogBlurPipeline = makeFullscreenPipeline("fog_blur", 2, hdr);
@@ -507,8 +534,9 @@ void Renderer::createPipelines() {
     }
     m_skyMapPipeline = makeFullscreenPipeline("skymap", 1, hdr);
     m_skyLightPipeline = makeFullscreenPipeline("skylight", 1, hdr);
-    m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
-    m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 3, hdr);
+    m_taaPipeline = makeFullscreenPipeline("taa", 5, hdr);
+    m_motionTilesPipeline = makeFullscreenPipeline("motion_tiles", 2, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
+    m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 5, hdr);
     m_paintTensorPipeline = makeFullscreenPipeline("paint_tensor", 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
     m_paintGuidePipeline = makeFullscreenPipeline("paint_guide", 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
     m_paintFlatPipeline = makeFullscreenPipeline("paint_flat", 4, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
@@ -528,7 +556,7 @@ void Renderer::createPipelines() {
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
                                       m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_fogOverPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline, m_skyPipeline,
-                                      m_taaPipeline,      m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
+                                      m_taaPipeline,      m_motionTilesPipeline, m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
                                       m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline,
                                       m_skinnedOpaquePipeline, m_skinnedTransparentPipeline, m_skinnedPrepassPipeline,
                                       m_skinnedShadowPipeline, m_skinnedSunShadowPipeline, m_skinnedProbePipeline,
@@ -543,11 +571,11 @@ void Renderer::createPipelines() {
 }
 
 SDL_GPUGraphicsPipeline* Renderer::makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
-                                                          const SDL_GPUColorTargetBlendState& blend) {
+                                                          const SDL_GPUColorTargetBlendState& blend, u32 uniforms) {
     SDL_GPUDevice* dev = m_device.handle();
-    // Every fullscreen fragment shader takes (at most) one uniform buffer.
+    // Nearly every fullscreen fragment shader takes (at most) one uniform buffer.
     SDL_GPUShader* vs = m_device.loadShader({"fullscreen", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0, 0});
-    SDL_GPUShader* fs = m_device.loadShader({fragName, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1, 0, 0});
+    SDL_GPUShader* fs = m_device.loadShader({fragName, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, uniforms, 0, 0});
     if (!vs || !fs) {
         if (vs) SDL_ReleaseGPUShader(dev, vs);
         if (fs) SDL_ReleaseGPUShader(dev, fs);
@@ -575,7 +603,7 @@ void Renderer::releasePipelines() {
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_fogOverPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline, &m_skyMapPipeline, &m_skyLightPipeline,
                                        &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_paintGuidePipeline, &m_paintFlatPipeline, &m_paintDabsPipeline, &m_painterlyPipeline,
-                                       &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
+                                       &m_taaPipeline,     &m_motionPipeline, &m_skinnedMotionPipeline, &m_motionTilesPipeline, &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline, &m_stylizePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
                                        &m_gbufferPipeline, &m_skinnedGbufferPipeline,
@@ -838,7 +866,7 @@ void Renderer::releaseTarget(Target& t) {
 
 void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_motion, &m_motionTiles, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
         releaseTarget(*t);
     if (m_fluid) m_fluid->releaseTargets();
     for (Target& t : m_bloom) releaseTarget(t);
@@ -865,7 +893,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         t = {};
     };
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_motion, &m_motionTiles, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_plain, &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
     for (Target& t : m_lumChain) retire(t);
@@ -926,6 +954,9 @@ void Renderer::ensureTargets(u32 width, u32 height) {
 // Those of effects that a game may never use: made when they are first wanted. A third of the targets' memory.
 void Renderer::ensureEffectTargets() {
     const auto rt = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    if (m_moversOn && !m_motion.texture) m_motion = makeTarget(m_rw, m_rh, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, rt);
+    if (m_settings.motionBlur && !m_motionTiles.texture)
+        m_motionTiles = makeTarget((m_post.width + 15) / 16, (m_post.height + 15) / 16, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, rt);
     if (m_settings.painterly && m_env.post.painterly > 0.0f && !m_painted.texture) {
         m_paintMask = makeTarget(m_rw, m_rh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
         m_paintAnchor = makeTarget(m_rw, m_rh, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
@@ -1092,6 +1123,7 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_opaque.clear();
     m_transparent.clear();
     m_lights.clear();
+    m_undersides.clear();
     m_particles.clear();
     m_particleBatches.clear();
     m_decals.clear();
@@ -1755,6 +1787,7 @@ void Renderer::renderFrame() {
     }
     const bool probeCapture = passProbeCapture(pc, opaqueBatches); // a lighting bake's capture, if one is pending (never timed)
     passPrepass(pc, opaqueBatches);
+    passMotion(pc, opaqueBatches);
     passPaintMask(pc, opaqueBatches);
     passFocusReadback(pc);
     passDone("Prepass");

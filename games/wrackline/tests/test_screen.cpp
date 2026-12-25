@@ -217,6 +217,11 @@ TEST_CASE("graphics: the settings come back from the file as they were") {
 
 TEST_CASE("graphics: an old or damaged file gives the defaults") {
     std::string problem;
+    // From when both blurs were off unless asked for: nobody chose that.
+    const GraphicsSettings old = readGraphics(R"({"Graphics":{"Motion Blur":false,"Focus Blur":false}})", &problem);
+    CHECK(old.motionBlur);
+    CHECK(old.focusBlur);
+    CHECK_FALSE(readGraphics(R"({"Graphics":{"Moving Blur":false}})", &problem).motionBlur);
     for (const char* fine : {"", "{}", R"({"Controls":{"Volume":0.5}})", R"({"Graphics":{}})", R"({"Graphics":{"Something new":3}})"}) {
         CHECK(readGraphics(fine, &problem) == GraphicsSettings{});
         CHECK_MESSAGE(problem.empty(), fine);
@@ -245,7 +250,7 @@ TEST_CASE("graphics: what each quality means") {
         CHECK(s.cascadeResolution >= shadows);
         CHECK(s.volumetricSteps >= steps);
         shadows = s.cascadeResolution, steps = s.volumetricSteps;
-        CHECK_FALSE(s.motionBlur);
+        CHECK(s.motionBlur);
         CHECK_FALSE(s.rayTracing);
         CHECK(s.antiAliasing == AntiAliasing::TAA);
     }

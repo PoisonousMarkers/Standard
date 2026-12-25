@@ -36,6 +36,10 @@ constexpr float kRingGrows = 2.6f, kBlastSmear = 0.8f, kBlastContrast = 0.10f; /
 // --- Down the sight ---
 constexpr float kFocusMost = 1.7f, kFocusOfTarget = 0.6f; // m; only what is nearer than this goes soft: the gun and the shoulder
 constexpr float kFocusStop = 2.0f;
+constexpr float kMenuFocus = 0.7f, kMenuStop = 2.0f, kMenuFollows = 7.0f; // m, f-stop, 1/s: behind a menu nothing is sharp
+
+// --- What moves ---
+constexpr float kShutter = 0.5f, kTurnBlur = 0.35f; // of a frame; the share of it when only the view turns: you have to see where
 
 constexpr float kLongAgo = 1.0e6f;
 
@@ -56,7 +60,7 @@ struct ScreenFx::Impl {
     vec3 hitFrom{0.0f, 0.0f, 1.0f};               // on the way to it
     float blast = kLongAgo, blastStrength = 0.0f;
     vec3 blastAt{0.0f};
-    float low = 0.0f, down = 0.0f, under = 0.0f, pulse = 0.0f; // 0..1; the pulse in turns
+    float low = 0.0f, down = 0.0f, under = 0.0f, menu = 0.0f, pulse = 0.0f; // 0..1; the pulse in turns
     float wet = kLongAgo;                         // since the surface was left behind
     bool wasUnder = false;
     std::string held;
@@ -70,6 +74,7 @@ struct ScreenFx::Impl {
         f(&PostProcess::exposure), f(&PostProcess::contrast), f(&PostProcess::saturation), f(&PostProcess::tint), f(&PostProcess::temperature), f(&PostProcess::sharpen);
         f(&PostProcess::bloomIntensity), f(&PostProcess::bloomRadius), f(&PostProcess::lensDirt), f(&PostProcess::lensHalo), f(&PostProcess::filmGrain);
         f(&PostProcess::focusBlur), f(&PostProcess::focusNearOnly), f(&PostProcess::focusDistance), f(&PostProcess::aperture), f(&PostProcess::autoFocus);
+        f(&PostProcess::motionBlur), f(&PostProcess::motionBlurTurn);
         f(&PostProcess::edgeShade), f(&PostProcess::edgeShadeFrom), f(&PostProcess::lensWater), f(&PostProcess::lensWobble);
         f(&PostProcess::shock), f(&PostProcess::shockAt), f(&PostProcess::shockRadius), f(&PostProcess::radialBlur);
     }
@@ -148,11 +153,15 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
     p.filmGrain = i.grain ? kGrain : 0.0f;
     // A lens focused just behind the gun, which blurs only what is in front of that.
     const float aim = i.focus && s.playing && s.alive ? glm::smoothstep(0.15f, 1.0f, s.aim) : 0.0f;
-    p.focusBlur = aim; // at 0 its passes are left out
-    p.focusNearOnly = true;
+    i.menu = follow(i.menu, i.focus && !s.playing ? 1.0f : 0.0f, kMenuFollows, dt);
+    const bool behindMenu = i.menu > aim;
+    p.focusBlur = std::max(aim, i.menu); // at 0 its passes are left out
+    p.focusNearOnly = !behindMenu;
     p.autoFocus = false;
-    p.focusDistance = math::clamp(s.aimDistance * kFocusOfTarget, 0.4f, kFocusMost);
-    p.aperture = kFocusStop;
+    p.focusDistance = behindMenu ? kMenuFocus : math::clamp(s.aimDistance * kFocusOfTarget, 0.4f, kFocusMost);
+    p.aperture = behindMenu ? kMenuStop : kFocusStop;
+    p.motionBlur = kShutter;
+    p.motionBlurTurn = kTurnBlur;
 
     if (s.playing) {
         const bool in = s.underWater > 0.0f;

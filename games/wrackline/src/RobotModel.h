@@ -34,6 +34,8 @@ struct RobotModel {
     mutable ModelRef damage;
     mutable std::vector<Ruin> ruins; // one per part of it
     mutable bool askedForDamage = false;
+    mutable int hullBone = -1; // the bone its largest part hangs on, -1: not looked for yet, -2: none
+    mutable AABB hull{};       // that part, before any bone moves it
 
     void set(ModelRef m);
     void bind(std::string_view bone, Entity node);

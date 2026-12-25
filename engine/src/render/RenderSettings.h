@@ -225,6 +225,7 @@ struct PostProcess {
 
     // --- Camera ---
     float motionBlur = 0.5f;        // shutter fraction (0.5 = 180 degree shutter)
+    float motionBlurTurn = 1.0f;    // of what only the camera moves: 0 leaves it sharp, and only what moves by itself smears
     float focusDistance = 3.0f;     // metres (depth of field)
     bool autoFocus = false;         // focus on what is in the middle of the picture instead
     float aperture = 2.8f;          // f-stop; smaller = blurrier background

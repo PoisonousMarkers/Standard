@@ -39,6 +39,7 @@ with its commits as they are. "Conflicts" is against `main` on 25 December.
 
 | Branch | What it holds | How far | Conflicts |
 |---|---|---|---|
+| `claude/project-thread-kaoow0` | The work of `wip/graphics-speed` put on the newest `main`, then unfinished: worn edges, shade under robots, motion blur, depth of field | Never built as a whole, no tests run: [`notes/graphics`](notes/graphics/HANDOVER.md) | none with `main` of 25 December |
 | `wip/graphics-speed` | Fog, clouds and light in less time (fog 342 to 143 ms, clouds 210 to 177 ms on the software renderer), darker machines, muddy tracks | All 1,918 tests passed. The 18 reference pictures were not finished: `ctest -R "render: \|render native"`. Never run on Windows | one prebuilt shader: build it anew |
 | `wip/containers` | New models for the containers, after the guns' look | 11 of 12 made, six with rough textures, the drum not begun. 13 of 14 container tests passed. See `games/wrackline/tools/containers/wip/NOTE.md` there | none |
 | `wip/loot-uses` | Every thing says what it is still needed for; pin a goal in town; a question before you sell what is needed | Written, 627 chosen tests passed | 17 files, mostly screens. Its rules are in new files (`Uses`, `Goals`) and can be taken as they are |

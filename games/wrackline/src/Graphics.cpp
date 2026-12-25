@@ -13,9 +13,10 @@ struct With {
 constexpr With kWith[kQualities] = {{0.75f, 0.4f}, {1.0f, 0.7f}, {1.0f, 1.0f}, {1.0f, 1.0f}};
 constexpr float kLeastScale = 0.5f, kLeastEffects = 0.25f;
 
-// The switches by the names they have in the file.
+// The switches by the names they have in the file. "Motion Blur" and "Focus Blur" were off unless asked for, and every
+// file has that written down: under their new names both start as they are now meant to be.
 template <typename F> void switches(F&& f) {
-    f("Bloom", &GraphicsSettings::bloom), f("Motion Blur", &GraphicsSettings::motionBlur), f("Focus Blur", &GraphicsSettings::focusBlur);
+    f("Bloom", &GraphicsSettings::bloom), f("Moving Blur", &GraphicsSettings::motionBlur), f("Depth of Field", &GraphicsSettings::focusBlur);
     f("Film Grain", &GraphicsSettings::grain), f("Light Shafts", &GraphicsSettings::lightShafts), f("Weather", &GraphicsSettings::weather);
     f("Screen Effects", &GraphicsSettings::screenEffects), f("DLSS", &GraphicsSettings::dlss), f("Ray Tracing", &GraphicsSettings::rayTracing);
 }
