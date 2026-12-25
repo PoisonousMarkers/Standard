@@ -59,7 +59,9 @@
 //                               300..303 the pages before the first four raids
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
-//   --focus-blur                with it: the focus blur down the sight, which is off otherwise
+//   --focus-blur                focus down the sight and behind menus
+//   --motion-blur               use motion vectors to blur moving objects
+//   --no-robot-shade            omit robot undersides from ambient occlusion
 //   --screen NAME               a screen effect held for a picture: hit, low, down, under, wet or blast (with --shot or --raid-shot)
 //   --graphics-page             opens the graphics page: --shot 0 in the main menu, --shot N in the pause menu, --raid-shot 9 in a raid's
 //   --bench-graphics [file]     what a frame costs here, to a table and a JSON (GraphicsBench.h), at --quality or at all four;
@@ -170,7 +172,7 @@ int main(int argc, char** argv) {
     int benchStops = 0;
     std::string benchAt;
     float scale = 0.0f;
-    bool focusBlur = false;
+    bool focusBlur = false, motionBlur = false, robotShade = true;
     bool openings = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
@@ -283,6 +285,8 @@ int main(int argc, char** argv) {
             benchHow.qualities = {*q};
         } else if (!std::strcmp(a, "--scale") && more) scale = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.5f, 1.0f);
         else if (!std::strcmp(a, "--focus-blur")) focusBlur = true;
+        else if (!std::strcmp(a, "--motion-blur")) motionBlur = true;
+        else if (!std::strcmp(a, "--no-robot-shade")) robotShade = false;
         else if (!std::strcmp(a, "--screen") && more) opt.screen = argv[++i];
         else if (!std::strcmp(a, "--graphics-page")) opt.graphicsPage = true;
         else if (!std::strcmp(a, "--bench-graphics")) {
@@ -307,10 +311,11 @@ int main(int argc, char** argv) {
             cfg.window.height = std::atoi(argv[++i]);
         }
     }
-    if (scale > 0.0f || focusBlur) {
+    if (scale > 0.0f || focusBlur || motionBlur) {
         if (!opt.graphics) opt.graphics.emplace();
         if (scale > 0.0f) opt.graphics->renderScale = scale;
         opt.graphics->focusBlur = focusBlur;
+        opt.graphics->motionBlur = motionBlur;
     }
     if (bench) {
         benchHow.warmUp = std::min(benchHow.warmUp, benchHow.frames * 2); // a short run is short
@@ -381,6 +386,7 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
+        if (!robotShade) app.renderer().setSettingsOverride([](sd::RenderSettings& s) { s.undersideShade = false; });
         if (!tide) { // whose own L is something else
             auto& looks = static_cast<wl::LookSwitch&>(*app.attachLayer(std::make_unique<wl::LookSwitch>(look, lookNamed || (everyLook.empty() && cfg.capturePath.empty() && picturesTo.empty()))));
             if (lookNamed) looks.show(look);

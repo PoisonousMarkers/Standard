@@ -105,6 +105,7 @@ const ComponentInfo& postProcessInfo() {
             .field("Film Grain", &PostProcess::filmGrain, {.min = 0, .max = 1, .speed = 0.001f})
             .field("Chromatic Aberration", &PostProcess::chromaticAberration, {.min = 0, .max = 2, .speed = 0.005f})
             .field("Sharpen", &PostProcess::sharpen, {.min = 0, .max = 2, .speed = 0.005f})
+            .field("Motion Blur Turn", &PostProcess::motionBlurTurn, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Share of it for what only the camera moves"})
             .field("Motion Blur", &PostProcess::motionBlur, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Shutter fraction (0.5 = 180 degrees)"})
             .field("Focus Distance", &PostProcess::focusDistance, {.min = 0.01f, .max = 1000, .speed = 0.02f, .tooltip = "Metres (depth of field)"})
             .field("Auto Focus", &PostProcess::autoFocus, {.tooltip = "Focus on what is in the middle of the picture instead of at Focus Distance"})

@@ -203,6 +203,32 @@ TEST_CASE("screen: down the sight only what is nearer than the gun goes soft, an
     CHECK(on.p.focusBlur == 0.0f);
 }
 
+TEST_CASE("screen: depth of field behind a menu needs no simulation time and clears on closing") {
+    GraphicsSettings g;
+    g.focusBlur = true;
+    Picture_ on(g), off;
+    on.s.playing = off.s.playing = false;
+    on.fx.apply(on.p, kAhead, on.s, 0.0f);
+    off.fx.apply(off.p, kAhead, off.s, 0.0f);
+    CHECK(on.p.focusBlur == 1.0f);
+    CHECK_FALSE(on.p.focusNearOnly);
+    CHECK(off.p.focusBlur == 0.0f);
+    on.s.playing = true;
+    on.fx.apply(on.p, kAhead, on.s, 0.0f);
+    CHECK(on.p.focusBlur == 0.0f);
+    CHECK(on.p.focusNearOnly);
+}
+
+TEST_CASE("screen: camera turns smear less than moving objects") {
+    GraphicsSettings g;
+    g.motionBlur = true;
+    Picture_ on(g);
+    on.run(0.1f);
+    CHECK(on.p.motionBlur > 0.0f);
+    CHECK(on.p.motionBlurTurn > 0.0f);
+    CHECK(on.p.motionBlurTurn < 1.0f);
+}
+
 TEST_CASE("graphics: the settings come back from the file as they were") {
     GraphicsSettings g;
     g.quality = Quality::Ultra, g.renderScale = 0.85f, g.effects = 0.3f;

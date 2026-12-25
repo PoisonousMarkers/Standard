@@ -101,6 +101,7 @@ struct RenderSettings {
 
     // Screen-space ambient occlusion (contact darkening in corners and under objects).
     bool ssao = true;
+    bool undersideShade = true; // include moving hulls in ambient occlusion
     u32 ssaoSamples = 12;
 
     // Screen-space reflections on smooth and metallic surfaces.
@@ -225,6 +226,7 @@ struct PostProcess {
 
     // --- Camera ---
     float motionBlur = 0.5f;        // shutter fraction (0.5 = 180 degree shutter)
+    float motionBlurTurn = 1.0f;    // of what only the camera moves: 0 leaves it sharp, and only what moves by itself smears
     float focusDistance = 3.0f;     // metres (depth of field)
     bool autoFocus = false;         // focus on what is in the middle of the picture instead
     float aperture = 2.8f;          // f-stop; smaller = blurrier background

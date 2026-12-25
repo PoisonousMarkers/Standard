@@ -321,7 +321,10 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--hud-back FILE` | with `--hud`: this picture behind the display, in place of plain grey |
 | `--hud-bare` | with `--hud`: without the raid's part, the top of the screen |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
-| `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
+| `--motion-blur` | blur moving objects and soften camera turns. Off by default. Also available under Motion blur in Graphics. |
+| `--focus-blur` | soften the gun while aiming and the scene behind menus. Off by default. Also available under Depth of field in Graphics. |
+| `--no-robot-shade` | compare the same scene without the extra shade under robot hulls |
+| `--quality Q [--scale N]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
 | `--graphics-page` | opens the graphics page, with `--shot 0`, another `--shot`, or `--raid-shot 9` |
 | `--fx <folder> [--part N]` | the effects, one by one, as pictures |

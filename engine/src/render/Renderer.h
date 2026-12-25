@@ -510,6 +510,14 @@ public:
     const FluidRenderStats& fluidStats() const;
     // Any number per frame; endFrame keeps the kMaxPointLights most important.
     void addPointLight(const PointLight& light);
+    // The underside of something that moves: it keeps the sky off the ground below it. The screen shows no
+    // undersides, so screen-space occlusion alone leaves a vehicle floating. A rectangle by its middle and two
+    // half sides; any number per frame, the kMaxUndersides nearest to the camera count.
+    struct Underside {
+        vec3 middle, across, along;
+    };
+    void addUnderside(const Underside& u) { m_undersides.push_back(u); }
+    static constexpr u32 kMaxUndersides = 16; // as in ssao.frag.hlsl
     // Baked lighting (render/BakedLighting.h): cube maps of the local reflection probes
     // and the light probe volume. Kept until replaced (nullptr = none); uploaded to the
     // GPU when the pointer changes. The Application passes Scene::bakedLighting each frame.
@@ -704,7 +712,7 @@ private:
     void createPipelines();
     void releasePipelines();
     SDL_GPUGraphicsPipeline* makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
-                                                    const SDL_GPUColorTargetBlendState& blend = {});
+                                                    const SDL_GPUColorTargetBlendState& blend = {}, u32 uniforms = 1);
     void ensureTargets(u32 width, u32 height);
     void ensureEffectTargets();
     void releaseTargets();
@@ -742,6 +750,7 @@ private:
     }
     void drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size);
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passMotion(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
     // part: 0 the whole pass; 1 sky and opaque meshes only; 2 transparent meshes
     // only (loading what part 1 stored); 3 the sky only (ray tracing lights the meshes). GPU
@@ -844,6 +853,7 @@ private:
     SDL_GPUGraphicsPipeline* m_skyLightPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
+    SDL_GPUGraphicsPipeline *m_motionPipeline = nullptr, *m_skinnedMotionPipeline = nullptr, *m_motionTilesPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
     // Painted storybook (PostProcess::painterly): the paint mask of meshes that lost paint,
     // the structure tensor, the stroke directions, the flattened picture, the dabs and the repaint.
@@ -888,6 +898,8 @@ private:
     Target m_depth;                  // depth attachment (render res)
     Target m_sceneDepth;             // R32F copy of depth written by the prepass, for sampling
     Target m_normals;                // RGBA16F: oct normal xy, roughness, metallic
+    Target m_motion;                 // RG16F: last frame's uv - this frame's, of what moves by itself
+    Target m_motionTiles;            // the longest smear of motion blur in and around every 16 pixels
     Target m_ssao, m_ssaoBlur;       // half res AO
     Target m_hdr;                    // lit scene (render res)
     Target m_fog;                    // half res: rgb in-scatter, a transmittance
@@ -989,6 +1001,7 @@ private:
     std::vector<DrawItem> m_opaque;
     std::vector<DrawItem> m_transparent;
     std::vector<PointLight> m_lights;
+    std::vector<Underside> m_undersides;
     std::vector<u32> m_keptLightIds; // keepImportantLights: the ids kept last frame (sorted)
     std::vector<ShadowSlot> m_shadowSlots; // one per cube: m_shadowCount
     struct DecalBatch {
@@ -1037,6 +1050,7 @@ private:
     std::unique_ptr<Dlss> m_dlss;
     bool m_rayTracerTried = false, m_dlssTried = false, m_dlssFailed = false;
     bool m_rtOn = false, m_dlssOn = false, m_rrOn = false, m_gbufferOn = false; // this frame
+    bool m_moversOn = false; // m_motion is drawn: without the G-buffer, which has the motion of everything
     bool m_builtGbuffer = false, m_builtDlss = false, m_builtRt = false, m_builtRr = false; // what the targets were made for
     // Normals, depth, albedo, emissive, motion (GBUFFER in shaders/mesh.frag.hlsl).
     static constexpr SDL_GPUTextureFormat kGbufferFormats[5] = {
