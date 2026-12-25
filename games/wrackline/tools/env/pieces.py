@@ -5,6 +5,7 @@ whoever hides behind one finds the same height and the same thickness.
 import math
 import numpy as np
 import dress as D
+import castings
 from kit import unit
 from props import boxes, put
 
@@ -120,6 +121,7 @@ def course(m, lo, hi, q):
         for a, b in zip(cut, cut[1:]):
             if b - a < .25: continue
             c = (a + b) / 2; m.push(c, y, g.uniform(-.045, .045), g.uniform(-2.2, 2.2)); m.box((-(b - a) / 2 + .015, 0, -d + .05), ((b - a) / 2 - .015, H - .012, d - .05), .055, base=-y, skip="")
+            castings.ties(m, b-a-.03, H-.012, d-.05)
             if r == rows - 1: m.tube([(-.13, H - .03, 0), (-.08, H + .08, 0), (.08, H + .08, 0), (.13, H - .03, 0)], .02, 4, "steel", True)
             m.pop()
         y += H
@@ -131,6 +133,12 @@ def rib(m, lo, hi, q):
     """A retaining wall unit: a thin web between thick posts on a wide foot, its back in ribs."""
     L, d, h = frame(m, lo, hi); n = max(1, round(L)); m.box((-L, 0, -d), (L, .28, d), .06); m.box((-L + .05, .25, -.12), (L - .05, h - .16, .12), .02, base=0); m.box((-L, h - .26, -d + .1), (L, h, d - .1), .07, base=0, skip="")
     for i in range(n + 1): x = -L + .14 + (2 * L - .28) * i / n; m.prism([(-d + .02, .25), (d - .02, .25), (d - .14, h - .2), (-d + .14, h - .2)], "x", x - .13, x + .13, base=0, style="block")
+    for x in (-L+.14, L-.14):
+        for side in (-1, 1):
+            m.push(x, 0, side*(d-.02), 0 if side > 0 else 180)
+            castings.plate(m, 0, .45, .19, .49, -.11, .03)
+            castings.tie(m, 0, .53, .03)
+            m.pop()
     m.pop(); D.fringe(m, lo, hi)
 
 

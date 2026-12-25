@@ -297,6 +297,9 @@ class Mesh:
                     if not (has(0, a) and has(1, b) and has(2, d)): continue
                     k = np.array([hi[0] if a else lo[0], hi[1] if b else lo[1], hi[2] if d else lo[2]]); f = np.array([-1 if a else 1, -1 if b else 1, -1 if d else 1.0]); m = f * corner[a, b, d]
                     q = [k + m * (0, 1, 1), k + m * (1, 0, 1), k + m * (1, 1, 0)]
+                    if b and style == "block" and .105 < corner[a, b, d] and size.max() < 5:
+                        # The steel loop bends out of a spalled corner and back into both faces.
+                        s.tube([k + m * v for v in ((.16,.43,1.1), (.17,.28,.46), (.39,.27,.19), (1.1,.4,.15))], .011, 4, "steel", True)
                     if corner[a, b, d] > c * 1.6: s.bits(q + [np.mean(q, 0) + unit(f) * corner[a, b, d] * .2], [(0, 1, 3), (1, 2, 3), (2, 0, 3)], -f, "broken", near, [unit(-f + E[i] * -f[i]) for i in range(3)] + [unit(-f)])
                     else: s.sheet(q, [(0, 1, 2)], -f, N=[unit(-f + E[i] * -f[i] * 1.5) for i in range(3)], uvn=(0, 0, -f[2]), ref=k, **kw)
 
@@ -443,6 +446,9 @@ class Mesh:
                 if not full(i, j): continue
                 e = (us[i] in J or not full(i - 1, j), us[i + 1] in J or not full(i + 1, j), ys[j] in L or (j > 0 and not full(i, j - 1)), ys[j + 1] in L or not full(i, j + 1))
                 for side in (-1, 1): s.panel(axis, at + side * t / 2, side, us[i], us[i + 1], ys[j], ys[j + 1], e, **kw)
+        if mat == "concrete" and t >= .38:
+            from castings import services
+            services(s, axis, at, t, a0, a1, y0, y1, holes)
         core = t * .45                             # behind the joints it is dark, and no sky comes through
         for j in range(len(ys) - 1):
             i = 0

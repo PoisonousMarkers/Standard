@@ -6,6 +6,7 @@ its kind. Everything drawn here stays inside its solid, or sticks out no more th
 import math
 import numpy as np
 import seams
+import castings
 from kit import CHUNK, Mesh, at_random, unit
 
 LOOKS = {}
@@ -34,6 +35,10 @@ def block(m, lo, hi, q, weed=True):
         cap = p.copy(), r.copy(); cap[0][1] = hi[1] - .20
         m.box(*foot, .06, base=lo[1]); m.box(*body, .03, base=lo[1], skip="bt"); m.box(*cap, .07, base=lo[1], skip="")
         for e in (.28, .72): c = np.array(lo, float); c[ax] = (a + b) / 2 + (e - .5) * (b - a); c[1] = hi[1]; c[cr] = (lo[cr] + hi[cr]) / 2; eye(m, c, ax)
+        centre = (p + r) / 2; centre[ax] = (a + b) / 2; centre[1] = lo[1]
+        m.push(*centre, 90 if ax == 2 else 0)
+        castings.ties(m, b - a, h, (hi[cr] - lo[cr]) / 2 - .07)
+        m.pop()
     if weed: fringe(m, lo, hi)
 
 
@@ -63,6 +68,7 @@ def pad(m, lo, hi, q):
 
 @look("canopy_wall")
 def canopy_wall(m, lo, hi, q):
+    castings.shelter(m, lo, hi)
     ax = 0 if hi[0] - lo[0] > hi[2] - lo[2] else 2
     for a, b in segments(lo[ax], hi[ax], 3.0):
         p, r = np.array(lo, float), np.array(hi, float); p[ax], r[ax] = a + .005, b - .005

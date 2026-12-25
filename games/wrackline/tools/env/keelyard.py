@@ -374,6 +374,14 @@ def dock_wall(m, lo, hi, q):
     else:
         for a, b in D.segments(lo[2], hi[2], 4.0): m.panel("z", lo[0] if sg > 0 else hi[0], -sg, a, b, 0, 3, (1, 1, 0, 1), .05)
         x = hi[0] if sg > 0 else lo[0]
+        import castings
+        for z in (-16, -8, 0, 8, 16, 24, 31):
+            castings.face(m, "z", z, 1.9, x, sg)
+            castings.plate(m, 0, .55, .58, .94, -.025, .052, cut=.095)
+            for u in (-.19, .19):
+                for v in (.24, .86): castings.tie(m, u, v, .052)
+            castings.strip(m, 0, .55, .2, .76, .046, .144, "rubber")
+            m.pop()
         for a, b in D.segments(-20, 33, 4.0): m.panel("z", x, sg, a, b, 1.9, 3, (1, 1, 0, 1), .06, base=-2)
         m.panel("z", x, sg, 33, 36, 0, 3, (1, 0, 0, 1), .06, base=-2)
         for z, d in ((lo[2], -1), (hi[2], 1)):
