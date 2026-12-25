@@ -125,6 +125,10 @@ add_subdirectory(${luau_SOURCE_DIR} ${luau_BINARY_DIR} EXCLUDE_FROM_ALL SYSTEM)
 # Its CMakeLists still asks for CMake 3.0 policies, which CMake 4 refuses without this.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 add_subdirectory(${recastnavigation_SOURCE_DIR} ${recastnavigation_BINARY_DIR} EXCLUDE_FROM_ALL SYSTEM)
+if(NOT MSVC)
+  # Its grid hashes a place by letting an int wrap round: make that defined, and no matter for the sanitizer.
+  target_compile_options(DetourCrowd PRIVATE -fwrapv -fno-sanitize=signed-integer-overflow)
+endif()
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 add_library(stb INTERFACE)
