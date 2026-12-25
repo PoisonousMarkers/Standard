@@ -320,6 +320,7 @@ Surface readSurface(PSInput input) {
         const float flatness = 1.0;
 #else
         const float flatness = input.seam.w > 0.0 ? 0.0 : 1.0;  // the mesh moves: puddles would swim over it
+        gStood = flatness;
 #endif
         // Lower parts of a surface are darker: gaps, cracks.
         float relief = saturate(luminance(texel.rgb) * 1.6);
@@ -349,6 +350,9 @@ Surface readSurface(PSInput input) {
 
 #if !defined(FOLIAGE) && !defined(TERRAIN)
     if (ProbeParams.z > 0.0) {
+        // Walls and ground here are wet and dark, and the eye opens for them. What was dry this morning and walks between
+        // them has to come down with them, or its darkest cloth is grey and its paint a white hole.
+        s.albedo *= lerp(1.0, 0.60, input.seam.w > 0.0 ? 1.0 : 0.0);
         // Dark things stay as they are; what is lighter than half the limit closes in on it.
         float light = max(luminance(s.albedo), 1e-4), knee = 0.5 * ProbeParams.z;
         if (light > knee) s.albedo *= (knee + (ProbeParams.z - knee) * (1.0 - exp((knee - light) / (ProbeParams.z - knee)))) / light;
@@ -763,9 +767,19 @@ float4 main(PSInput input) : SV_Target0 {
             // And what ground and walls throw to and fro: it comes from all round, so that what turns its back to the sun is not black.
             float3 sky = SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb;
             float3 thrown = SkyMap.SampleLevel(SkyMapSampler, skyMapUv(float3(0.0, 1.0, 0.0)), SkyMapParams.y).rgb;
-            ambient = lerp(ambient, sky + thrown * ProbeParams.y, SkyLight.x);
+            float3 open = sky + thrown * ProbeParams.y, mirrored = SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x;
+#if !defined(PROBE) && !defined(TERRAIN) && !defined(FOLIAGE)
+            // What walks about close by is where the probe is, which has seen the walls round it: between those the open
+            // sky would make a dark suit shine like silver from all sides.
+            [branch] if (input.seam.w > 0.0 && Probe.w > 0.0) {
+                float close = 1.0 - smoothstep(5.0, 14.0, length(input.worldPos - Probe.xyz));
+                open = lerp(open, min(open, bounce + 0.35 * open), close);
+                mirrored = lerp(mirrored, min(mirrored, reflection), close);
+            }
+#endif
+            ambient = lerp(ambient, open, SkyLight.x);
             bounce *= 1.0 - SkyLight.x;
-            reflection = lerp(reflection, SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x, SkyLight.x);
+            reflection = lerp(reflection, mirrored, SkyLight.x);
         }
 #if !defined(PROBE)
         // Baked reflection probe of this mesh: box projected, fading into the camera probe.

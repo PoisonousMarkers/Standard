@@ -478,6 +478,7 @@ public:
     RenderSettings& settings() { return m_settings; }
     const RenderSettings& settings() const { return m_settings; }
     // The frame being drawn is painted (PostProcess::painterly); between beginFrame and endFrame.
+    bool soaks() const { return m_env.wetness > 0.0f || m_env.wetLineStrength > 0.0f; } // the ground is wet from rain or tide
     bool painterly() const { return m_settings.painterly && m_env.post.painterly > 0.0f; }
     void setSettings(const RenderSettings& s) { m_settings = s; }
     // Changes the settings for the duration of every endFrame, whatever the game sets them to

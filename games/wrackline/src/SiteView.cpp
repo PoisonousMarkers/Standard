@@ -39,10 +39,12 @@ void soak(Material& m, const std::string& name) {
     struct Wet { const char* name; float tone, wetness, puddles; };
     static constexpr Wet kWet[] = {{"deep", 0.85f, 0.7f, 0.35f}, {"silt", 0.70f, 0.5f, 0.2f}, {"sand", 0.70f, 0.0f, 0.0f}, {"drift", 0.58f, 0.0f, 0.0f}, {"rim", 0.58f, 0.0f, 0.0f}, {"bits", 0.56f, 0.0f, 0.0f}, {"road", 0.70f, 0.2f, 0.15f},
                                    {"weed", 1.0f, 0.5f, 0.0f}, {"cast", 0.54f, 0.15f, 0.0f}, {"cast_low", 0.64f, 0.45f, 0.0f}, {"top", 0.60f, 0.25f, 0.2f}, {"floor", 0.70f, 0.62f, 0.58f}, {"floor_in", 0.74f, 0.0f, 0.0f},
-                                   {"lime", 0.8f, 0.0f, 0.0f}, {"salt", 0.7f, 0.0f, 0.0f}, {"hull", 0.80f, 0.35f, 0.0f}, {"barge", 0.58f, 0.0f, 0.0f}, {"riser", 0.62f, 0.35f, 0.0f}, {"steel", 0.60f, 0.0f, 0.0f}, {"iron", 0.70f, 0.0f, 0.0f}, {"rubber", 0.45f, 0.0f, 0.0f}, {"relic", 0.72f, 0.0f, 0.0f}, {"wreck", 1.0f, 0.2f, 0.0f}, {"frame", 1.0f, 0.2f, 0.0f}};
+                                   {"lime", 0.8f, 0.0f, 0.0f}, {"salt", 0.7f, 0.0f, 0.0f}, {"hull", 0.80f, 0.35f, 0.0f}, {"barge", 0.58f, 0.0f, 0.0f}, {"riser", 0.62f, 0.35f, 0.0f}, {"steel", 0.60f, 0.0f, 0.0f}, {"iron", 0.70f, 0.0f, 0.0f}, {"rubber", 0.62f, 0.0f, 0.0f}, {"seal", 1.3f, 0.0f, 0.0f}, {"relic", 0.72f, 0.0f, 0.0f}, {"wreck", 1.0f, 0.2f, 0.0f}, {"frame", 1.0f, 0.2f, 0.0f}};
     for (const Wet& w : kWet)
         if (name == w.name) {
             m.color *= vec4(w.tone * kDamp, 1.0f);
+            // It has no picture of its own: dried mud in patches, or a whole side of a carrier is one flat dark sheet.
+            if (name == "rubber" || name == "seal") m.color *= vec4(1.12f, 1.0f, 0.80f, 1.0f), m.macroVariation = 1.0f;
             if (w.wetness > 0.0f) m.wetness = w.wetness, m.puddles = w.puddles, m.puddleScale = 0.35f;
         }
 }
@@ -179,7 +181,7 @@ void SiteView::place(const Loading& l) {
         // Nothing just stands on the sand. What lies there flat stays to be seen.
         static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "drift", "rim", "floor", "floor_in", "wet", "weed", "frond", "lamp", "glass"};
         if (std::none_of(std::begin(kGround), std::end(kGround), [&](const char* g) { return material == g; }))
-            r.material.silts = l.site ? (material == "hull" || material == "wreck" ? 0.75f : 0.34f) : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
+            r.material.silts = l.site ? (material == "hull" || material == "wreck" || material == "rubber" || material == "seal" ? 0.75f : 0.34f) : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
         if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;
         r.visible = false; // until update() has seen where you are
         m_world.add<NoInterpolation>(e);
