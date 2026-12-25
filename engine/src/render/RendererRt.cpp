@@ -79,7 +79,7 @@ void Renderer::resolveFeatures() {
         m_settings.ssr = false;
     }
     m_gbufferOn = m_rtOn || m_dlssOn;
-    m_moversOn = !m_gbufferOn && m_motionPipeline && m_skinnedMotionPipeline && (m_settings.motionBlur || m_settings.antiAliasing == AntiAliasing::TAA);
+    m_moversOn = !m_gbufferOn && m_motionPipeline && m_skinnedMotionPipeline && m_settings.motionBlur;
     m_stats.rayTracing = m_rtOn;
     m_stats.dlss = m_dlssOn;
     m_stats.rayReconstruction = m_rrOn;
