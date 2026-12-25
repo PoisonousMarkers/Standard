@@ -1,3 +1,4 @@
+#include "OwnTemp.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <doctest/doctest.h>
@@ -9,7 +10,7 @@ using wl::SessionLog;
 
 namespace {
 struct TempLog {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / "wrackline_test_session.log";
+    std::filesystem::path path = ownTemp() / "wrackline_test_session.log";
     TempLog() { std::filesystem::remove(path); }
     ~TempLog() { std::filesystem::remove(path); }
     std::string text() const {

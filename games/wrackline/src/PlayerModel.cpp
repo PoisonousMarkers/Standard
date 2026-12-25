@@ -2195,7 +2195,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                         const auto far = [](const Yield& y) { return glm::length(y.move) + 0.15f * glm::length(y.turn); };
                         const quat back = glm::inverse(fromThere);
                         const bool settled = !starting && loose > 0.95f && std::abs(p.side) > 0.99f && std::max({tuck, close, handling, reloadTilt, b.stowed, b.outEased[i].at}) < 0.01f;
-                        if (!settled || b.sprint < 0.5f || b.air > 0.01f) b.nearWay = b.farFor = 0.0f;
+                        if (!settled || b.sprint < 0.5f || b.air > 0.25f) b.nearWay = b.farFor = 0.0f;
                         else if (b.nearWay > 0.0f) {
                             Yield to{fromThere * b.nearTo.move, fromThere * b.nearTo.turn};
                             s.moveAll(on), yield(s, parts, on, about, in, willing, to, 3, arms);

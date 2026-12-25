@@ -4,6 +4,7 @@
 #include "HomeScreen.h"
 #include "LookArt.h"
 #include "LookScreen.h"
+#include "OwnTemp.h"
 #include "Touching.h"
 #include "TownFiles.h"
 #include <doctest/doctest.h>
@@ -169,7 +170,7 @@ TEST_CASE("wardrobe: it is kept, and a file from before or with something unknow
 }
 
 TEST_CASE("wardrobe: the campaign keeps it, also when you go down, and a new game starts without") {
-    const fs::path dir = fs::temp_directory_path() / "wrackline-looks-campaign";
+    const fs::path dir = ownTemp() / "wrackline-looks-campaign";
     fs::remove_all(dir);
     TownFiles f = shippedTown();
     Campaign::Data data{std::move(f.items), std::move(f.data), RaidRules{}};

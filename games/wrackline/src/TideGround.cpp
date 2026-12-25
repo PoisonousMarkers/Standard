@@ -175,7 +175,7 @@ void TideGround::build(World& world, const Art& art, const Creeks& creeks) {
                 heights[i] = h - kDatum;
                 const bool level = std::any_of(kPlaces.begin(), kPlaces.end(), [&](const Place& s) { return outside(s, p) < 1.0f; });
                 const bool road = distanceTo(kRoads, p) < 3.0f, creek = !level && creekAt(p, creeks) < 5.0f;
-                paint[i * TerrainData::kMaxLayers + (road ? 2u : creek ? 3u : static_cast<size_t>(std::floor(h + 0.02f)) & 1u)] = 255;
+                paint[i * TerrainData::kMaxLayers + (road ? 2u : creek ? 3u : static_cast<u32>(static_cast<int>(std::floor(h + 0.02f))) & 1u)] = 255;
             }
         data.setHeights(all, heights);
         data.setSplat(all, paint);

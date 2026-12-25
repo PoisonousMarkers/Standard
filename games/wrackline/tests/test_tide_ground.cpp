@@ -345,7 +345,11 @@ TEST_CASE("tide ground: what the navmesh costs") {
         for (int i = 0; i < 10000; ++i) g.nav.setFloodLevel(7.0f + 0.00005f * static_cast<float>(i));
     });
     std::printf("tide ground: a band closing takes %.3f ms (worst %.3f), a step without one %.5f ms\n", all / changes, worst, still / 10000.0);
+#ifdef NDEBUG
     CHECK(worst < 50.0);
+#else
+    CHECK(worst < 500.0); // built without optimizing, often with other tests beside it
+#endif
     g.drill.set(mmss(16, 0));
     const int steps = 60 * 60;
     double drill = 0.0, nav = 0.0, slow = 0.0;

@@ -21,7 +21,7 @@ private:
     float ways(HudInk& ink) const;
     float lostPack(HudInk& ink, float y) const;
     float news(HudInk& ink, float y) const;
-    void task(HudInk& ink, float y) const;
+    float task(HudInk& ink, float y) const;
     bool lowHere() const;                    // of the two plates that can turn pale here only one does, and none beside a low health
     bool lowTime() const;
     float loudness(int part, bool words = false) const; // the opacity of a part, and of what is written on it
@@ -48,6 +48,9 @@ private:
     std::string m_phase, m_place;            // that were told
     float m_placeAge = 0.0f;                 // seconds you have been in another
     float m_page = 0.0f;                     // 0 to 1: the pack's page is open
+    HeardMark m_heard;                       // the machine you hear that you look towards: its name stands beside the clock
+    float m_heardShown = 0.0f;
+    mutable float m_foot[2] = {};            // where the plates on the left and on the right ended when they were drawn last
     float m_pack = 0.0f, m_taskAge = 100.0f, m_done = 0.0f;
 };
 

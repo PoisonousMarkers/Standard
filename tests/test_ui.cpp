@@ -308,6 +308,8 @@ TEST_CASE("layout: reference resolution scaling") {
     CHECK(near(UiContext::computeScale({1920, 540}, {1920, 1080}, 0.0f), 1.0f)); // match width
     CHECK(near(UiContext::computeScale({1920, 540}, {1920, 1080}, 1.0f), 0.5f)); // match height
     CHECK(near(UiContext::computeScale({1920, 540}, {1920, 1080}, 0.5f), std::sqrt(0.5f)));
+    CHECK(near(UiContext::computeScale({3440, 1440}, {1920, 1080}, 0.5f, 1.0f), 1440.0f / 1080.0f)); // wider: by its height
+    CHECK(near(UiContext::computeScale({1280, 1024}, {1920, 1080}, 0.5f, 1.0f), UiContext::computeScale({1280, 1024}, {1920, 1080}, 0.5f)));
 
     Ui ui;
     auto& br = ui.ctx.root().add<UiNode>().setSize(px(200), px(100)).anchorTo(anchor::BottomRight, vec2(-20, -10));

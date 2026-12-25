@@ -4,6 +4,7 @@
 #include "Gantry.h"
 #include "LineGun.h"
 #include "LootFiles.h"
+#include "OwnTemp.h"
 #include "PlayerMotor.h"
 #include "RaidGame.h"
 #include "Roster.h"
@@ -113,7 +114,7 @@ struct Whole : Play {
     RayHit down(float x, float z) { return physics.raycast(Ray{{x, 60.0f, z}, {0, -1, 0}}, 100.0f, kLayerWorld); }
     std::optional<vec3> on(const Navigation& n, const vec3& p, float near) const { return n.nearestPoint(p, vec3(near, 1.0f, near)); }
 };
-std::filesystem::path kept() { return std::filesystem::temp_directory_path() / "wrackline-test-ways"; }
+std::filesystem::path kept() { return ownTemp() / "wrackline-test-ways"; }
 Whole& flats() {
     static Whole w([] {
         useAssets();

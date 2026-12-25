@@ -99,7 +99,6 @@ private:
     void updateHud(float dt) override;
     void fillHud(HudState& s) override;
     const TownData& prices() override { return real() ? m_campaign->data.market : PackScene::prices(); }
-    void updateEars(float dt);
 
     // Pages and what their buttons do
     void openStart(bool keepFocus = false);
@@ -177,14 +176,12 @@ private:
     std::optional<RaidHudState::Task> m_task;
     std::optional<vec3> m_taskAt;
     std::shared_ptr<HudHazard> m_hazard;             // the map's own, on the display of this raid
-    std::vector<RaidHudState::Danger> m_dangers;     // by fillHud()
     ChartPage m_chart;
     ChartNotes m_notes; // what is drawn on it
     std::vector<RaidHudState::Exit> m_exits; // as the HUD tells of them
     float m_chartHealth = 0.0f; // when it was opened: a hit puts it away
     bool m_viewWas = false;
     Ears m_ears;         // what you hear, and its marks
-    EarsView m_earsView;
 
     Page m_page = Page::Start;
     bool m_skip = false, m_hurt = false;

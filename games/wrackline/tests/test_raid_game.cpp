@@ -1,6 +1,7 @@
 // Whole raids with the real parts and no screen: the machines, the tide, the pack and its guns, supply cases,
 // quitting and going on, going down, and what comes home.
 #include "GunMods.h"
+#include "OwnTemp.h"
 #include "RaidGame.h"
 #include "save/SaveSystem.h"
 #include <doctest/doctest.h>
@@ -121,7 +122,7 @@ int atHome(const RaidProfile& p, const std::string& id) {
 }
 
 struct TempDir {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / "wrackline_test_raid_game";
+    std::filesystem::path path = ownTemp() / "wrackline_test_raid_game";
     TempDir() { std::filesystem::remove_all(path); }
     ~TempDir() { std::filesystem::remove_all(path); }
 };

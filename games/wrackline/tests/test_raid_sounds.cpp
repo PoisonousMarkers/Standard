@@ -3,6 +3,7 @@
 #include "FlatsLand.h"
 #include "LootFiles.h"
 #include "Machine.h"
+#include "OwnTemp.h"
 #include "RaidDeal.h"
 #include "RaidSounds.h"
 #include "Recordings.h"
@@ -28,7 +29,7 @@ const LootData& items() {
 
 // The shipped names with short stand-ins for the recordings: loops of half a second, everything else one second.
 struct Folder {
-    fs::path dir = fs::temp_directory_path() / ("wl_raid_sounds_" + std::to_string(std::random_device{}()));
+    fs::path dir = ownTemp() / ("wl_raid_sounds_" + std::to_string(std::random_device{}()));
     Folder() {
         fs::create_directories(dir);
         wav("loop.wav", 0.5f);

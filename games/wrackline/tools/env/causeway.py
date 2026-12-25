@@ -122,9 +122,19 @@ def road_slab(m, lo, hi, q):
 
 @D.look("breaker")
 def breaker(m, lo, hi, q):
-    """A cube of concrete against the waves, corners cut."""
-    m.box(lo, hi, .38); c = (lo + hi) / 2; m.tube([(c[0] - .16, hi[1] - .02, c[2]), (c[0] - .12, hi[1] + .1, c[2]), (c[0] + .12, hi[1] + .1, c[2]), (c[0] + .16, hi[1] - .02, c[2])], .025, 6, "steel", True)
-    D.fringe(m, lo + (.3, 0, .3), hi - (.3, 0, .3), .35, 2)
+    """A block of concrete against the waves, never quite level: a cube with cut corners, one with a waist cast for the next to grip, or one that lost a corner."""
+    from groundworks import bars, spin
+    x, _, z = q["at"]; g = np.random.default_rng(int(abs(x * 131 + z * 17) * 10)); kind = int(abs(x) * 7 + abs(z) * 3) % 3; a, H, b = hi[0], hi[1], hi[2]
+    spin(m, 0, 0, 0, 0, g.uniform(-4, 4), g.uniform(-4, 4)); low = lo - (0, .3, 0)
+    if kind == 1:                                            # the waist: a foot and a head, a thick stem between them
+        m.box(low, (a, H * .36, b), .16); m.box((-a * .74, H * .30, -b * .74), (a * .74, H * .72, b * .74), .10); m.box((-a, H * .66, -b), (a, H, b), .16)
+    elif kind == 2:                                          # broken: the top runs down to one side, the bars that held the corner stick out
+        c = g.uniform(.05, .35) * a; d = H * g.uniform(.42, .6); m.prism([(-b, low[1]), (-b, H - .2), (-b + .2, H), (c, H), (c + .16, H - .14), (b - .12, d + .1), (b, d - .06), (b, low[1])], "x", -a, a)
+        bars(m, 0, (H + d) / 2 - .04, (c + b) / 2, 4, a * 1.4)
+        for _ in range(3): m.rubble(g.uniform(-a, a), b + g.uniform(.2, .7), .4, 3, 0, (.08, .28))
+    else: m.box(low, hi, .38)
+    if kind != 2: m.tube([(-.16, H - .02, 0), (-.12, H + .1, 0), (.12, H + .1, 0), (.16, H - .02, 0)], .025, 6, "steel", True)
+    m.pop(); D.fringe(m, lo + (.3, 0, .3), hi - (.3, 0, .3), .35, 2)
 
 
 def cowl(m, x, z, y, r=.9, h=1.6):

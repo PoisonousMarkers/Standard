@@ -24,7 +24,7 @@ struct Screen {
         t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-Medium.ttf");
         t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-SemiBold.ttf");
         REQUIRE(t.font);
-        scene.ui().setReferenceResolution({1920.0f, 1080.0f}, 0.5f);
+        scene.ui().setReferenceResolution({1920.0f, 1080.0f}, 0.5f, 1.0f);
         scene.ui().setTheme(t);
         hud.build(scene);
         top.build(scene);

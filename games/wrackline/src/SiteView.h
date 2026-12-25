@@ -24,6 +24,7 @@ public:
     static constexpr float kNear = 60.0f; // m, how far the parts named n... are drawn
     static constexpr float kSome = 35.0f, kLittle = 100.0f, kSiteLittle = 70.0f; // m, PLACEHOLDER: from here on a prop has some of its corners, then few; so does a site
     static constexpr float kFar = 150.0f; // m: beyond, a prop's model <name>_far.glb takes its place, if there is one
+    static constexpr float kFarther = 200.0f, kFartherCell = 0.25f; // m: beyond, a pixel is 20 cm wide, and a site and what lies behind the map have corners no closer than this
     static constexpr int kLamps = 14;     // of the 32 lights that the engine takes; the rest is for shots and machines
 
 private:
