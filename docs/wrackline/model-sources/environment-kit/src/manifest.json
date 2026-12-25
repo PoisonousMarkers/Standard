@@ -1,0 +1,52 @@
+{
+  "env_block_high_4": {
+    "size_m": [
+      4,
+      0.8,
+      2.5
+    ],
+    "origin": "left end",
+    "triangles": 3076,
+    "colliders": 1
+  },
+  "env_block_low_4": {
+    "size_m": [
+      4,
+      0.6,
+      1.2
+    ],
+    "origin": "left end",
+    "triangles": 2132,
+    "colliders": 1
+  },
+  "env_pad": {
+    "size_m": [
+      4,
+      4,
+      1.0
+    ],
+    "origin": "middle",
+    "triangles": 4132,
+    "colliders": 1
+  },
+  "env_step_08": {
+    "size_m": [
+      2,
+      1.6,
+      0.8
+    ],
+    "origin": "middle",
+    "triangles": 2244,
+    "colliders": 1
+  },
+  "env_step_12": {
+    "size_m": [
+      2,
+      1.6,
+      1.2
+    ],
+    "origin": "middle",
+    "triangles": 2436,
+    "colliders": 1
+  }
+}

@@ -1,0 +1,716 @@
+"""Style C mockups of the ten WRACKLINE guns that had no picture yet, built with the kit behind the Halyard and Scupper.
+
+Drawn in the game's own metres: Blender y is the game file's Z (front is negative), Blender z is its Y. So every number can
+be compared with model-needs/*.json. Pieces the game swaps or moves are parts of their own (body, bolt or slide, barrel,
+magazine, sight, stock). Long guns: bore at z .052, trigger hand at (.151, -.087), the same as the Halyard and the Scupper.
+"""
+import math
+
+import kit
+import real as R
+from real import *  # noqa: F401,F403
+import style_c
+from style_c import _slot, bit, hull, led, pod, screws, slab  # noqa: F401
+
+K = 1.35            # the Halyard picture is .80 m long, the game's Halyard 1.08 m: details grow with it
+BORE = .052
+
+
+# ------------------------------------------------------------------------------------------------ shapes
+def inset(pts, d):
+    """Outline moved inward by d, with mitred corners."""
+    n = len(pts)
+    area = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+    sg = 1 if area > 0 else -1
+    out = []
+    for i in range(n):
+        (ax, ay), (bx, by), (cx, cy) = pts[i - 1], pts[i], pts[(i + 1) % n]
+        l1, l2 = math.hypot(bx - ax, by - ay), math.hypot(cx - bx, cy - by)
+        n1, n2 = (-(by - ay) / l1 * sg, (bx - ax) / l1 * sg), (-(cy - by) / l2 * sg, (cx - bx) / l2 * sg)
+        k = max(.35, 1 + n1[0] * n2[0] + n1[1] * n2[1])
+        out.append((bx + (n1[0] + n2[0]) * d / k, by + (n1[1] + n2[1]) * d / k))
+    return out
+
+
+def side(material, pts, w, cuts=(), ch=.010, deep=.012, bevel=.004, at=0.0):
+    """Body seen from the side, w wide, its long edges chamfered: ch into the outline over the last `deep` of the width."""
+    a, b = [(x, z) for x, z in inset(pts, ch)], pts
+    rings = [[(at + x, y, z) for y, z in r] for x, r in ((-w / 2, a), (-w / 2 + deep, b), (w / 2 - deep, b), (w / 2, a))]
+    ob = hull(rings, material, bevel=0)
+    if cuts:
+        cut(ob, *cuts, bevel=0)
+    return finish(ob, bevel, 3)
+
+
+def gap(y, t=.003, m="shell"):
+    return slab("y", y, t, m=m)
+
+
+def tube(y0, y1, r, m="graphite", z=BORE, bore=0, cuts=(), seg=48, lip=.0015, bevel=.0015):
+    """Smooth tube along the barrel from y0 forward to y1."""
+    L = y0 - y1
+    d = kit.lathe([(r - lip, 0), (r, lip), (r, L - lip), (r - lip, L)], (0, y0, z), (0, -1, 0), m, seg=seg)
+    cs = list(cuts)
+    if bore:
+        cs.append(kit.rod((0, y1 + min(L * .8, .06), z), (0, y1 - .02, z), bore, m, seg=32))
+    return cut(d, *cs, bevel=bevel) if cs else finish(d, bevel)
+
+
+def pmap(pts, k, dy, dz):
+    return [(y * k + dy, z * k + dz) for y, z in pts]
+
+
+def hand(k=K, dy=.124, dz=-.0317, w=.034, trig=True):
+    """Trigger, selector and grip of the Halyard, moved to where the game's hand is."""
+    P = lambda pts: pmap(pts, k, dy, dz)  # noqa: E731
+    side("graphite", P([(.030, .018), (-.022, .018), (-.012, -.020), (.002, -.105), (.012, -.112), (.052, -.104), (.056, -.094), (.040, -.030)]), w * k,
+         ch=.006 * k, deep=.009 * k, bevel=.004 * k)
+    for s in (-1, 1):
+        prism(P([(.024, -.008), (-.004, -.008), (.009, -.090), (.043, -.085)]), .003 * k, "grip", at=s * w * k * .488, bevel=.001)
+    prism(P([(.012, -.111), (.052, -.103), (.052, -.110), (.012, -.118)]), w * k * .86, "rubber", bevel=.002)
+    zt = .008
+    if trig:
+        t = kit.prism(P([(-.040, zt + .016), (-.052, zt + .016), (-.053, zt - .002), (-.060, zt - .020), (-.056, zt - .021), (-.047, zt - .006), (-.040, zt + .002)]),
+                      .008 * k, "alu", bevel=0)
+        finish(t, .001)
+
+
+def selector(y, z, x, k=K):
+    for s in (-1, 1):
+        disc((s * x, y, z), (s, 0, 0), .0085 * k, .005 * k, "anodized", seg=28)
+        beam((s * (x + .003 * k), y, z), (s * (x + .003 * k), y - .024 * k, z + .003 * k), (.004 * k, .008 * k), (.003 * k, .005 * k), "anodized", bevel=.001)
+
+
+GUARD = pmap([(-.026, .006), (-.088, .008), (-.080, -.022), (-.030, -.025)], K, .124, -.0317)
+# underside of every long gun's lower receiver around the guard, from the front to the back
+MID = [(.000, -.072), (.094, -.078), (.108, -.040)]
+
+
+def guard():
+    return kit.prism(GUARD, .3, "graphite", bevel=0)
+
+
+def port(y, z, x, k=K):
+    """Covered ejection port on both sides, so either shoulder works."""
+    for s in (-1, 1):
+        box((.003, .058 * k, .015 * k), (s * (x - .0002), y, z), "polymer", bevel=.001)
+        box((.003, .036 * k, .009 * k), (s * (x + .0007), y - .006, z), "steel", bevel=.001)
+        box((.004, .064 * k, .003 * k), (s * (x + .0007), y, z + .0095 * k), "graphite", bevel=.0008)
+
+
+def handle(y, z, x, k=K):
+    """Charging handle, the piece that jumps back."""
+    old = S.current
+    part("bolt", (0, y, z), "body")
+    for s in (-1, 1):
+        box((.011 * k, .019 * k, .009 * k), (s * (x + .003 * k), y, z), "anodized", bevel=.0015)
+        for i in range(3):
+            box((.012 * k, .0016 * k, .0095 * k), (s * (x + .0034 * k), y - .006 * k + i * .006 * k, z), "polymer", bevel=0)
+    S.current = old
+
+
+def groove(y0, y1, z, h, x):
+    return [bit((.010, abs(y1 - y0), h), (s * (x + .002), (y0 + y1) / 2, z), "shell") for s in (-1, 1)]
+
+
+def pad(y, z0, z1, w=.052, t=.0245):
+    """Rubber butt pad whose back is at y."""
+    f = y - t
+    c = (z0 + z1) / 2
+    prism([(f, z0), (f, z1), (f + t * .75, z1 - .006), (y, c), (f + t * .8, z0 + .003)], w, "rubber", bevel=.005)
+    for i in range(5):
+        z = z0 + (z1 - z0) * (.14 + .18 * i)
+        box((w * .94, .0025, .004), (0, f + t * .88, z), "rubber", bevel=0)
+
+
+def ammo(pts, r, x, back="glass"):
+    """Row of round heads behind a window: pts are (y, z)."""
+    for y, z in pts:
+        rod((-x, y, z), (x, y, z), r, "brass", seg=16)
+
+
+def line(a, b, n):
+    return [(a[0] + (b[0] - a[0]) * i / (n - 1), a[1] + (b[1] - a[1]) * i / (n - 1)) for i in range(n)]
+
+
+def boxmag(pts, w, win=None, n=5, r=.0046, ribs=(), foot=None):
+    """Straight magazine with a window of round heads. win: ((y, z) top, (y, z) bottom)."""
+    cs = [bit((.006, d, .0035), (s * w / 2, y, z), "shell2") for y, z, d in ribs for s in (-1, 1)]
+    if win:
+        cs.append(_slot(*win[0], *win[1], r * 3.2, m="shell2"))
+    side("shell2", pts, w, cs, ch=.004, deep=.006, bevel=.003)
+    if win:
+        (y0, z0), (y1, z1) = win
+        a = math.degrees(math.atan2(y1 - y0, z0 - z1))
+        box((w * .62, r * 4.4, abs(z1 - z0) + r * 4.4), (0, (y0 + y1) / 2, (z0 + z1) / 2), "glass", rot=(a, 0, 0), bevel=0)
+        ammo(line(win[0], win[1], n), r, w * .40)
+    if foot:
+        prism(foot, w * 1.12, "rubber", bevel=.0025)
+
+
+def railtop(y0, y1, z=.1243, w=.030):
+    """Sight rail, its top at z + .0087. The rifles share one, .133 up."""
+    rail((0, y0, z), (0, y1, z), (0, 0, 1), w=w)
+
+
+def reflex(y, z, k=1.35):
+    """Low open sight with a glass window, standing on z."""
+    pod((0, y + .040 * k, z + .007 * k), (0, y - .018 * k, z + .007 * k), [(0, .015 * k, .007 * k, .5), (1, .015 * k, .007 * k, .5)], "graphite", bevel=.0015)
+    f = kit.box((.034 * k, .010 * k, .034 * k), (0, y - .006 * k, z + .027 * k), "graphite", bevel=0)
+    cut(f, bit((.026 * k, .06, .025 * k), (0, y - .006 * k, z + .028 * k), "graphite"), bevel=.0015)
+    box((.026 * k, .002, .025 * k), (0, y - .007 * k, z + .028 * k), "lensblue", bevel=0)
+    for s in (-1, 1):
+        screw((s * .015 * k, y + .025 * k, z + .007 * k), (s, 0, 0), .003 * k)
+        led((s * .0152 * k, y + .008 * k, z + .008 * k), (s, 0, 0), "led_green", .0014 * k)
+
+
+def irons(y0, y1, z, k=1.0, w=.030):
+    """Plain folding sights: a hooded post in front, an open ring behind. Nothing between them."""
+    box((w, .020 * k, .010 * k), (0, y0, z + .005 * k), "graphite", bevel=.0015)
+    torus((0, y0, z + .023 * k), (0, 1, 0), .0105 * k, .0030 * k, "anodized", seg=32)
+    box((w, .020 * k, .010 * k), (0, y1, z + .005 * k), "graphite", bevel=.0015)
+    for s in (-1, 1):
+        beam((s * w * .40, y1, z + .008 * k), (s * w * .34, y1, z + .038 * k), (.004 * k, .013 * k), (.0035 * k, .009 * k), "graphite", up=(0, 1, 0), bevel=.001)
+    rod((0, y1, z + .008 * k), (0, y1, z + .023 * k), .0016 * k, "steel", seg=12)
+
+
+def name(s, y, z, x, size=.0115):
+    for q in (-1, 1):
+        stencil(s, (q * x, y, z), size, "mark", normal=(q, 0, 0))
+
+
+def pins(pts, x, r=.0045):
+    for s in (-1, 1):
+        screws([(s * x, y, z) for y, z in pts], (s, 0, 0), r)
+
+
+def ring(y, z):
+    torus((0, y, z), (1, 0, 0), .0130, .0031, "steel", seg=24)
+
+
+def cassette(c, r, L, n, m="shell2"):
+    """Rotary cassette with n chambers along the barrel, the Scupper's in any size."""
+    c = Vector(c)
+    k = r / .043
+    b = kit.lathe([(r - .007 * k, -L / 2), (r, -L / 2 + .004 * k), (r, L / 2 - .004 * k), (r - .007 * k, L / 2)], c, (0, -1, 0), m, seg=64)
+    f = frame(c, c + V(0, -1, 0))
+    R0, cr = .0265 * k, min(.0098 * k, .0265 * k * math.sin(math.pi / n) * .80)
+    fl, heads = [], []
+    for i in range(n):
+        a = i * 2 * math.pi / n + math.pi / n - math.pi / 2
+        q = f @ V(math.cos(a) * r * 1.15, math.sin(a) * r * 1.15, 0)
+        fl.append(kit.rod(q + V(0, L * .30, 0), q - V(0, L, 0), .0115 * k, m, seg=24))
+        a -= math.pi / n
+        q = f @ V(math.cos(a) * R0, math.sin(a) * R0, L / 2)
+        fl.append(kit.rod(q + V(0, .012 * k, 0), q - V(0, .05, 0), cr, m, seg=28))
+        heads.append(q + V(0, .010 * k, 0))
+    cut(b, *fl, bevel=.002)
+    for q in heads:
+        disc(q, (0, -1, 0), cr * .94, .008 * k, "brass", seg=24, bevel=.001)
+    disc(c - V(0, L / 2 + .002, 0), (0, 1, 0), .011 * k, .008 * k, "anodized", seg=28)
+
+
+# ------------------------------------------------------------------------------------------------ pistols, bore at z .036
+def _pframe(front, w=.040, rear=.050, top=.0135, fat=0.0, hole=()):
+    """Pistol frame, guard and grip in one piece. The hand is at (.013, -.061)."""
+    f = fat
+    g = kit.prism([(-.024, -.011), (-.076, -.009), (-.070, -.039), (-.022, -.042)], .2, "graphite", bevel=0)
+    pts = [(rear, top), (front, top), (front + .004, -.006), (-.088, -.010), (-.080, -.048), (-.020, -.052), (-.013 - f, -.030), (.008 - f, -.116), (.056 + f, -.110),
+           (.034 + f, -.022), (rear + .004, -.006)]
+    side("graphite", pts, w, [g, *hole], ch=.005, deep=.008, bevel=.003)
+    t = kit.prism([(-.030, .004), (-.042, .004), (-.043, -.012), (-.050, -.030), (-.046, -.031), (-.037, -.016), (-.030, -.008)], .009, "alu", bevel=0)
+    finish(t, .001)
+    for s in (-1, 1):
+        prism([(.028 + f * .8, -.030), (-.004 - f * .8, -.030), (.014 - f * .8, -.106), (.047 + f * .8, -.101)], .003, "grip", at=s * w * .488, bevel=.001)
+
+
+def _psights(y0, y1, z, w=.026):
+    for s in (-1, 1):
+        box((w * .36, .013, .011), (s * w * .32, y0, z + .0045), "graphite", bevel=.0012)
+    box((.006, .013, .011), (0, y1, z + .0045), "graphite", bevel=.0012)
+    for x in (-w * .32, w * .32):
+        disc((x, y0 + .0066, z + .006), (0, 1, 0), .0013, .0008, "steel", seg=12, bevel=0)
+
+
+def _serrate(y0, n, z, h, x, d=.0065):
+    return [bit((.006, .0028, h), (s * x, y0 - i * d, z), "shell", rot=(14, 0, 0)) for i in range(n) for s in (-1, 1)]
+
+
+def bodkin():
+    """0.27 m service pistol: the smallest member of the family."""
+    part("body")
+    _pframe(-.128)
+    selector(.032, .004, .0205, .62)
+    pins([(-.108, .003), (.018, .003)], .0200, .0028)
+    # fixed front block that holds the swappable barrel
+    pod((0, -.1290, .036), (0, -.1545, .036), [(0, .0235, .0225, .45), (.7, .0235, .0225, .45), (1, .020, .019, .45)], "graphite", bevel=.0018)
+    part("slide", (0, .006, .033), "body")
+    sl = [(.0495, .0150), (.0495, .0530), (.0400, .0635), (-.1130, .0635), (-.1265, .0560), (-.1265, .0150)]
+    side("shell", sl, .050, _serrate(.036, 5, .036, .030, .0255) + [gap(-.086, .0018), bit((.03, .044, .016), (-.020, -.030, .058), "shell")], ch=.007, deep=.009, bevel=.0025)
+    prism([(.044, .020), (.044, .052), (.036, .058), (-.110, .058), (-.121, .052), (-.121, .020)], .037, "graphite", bevel=.001)
+    box((.012, .040, .010), (-.014, -.030, .0555), "steel", bevel=.001)
+    _psights(.037, -.112, .0635)
+    pins([(-.108, .042), (-.072, .042)], .0246, .0026)
+    name("BODKIN 9", -.036, .034, .0252, .0066)
+    part("barrel", (0, -.154, .036), "body")
+    tube(-.150, -.166, .0135, "gunmetal", z=.036)
+    tube(-.162, -.211, .0170, "graphite", z=.036, bore=.0062, cuts=[bit((.06, .0045, .009), (0, -.177 - i * .010, .036), "graphite") for i in range(3)])
+    part("magazine", (0, .030, -.115), "body")
+    prism([(.006, -.1165), (.058, -.1105), (.062, -.1215), (.060, -.1290), (.010, -.1340), (.005, -.1290)], .044, "shell2", bevel=.003)
+    prism([(.012, -.110), (.050, -.105), (.054, -.118), (.014, -.123)], .030, "polymer", bevel=.001)
+
+
+def fid():
+    """0.32 m heavy pistol: one square barrel block, six fat rounds showing in the grip."""
+    part("body")
+    win = _slot(.0155, -.042, .0325, -.098, .0150)
+    _pframe(-.112, w=.050, rear=.060, fat=.004, hole=[win])
+    selector(.040, .003, .0255, .7)
+    pins([(-.098, .003), (.020, .003)], .0250, .0032)
+    part("slide", (0, .006, .040), "body")
+    sl = [(.0600, .0150), (.0600, .0610), (.0460, .0760), (-.0560, .0760), (-.0560, .0150)]
+    side("shell", sl, .062, _serrate(.044, 5, .042, .036, .0315, .008) + [bit((.034, .050, .020), (-.026, -.018, .070), "shell")], ch=.009, deep=.011, bevel=.003)
+    prism([(.054, .021), (.054, .060), (.042, .070), (-.052, .070), (-.052, .021)], .047, "graphite", bevel=.001)
+    box((.014, .046, .012), (-.017, -.018, .0665), "steel", bevel=.001)
+    _psights(.046, -.044, .0760, .032)
+    pins([(-.044, .030), (-.044, .062)], .0308, .0032)
+    name("FID .50", -.010, .036, .0312, .0075)
+    part("barrel", (0, -.062, .044), "body")
+    # thick square barrel: shell-white sleeve over a dark core, dark muzzle block
+    fl = [bit((.012, .110, .0075), (s * .031, -.128, .044), "shell") for s in (-1, 1)]
+    b = [(-.0605, .0145), (-.0605, .0735), (-.2000, .0735), (-.2000, .0145)]
+    side("shell", b, .058, fl, ch=.008, deep=.010, bevel=.0025)
+    box((.050, .148, .048), (0, -.130, .044), "graphite", bevel=.002)
+    m = kit.box((.060, .054, .061), (0, -.231, .044), "graphite", bevel=0)
+    cut(m, kit.rod((0, -.200, .044), (0, -.30, .044), .0090, "graphite", seg=32),
+        *[bit((.10, .008, .026), (0, -.222 - i * .017, .046), "graphite") for i in range(2)], bevel=.0045)
+    rod((0, -.19, .044), (0, -.250, .044), .0125, "steel", seg=32)
+    box((.010, .150, .006), (0, -.136, .0755), "graphite", bevel=.001)
+    box((.005, .010, .010), (0, -.238, .0795), "graphite", bevel=.001)
+    pins([(-.076, .026), (-.188, .026)], .0288, .0030)
+    part("magazine", (0, .030, -.115), "body")
+    a = math.degrees(math.atan2(.017, .056))
+    box((.034, .026, .084), (0, .0238, -.070), "glass", rot=(a, 0, 0), bevel=0)
+    ammo(line((.0165, -.0445), (.0318, -.0955), 6), .0048, .0205)
+    prism([(-.002, -.1165), (.063, -.1095), (.067, -.1220), (.065, -.1320), (.003, -.1390), (-.003, -.1330)], .054, "shell2", bevel=.0035)
+
+
+def kedge():
+    """0.38 m quiet pistol: a short white slide behind one long fat tube."""
+    part("body")
+    _pframe(-.150, w=.042, rear=.052)
+    selector(.034, .004, .0215, .62)
+    pins([(-.136, .003), (.018, .003)], .0210, .0028)
+    part("slide", (0, .006, .038), "body")
+    sl = [(.0540, .0150), (.0540, .0560), (.0420, .0690), (-.0700, .0690), (-.0840, .0600), (-.0840, .0150)]
+    side("shell", sl, .054, _serrate(.040, 6, .040, .032, .0275) + [bit((.03, .038, .016), (-.021, -.024, .064), "shell")], ch=.008, deep=.010, bevel=.0028)
+    prism([(.048, .020), (.048, .055), (.038, .063), (-.068, .063), (-.078, .056), (-.078, .020)], .040, "graphite", bevel=.001)
+    box((.012, .034, .010), (-.014, -.024, .0610), "steel", bevel=.001)
+    _psights(.040, -.060, .0690)
+    name("KEDGE 9 Q", -.036, .036, .0272, .0068)
+    part("barrel", (0, -.090, .041), "body")
+    z = .0425
+    tube(-.082, -.100, .0200, "gunmetal", z=z)
+    lathe([(.0230, 0), (.0275, .006), (.0275, .042), (.0262, .0435), (.0262, .0455), (.0275, .047), (.0275, .204), (.0262, .2055), (.0262, .2075), (.0275, .209), (.0275, .222), (.0245, .230),
+           (.0110, .230), (.0095, .222), (0, .222)], (0, -.0940, z), (0, -1, 0), "graphite", seg=64, angle=30)
+    disc((0, -.3165, z), (0, 1, 0), .0070, .001, "polymer", seg=28, bevel=0)
+    for i in range(6):
+        t = math.pi / 3 * i
+        disc((.0180 * math.cos(t), -.3240, z + .0180 * math.sin(t)), (0, 1, 0), .0022, .0012, "polymer", seg=14, bevel=0)
+    part("magazine", (0, .030, -.115), "body")
+    prism([(.006, -.1165), (.058, -.1105), (.062, -.1215), (.060, -.1290), (.010, -.1340), (.005, -.1290)], .046, "shell2", bevel=.003)
+    prism([(.012, -.110), (.050, -.105), (.054, -.118), (.014, -.123)], .030, "polymer", bevel=.001)
+
+
+def sprat():
+    """0.45 m machine pistol: a box with a long magazine through the grip."""
+    part("body")
+    _pframe(-.216, w=.046, rear=.098, top=.004)
+    # square off-white receiver
+    up = [(.1060, .004), (.1060, .0700), (.0900, .0860), (-.2000, .0860), (-.2240, .0720), (-.2240, .004)]
+    cs = [gap(.052, .0024), gap(-.126, .0024)] + groove(-.010, -.104, .062, .011, .031) + [_slot(-.146 - i * .024, .030, -.146 - i * .024, .056, .009, m="shell") for i in range(3)]
+    side("shell", up, .062, cs, ch=.010, deep=.011, bevel=.003)
+    prism([(.099, .010), (.099, .068), (.086, .080), (-.196, .080), (-.216, .069), (-.216, .010)], .046, "graphite", bevel=.001)
+    selector(.034, .000, .0235, .7)
+    port(.012, .034, .0312, .72)
+    handle(-.034, .062, .031, .80)
+    pins([(.092, .018), (.066, .018), (.066, .064), (.040, .064), (-.112, .018), (-.140, .070), (-.212, .018)], .0308, .0033)
+    name("SPRAT 9 A", -.072, .032, .0312, .0082)
+    # rear cap with sling ring, short stop for the other hand
+    prism([(.106, .010), (.106, .070), (.113, .064), (.115, .040), (.113, .014)], .050, "rubber", bevel=.003)
+    torus((0, .120, .022), (1, 0, 0), .0095, .0023, "steel", seg=24)
+    side("graphite", [(-.150, .006), (-.206, .006), (-.200, -.016), (-.178, -.062), (-.156, -.066), (-.150, -.056)], .036, ch=.005, deep=.008, bevel=.003)
+    rail((0, .076, .0860), (0, -.110, .0860), (0, 0, 1), w=.024)
+    reflex(-.010, .0947, .86)
+    part("barrel", (0, -.226, .040), "body")
+    tube(-.222, -.242, .0165, "gunmetal", z=.040)
+    tube(-.238, -.335, .0200, "graphite", z=.040, bore=.0065,
+         cuts=[bit((.06, .012, .0085), (0, -.260 - i * .020, .040), "graphite") for i in range(3)] + [bit((.0085, .012, .06), (0, -.260 - i * .020, .040), "graphite") for i in range(3)])
+    rod((0, -.24, .040), (0, -.325, .040), .0090, "steel", seg=28)
+    part("magazine", (0, .030, -.115), "body")
+    boxmag([(.012, -.100), (.050, -.094), (.0880, -.240), (.0800, -.250), (.0520, -.244), (.0460, -.236)], .032, ((.0420, -.132), (.0620, -.208), ), 9, .0036, foot=[(.044, -.240), (.088, -.248), (.090, -.260), (.046, -.252)])
+    prism([(.004, -.1160), (.058, -.1100), (.061, -.1190), (.007, -.1250)], .046, "rubber", bevel=.002)
+
+
+# ------------------------------------------------------------------------------------------------ rifles, collar r .021, rail top .133
+def seat(y, r=.027):
+    """Barrel collar every rifle shares: a seat of 21 mm radius."""
+    lathe([(r - .002, 0), (r, .002), (r, .012), (.021, .017), (.021, .024)], (0, y + .004, BORE), (0, -1, 0), "gunmetal", seg=48)
+
+
+def gaff():
+    """0.90 m carbine: thin, plain, wire stock. The magazine sits in front of the grip."""
+    part("body")
+    up = [(.2350, .010), (.2350, .0880), (.2050, .1080), (.1600, .1243), (-.0560, .1243), (-.0880, .1000), (-.2250, .0930), (-.2400, .0800), (-.2400, .0240), (-.0900, .010)]
+    cs = [gap(-.0900)] + groove(.060, -.034, .096, .012, .028) + [_slot(-.116 - i * .036, .058, -.134 - i * .036, .057, .013, m="shell") for i in range(3)]
+    side("shell", up, .056, cs, ch=.010, deep=.011, bevel=.004)
+    prism([(.228, .018), (.228, .086), (.20, .100), (.155, .115), (-.052, .115), (-.082, .092), (-.220, .085), (-.232, .076), (-.232, .030), (-.09, .018)], .039, "graphite", bevel=.001)
+    lo = [(.2350, .009), (-.0900, .009), (-.2400, .0230), (-.2340, .0020), (-.1300, -.0140), (-.1160, -.0440), (-.0040, -.0440)] + MID + [(.205, -.034), (.2350, -.014)]
+    side("graphite", lo, .050, [guard()], ch=.007, deep=.009, bevel=.0035)
+    side("graphite", [(-.0060, .004), (-.1140, .004), (-.1180, -.0500), (-.0020, -.0500)], .078, ch=.006, deep=.010, bevel=.003)     # well, 68 mm inside
+    hand()
+    selector(.170, -.014, .0255, 1.1)
+    port(.140, .058, .0283, 1.15)
+    handle(.036, .096, .028)
+    railtop(.146, -.042)
+    pins([(.222, .024), (.222, .080), (-.074, .024), (-.074, .090), (-.106, .080), (-.226, .034)], .0278, .0042)
+    pins([(-.018, -.030), (-.102, -.030)], .0388, .0042)
+    name("GAFF 6.5", -.020, .052, .0282, .0110)
+    part("sight", (0, .050, .133), "body")
+    irons(.128, -.026, .133)
+    part("barrel", (0, -.262, BORE), "body")
+    seat(-.240, .024)
+    rod((0, -.22, BORE), (0, -.345, BORE), .0112, "gunmetal", seg=36)
+    tube(-.326, -.376, .0165, "graphite", bore=.0075, cuts=[bit((.06, .0065, .012), (0, -.342 - i * .013, BORE), "graphite") for i in range(2)])
+    part("magazine", (0, -.060, -.045), "body")
+    boxmag([(-.0160, -.040), (-.1040, -.040), (-.1080, -.1200), (-.0200, -.1200)], .064, ((-.058, -.066), (-.0600, -.100)), 4, .0050, foot=[(-.0160, -.1185), (-.1120, -.1185), (-.1120, -.1300), (-.0160, -.1300)])
+    part("stock", (0, .235, .040), "body")
+    side("graphite", [(.2300, -.012), (.2300, .0840), (.2560, .0800), (.2620, .0700), (.2620, .0020), (.2560, -.006)], .048, ch=.005, deep=.008, bevel=.003)
+    for s in (-1, 1):
+        x = s * .0165
+        P = [V(x, .250, .068), V(x, .300, .070), V(x, .440, .076), V(x, .495, .078), V(x, .507, .066), V(x, .509, .0), V(x, .507, -.066), V(x, .495, -.074), V(x, .440, -.054), V(x, .300, -.004), V(x, .250, .010)]
+        cable(P, .0056, "gunmetal", res=8)
+    for y, z in ((.300, .033),):
+        rod((0, y, .070), (0, y, -.004), .0045, "gunmetal", seg=16)
+    pod((0, .470, .079), (0, .330, .073), [(0, .024, .013, .6), (.5, .025, .014, .6), (1, .022, .012, .6)], "rubber", bevel=.003)
+    pad(.5245, -.086, .092, .048, .022)
+    ring(.268, -.012)
+
+
+def longshore():
+    """1.30 m long rifle: thin barrel, big scope, solid stock."""
+    part("body")
+    up = [(.2500, .010), (.2500, .0960), (.2200, .1120), (.1750, .1243), (-.0600, .1243), (-.1050, .1000), (-.3420, .0880), (-.3560, .0760), (-.3560, .0240), (-.1050, .010)]
+    cs = [gap(-.1080)] + groove(.185, .085, .096, .013, .034) + [_slot(-.140, .062, -.312, .058, .0150, m="shell")]
+    side("shell", up, .068, cs, ch=.011, deep=.012, bevel=.004)
+    prism([(.243, .018), (.243, .092), (.215, .104), (.17, .116), (-.056, .116), (-.10, .092), (-.336, .080), (-.348, .070), (-.348, .030), (-.10, .018)], .046, "graphite", bevel=.001)
+    lo = [(.2500, .009), (-.1050, .009), (-.3560, .0230), (-.3500, .0000), (-.1500, -.0180), (-.1300, -.0460), (-.0040, -.0460)] + MID + [(.205, -.036), (.2500, -.022)]
+    side("graphite", lo, .058, [guard()] + [_slot(-.196 - i * .044, .004, -.214 - i * .044, .0055, .0095) for i in range(3)], ch=.008, deep=.010, bevel=.0035)
+    side("graphite", [(-.0060, .004), (-.1260, .004), (-.1300, -.0520), (-.0020, -.0520)], .080, ch=.006, deep=.010, bevel=.003)
+    hand()
+    selector(.176, -.014, .0300, 1.1)
+    port(.030, .058, .0343, 1.35)
+    # straight-pull bolt with a round knob
+    part("bolt", (0, .140, .096), "body")
+    for s in (-1, 1):
+        box((.012, .030, .012), (s * .037, .150, .096), "anodized", bevel=.002)
+        rod((s * .040, .150, .096), (s * .070, .158, .088), .0048, "steel", seg=18)
+        ball((s * .074, .159, .087), .0095, "anodized")
+    part("body")
+    railtop(.146, -.042)
+    pins([(.234, .026), (.234, .084), (-.092, .026), (-.092, .088), (-.124, .082), (-.342, .036), (.090, .026)], .0338, .0046)
+    pins([(-.018, -.032), (-.114, -.032)], .0398, .0046)
+    name("LONGSHORE 8.6", -.036, .092, .0342, .0110)
+    # folded two-leg rest under the fore end
+    box((.050, .034, .018), (0, -.330, -.006), "graphite", bevel=.003)
+    for s in (-1, 1):
+        rod((s * .021, -.336, -.010), (s * .021, -.480, -.004), .0070, "gunmetal", seg=20)
+        rod((s * .021, -.470, -.0045), (s * .021, -.560, -.001), .0052, "steel", seg=18)
+        ball((s * .021, -.564, -.001), .0092, "rubber")
+    part("barrel", (0, -.378, BORE), "body")
+    seat(-.356)
+    rod((0, -.33, BORE), (0, -.720, BORE), .0125, "gunmetal", r2=.0105, seg=40)
+    tube(-.366, -.440, .0180, "graphite")
+    tube(-.694, -.776, .0190, "graphite", bore=.0085, cuts=[bit((.07, .010, .017), (0, -.716 - i * .019, BORE), "graphite", rot=(18, 0, 0)) for i in range(3)])
+    rod((0, -.70, BORE), (0, -.765, BORE), .0110, "steel", seg=24)
+    part("magazine", (0, -.065, -.045), "body")
+    boxmag([(-.0140, -.042), (-.1180, -.042), (-.1230, -.1280), (-.0200, -.1280)], .066, ((-.0660, -.068), (-.0690, -.110)), 3, .0070, foot=[(-.0140, -.1265), (-.1270, -.1265), (-.1270, -.1390), (-.0140, -.1390)])
+    part("stock", (0, .250, .040), "body")
+    st = [(.2530, .004), (.2530, .0930), (.2900, .0860), (.5000, .0860), (.5000, -.0920), (.4600, -.0960), (.3700, -.0500), (.2900, -.0300)]
+    side("shell", st, .060, [_slot(.300, .010, .404, -.012, .040, m="shell"), gap(.448)], ch=.010, deep=.012, bevel=.005)
+    prism([(.262, .012), (.262, .084), (.49, .078), (.49, -.080), (.46, -.082), (.42, -.050), (.44, .036), (.30, .044)], .042, "graphite", bevel=.001)
+    pod((0, .470, .104), (0, .310, .104), [(0, .022, .012, .6), (.5, .024, .014, .6), (1, .020, .011, .6)], "rubber", bevel=.003)
+    for y in (.345, .435):
+        rod((0, y, .078), (0, y, .100), .0055, "steel", seg=18)
+    pins([(.270, .070), (.270, .016), (.478, .066), (.478, -.070), (.430, -.060)], .0298, .0046)
+    pad(.5245, -.096, .086, .056)
+    ring(.420, -.092)
+    part("sight", (0, .050, .133), "body")
+    z = .1880
+    lathe([(.0230, 0), (.0280, .003), (.0280, .034), (.0250, .040), (.0250, .060), (.0195, .072), (.0195, .215), (.0250, .235), (.0370, .268), (.0370, .345), (.0385, .347), (.0385, .356), (.0350, .356), (.0340, .335), (0, .335)],
+          (0, .2060, z), (0, -1, 0), "graphite", seg=64, angle=28)
+    lathe([(.0335, 0), (.022, .006), (.010, .009), (0, .0095)], (0, -.1310, z), (0, -1, 0), "lensblue", seg=48, angle=80)
+    disc((0, .2065, z), (0, 1, 0), .0205, .002, "glass", seg=40)
+    torus((0, .2060, z), (0, 1, 0), .0235, .0040, "rubber", seg=40)
+    for y in (.108, .014):
+        disc((0, y, z), (0, 1, 0), .0245, .018, "anodized", seg=40)
+        box((.030, .018, .034), (0, y, .1500), "anodized", bevel=.002)
+        pins([(y, .146)], .0150, .0040)
+    lathe([(.015, 0), (.015, .016), (.0125, .020), (0, .020)], (0, .060, z + .016), (0, 0, 1), "anodized", seg=32)
+    for s in (-1, 1):
+        lathe([(.013, 0), (.013, .012), (.011, .016), (0, .016)], (s * .016, .060, z), (s, 0, 0), "anodized", seg=32)
+        led((s * .0252, .156, z), (s, 0, 0), "led_green", .0015)
+
+
+def keelson():
+    """1.15 m heavy rifle: the Halyard's layout with more metal and a ribbed barrel."""
+    part("body")
+    up = [(.5000, .012), (.5000, .0800), (.4600, .1020), (.2100, .1100), (.1700, .1243), (-.0760, .1243), (-.1260, .1080), (-.3700, .1000), (-.3900, .0840), (-.3900, .0300), (-.1500, .0120)]
+    cs = [gap(.2950), gap(-.1240)] + [_slot(-.170, z, -.350, z - .002, .0135, m="shell") for z in (.078, .050)] + groove(.075, -.036, .106, .010, .043)
+    side("shell", up, .086, cs, ch=.013, deep=.015, bevel=.005)
+    prism([(.49, .020), (.49, .076), (.455, .094), (.21, .102), (.165, .116), (-.072, .116), (-.122, .100), (-.366, .092), (-.380, .080), (-.380, .036), (-.15, .020)], .060, "graphite", bevel=.001)
+    # bolted side plates, the part that says heavy
+    for s in (-1, 1):
+        side("shell2", [(.2620, .0240), (.2620, .0800), (.2400, .0900), (-.0700, .0900), (-.1000, .0760), (-.1000, .0360), (-.0800, .0240)], .008, ch=.005, deep=.004, bevel=.0015, at=s * .0450)
+    lo = [(.5000, .011), (-.1500, .011), (-.3900, .0290), (-.3840, -.0060), (-.2000, -.0240), (-.0100, -.0260)] + MID + [(.1950, -.0400), (.2060, -.0600), (.3240, -.0640), (.3380, -.0440), (.3900, -.0440), (.4600, -.0960), (.5000, -.1000)]
+    cl = [guard(), gap(.2960, m="graphite"), _slot(.386, -.018, .456, -.044, .026)] + [_slot(-.205 - i * .046, .000, -.225 - i * .046, .0025, .0095) for i in range(3)]
+    side("graphite", lo, .080, cl, ch=.010, deep=.013, bevel=.004)
+    hand(w=.036)
+    selector(.076, -.010, .0405, 1.25)
+    port(.356, .058, .0432, 1.2)
+    handle(.040, .106, .0405, 1.2)
+    railtop(.146, -.042)
+    pins([(.476, .070), (.476, .024), (.420, .090), (.318, .094), (.318, .026), (-.142, .092), (-.374, .046), (-.142, .026)], .0428, .0050)
+    pins([(.246, .036), (.246, .078), (-.084, .040), (-.084, .072), (.085, .036)], .0488, .0050)
+    pins([(.476, -.080), (.350, -.028), (-.170, -.004)], .0398, .0048)
+    name("KEELSON 8.6", .010, .060, .0493, .0135)
+    pod((0, .450, .113), (0, .250, .121), [(0, .024, .009, .6), (.5, .026, .012, .6), (1, .021, .008, .6)], "rubber", bevel=.003)
+    pad(.5245, -.102, .084, .070)
+    ring(.482, -.112)
+    side("graphite", [(-.250, -.012), (-.300, -.006), (-.290, -.050), (-.268, -.054)], .044, ch=.005, deep=.008, bevel=.003)
+    part("barrel", (0, -.414, BORE), "body")
+    seat(-.390, .031)
+    rod((0, -.36, BORE), (0, -.570, BORE), .0155, "gunmetal", seg=40)
+    prof = [(.0165, 0)]
+    for i in range(10):
+        y = .003 + i * .0122
+        prof += [(.0165, y), (.0285, y + .0008), (.0285, y + .0058), (.0165, y + .0066)]
+    lathe(prof + [(.0165, .126)], (0, -.420, BORE), (0, -1, 0), "graphite", seg=56, angle=25)
+    b = [(-.5560, .0260), (-.5560, .0780), (-.6200, .0780), (-.6260, .0740), (-.6260, .0300), (-.6200, .0260)]
+    side("graphite", b, .054, [kit.rod((0, -.56, BORE), (0, -.66, BORE), .0088, "graphite", seg=32)] + [bit((.09, .011, .030), (0, -.576 - i * .021, BORE), "graphite") for i in range(2)], ch=.007, deep=.010, bevel=.002)
+    rod((0, -.55, BORE), (0, -.615, BORE), .0130, "steel", seg=28)
+    part("magazine", (0, .266, -.045), "body")
+    boxmag([(.2200, -.052), (.3100, -.056), (.3220, -.2020), (.3130, -.2140), (.2400, -.2060), (.2320, -.1940)], .068, ((.2690, -.088), (.2745, -.150)), 5, .0062,
+           ribs=[(.279, -.172 - i * .010, .052) for i in range(3)], foot=[(.2330, -.2010), (.3170, -.2110), (.3190, -.2230), (.2340, -.2130)])
+    part("sight", (0, .050, .133), "body")
+    pod((0, .1500, .1630), (0, -.1050, .1630), [(0, .024, .021, .5), (.08, .029, .026, .5), (.92, .031, .029, .5), (1, .028, .026, .5)], "graphite", gaps=(.30,), gap=.0024, bevel=.004)
+    box((.040, .004, .036), (0, -.1062, .1640), "lensblue", bevel=.001)
+    disc((0, .1535, .1640), (0, 1, 0), .0165, .006, "glass", seg=36)
+    torus((0, .1540, .1640), (0, 1, 0), .0180, .0034, "rubber", seg=36)
+    for y in (.100, -.030):
+        box((.044, .026, .012), (0, y, .1370), "anodized", bevel=.002)
+    pins([(.115, .163), (-.074, .163)], .0302, .0045)
+    for s in (-1, 1):
+        disc((s * .0310, .010, .163), (s, 0, 0), .0130, .009, "anodized", seg=32)
+        led((s * .0302, .086, .168), (s, 0, 0), "led_green", .0016)
+
+
+def donkey():
+    """1.20 m belt gun: belt box on the left, carry handle, two-leg rest."""
+    part("body")
+    up = [(.3000, .010), (.3000, .1040), (.2760, .1243), (-.1000, .1243), (-.1300, .1120), (-.3000, .1060), (-.3200, .0900), (-.3200, .0140), (-.1300, .0100)]
+    cs = [gap(.1720), gap(-.1240)] + groove(.150, .020, .100, .013, .048) + [_slot(-.158 - i * .046, .086, -.158 - i * .046, .046, .0150, m="shell") for i in range(4)]
+    side("shell", up, .098, cs, ch=.013, deep=.016, bevel=.005)
+    prism([(.292, .018), (.292, .098), (.27, .116), (-.096, .116), (-.126, .104), (-.296, .098), (-.312, .086), (-.312, .022), (-.13, .018)], .072, "graphite", bevel=.001)
+    lo = [(.3000, .009), (-.1300, .009), (-.3200, .0130), (-.3140, -.0160), (-.1300, -.0300), (-.0060, -.0340)] + MID + [(.2100, -.0440), (.3000, -.0340)]
+    side("graphite", lo, .088, [guard()], ch=.010, deep=.013, bevel=.004)
+    hand(w=.037)
+    selector(.190, -.016, .0445, 1.25)
+    handle(.122, .100, .048, 1.45)
+    railtop(.146, -.042)
+    pins([(.284, .026), (.284, .092), (.188, .092), (.188, .026), (.154, .026), (-.108, .026), (-.142, .026), (-.304, .026)], .0488, .0052)
+    pins([(.280, -.020), (-.140, -.014), (-.290, -.004)], .0438, .0050)
+    name("DONKEY 6.5 B", -.030, .056, .0492, .0140)
+    # louvres where the hot gas leaves, right side; feed tray on the left
+    for i in range(4):
+        box((.004, .010, .030), (-.0490, .105 + i * .014, .056), "gunmetal", rot=(18, 0, 0), bevel=.001)
+    box((.020, .096, .012), (.0560, -.085, .0880), "graphite", bevel=.003)
+    box((.016, .096, .008), (.0540, -.085, .0500), "graphite", bevel=.002)
+    # carry handle, folded to the right so the sight line stays open
+    for y in (-.146, -.276):
+        beam((-.022, y, .106), (-.060, y, .1640), (.020, .014), (.016, .012), "graphite", up=(0, 1, 0), bevel=.003)
+    pod((0 - .062, -.120, .1660), (0 - .062, -.302, .1660), [(0, .0125, .0125, .6), (.1, .0150, .0150, .6), (.9, .0150, .0150, .6), (1, .0125, .0125, .6)], "grip", bevel=.003)
+    # front hand
+    side("graphite", [(-.1880, -.016), (-.2540, -.012), (-.2480, -.040), (-.2320, -.1240), (-.1960, -.1280), (-.1900, -.116)], .046, ch=.007, deep=.011, bevel=.004)
+    prism([(-.196, -.127), (-.232, -.123), (-.232, -.132), (-.196, -.136)], .040, "rubber", bevel=.002)
+    part("stock", (0, .300, .040), "body")
+    st = [(.3030, -.030), (.3030, .0960), (.3600, .0900), (.5000, .0900), (.5000, -.1000), (.4500, -.1040), (.3800, -.0400)]
+    h = kit.prism([(.350, .040), (.452, .040), (.452, -.060), (.440, -.062), (.350, .000)], .3, "graphite", bevel=0)
+    side("graphite", st, .064, [h], ch=.009, deep=.012, bevel=.005)
+    side("shell", [(.3300, .0560), (.3300, .0960), (.3500, .1040), (.4940, .1040), (.4940, .0560)], .072, ch=.009, deep=.012, bevel=.004)
+    pins([(.344, .068), (.480, .068)], .0358, .0050)
+    pins([(.476, -.076), (.476, .024)], .0318, .0050)
+    pad(.5245, -.106, .102, .068)
+    ring(.420, -.082)
+    part("magazine", (0, -.085, -.045), "body")
+    c = V(.0560, -.0850, -.1060)
+    bx = kit.box((.104, .150, .140), c, "shell2", bevel=0)
+    cut(bx, *[bit((.008, .100, .004), (c.x + s * .052, -.085, -.140 - i * .010), "shell2") for i in range(3) for s in (-1, 1)],
+        _slot(-.128, -.076, -.042, -.076, .022, m="shell2"), bevel=.007)
+    box((.080, .108, .030), (c.x, -.085, -.076), "glass", bevel=0)
+    ammo([(-.126 + i * .0137, -.076) for i in range(7)], .0056, 0)
+    for i in range(7):
+        rod((c.x - .046, -.126 + i * .0137, -.076), (c.x + .046, -.126 + i * .0137, -.076), .0056, "brass", seg=16)
+    box((.110, .156, .014), (c.x, -.085, -.1780), "rubber", bevel=.004)
+    box((.096, .120, .012), (c.x - .004, -.085, -.0330), "graphite", bevel=.003)
+    # belt from the box up into the tray
+    P = [V(.080, 0, -.030), V(.092, 0, .000), V(.092, 0, .032), V(.080, 0, .058), V(.060, 0, .069), V(.040, 0, .070)]
+    d = [0]
+    for a, b in zip(P, P[1:]):
+        d.append(d[-1] + (b - a).length)
+    n = 9
+    for i in range(n):
+        t = d[-1] * i / (n - 1)
+        j = max(k for k in range(len(d) - 1) if d[k] <= t + 1e-9)
+        q = P[j].lerp(P[j + 1], (t - d[j]) / (d[j + 1] - d[j]))
+        lathe([(.0058, 0), (.0058, .052), (.0036, .058), (.0036, .062)], (q.x, -.052, q.z), (0, -1, 0), "brass", seg=18)
+        lathe([(.0036, 0), (.0034, .008), (.0012, .020)], (q.x, -.114, q.z), (0, -1, 0), "copper", seg=18)
+        for y in (-.066, -.090):
+            disc((q.x, y, q.z), (0, 1, 0), .0071, .010, "gunmetal", seg=20, bevel=.0008)
+    part("barrel", (0, -.344, BORE), "body")
+    seat(-.320, .034)
+    rod((0, -.30, BORE), (0, -.640, BORE), .0145, "gunmetal", seg=40)
+    vents = []
+    for i in range(6):
+        for t in range(6):
+            a = t * math.pi / 3 + (math.pi / 6 if i % 2 else 0)
+            q = V(math.cos(a) * .034, -.366 - i * .032, BORE + math.sin(a) * .034)
+            vents.append(kit.rod(q - V(math.cos(a), 0, math.sin(a)) * .012, q + V(math.cos(a), 0, math.sin(a)) * .012, .0088, "graphite", seg=20))
+    sh = kit.lathe([(.0280, 0), (.0340, 0), (.0340, .222), (.0280, .222), (.0280, 0)], (0, -.340, BORE), (0, -1, 0), "graphite", seg=56)
+    cut(sh, *vents, bevel=.001)
+    lathe([(.0200, 0), (.0360, .002), (.0360, .016), (.0200, .024)], (0, -.556, BORE), (0, -1, 0), "gunmetal", seg=48)
+    c2 = kit.lathe([(.0170, 0), (.0185, .003), (.0185, .030), (.0265, .074), (.0265, .078)], (0, -.598, BORE), (0, -1, 0), "graphite", seg=48)
+    cut(c2, kit.rod((0, -.62, BORE), (0, -.72, BORE), .0115, "graphite", seg=32), *[bit((.08, .034, .0065), (0, -.648, BORE), "graphite"), bit((.0065, .034, .08), (0, -.648, BORE), "graphite")], bevel=.0012)
+    # rest, folded back under the shroud
+    box((.052, .026, .020), (0, -.552, .010), "graphite", bevel=.003)
+    for s in (-1, 1):
+        rod((s * .026, -.550, .004), (s * .030, -.420, -.004), .0085, "gunmetal", seg=20)
+        rod((s * .030, -.430, -.0035), (s * .032, -.345, -.009), .0064, "steel", seg=18)
+        ball((s * .032, -.340, -.009), .0110, "rubber")
+    part("sight", (0, .050, .133), "body")
+    reflex(.045, .133, 1.35)
+
+
+# ------------------------------------------------------------------------------------------------ shotguns, barrel slot y -.150
+def windlass():
+    """0.95 m automatic shotgun: big flat drum under the middle, short fat barrel."""
+    part("body")
+    up = [(.2620, .010), (.2620, .1000), (.2350, .1160), (.1800, .1243), (-.1200, .1243), (-.1600, .1100), (-.1740, .0960), (-.1740, .0080), (-.1200, .0060)]
+    cs = [gap(.0820), gap(-.0800)] + groove(.060, -.050, .098, .014, .043)
+    side("shell", up, .088, cs, ch=.012, deep=.014, bevel=.005)
+    prism([(.255, .018), (.255, .096), (.23, .108), (.175, .116), (-.116, .116), (-.154, .103), (-.166, .092), (-.166, .016)], .064, "graphite", bevel=.001)
+    lo = [(.2620, .009), (-.1200, .005), (-.1740, .0070), (-.2300, .0040), (-.4100, -.0060), (-.4100, -.0340), (-.2700, -.0420), (-.2360, -.0200), (-.0200, -.0200)] + MID + [(.2050, -.0400), (.2620, -.0260)]
+    side("graphite", lo, .070, [guard()] + [_slot(-.330 - i * .030, -.018, -.342 - i * .030, -.0175, .0100) for i in range(2)], ch=.008, deep=.011, bevel=.004)
+    # stop for the front hand
+    side("graphite", [(-.2620, -.034), (-.3240, -.030), (-.3180, -.058), (-.3020, -.1180), (-.2720, -.1220), (-.2640, -.110)], .044, ch=.006, deep=.010, bevel=.004)
+    prism([(-.272, -.121), (-.302, -.117), (-.302, -.126), (-.272, -.130)], .038, "rubber", bevel=.002)
+    hand(w=.036)
+    selector(.186, -.014, .0355, 1.2)
+    port(.160, .056, .0443, 1.35)
+    handle(.018, .098, .043, 1.45)
+    railtop(.130, -.120)
+    pins([(.246, .024), (.246, .092), (.098, .092), (.098, .024), (.066, .026), (-.066, .026), (-.096, .096), (-.158, .026)], .0438, .0050)
+    pins([(-.250, -.012), (-.396, -.018)], .0348, .0046)
+    name("WINDLASS 23", -.006, .056, .0442, .0125)
+    reflex(-.020, .133, 1.35)
+    part("magazine", (0, -.125, 0), "body")
+    c = V(0, -.1260, -.1080)
+    r = .0960
+    d = kit.lathe([(r - .010, -.041), (r, -.033), (r, .033), (r - .010, .041)], c, (1, 0, 0), "shell2", seg=72)
+    cs, seen = [], []
+    for i in range(12):                          # twelve shell heads around the rim, one window each
+        a = math.pi / 6 * i + math.pi / 12
+        q = c + V(0, math.cos(a), math.sin(a)) * .0730
+        cs.append(kit.rod(q - V(.06, 0, 0), q + V(.06, 0, 0), .0100, "shell2", seg=28))
+        seen.append(q)
+    cs += [kit.lathe([(.034, 0), (.034, .02)], c + V(s * .037, 0, 0), (s, 0, 0), "shell2", seg=48) for s in (-1, 1)]
+    cut(d, *cs, bevel=.002)
+    for q in seen:
+        rod(q - V(.0365, 0, 0), q + V(.0365, 0, 0), .0096, "polymer", seg=24)
+        rod(q - V(.0372, 0, 0), q + V(.0372, 0, 0), .0078, "brass", seg=24)
+    for s in (-1, 1):
+        lathe([(.0320, 0), (.0320, .007), (.0290, .010), (.012, .010), (.010, .006), (0, .006)], c + V(s * .0360, 0, 0), (s, 0, 0), "graphite", seg=48)
+        ring_of(screw, c + V(s * .0455, 0, 0), (s, 0, 0), .0205, 3, r=.0036)
+    torus(c, (1, 0, 0), r + .0005, .0050, "rubber", seg=72)
+    prism([(-.0480, .000), (-.2080, .000), (-.1900, -.0340), (-.0640, -.0340)], .060, "graphite", bevel=.004)
+    part("barrel", (0, -.150, BORE), "body")
+    lathe([(.0400, 0), (.0430, .003), (.0430, .016), (.0360, .022)], (0, -.1700, BORE), (0, -1, 0), "gunmetal", seg=56)
+    rod((0, -.17, BORE), (0, -.470, BORE), .0200, "gunmetal", seg=40)
+    sh = kit.lathe([(.0330, 0), (.0390, 0), (.0390, .250), (.0330, .250), (.0330, 0)], (0, -.1860, BORE), (0, -1, 0), "graphite", seg=56)
+    vs = []
+    for t in range(8):
+        a = t * math.pi / 4
+        for y0, y1 in ((-.215, -.290), (-.322, -.397)):
+            q = V(math.cos(a) * .037, (y0 + y1) / 2, BORE + math.sin(a) * .037)
+            vs.append(kit.beam(q + V(0, .0375, 0), q - V(0, .0375, 0), (.0115, .022), (.0115, .022), "graphite", up=(math.cos(a), 0, math.sin(a)), bevel=0))
+    cut(sh, *vs, bevel=.0012)
+    m = kit.lathe([(.0370, 0), (.0405, .004), (.0405, .056), (.0370, .062)], (0, -.4350, BORE), (0, -1, 0), "gunmetal", seg=56)
+    cut(m, kit.rod((0, -.45, BORE), (0, -.55, BORE), .0170, "gunmetal", seg=40), *[bit((.0055, .040, .12), (x, -.492, BORE), "gunmetal") for x in (-.024, .024)], bevel=.0015)
+    part("stock", (0, .262, .050), "body")
+    lathe([(.0270, 0), (.0270, .012), (.0215, .016), (.0215, .130), (.0255, .134), (.0255, .165)], (0, .2620, .0640), (0, 1, 0), "graphite", seg=48, angle=28)
+    for i in range(6):
+        disc((0, .290 + i * .0165, .0640), (0, 1, 0), .0245, .0070, "gunmetal", seg=48)
+    side("graphite", [(.4300, .0960), (.4300, -.0880), (.4040, -.0880), (.2700, -.0240), (.2620, .0080), (.2860, .0060), (.3960, -.0480), (.4020, .0300), (.4020, .0960)], .050, ch=.006, deep=.010, bevel=.004)
+    side("shell", [(.4280, .0680), (.4280, .1040), (.2960, .1040), (.2840, .0920), (.2840, .0840), (.3900, .0800), (.4000, .0680)], .058, ch=.007, deep=.011, bevel=.004)
+    pins([(.418, -.066), (.418, .040)], .0248, .0046)
+    pad(.4530, -.094, .098, .060)
+    ring(.410, -.100)
+
+
+def bollard():
+    """1.00 m heavy shotgun: one thick smooth barrel, five shells, a solid stock."""
+    part("body")
+    up = [(.2620, .008), (.2620, .1060), (.2200, .1220), (-.0600, .1243), (-.1500, .1060), (-.1680, .0920), (-.1680, .0060), (-.0600, .0060)]
+    cs = [gap(.0500)] + groove(.180, .070, .096, .013, .040)
+    side("shell", up, .082, cs, ch=.014, deep=.016, bevel=.006)
+    prism([(.255, .016), (.255, .100), (.215, .114), (-.056, .116), (-.146, .099), (-.160, .088), (-.160, .014)], .056, "graphite", bevel=.001)
+    lo = [(.2620, .007), (-.0600, .005), (-.0660, -.0120), (-.0140, -.0300)] + MID + [(.2050, -.0420), (.2620, -.0400)]
+    side("graphite", lo, .066, [guard()], ch=.008, deep=.011, bevel=.004)
+    hand(w=.036)
+    selector(.190, -.014, .0335, 1.2)
+    port(.004, .058, .0413, 1.35)
+    handle(.140, .096, .040, 1.45)
+    pins([(.246, .024), (.246, .094), (.066, .024), (.034, .094), (-.070, .092), (-.150, .024), (-.150, .086)], .0408, .0050)
+    name("BOLLARD 23 L", .160, .056, .0412, .0125)
+    # yokes that carry the cassette, and the bar for the front hand under the barrel
+    for y in (-.0680, -.2280):
+        prism([(-.034, .012), (.034, .012), (.044, -.018), (.020, -.074), (-.020, -.074), (-.044, -.018)], .012, "graphite", axis="y", at=y, bevel=.003)
+    side("graphite", [(-.2200, .004), (-.4320, -.0020), (-.4400, -.0100), (-.4340, -.0300), (-.3000, -.0480), (-.2340, -.0500), (-.2200, -.0400)], .056,
+         [_slot(-.292 - i * .046, -.018, -.310 - i * .046, -.0172, .0110) for i in range(3)], ch=.008, deep=.012, bevel=.004)
+    # ring and post, low on the smooth top line
+    box((.030, .060, .010), (0, .040, .1270), "graphite", bevel=.002)
+    torus((0, .034, .1470), (0, 1, 0), .0130, .0036, "anodized", seg=36)
+    part("magazine", (0, -.145, 0), "body")
+    cassette((0, -.1480, -.0560), .0640, .138, 5)
+    part("barrel", (0, -.150, BORE), "body")
+    b = kit.lathe([(.0350, 0), (.0375, .004), (.0375, .026), (.0360, .030), (.0360, .300), (.0375, .312), (.0400, .316), (.0400, .378), (.0370, .384)], (0, -.1640, BORE), (0, -1, 0), "graphite", seg=72)
+    cut(b, kit.rod((0, -.48, BORE), (0, -.60, BORE), .0160, "graphite", seg=40), kit.rod((0, -.534, BORE), (0, -.60, BORE), .0240, "graphite", r2=.0240, seg=40), bevel=.002)
+    torus((0, -.4760, BORE), (0, 1, 0), .0378, .0016, "steel", seg=64)
+    box((.006, .016, .016), (0, -.5200, .0960), "graphite", bevel=.0015)
+    part("stock", (0, .262, .040), "body")
+    st = [(.2650, .010), (.2650, .1020), (.3000, .0960), (.4280, .0920), (.4280, -.0060), (.3400, .0000)]
+    side("shell", st, .070, [gap(.392)], ch=.013, deep=.015, bevel=.006)
+    side("graphite", [(.2650, .008), (.2650, -.0400), (.3000, -.0440), (.3900, -.0960), (.4280, -.0980), (.4280, -.0090), (.3400, -.0030)], .060, [_slot(.336, -.034, .392, -.052, .026)], ch=.008, deep=.012, bevel=.005)
+    pins([(.280, .086), (.280, .024), (.412, .078), (.412, .008)], .0348, .0050)
+    pins([(.280, -.026), (.412, -.082)], .0298, .0048)
+    pad(.4530, -.102, .094, .064)
+    ring(.396, -.106)
+
+
+# file name: builder, printed kind, tier, length in the weapon plan, wear size
+GUNS = {
+    "bodkin": (bodkin, "pistol", 1, .27, .13), "gaff": (gaff, "carbine", 1, .90, .27),
+    "sprat": (sprat, "machine pistol", 2, .45, .16), "fid": (fid, "heavy pistol", 2, .32, .14),
+    "longshore": (longshore, "long rifle", 3, 1.30, .30), "windlass": (windlass, "automatic shotgun", 3, .95, .28), "donkey": (donkey, "belt gun", 3, 1.20, .30),
+    "keelson": (keelson, "heavy rifle", 4, 1.15, .30), "bollard": (bollard, "heavy shotgun", 4, 1.00, .28), "kedge": (kedge, "quiet pistol", 4, .38, .14),
+}

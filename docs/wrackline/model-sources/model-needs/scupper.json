@@ -1,0 +1,20 @@
+{"space": "metres, +Y up, front -Z, +X is the right side", "size_x_y_z": [0.1607, 0.411, 0.9385], "box_min": [-0.0803, -0.191, -0.487], "box_max": [0.0803, 0.22, 0.4515], "triangles_today": 10116,
+ "joints": [
+  {"name": "root", "parent": null, "at": [0.0, 0.0, 0.0]}, 
+  {"name": "receiver", "parent": "root", "at": [0.0, 0.0, 0.0]}, 
+  {"name": "bolt", "parent": "receiver", "at": [-0.0, 0.052, 0.108]}, 
+  {"name": "muzzle", "parent": "receiver", "at": [0.0, 0.052, -0.484]}, 
+  {"name": "grip", "parent": "receiver", "at": [-0.0, -0.087, 0.151]}, 
+  {"name": "support", "parent": "receiver", "at": [0.0, -0.1, 0.0014]}, 
+  {"name": "sight", "parent": "receiver", "at": [0.0, 0.138, 0.0]}, 
+  {"name": "magazine", "parent": "receiver", "at": [0.0, -0.06, -0.155]}, 
+  {"name": "slot_barrel", "parent": "receiver", "at": [0.0, 0.052, -0.15]}, 
+  {"name": "slot_magazine", "parent": "receiver", "at": [0.0, 0.0, -0.145]}, 
+  {"name": "slot_stock", "parent": "receiver", "at": [0.0, 0.0, 0.441]}, 
+  {"name": "eye", "parent": "receiver", "at": [0.0, 0.189, 0.048]}],
+ "meshes": [
+  {"name": "body", "follows": ["receiver"], "box_min": [-0.0585, -0.191, -0.154], "box_max": [0.0594, 0.22, 0.441], "triangles": 4048, "materials": ["Soft"]}, 
+  {"name": "stock", "follows": ["receiver"], "box_min": [-0.053, -0.1196, 0.1294], "box_max": [0.053, 0.101, 0.4515], "triangles": 260, "materials": ["Soft"]}, 
+  {"name": "bolt", "follows": ["bolt"], "box_min": [-0.07, 0.053, 0.1175], "box_max": [0.07, 0.083, 0.1885], "triangles": 360, "materials": ["Soft"]}, 
+  {"name": "barrel", "follows": ["receiver"], "box_min": [-0.058, -0.0285, -0.487], "box_max": [0.058, 0.1035, -0.12], "triangles": 2736, "materials": ["Soft"]}, 
+  {"name": "magazine", "follows": ["magazine"], "box_min": [-0.0803, -0.1462, -0.224], "box_max": [0.0803, 0.012, -0.066], "triangles": 2712, "materials": ["Soft"]}]}

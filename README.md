@@ -2,6 +2,8 @@
 
 A 3D game engine in C++20, built on SDL3 and the SDL GPU API (Direct3D 12 and Vulkan on Windows, Vulkan on Linux, Metal later).
 
+Picking up the work here? Start with [`AGENTS.md`](AGENTS.md).
+
 ## Build (Windows)
 
 ### One-time setup

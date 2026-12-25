@@ -9,3 +9,5 @@ CMakeUserPresets.json
 .trash/
 dist/
 __pycache__/
+# WRACKLINE's sound recordings may not be published (see AGENTS.md)
+games/wrackline/assets/audio/*.ogg
