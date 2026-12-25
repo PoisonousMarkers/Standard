@@ -398,8 +398,10 @@ def drift():
     c = Canvas(34, 1024, 1024, 4, 4); grain, soft, mid = c.noise(.03, slope=.6), c.noise(.9, slope=1.8), c.noise(.16, slope=1.3)
     rgb = mix(SILT, CONCRETE * .62, np.full_like(soft, .45)) * (1 + .055 * soft + .035 * mid + .05 * np.clip(grain, -2, 2) * .6)[..., None]
     vein = np.abs(c.noise(.30, slope=1.4)); crack = np.exp(-(vein / .030) ** 2) * smooth(c.noise(1.1), .7, 1.6); rgb = rgb * (1 - .22 * crack)[..., None]
+    # the last water left ripples in it, here and there: steep on one side, 9 to 12 cm apart
+    turn = 2 * np.pi * (38 * c.z / 4 + .9 * c.noise(1.3, slope=1.8) + .35 * mid * .4); wave = np.sin(turn + .45 * np.sin(turn)); much = smooth(c.noise(1.6, slope=1.8), -.6, .5); rgb = rgb * (1 + .10 * wave * much)[..., None]
     grit, own = c.dots(*spread(c, sat(.35 + .5 * c.noise(.5)), 300), c.rng.uniform(.003, .009, 300 * 16)); rgb = mix(rgb, STONE * (.45 + .7 * own)[..., None], smooth(grit, .05, .3) * .7)
-    save("drift", light(rgb, 0.0445), c.normal(soft * .0012 + mid * .0006 + grain * .0004 - crack * .0014 + grit * .0025), sat(.64 + .05 * soft + .03 * mid))
+    save("drift", light(rgb, 0.0445), c.normal(wave * much * .0050 + soft * .0012 + mid * .0006 + grain * .0004 - crack * .0014 + grit * .0025), sat(.64 + .05 * soft + .03 * mid))
 
 
 def bits():

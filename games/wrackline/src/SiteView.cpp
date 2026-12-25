@@ -37,7 +37,7 @@ void soak(Material& m, const std::string& name) {
     // tone: how light it is against its picture. Concrete that the sea covers twice a day never dries through, and the sand that
     // lies on a floor is the sand outside: FlatsLand.cpp darkens that by as much.
     struct Wet { const char* name; float tone, wetness, puddles; };
-    static constexpr Wet kWet[] = {{"deep", 0.85f, 0.7f, 0.35f}, {"silt", 0.70f, 0.5f, 0.2f}, {"sand", 0.70f, 0.0f, 0.0f}, {"drift", 0.70f, 0.0f, 0.0f}, {"rim", 0.70f, 0.0f, 0.0f}, {"road", 0.70f, 0.2f, 0.15f},
+    static constexpr Wet kWet[] = {{"deep", 0.85f, 0.7f, 0.35f}, {"silt", 0.70f, 0.5f, 0.2f}, {"sand", 0.70f, 0.0f, 0.0f}, {"drift", 0.58f, 0.0f, 0.0f}, {"rim", 0.58f, 0.0f, 0.0f}, {"bits", 0.56f, 0.0f, 0.0f}, {"road", 0.70f, 0.2f, 0.15f},
                                    {"weed", 1.0f, 0.5f, 0.0f}, {"cast", 0.54f, 0.15f, 0.0f}, {"cast_low", 0.64f, 0.45f, 0.0f}, {"top", 0.60f, 0.25f, 0.2f}, {"floor", 0.70f, 0.62f, 0.58f}, {"floor_in", 0.74f, 0.0f, 0.0f},
                                    {"lime", 0.8f, 0.0f, 0.0f}, {"salt", 0.7f, 0.0f, 0.0f}, {"hull", 0.80f, 0.35f, 0.0f}, {"barge", 0.58f, 0.0f, 0.0f}, {"riser", 0.62f, 0.35f, 0.0f}, {"steel", 0.60f, 0.0f, 0.0f}, {"iron", 0.70f, 0.0f, 0.0f}, {"rubber", 0.45f, 0.0f, 0.0f}, {"relic", 0.72f, 0.0f, 0.0f}, {"wreck", 1.0f, 0.2f, 0.0f}, {"frame", 1.0f, 0.2f, 0.0f}};
     for (const Wet& w : kWet)
