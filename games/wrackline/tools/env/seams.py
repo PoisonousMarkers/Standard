@@ -1,4 +1,4 @@
-"""Where a place meets the open ground: the flats run on through every place, and only its cast floors, trenches and roads lie in them. Sand
+"""Where a place meets the open ground: the flats run on through every place, and only its cast floors, trenches and rolled roads lie in them. Sand
 has drifted over the rims of the floors, so that no straight line shows where one begins. The land under a floor lies a hand's width deeper."""
 import importlib
 from functools import lru_cache
@@ -8,14 +8,12 @@ from scipy.ndimage import distance_transform_edt, map_coordinates
 BARE = ("silt", "sand")                                          # what the flats themselves are made of: a place does not draw it
 APRON = 2.6                                                       # m of cast floor round an open trench, whatever the plan says
 STEP = .2                                                         # m, the picture this is worked out on
-OWN_ROAD = ("causeway",)                                          # its road is cast, between rails
 smooth = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
 
 
 def bare(s, x, z, kind):
     """Is the ground here the open land's own? kind: what the plan says it is made of. For floors that a place would draw (dress.ground)."""
-    if kind == "road" and s.key not in OWN_ROAD: return True
-    return kind in BARE and not any(a - APRON < x < b + APRON and c - APRON < z < d + APRON for a, b, c, d, _, roofed in s.cuts if not roofed)
+    return kind in BARE and not any(a - APRON < x < b + APRON and c - APRON < z < d + APRON for a, b, c, d, _, _ in s.cuts)
 
 
 def pictures(s, room=10.0):
@@ -23,9 +21,9 @@ def pictures(s, room=10.0):
     x = np.arange(s.x0 - room, s.x1 + room, STEP) + STEP / 2; z = np.arange(s.z0 - room, s.z1 + room, STEP) + STEP / 2
     box = lambda a, b, c, d: (slice(*np.searchsorted(z, (c, d))), slice(*np.searchsorted(x, (a, b))))
     floor, road, trench, dry = (np.zeros((len(z), len(x)), bool) for _ in range(4))
-    for a, b, c, d, k in s.floors: q = box(a, b, c, d); floor[q] = k not in BARE and (k != "road" or s.key in OWN_ROAD); road[q] = k == "road" and s.key not in OWN_ROAD
-    for a, b, c, d, _, roofed in s.cuts:
-        if not roofed: trench[box(a, b, c, d)] = True; floor[box(max(a - APRON, s.x0), min(b + APRON, s.x1), max(c - APRON, s.z0), min(d + APRON, s.z1))] = True
+    for a, b, c, d, k in s.floors: q = box(a, b, c, d); floor[q] = k not in BARE; road[q] = k == "road"
+    for a, b, c, d, _, _ in s.cuts:
+        trench[box(a, b, c, d)] = True; floor[box(max(a - APRON, s.x0), min(b + APRON, s.x1), max(c - APRON, s.z0), min(d + APRON, s.z1))] = True
     for r in s.rooms:
         if abs(r["lo"][1]) < .3 and r["hi"][1] > 1.9: dry[box(r["lo"][0], r["hi"][0], r["lo"][2], r["hi"][2])] = True
     far = lambda m: distance_transform_edt(m) * STEP if (~m).any() else np.full(m.shape, 99.0)
@@ -49,6 +47,7 @@ def lay(F, h, layers):
         inside = (X >= s.x0 - .5) & (X <= s.x1 + .5) & (Z >= s.z0 - .5) & (Z <= s.z1 + .5); lump = (.6 * F.noise(91, 7) + .4 * F.noise(92, 3.2))[at]
         over = np.clip(.030 + .075 * lump - .055 * np.maximum(f, 0), -.12, .085)                 # over a floor's rim, and no farther than a few steps
         over = np.where(f < 0, np.maximum(over, 0) * smooth(1 + f / 4) - .012 * smooth(-f / 2), over); over = np.where((d > .4) & (f > .5), -.12, over)
+        over = np.minimum(over, -.06 + .06 * (t - 1.4) + .04 * lump)                            # it has run out before a trench, in no straight line either
         new = np.where(inside | (f > -4) & (np.abs(h[at] - y) < .06), y + over, h[at]); new = np.where((t < 1.35) & inside, y - 4.0, new); h[at] = new
         old = layers[at]; k = (smooth((r + 1.1 * F.noise(93, 5)[at]) / 1.6 + .3) * (r > -3) * inside)[..., None]; layers[at] = old * (1 - k) + np.array((0, 0, 0, 1.0)) * k
     return h, layers

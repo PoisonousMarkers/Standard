@@ -174,7 +174,7 @@ void SiteView::place(const Loading& l) {
             if (material == "lamp") r.material.emissive = l.tint;
         }
         // Nothing just stands on the sand. What lies there flat stays to be seen.
-        static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "drift", "rim", "wet", "weed", "frond", "lamp", "glass"};
+        static constexpr const char* kGround[] = {"sand", "silt", "deep", "road", "drift", "rim", "floor", "floor_in", "wet", "weed", "frond", "lamp", "glass"};
         if (std::none_of(std::begin(kGround), std::end(kGround), [&](const char* g) { return material == g; }))
             r.material.silts = l.site ? (material == "hull" || material == "wreck" ? 0.75f : 0.34f) : std::min(0.34f, 0.3f * (part.mesh->bounds().max.y - part.mesh->bounds().min.y));
         if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;

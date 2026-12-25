@@ -16,7 +16,7 @@ SITES = ["causeway", "marigold", "pumphouse", "ponds", "cable-halls", "keelyard"
 AT_WALL = {"crew_locker", "switch_cabinet", "tool_drawers", "chart_drawers", "wall_box", "medicine_box", "safe"}   # back flat against one
 FREE = {"lightship's strongbox"}                     # one that stands loose on purpose: it fell out of her stern into the pit
 PERSON, STEP, TALL = .35, .4, 1.8
-SOFT = {"weed", "silt", "sand", "deep", "road", "floor", "seal"}   # things may stand in these: growth, sand, the skin of a floor
+SOFT = {"weed", "drift", "rim", "silt", "sand", "deep", "road", "floor", "seal"}   # things may stand in these: growth, sand, the skin of a floor
 
 
 class Body:

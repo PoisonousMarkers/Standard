@@ -3,16 +3,17 @@
 `python ground.py` writes assets/sites/flats.hard.png (format in ENVIRONMENTS.md) out of the sites' models and
 flats.layers.png. Run it after a site or the land has changed. Footprints, tyre tracks, dust and steps go by it.
 """
-import json, struct, sys
+import json, math, struct, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
+from scipy.ndimage import map_coordinates
 
 GAME = Path(__file__).resolve().parents[2]
 SIZE, CELL = 900.0, 0.25
 N = int(SIZE / CELL)
 SITES = dict(causeway=(450, 75, 5), marigold=(690, 215, 3), pumphouse=(215, 290, 0), ponds=(520, 385, -2), **{"cable-halls": (280, 520, -4)}, keelyard=(660, 590, -6), outfall=(430, 775, -8))
-SOFT = {"silt", "sand", "deep", "weed"}
+SOFT = {"silt", "sand", "deep", "drift", "rim", "weed"}
 TYPES = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 
 
@@ -33,6 +34,7 @@ def parts(path):
 def main():
     layers = Image.open(GAME / "assets/sites/flats.layers.png").convert("RGBA").split()[3]  # the road
     hard = np.asarray(layers.resize((N, N), Image.BILINEAR), float) > 127
+    land = np.fromfile(GAME / "assets/sites/flats.height", "<u2").astype(float) / 65535 * 32 - 16; land = land.reshape(math.isqrt(len(land)), -1)
     for key, at in SITES.items():
         site = json.loads("\n".join(l for l in (GAME / f"assets/sites/{key}.json").read_text().splitlines() if not l.strip().startswith("//")))
         x0, x1, z0, z1 = site["bounds"]
@@ -45,7 +47,9 @@ def main():
             (a, _, c), (b, y, d) = s["lo"], s["hi"]
             box = ground[np.ix_((cz >= c) & (cz <= d), (cx >= a) & (cx <= b))]
             ground[np.ix_((cz >= c) & (cz <= d), (cx >= a) & (cx <= b))] = np.maximum(box, y)
-        top = np.full(ground.shape, -99.0); soft = np.zeros(ground.shape, bool)
+        # The flats run on through every place (seams.py): what a place brings itself lies on or under them.
+        g = (len(land) - 1) / SIZE; top = map_coordinates(land, np.meshgrid((cz + at[1]) * g, (cx + at[0]) * g, indexing="ij"), order=1) - at[2]
+        top[np.abs(top - ground) > 0.45] = -99.0; soft = (top > -90) & ~hard[k0:k1, i0:i1]
         for name, P, T in parts(GAME / f"assets/models/env/site_{key}.glb"):
             A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
             up = np.cross(B - A, C - A)[:, 1]

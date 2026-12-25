@@ -55,6 +55,11 @@ All places are in the site's own coordinates. Everything but `name`, `ground`, `
 
 - `own_ground`: the site brings its own ground as solids of kind `ground`, with holes for trenches. The terrain has to be
   lowered under it, from 2 m inside `bounds`. Without it the terrain is the ground.
+- `holds_places` (only in `flats.json`): `flats.height` and `flats.layers.png` already have every site in them, so the game
+  lowers nothing. `tools/env/seams.py` writes them that way: the flats run on through a site, sand lies over the rims of its
+  floors in uneven lines, and the land is out of the way under trenches and covered ducts. A site then draws only its cast
+  floors and roads, no silt or sand of its own; low heaps on open ground are left out, and drifts end in a `rim`, a strip
+  whose picture thins out in grains. After a site's floors or cuts have changed, build that site and then `flats`.
 - `kind`: `ground`, `concrete`, `roof`, `walk`, `hull`, `small` and `ramp` stop everything. `thin` (racks, rails, sheet)
   stops bodies and ordinary rounds but not the rail gun.
 - `ramps`: the top runs from height `from` at the low end of `axis` to `to` at its high end. `lo[1]` is the underside.
@@ -149,8 +154,8 @@ and way out.
 `tools/env/flats.py` writes `assets/sites/flats.json` like a site (its middle is the map's middle, ground 0) and also:
 
 - `assets/sites/flats.height`: 1025 x 1025 little-endian uint16, z rows from the bank to the Barrage, x from left to right,
-  over the full 900 m. Height in metres = -16 + value / 65535 * 32. Under a site with `own_ground` it is NOT lowered: the
-  game does that, from 2 m inside `bounds`.
+  over the full 900 m. Height in metres = -16 + value / 65535 * 32. Under a site with `own_ground` it is NOT lowered
+  unless `flats.json` says `holds_places`: otherwise the game does that, from 2 m inside `bounds`.
 - `assets/sites/flats.layers.png`: 1025 x 1025 RGBA, how much there is of sand, silt, deep and road (the textures' names).
 - `assets/sites/flats.hard.png`: 3600 x 3600, one bit, white where the ground is concrete, steel or road. `tools/env/ground.py`
   reads it out of the sites' models: run it again after a site or the land has changed. Marks, dust and footsteps go by it.

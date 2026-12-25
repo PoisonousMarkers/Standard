@@ -160,6 +160,7 @@ void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
     float upward = saturate(geomN.y);
     float top = reach * (0.12 + 1.05 * wide * wide + 0.22 * fine) * lerp(0.75, 1.5, upward);
     float sand = 1.0 - smoothstep(top * 0.45, top, up + (grain - 0.5) * 0.05);
+    sand *= 1.0 - smoothstep(0.6, 0.95, upward) * smoothstep(0.05, 0.10, up);  // a plate on a cast floor (the land lies 12 cm under that) stays clean
     float band = (1.0 - smoothstep(top, top + reach * (0.5 + 0.9 * fine), up)) * (1.0 - s.metallic * 0.5);
     s.albedo *= lerp(1.0, 0.62, band * (1.0 - sand));          // soaked, and slime
     s.roughness = lerp(s.roughness, min(s.roughness, 0.45), band * (1.0 - sand) * 0.7);

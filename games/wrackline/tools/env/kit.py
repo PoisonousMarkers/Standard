@@ -635,7 +635,7 @@ class Mesh:
             f = (0, .5, .8, 1)[i] if pool else i / rings
             for j in range(sides):
                 a = j * math.tau / sides; X, Z = put(a, f * shape(a, f) * (.94 if hem and i == rings else 1) * (1 + f * sum(e * math.sin(k * a + b) for k, b, e in zip((4, 7, 11, 17), q, (.07, .06, .05, .035))) if pool else 1))
-                pos.append((X, y + h * (1 - f * f) ** 1.7 * (1 + .30 * f * math.sin(3 * a + ph[1]) + .22 * f * math.sin(7 * f + 2 * a + ph[2])) + (thin if hem else -.03) * (i == rings), Z)); uv.append((X / w, -Z / k0))
+                pos.append((X, y + h * (1 - f * f) ** 1.7 * (1 + .30 * f * math.sin(3 * a + ph[1]) + .22 * f * math.sin(7 * f + 2 * a + ph[2])) + (thin if hem else .012 if rim else -.03) * (i == rings), Z)); uv.append((X / w, -Z / k0))
         n = rings + 1
         if hem:                                                  # tongues of it, down to nothing
             M = int(np.clip(math.tau * (rx + rz) / 2 / .19, 12, 30)); q = g.uniform(0, 6.28, 5); amp = min(1.0, .5 / big) ** .5; lobes = [(k, q[i], h_) for i, (k, h_) in enumerate(((5, .075), (8, .055), (13, .040), (21, .025)))]
@@ -658,11 +658,11 @@ class Mesh:
         s._own(P, N, uv, idx, mat, near)
         if not rim: return
         # its hem: a strip whose picture (textures.rim) ends raggedly in whatever floor it lies on
-        out = min(.62, .34 * big); rows = ((.76, 0), (.88, .22), (1.0, .46), (None, 1.0)); X, U = [], []; way = 0; last = None; up = g.uniform(.018, .030)      # over the wet lanes of the floor
+        out = min(.62, .34 * big); rows = ((1, 0), (.5, .22), (0, .46), (None, 1.0)); X, U = [], []; way = 0; last = None; up = g.uniform(.030, .042)      # over the wet lanes of the floor
         for j in range(sides + 1):
             a = j * math.tau / sides; r1 = math.hypot(rx * math.cos(a), rz * math.sin(a)); p = put(a, shape(a, 1)); way += math.dist(p, last) if last else 0; last = p
             for f, u in rows:
-                f = f or 1 + out * (1 + .35 * math.sin(3 * a + ph[0]) + .25 * math.sin(7 * a + ph[1])) / r1; c_ = min(f, 1.0); q = put(a, f * shape(a, c_))
+                f = 1 - f * min(.24, .5 / r1) if f is not None else 1 + out * (1 + .35 * math.sin(3 * a + ph[0]) + .25 * math.sin(7 * a + ph[1])) / r1; c_ = min(f, 1.0); q = put(a, f * shape(a, c_))
                 X.append((q[0], y + max(h * (1 - c_ * c_) ** 1.7 * (1 + .30 * c_ * math.sin(3 * a + ph[1]) + .22 * c_ * math.sin(7 * c_ + 2 * a + ph[2])), 0) + (up + .003 if u < 1 else up), q[1])); U.append((u, way / 4))
         X, k = np.array(X), len(rows); q = X.reshape(sides + 1, k, 3); n = np.cross(np.gradient(q, axis=0), np.gradient(q, axis=1)); n *= np.where(n[..., 1:2] < 0, -1, 1); n = n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9); n[0] = n[-1] = (n[0] + n[-1]) / np.maximum(np.linalg.norm(n[0] + n[-1], axis=1, keepdims=True), 1e-9)
         I = [v for j in range(sides) for i in range(k - 1) for b in (j * k + i,) for v in (b, b + 1, b + k + 1, b, b + k + 1, b + k)]; t = np.array(I).reshape(-1, 3); bad = np.cross(X[t[:, 1]] - X[t[:, 0]], X[t[:, 2]] - X[t[:, 0]])[:, 1] < 0; t[bad] = t[bad][:, ::-1]

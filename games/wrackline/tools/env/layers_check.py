@@ -190,6 +190,7 @@ def faults(s, apart=FAR, only=None, solids=(), least=NEAR, most=AREA):
         m = inv == g
         if area[m].sum() <= most: continue
         i = np.flatnonzero(m)[0]
+        if s.names[s.mat[A[i]]] == s.names[s.mat[B[i]]] == "rim": continue                    # both are blended and hide nothing: they cannot flicker
         if most == AREA and s.n[A[i], 1] > .9 and {s.names[s.mat[A[i]]], s.names[s.mat[B[i]]]} & THIN and s.mat[A[i]] != s.mat[B[i]] and area[m].sum() <= CROSS: continue
         i = np.flatnonzero(m)[area[m].argmax()]; name = lambda t: (s.owner[s.who[t]] + ":" if s.who[t] or len(s.owner) == 1 and not s.owner[0].startswith("site_") else "") + s.names[s.mat[t]]; out.append((float(area[m].sum()), float((gap[m] * area[m]).sum() / area[m].sum()), mid[i], tuple(sorted((name(A[i]), name(B[i])))), s.n[A[i]]))
     return sorted(out, key=lambda f: -f[0])
