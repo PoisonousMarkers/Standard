@@ -72,7 +72,7 @@ void Ears::update(const RaidGame& game, const SkillEffects& can, const SkillRule
         const auto& cases = game.loot().cases();
         for (size_t i = 0; i < cases.size(); ++i) {
             const Loot::Case& c = cases[i];
-            const bool core = !c.machine.empty() && game.loot().holdsCore(c);
+            const bool core = game.loot().foundCore(c);
             if (!core && !(c.supply && c.sealed)) continue;
             const HeardMark::Kind kind = core ? HeardMark::Kind::Core : HeardMark::Kind::Case;
             const int id = static_cast<int>(i);

@@ -302,7 +302,7 @@ struct SkillScreen::Impl {
         setText(*ends, "Quieter ones not from as far: " + quiet);
         setText(*key, gives("tells weight") ? "On the compass: one stroke for a light machine, three for a heavy one"
                       : gives("tells way")  ? "Beside the clock, for the one you look towards: up when it comes closer, down when it leaves"
-                      : gives("hears cores") ? "On the compass: violet for a wreck with a core"
+                      : gives("hears cores") ? "On the compass: violet for a core you left behind"
                                              : "On the compass in a raid");
 
         const SkillReport& last = skills->last();

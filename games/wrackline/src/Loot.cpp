@@ -441,6 +441,11 @@ bool Loot::holdsCore(const Case& c) const {
     });
 }
 
+bool Loot::foundCore(const Case& c) const {
+    // A dropped core is always first. Nothing can be put back until the whole wreck has been searched.
+    return !c.sealed && c.searched > 0 && holdsCore(c);
+}
+
 void Loot::show(const vec3& eye, float zoom) {
     constexpr float kFurniture = 110.0f, kItem = 60.0f; // m, PLACEHOLDER
     const auto see = [&](auto&& self, Entity e, bool visible) -> void {
@@ -460,8 +465,7 @@ void Loot::show(const vec3& eye, float zoom) {
 void Loot::dress(Case& c) {
     if (c.bag) return;
     if (c.machine.empty()) return c.view.dress(m_world, orBox(kindOf(c)), c.lift, c.sealed);
-    // The core of a wreck shows in it until it is taken out.
-    const bool core = holdsCore(c);
+    const bool core = foundCore(c);
     if (core && c.core == kNullEntity) showCore(c);
     if (c.core == kNullEntity) return;
     if (core) m_world.get<PointLightComponent>(c.glow).intensity = 2.5f + 3.0f * c.lift; // its light swells as you get into it
@@ -705,6 +709,7 @@ void Loot::search(float dt) {
     events.push_back({LootEvent::Type::ItemFound, c.spot.position, m_in.looking, c.holds.slots[static_cast<size_t>(c.searched)].item});
     ++c.searched;
     skipEmpty(c);
+    if (!c.machine.empty()) dress(c); // show it in the same frame as its slot
 }
 
 // --- Sorting ----------------------------------------------------------------------------------

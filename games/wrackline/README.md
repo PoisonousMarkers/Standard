@@ -340,7 +340,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
 | `--reel <folder> --reloads [--old] [--side] [--every N] [--part N] [--mods ID,ID]` | the same for the reloads, seven short parts, with these gun parts on; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
-| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 (5: a Drover's wreck with its core, 6: a Bulwark's, searched; give 6 some 240 `--frames`). Containers: 20 one of each kind, shut, 21 half open, 22 open and searched; 30 to 41 one kind by itself, in the order of `containers.json`: it opens after half a second and is searched (`--frames 330`, or `--capture-from` for all of it) |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 8 (5: a Drover's unsearched wreck, 6: a Bulwark's, searched, 8: search a Bulwark and step back out of the pack, `--frames 330 --capture-from 1`). Containers: 20 one of each kind, shut, 21 half open, 22 open and searched; 30 to 41 one kind by itself, in the order of `containers.json`: it opens after half a second and is searched (`--frames 330`, or `--capture-from` for all of it) |
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
@@ -397,8 +397,8 @@ The game goes on behind the pack, and you can walk with W A S D. Items are in `a
 limits, the places of the containers and what is in them in `assets/data/loot.json`; all apply while the game runs.
 
 A broken machine is searched where it lies. The bigger it is the longer that takes, and machines hear it from 20 m.
-There is always something in it, and sometimes its core, which nothing else has: then the wreck glows violet until you
-take the core out. The machines of the yard leave none, so F9 stands in for them here; in a raid they do.
+There is always something in it, and sometimes its core, which nothing else has: the wreck glows violet only once you find the core, until you
+take it out. The machines of the yard leave none, so F9 stands in for them here; in a raid they do.
 
 
 ## A raid on the grey ground
