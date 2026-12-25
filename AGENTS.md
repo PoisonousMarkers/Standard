@@ -16,6 +16,9 @@ The owner is Mark-Ryan (`PoisonousMarkers` on GitHub), who plays the builds on W
 
 ## Build and test
 
+The repository is large: a whole clone is about 1.7 GB of history and 1 GB of files. This gets old versions only when needed:
+`git clone --filter=blob:none https://github.com/PoisonousMarkers/Standard.git`. Don't use `--depth`: joining branches needs the history.
+
 **Windows** (Developer PowerShell for VS 2026; one-time setup in `README.md`):
 
 ```powershell
@@ -33,7 +36,7 @@ sudo apt-get update && sudo apt-get install -y ninja-build glslang-tools \
   libasound2-dev libpulse-dev libudev-dev libdbus-1-dev libvulkan-dev mesa-vulkan-drivers xvfb
 
 cmake --preset ninja-render                    # optimized, with the picture and play tests
-cmake --build --preset ninja-render            # everything: over an hour on 4 cores
+cmake --build --preset ninja-render            # everything: up to an hour on 4 cores
 ctest --preset ninja-render -L unit --parallel 4
 ```
 
@@ -49,7 +52,7 @@ sudo sysctl -w vm.max_map_count=1048576        # or a run with several raids die
 xvfb-run -a -s "-screen 0 1600x1000x24" ctest --preset ninja-render -L "render|gameplay"
 
 # see for yourself what you changed: the last picture is saved
-xvfb-run -a ./build/render/bin/wrackline --flats --raid-shot 1 --size 1600 900 --frames 60 --capture /tmp/raid.png
+xvfb-run -a ./build/render/bin/wrackline --flats --raid-shot 165 --size 1600 900 --frames 60 --capture /tmp/raid.png
 xvfb-run -a ./build/render/bin/wrackline --home --home-shot 20 --size 1600 900 --frames 60 --capture /tmp/town.png
 ```
 
@@ -57,7 +60,7 @@ The staged moments are listed in the game's README. `--game --selftest` plays th
 11 GB of memory on software graphics, so run nothing beside it.
 
 **CI** runs on every pull request and on pushes to `main`, `game/**` and `demo/**`: seven jobs, from half an hour to
-over two and a half (Windows Debug). Push when you mean it, not after every small step.
+three hours (Windows Debug). Push when you mean it, not after every small step.
 
 ## Rules
 

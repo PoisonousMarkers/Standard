@@ -29,7 +29,7 @@ In this order. The first four are Mark-Ryan's own words from playing version 8, 
 6. **Loot, containers, bugs, balance:** the branches below.
 
 **On hold, by Mark-Ryan's word:** making new sounds; the Bulwark's new version (`archive/bulwark-v03`).
-**Wanted, not started:** a much faster CI. Windows takes 45 to 90 minutes and its Debug job over two and a half hours. There is no compiler cache, and
+**Wanted, not started:** a much faster CI. Windows takes 45 to 90 minutes and its Debug job three hours. There is no compiler cache, and
 every job builds the editor and every game. PR 22 is an older try that runs fewer checks.
 
 ## Branches
