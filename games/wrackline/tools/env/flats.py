@@ -1450,7 +1450,10 @@ def extras(s, m):
     for line in s.ruts: ruts(m, line)
     for i, (x, z) in enumerate(s.spoil):                             # what was dug out beside the pipe run
         if i % 2 == 0 and i not in (8, 18): X, Z = W(x + 1.5, z - 3.2); drift(m, X, Z, rng.uniform(2.6, 3.8), rng.uniform(1.0, 1.5), rng.uniform(.32, .42), rng.uniform(-14, 14) - 14, "drift", False); crumbs(m, X, Z, 2, 2)
-    m.limit = 0; m.growth = [q for i, q in enumerate(m.growth) if i % 9 == 4 and (i % 2 or q[3] > .5)]; m.worn = m.worn[::2]      # weed grows by itself only at some feet: the budget goes to the wrecks
+    m.limit = 0; m.growth = [q for i, q in enumerate(m.growth) if i % 9 == 4 and (i % 2 or q[3] > .5)]; m.worn, new = m.worn[::2], m.worn[1::2]      # weed grows by itself only at some feet: the budget goes to the wrecks
+    m.wear = 0                                                       # every other block has plain edges, for the same reason
+    for at, _, (lo, hi, c, base, style, gone, near) in new: m.stack.append(at); m.box(lo, hi, c, "concrete", base, style, "".join(k for k, v in dict(w=(0, 0), e=(0, 1), b=(1, 0), t=(1, 1), n=(2, 0), s=(2, 1)).items() if v in gone), near); m.stack.pop()
+    m.wear = 1.0
     for sd, secs in edges().items():                                  # where the side walls are down: lumps in front
         for z0, z1, y0, y1, low in secs:
             if low:

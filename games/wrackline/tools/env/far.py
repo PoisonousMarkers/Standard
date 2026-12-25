@@ -33,6 +33,9 @@ class Skin(Mesh):
     def __init__(s, m): s.__dict__ = m.__dict__; m.__dict__.setdefault("shift", 0.0)
     def face(s, pts, n, mat="concrete", base=0.0, style="wall", near=False):
         if mat not in ("wall", "plate", "side"): return Mesh.face(s, pts, n, mat, base, style, near)
+        if len(parts := kit.convex(pts)) > 1:
+            for p in parts: s.face(p, n, mat, base, style, near)
+            return
         p = [np.asarray(q, float) for q in pts]; real = np.cross(p[1] - p[0], p[2] - p[0])
         if np.linalg.norm(real) < 1e-9 and len(p) > 3: real = np.cross(p[2] - p[0], p[3] - p[0])
         if np.linalg.norm(real) < 1e-9: return

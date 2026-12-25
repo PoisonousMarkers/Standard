@@ -207,6 +207,7 @@ void applySky(const SkyLook& s, Environment& e) {
     e.ambient = s.cloud * 0.72f; // for what does not see the sky map: particles, the picture of a page
     e.ambientIntensity = 1.0f;
     e.bounceLight = s.bounce;
+    e.whitest = 0.24f; // the sky is bright and the ground wet: white armour would only be a white patch
     e.reflectionIntensity = 1.0f;
     e.skyHaze = s.haze;
     e.skyIntensity = 1.0f;

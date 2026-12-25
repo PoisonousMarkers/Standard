@@ -16,8 +16,8 @@ if F is None: import flats as F
 smooth = lambda x, a=0.0, b=1.0: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 hump = lambda x, a, b, c, d: smooth(x, a, b) * (1 - smooth(x, c, d))
 #             seen to, level 1, 2 and 3 from (m), sway (rad), lies on the slope
-KINDS = dict(cordgrass=(130, 5.5, 16, 44, .10, 0), marram=(140, 5.5, 16, 42, .11, 0), reeds=(200, 5.5, 16, 45, .065, 0), glasswort=(65, 5, 14, 32, .03, 0), purslane=(95, 5, 15, 42, .025, 1), lavender=(60, 5, 13, 32, .08, 0),
-             eelgrass=(85, 6, 17, 40, 0, 1), wrack=(60, 5, 14, 32, 0, 1), mussels=(80, 6, 16, 38, 0, 1), cobbles=(80, 6, 17, 40, 0, 1), shells=(30, 5, 12, 25, 0, 1))
+KINDS = dict(cordgrass=(130, 8, 16, 46, .10, 0), marram=(140, 8, 16, 46, .11, 0), reeds=(200, 9, 22, 60, .065, 0), glasswort=(65, 8, 17, 34, .03, 0), purslane=(95, 8, 19, 46, .025, 1), lavender=(60, 8, 17, 34, .08, 0),
+             eelgrass=(85, 9, 20, 42, 0, 1), wrack=(60, 9, 20, 34, 0, 1), mussels=(80, 12, 24, 42, 0, 1), cobbles=(80, 9, 24, 44, 0, 1), shells=(30, 9, 19, 26, 0, 1))
 FRESH = [(520, 385, 70, 50), (430, 775, 80, 45), (215, 290, 45, 40)]      # the Ponds, the Outfall, the Pumphouse: x, z and half sizes in the plan
 
 
@@ -106,7 +106,20 @@ def grown(s):
         for k, many, r0, r1, sz in (("cobbles", 5 if big else 2, .9, 2.0, 1.0), ("wrack", 9 if big else 3, .95, 1.5, 1.1), ("mussels", 4 if big and low < -1.5 else 0, .95, 1.3, .9), ("shells", 2, 1.0, 2.0, 1.0)):
             a = g.uniform(0, math.tau, many); d = r * g.uniform(r0, r1, many) + .25; X, Z = x + 450 + d * np.cos(a), z + 450 + d * np.sin(a); keep = free(X, Z) & (look_up(L["free"], X, Z) > .5)
             out[k] = np.vstack([out[k], np.stack([X, Z, g.uniform(0, math.tau, many), sz * g.uniform(.75, 1.2, many), g.uniform(.2, .8, many), g.integers(0, 3, many)], 1)[keep]])
-    return out
+    settled(out, L["h"]); return out
+
+
+WIDE = dict(eelgrass=.9, wrack=.3, mussels=.45, cobbles=1.15, shells=1.1, purslane=.5)      # m from the middle to the rim, for what lies
+
+
+def settled(plants, h, most=.06):
+    """What lies is one flat piece. Over a dip or on the rim of a creek it gets smaller until no part of it hangs more than `most` over the land, or goes."""
+    k_ = .45                                                        # as in FlatsGrowth.cpp, which leans it
+    for k, wide in WIDE.items():
+        p = plants[k]; x, z = p[:, 0], p[:, 1]; y = look_up(h, x, z); gx, gz = (look_up(h, x + k_, z) - look_up(h, x - k_, z)) / 2 / k_, (look_up(h, x, z + k_) - look_up(h, x, z - k_)) / 2 / k_
+        for _ in range(4):
+            r = wide * p[:, 3]; over = np.max([y + (gx * math.cos(a) + gz * math.sin(a)) * r - look_up(h, x + r * math.cos(a), z + r * math.sin(a)) for a in np.arange(12) * math.tau / 12], 0); p[:, 3] *= np.where(over > most, np.clip(most / np.maximum(over, 1e-6), .5, .95), 1)
+        plants[k] = p[(over <= most * 1.3) & (p[:, 3] > .3)]
 
 
 def write(plants):

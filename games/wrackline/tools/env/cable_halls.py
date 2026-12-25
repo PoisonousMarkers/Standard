@@ -196,6 +196,7 @@ def layout():
     s.lanes = [(1, 13, -18, 27)]; s.upper = [("Hall A gallery", -23.6, -20.4, -29.8, 29.8, 5.1), ("Hall B gallery", 16.4, 19.2, -19.6, 18, 5.1)]
     s.zones = [("Hall A", -43.4, -20.6, -31.4, 31.4), ("Hall B", 16.6, 39.4, -19.4, 24.6), ("Yard", -19.6, 15.6, -30, 30)]
     s.shot("drum", (-17, 1.7, -6), (2, 9, -40), 68, 9); s.shot("from the bank", (-20.5, 1.8, -57), (4.5, 6.6, -36), 66, 9); s.shot("landing", (16, 1.7, 46), (-6, 4, 4), 65, 9); s.shot("switch room", (29.6, 1.7, 27.4), (38, 1.2, 34), 70, 9)
+    s.shot("way", (-15.4, 1.8, 13.2), (-11.6, 1.9, 42), 60, 9)
     s.shot("yard", (-14.5, 1.75, 27.6), (-12.6, 2.5, 0), 52, 9); s.shot("yard east", (3.2, 1.75, 38.4), (12.6, 3.0, 6), 55, 9); s.shot("hall b", (22.5, 1.7, 32), (31, 3.2, -8), 65, 9); s.shot("hall a", (-33.4, 1.7, 29), (-32.6, 2.2, -6), 62, 9); s.shot("line", (-38.0, 1.7, 10.4), (-35.0, .5, 5.8), 62, 9)
     s.shot("trench", (-10.2, -.4, 34), (-9.6, .6, 0), 65, 9); s.shot("bridge", (-17, 5.3, -4), (10, 4.9, -4), 65, 9); s.shot("over", (52, 26, 46), (0, 0, -4), 55, 9)
     s.hall = [w for w in s.walls if w["name"] == "hall_wall"]; s.walls = [w for w in s.walls if w["name"] != "hall_wall"]      # drawn below
@@ -704,7 +705,7 @@ def mats(m, at, y=.012, size=(.5, 1.2)):
         a, L = r.uniform(0, math.pi), r.uniform(*size); c, s_ = math.cos(a), math.sin(a); q = r.uniform(0, 6.28, 3)
         R = lambda t: 1 + .28 * math.sin(3 * t + q[0]) + .2 * math.sin(5 * t + q[1]) + .12 * math.sin(9 * t + q[2]); ring = [(L * .55 * R(t) * math.cos(t), L * .2 * R(t) * math.sin(t)) for t in np.linspace(0, math.tau, 17)[:-1]]; P = lambda u, v, h: (x + u * c - v * s_, h, z + u * s_ + v * c)
         for (u0, v0), (u1, v1) in zip(ring, ring[1:] + ring[:1]):      # a wet lump in the middle, blades that stick out of it
-            m.face([P(0, 0, y + .06), P(u0 * .6, v0 * .6, y + .045), P(u1 * .6, v1 * .6, y + .045)], (0, 1, 0), "weed", near=True); m.face([P(u0 * .6, v0 * .6, y + .045), P(u0, v0, y - .012), P(u1, v1, y - .012), P(u1 * .6, v1 * .6, y + .045)], ((u0 * c - v0 * s_), .4 * L, (u0 * s_ + v0 * c)), "weed", near=True)
+            m.face([P(0, 0, y + .028), P(u0 * .6, v0 * .6, y + .02), P(u1 * .6, v1 * .6, y + .02)], (0, 1, 0), "weed", near=True); m.face([P(u0 * .6, v0 * .6, y + .02), P(u0, v0, y - .012), P(u1, v1, y - .012), P(u1 * .6, v1 * .6, y + .02)], ((u0 * c - v0 * s_), .4 * L, (u0 * s_ + v0 * c)), "weed", near=True)
             for _ in range(2): f = r.uniform(.7, 1.0); X, _, Z = P(u0 * f, v0 * f, 0); spots.append(((X, y + .02, Z), (r.normal(0, .25), 1, r.normal(0, .25)), r.uniform(.2, .7)))
     W.tress(m, spots, (.12, .32), (.03, .07), 1)
 
@@ -800,6 +801,7 @@ def extras(s, m):
     # the last cable off the great drum, down into the long duct
     m.tube(bend([(-4.7, 7.2, -40), (-7.2, 5.6, -39.9), (-9.0, 3.2, -39.7), (-9.9, .6, -39.5), (-10.2, -.9, -38.9), (-10.2, -1.42, -37.4), (-10.3, -1.45, -30)], 3), .16, 10, "cable")
     mats(m, [(-16.4, 22.8), (-17.8, 12.6), (-14.4, 8), (-6.6, 20.6), (3.4, 23), (8, 6.4), (12.8, 21), (-3, -14), (7.4, -20), (-15, -20), (10.6, -3), (-7.4, 27)], size=(.35, .9))
+    mats(m, [(-15.0, 16.5), (-16.9, 19.4), (-14.6, 26.2), (-17.2, 30.4), (-15.6, 34.2), (-6.2, 24.4), (-4.8, 13.0), (9.2, 24.8), (11.4, 9.6), (-14.2, -1.2), (6.0, -8.4)], size=(.6, 1.5))      # long strands, as the last tide combed them
     for f, at, u, w, h, o_, sd in PORTALS:                   # shells on the feet of the great portals
         with W.On(m, at, f) as o:
             for e in (-1, 1): c = o.u(u) + e * (w / 2 + sd / 2); W.barnacles(m, (c - sd * .45, .02, -.92), (c + sd * .45, .7, -.92), (0, 0, -1), 50, (.012, .036), .14); m.weed((c - sd * .55, -.92), (c + sd * .55, -.92), (0, -1), 0, .9, 9); m.weed((c - e * sd * .5, -.9), (c - e * sd * .5, 0), (-e, 0), 0, .9, 9); m.weed((c + e * sd * .5, -.9), (c + e * sd * .5, 0), (e, 0), 0, .9, 9)
