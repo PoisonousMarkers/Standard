@@ -311,6 +311,7 @@ const EnvField kEnvFields[] = {
     SD_ENV("groundColor", Color, groundColor),
     SD_ENV("reflectionIntensity", Number, reflectionIntensity),
     SD_ENV("bounceLight", Number, bounceLight),
+    SD_ENV("whitest", Number, whitest),
     // Environment::post
     SD_ENV("exposure", Number, post.exposure),
     SD_ENV("autoExposure", Bool, post.autoExposure),

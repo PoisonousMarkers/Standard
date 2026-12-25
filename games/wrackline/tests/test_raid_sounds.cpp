@@ -8,6 +8,7 @@
 #include "Recordings.h"
 #include "Sounds.h"
 #include "assets/Assets.h"
+#include <random>
 #include <SDL3/SDL_timer.h>
 #include <filesystem>
 #include <set>
@@ -27,7 +28,7 @@ const LootData& items() {
 
 // The shipped names with short stand-ins for the recordings: loops of half a second, everything else one second.
 struct Folder {
-    fs::path dir = fs::temp_directory_path() / ("wl_raid_sounds_" + std::to_string(SDL_GetTicksNS()));
+    fs::path dir = fs::temp_directory_path() / ("wl_raid_sounds_" + std::to_string(std::random_device{}()));
     Folder() {
         fs::create_directories(dir);
         wav("loop.wav", 0.5f);

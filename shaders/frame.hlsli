@@ -33,7 +33,7 @@ cbuffer FrameFS : SD_FRAME_REGISTER {
     float4 Probe;             // xyz capture position, w highest mip (0 = no probe)
     float4 ProbeBoxMin;       // xyz room box for parallax correction, w 1 = box on
     float4 ProbeBoxMax;       // xyz, w unused
-    float4 ProbeParams;       // x reflection intensity, y bounce light
+    float4 ProbeParams;       // x reflection intensity, y bounce light, z the most light a surface throws back (0 = no limit)
     float4 SunDirection;      // xyz towards the sun, w 1 = sun on
     float4 SunColor;          // rgb radiance (colour * intensity * pi), w volumetric strength
     float4 SunParams;         // x shadow cascades (0 = none), y cascade resolution, z angular radius (rad), w softness
