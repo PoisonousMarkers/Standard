@@ -75,7 +75,7 @@ FlatsLand::FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights
         else to[1] = static_cast<u8>(255.0f * smooth((1.0f - (static_cast<float>(raw[i]) / 65535.0f * kRange + kDatum)) / 5.0f)), to[0] = static_cast<u8>(255 - to[1]); // sand above, silt below
     }
     d.setSplat(all, paint);
-    lower();
+    if (const SiteFile* open = site("flats"); !open || !open->holdsPlaces) lower();
     if (const std::optional<Image> p = hard.empty() ? std::nullopt : Image::decode(hard.data(), hard.size()); p && p->width == kHardSamples && p->height == kHardSamples) {
         m_hard.resize(static_cast<size_t>(kHardSamples) * kHardSamples);
         for (size_t i = 0; i < m_hard.size(); ++i) m_hard[i] = p->pixels[i * 4] > 127;

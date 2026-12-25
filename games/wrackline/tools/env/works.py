@@ -818,13 +818,3 @@ def strew(s, m, x0, x1, z0, z1, n, stones=.3):
         else: m.litter(x, z, m.rng.uniform(.5, 1.5), int(m.rng.integers(4, 10)), 0, "tide", 1.25, m.rng.uniform(.2, .7), m.rng.uniform(0, 180))
 
 
-def shore(s, m, sides="ensw", step=8.5, rings=3):
-    """The border of a site is a straight line between two grounds that hold their water differently: banks of mud lie across it."""
-    g = np.random.default_rng(3); soft = lambda x, z: (lambda q: q is None or (abs(q[0]) < .05 and q[1] in ("silt", "sand", "road")))(m.ground_at(x, z))
-    for k in sides:
-        a0, a1 = (s.z0, s.z1) if k in "ew" else (s.x0, s.x1); u = a0
-        while u < a1:
-            u += step * g.uniform(.45, 1.0); d = g.uniform(-1.3, .9); rx, rz = g.uniform(4.0, 6.4), g.uniform(1.6, 3.4)
-            x, z, i = dict(e=(s.x1 - d, u, (-1, 0)), w=(s.x0 + d, u, (1, 0)), s=(u, s.z1 - d, (0, -1)), n=(u, s.z0 + d, (0, 1)))[k]
-            if not all(soft(x + i[0] * v + i[1] * w_, z + i[1] * v + i[0] * w_) for v in (.5, 3.5) for w_ in (-3, 0, 3)): continue
-            m.heap(x, z, rx, rz, g.uniform(.05, .10), 0, "silt", (90 if k in "ew" else 0) + g.uniform(-24, 24), 18, 3)

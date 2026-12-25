@@ -124,6 +124,7 @@ class Site:
     # --- The file ---
     def data(s, models):
         out = dict(name=s.name, ground=s.datum, bounds=[s.x0, s.x1, s.z0, s.z1], own_ground=s.own_ground, solids=[], ramps=[], turned=[], models=models, props=s.props)
+        if getattr(s, "holds_places", False): out["holds_places"] = True      # the land has the other places' ground in it (seams.py)
         for q in s.all():
             if q["kind"] == "loot": continue
             d = dict(kind=q["kind"], lo=r3(q["lo"]), hi=r3(q["hi"]))

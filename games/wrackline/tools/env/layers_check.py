@@ -22,7 +22,7 @@ COS = np.cos(np.radians(1.5))
 CELL = .5
 TYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
-THIN, CROSS = {"sand", "silt", "drift", "deep"}, .4       # heaps that run out thin cross the ground at a flat angle: a line, near which both are close for a hand's breadth
+THIN, CROSS = {"sand", "silt", "drift", "deep", "rim"}, .4       # heaps that run out thin cross the ground at a flat angle: a line, near which both are close for a hand's breadth
 LOOSE = {"weed", "frond", "lamp", "cable"}                   # leaves lie on one another as they grew; glowing glass has a housing
 
 
@@ -190,6 +190,7 @@ def faults(s, apart=FAR, only=None, solids=(), least=NEAR, most=AREA):
         m = inv == g
         if area[m].sum() <= most: continue
         i = np.flatnonzero(m)[0]
+        if s.names[s.mat[A[i]]] == s.names[s.mat[B[i]]] == "rim": continue                    # both are blended and hide nothing: they cannot flicker
         if most == AREA and s.n[A[i], 1] > .9 and {s.names[s.mat[A[i]]], s.names[s.mat[B[i]]]} & THIN and s.mat[A[i]] != s.mat[B[i]] and area[m].sum() <= CROSS: continue
         i = np.flatnonzero(m)[area[m].argmax()]; name = lambda t: (s.owner[s.who[t]] + ":" if s.who[t] or len(s.owner) == 1 and not s.owner[0].startswith("site_") else "") + s.names[s.mat[t]]; out.append((float(area[m].sum()), float((gap[m] * area[m]).sum() / area[m].sum()), mid[i], tuple(sorted((name(A[i]), name(B[i])))), s.n[A[i]]))
     return sorted(out, key=lambda f: -f[0])
@@ -232,7 +233,7 @@ def land_faults(s, key, h, solids=()):
     q = np.floor(p[:, [0, 2]] / 2).astype(int); group, inv = np.unique(np.c_[q, s.who[i], s.mat[i]], axis=0, return_inverse=True); inv = inv.ravel(); total = np.bincount(inv, share); out = []
     for g in np.flatnonzero(total > .5):                     # what lies on sand sinks into it somewhere: only where a sheet does it over half a square metre
         m = np.flatnonzero(inv == g); t = i[m[0]]
-        if s.names[s.mat[t]] in ("silt", "sand", "deep", "drift", "road", "bits"): continue                   # ground on ground: nobody sees which
+        if s.names[s.mat[t]] in ("silt", "sand", "deep", "drift", "rim", "road", "bits"): continue                   # ground on ground: nobody sees which
         out.append((float(total[g]), float(gap[m].mean()), p[m[len(m) // 2]], ("land", (s.owner[s.who[t]] + ":" if s.who[t] else "") + s.names[s.mat[t]]), s.n[t]))
     return sorted(out, key=lambda f: -f[0])
 

@@ -26,7 +26,7 @@ RoomDay roomDay(float3 at) {
         float3 lo = RoomMin[i].xyz, hi = RoomMax[i].xyz;
         float3 d = min(at - lo, hi - at);
         // Pits and trenches in its floor belong to a room, unless another room is down there.
-        if (at.y < lo.y) d.y = max(d.y, min(at.y - lo.y + 3.0, 0.0) - 0.02);
+        if (at.y < lo.y) d.y = max(d.y, min(at.y - lo.y + RoomMax[i].w, 0.0) - 0.02);
         float inside = saturate(min(d.x, min(d.y, d.z)) * 1.6 + 1.0);
         if (inside <= r.inside) continue;
         r.inside = inside;

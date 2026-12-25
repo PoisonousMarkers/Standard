@@ -5,6 +5,7 @@ its kind. Everything drawn here stays inside its solid, or sticks out no more th
 """
 import math
 import numpy as np
+import seams
 from kit import CHUNK, Mesh, at_random, unit
 
 LOOKS = {}
@@ -338,7 +339,7 @@ HOLDS = ("floor", "silt", "deep", "road")                        # grounds with 
 def ground(m, s, step=4.0):
     """Level ground, trenches with cast walls, covered ducts."""
     xs, zs, level = s.grid()
-    def refine(v): return sorted({round(x, 4) for a, b in zip(v, v[1:]) for x in np.linspace(a, b, max(1, math.ceil((b - a) / step - .01)) + 1)} | {e for f in s.floors for e in (f[:2] if v is xs else f[2:4]) if v[0] < e < v[-1]})
+    def refine(v): return sorted({round(x, 4) for a, b in zip(v, v[1:]) for x in np.linspace(a, b, max(1, math.ceil((b - a) / step - .01)) + 1)} | {e for f in s.floors for e in (f[:2] if v is xs else f[2:4]) if v[0] < e < v[-1]} | {round(e, 4) for c in s.cuts if not c[5] for e in ((c[0] - seams.APRON, c[1] + seams.APRON) if v is xs else (c[2] - seams.APRON, c[3] + seams.APRON)) if v[0] < e < v[-1]})
     dry = [r for r in s.rooms if abs(r["lo"][1]) < .3 and r["hi"][1] > 1.9 and (r["hi"][0] - r["lo"][0]) * (r["hi"][2] - r["lo"][2]) > 14]
     X, Z = (sorted({round(e, 4) for e in v} | {round(r[k][i], 4) for r in dry for k in ("lo", "hi") if v[0] < r[k][i] < v[-1]}) for v, i in ((refine(xs), 0), (refine(zs), 2)))
     X, Z = ([v[0]] + [b for a, b in zip(v, v[1:]) if b - a > .004] for v in (X, Z))
@@ -349,8 +350,8 @@ def ground(m, s, step=4.0):
     for x0, x1 in zip(X, X[1:]):
         for z0, z1 in zip(Z, Z[1:]):
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; c = level(cx, cz); q = lambda y: [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
-            if c is None or c[1]:
-                k = kind(cx, cz); ends = [e for e, x, z in (("-x", x0 - .01, cz), ("+x", x1 + .01, cz), ("-z", cx, z0 - .01), ("+z", cx, z1 + .01)) if k in HOLDS and s.x0 < x < s.x1 and s.z0 < z < s.z1 and kind(x, z) != k and (level(x, z) or (0, 1))[1]]
+            if (c is None or c[1]) and not (hasattr(s, "key") and seams.bare(s, cx, cz, plain_(cx, cz))):
+                k = kind(cx, cz); k = "floor" if k in seams.BARE and s.key != "marigold" else k; ends = [e for e, x, z in (("-x", x0 - .01, cz), ("+x", x1 + .01, cz), ("-z", cx, z0 - .01), ("+z", cx, z1 + .01)) if k in HOLDS and s.x0 < x < s.x1 and s.z0 < z < s.z1 and kind(x, z) != k and (level(x, z) or (0, 1))[1]]
                 if ends: soft_floor(m, x0, x1, z0, z1, 0, k, ends)
                 else: m.face(q(0), (0, 1, 0), k)
             if c is None: continue
@@ -463,7 +464,9 @@ def dress(s, seed=1):
         for h in w["holes"]:
             if h[2] <= w["y0"] + .4: c = (h[0] + h[1]) / 2; ways.append([(c, w["at"] - 1.2), (c, w["at"] + 1.2)] if w["axis"] == "x" else [(w["at"] - 1.2, c), (w["at"] + 1.2, c)])
     m.traffic = [(a, b) for w in ways for a, b in zip(w, w[1:])]
-    if s.own_ground: m.ground_at = floor_under(s); ground(m, s)
+    if s.own_ground:
+        m.ground_at = floor_under(s); m.open_at = lambda x, z: hasattr(s, "key") and seams.bare(s, x, z, (m.ground_at(x, z) or (0, "silt"))[1])
+        ground(m, s)
     for q in s.solids:
         if q["kind"] == "loot" or q.get("draw") is False: continue
         f = LOOKS.get(q["name"]) or (ramp if "ramp" in q else plain)

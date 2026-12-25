@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 import numpy as np
 from PIL import Image
+from scipy.ndimage import gaussian_filter
 
 OUT = Path(__file__).resolve().parents[2] / "assets/textures/env"
 sat = lambda x: np.clip(x, 0, 1)
@@ -619,7 +620,20 @@ def weed():
     save("weed", rgb, c.normal(lie * .0028 + who * .0022 * (lie > 0) + fine * .0002 + np.sqrt(b) * .002 + crust * .002), np.where(lie > 0, .74 + .10 * who - on * .1, .80))
 
 
-ALL = [cast, cast_low, floor, floor_in, top, drift, bits, steel, hull, cable, sand, silt, deep, road, weed]
+def rim():
+    """How a drift ends: 1 m across (u, from inside it outwards), 4 m along, in the grain of `drift`. It thins out in tongues and single grains."""
+    n, w = 1024, 256; g = np.random.default_rng(23)
+    def noise(px, py=None):
+        a = gaussian_filter(g.normal(size=(n, w * 3)), (px, py or px), mode="wrap")[:, w:2 * w]; return a / a.std()
+    smooth = lambda x: (lambda q: q * q * (3 - 2 * q))(np.clip(x, 0, 1)); u = ((np.arange(w) + .5) / w)[None]
+    edge = .70 + .085 * noise(44, 60) + .055 * noise(13, 34) + .035 * noise(4, 9); a = smooth(u / .22) * smooth((edge - u) / .20 + .10 * noise(1.1) + .10 * noise(2.4)) * smooth((1 - u) / .10)
+    for kind in ("", "_mr", "_n"):
+        q = Image.open(OUT / f"drift{kind}.jpg").convert("RGB").resize((n, n), Image.LANCZOS).crop((0, 0, w, n))
+        if kind: q.save(OUT / f"rim{kind}.jpg", quality=92)
+        else: Image.fromarray(np.dstack([np.asarray(q), np.round(a * 255).astype(np.uint8)]), "RGBA").save(OUT / "rim.png")
+
+
+ALL = [cast, cast_low, floor, floor_in, top, drift, bits, steel, hull, cable, sand, silt, deep, road, weed, rim]
 if __name__ == "__main__":
     for f in ALL:
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: f()

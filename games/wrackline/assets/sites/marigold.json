@@ -598,7 +598,7 @@
     {"name": "Engine room", "lo": [2.7, 0.3, -4.35], "hi": [9.0, 3.6, 4.35], "mood": "dark"},
     {"name": "Chain locker", "lo": [-18.9, 0.3, -3.6], "hi": [-13.1, 3.6, 3.6], "mood": "dark"},
     {"name": "Deck house", "lo": [-4.4, 3.9, -2.6], "hi": [5.9, 7.0, 2.6], "mood": "dim"},
-    {"name": "Under the keel", "lo": [2.0, -1.7, -4.6], "hi": [9.0, 0.0, 1.5], "mood": "dark"},
+    {"name": "Under the keel", "lo": [3.4, -1.7, -2.0], "hi": [7.6, 0.0, 1.0], "mood": "dim"},
     {"name": "Salvage shed", "lo": [13.2, 0.0, 17.7], "hi": [24.8, 3.2, 25.8], "mood": "dark"}
   ],
   "posts": [

@@ -59,7 +59,7 @@ void RaidScene::onEnter() {
     if (const auto* land = dynamic_cast<const FlatsLand*>(m_land.get())) { // the halls and holds that no sky gets into
         std::vector<SkyRoom> rooms;
         for (const SiteFile& site : land->files())
-            for (const SiteFile::Room& r : site.rooms) rooms.push_back({{r.lo, r.hi}, r.mood == "dark" ? kDarkRoom : kDimRoom, r.mood == "dark" ? 0.4f : 0.25f});
+            for (const SiteFile::Room& r : site.rooms) rooms.push_back({{r.lo, r.hi}, r.mood == "dark" ? kDarkRoom : kDimRoom, r.mood == "dark" ? 0.4f : 0.25f, r.lo.y > site.at.y + 0.2f ? 0.0f : 3.0f});
         m_weather.setRooms(std::move(rooms));
     }
     m_sounds.setSurface([this](const FxEvent& e) { return surfaceAt(*m_sim, e.position); });

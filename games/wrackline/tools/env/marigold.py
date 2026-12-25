@@ -255,7 +255,7 @@ def layout():
     s.post("marigold lark", "Lark", 14, 0, 11, yaw=60)
 
     s.room("Hold", -12.9, 2.5, -4.35, 4.35, FLOOR, 3.6); s.room("Engine room", 2.7, 9, -4.35, 4.35, FLOOR, 3.6); s.room("Chain locker", -18.9, -13.1, -3.6, 3.6, FLOOR, 3.6)
-    s.room("Deck house", -4.4, 5.9, -2.6, 2.6, DECK, DECK + 3.1, "dim"); s.room("Under the keel", 2, 9, -4.6, 1.5, -1.7, 0); s.room("Salvage shed", 13.2, 24.8, 17.7, 25.8, 0, 3.2)
+    s.room("Deck house", -4.4, 5.9, -2.6, 2.6, DECK, DECK + 3.1, "dim"); s.room("Under the keel", 3.4, 7.6, -2.0, 1.0, -1.7, 0, "dim"); s.room("Salvage shed", 13.2, 24.8, 17.7, 25.8, 0, 3.2)
     for x, z in ((-10.8, -1), (-4.4, 0), (.6, -1.4), (5.6, 3.3), (-15.8, 0)): s.lamp(x, 3.46, z, 9, 12)
     s.lamp(3.4, 6.85, 0, 8, 10); s.lamp(-3, 6.85, 0, 8, 10); s.lamp(16.4, 2.98, 21.6, 9, 11); s.lamp(22.2, 2.98, 22, 9, 11); s.lamp(20.1, 1.75, 18.9, 3, 6, down=False, mount="none"); s.lamp(-9, 2.9, -22.5, 3, 7, mount="none")
     x, z = mast(17.8); s.lamp(x, 17.8, z, 8, 30, (.94, .97, 1.0), down=False, mount="none")

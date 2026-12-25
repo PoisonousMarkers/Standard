@@ -203,7 +203,8 @@ def place(s, name, x, z, yaw=0.0, y=0.0, sink=.05, solid=True, drift=.24):
 
 def machines(s, m):
     for i, (f, name, x, z, yaw, y, sink) in enumerate(getattr(s, "machines", [])):
-        b = boxes(name); lo = np.min([q[0] - q[1] / 2 for q in b], 0); hi = np.max([q[0] + q[1] / 2 for q in b], 0); lo[1] = 0
+        b = boxes(name) or [(np.array((0, .23, 0)), np.array((.40, .46, .40)), 0)]; lo = np.min([q[0] - q[1] / 2 for q in b], 0);      # a stool has none: nobody is stopped by it
+        hi = np.max([q[0] + q[1] / 2 for q in b], 0); lo[1] = 0
         dry = any(r["lo"][0] < x < r["hi"][0] and r["lo"][2] < z < r["hi"][2] and r["lo"][1] - .5 < y < r["hi"][1] for r in s.rooms); low = y < -1
         with on(m, x, y - sink, z, yaw, 3 if y > .5 else 0 if low else .9 if dry else .15) as k: FORMS[f](k, lo, hi, i)
 
