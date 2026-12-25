@@ -37,8 +37,11 @@ static const float kRoomHaze = 0.0036;     // per metre: dust and damp that hang
 static const float kGlowMetres = 160.0;  // how far out lamps and sunbeams are looked for in haze that has the sky's colour
 
 // The lamps whose light this ray meets at all, a bit for each: every step would else ask all of them again.
-uint lampsOnTheWay(float3 origin, float3 dir, float far, int count) {
+// reach: from where to where on the ray their light goes. haze: the most there is of it, per metre; lamps
+// that it can't show are left out.
+uint lampsOnTheWay(float3 origin, float3 dir, float far, int count, float haze, out float2 reach) {
     uint met = 0u;
+    reach = float2(far, 0.0);
     [loop] for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
         if (i >= count) break;
         if (Lights[i].params.z <= 0.0) continue;
@@ -52,8 +55,19 @@ uint lampsOnTheWay(float3 origin, float3 dir, float far, int count) {
             radius = c > 0.70710678 ? along : radius * s;
         }
         float3 off = centre - origin;
-        off -= dir * clamp(dot(off, dir), 0.0, far);
-        if (dot(off, off) < radius * radius * 1.001 + 1e-3) met |= 1u << (uint)i;
+        float nearest = dot(off, dir);
+        off -= dir * clamp(nearest, 0.0, far);
+        float left = radius * radius * 1.001 + 1e-3 - dot(off, off);
+        if (left > 0.0) {
+            float3 past = Lights[i].positionRadius.xyz - origin;
+            past -= dir * clamp(dot(past, dir), 0.0, far);
+            float3 colour = Lights[i].colorIntensity.rgb;
+            float most = max(colour.r, max(colour.g, colour.b)) * Lights[i].colorIntensity.a * PI * Lights[i].params.z * FogParams2.w *
+                         lightFalloff(max(length(past), 0.45), Lights[i].positionRadius.w, Ambient.w) * phaseHG(1.0, FogParams2.x);
+            if (haze > 0.0 && most * haze * 2.0 * sqrt(left) < 0.002) continue;
+            met |= 1u << (uint)i;
+            reach = float2(min(reach.x, nearest - sqrt(left)), max(reach.y, nearest + sqrt(left)));
+        }
     }
     return met;
 }
@@ -94,12 +108,51 @@ float4 main(PSInput input) : SV_Target0 {
             if (to - from > roomTo - roomFrom) { roomFrom = from; roomTo = to; }
         }
     }
+    const bool noRoom = roomTo <= roomFrom;
+    const bool even = ofSky && FogNoise.w <= 0.0;  // haze whose amount is known without a step (haze.hlsli)
+    float begins = ofSky && noRoom ? FogParams.x * 0.5 : 0.0;  // m, before which there is no haze at all
+    if (even && marchDist <= begins) marchDist = 0.0;
     float3 roomSky = roomTo > roomFrom ? SkyMap.SampleLevel(SkyMapSampler, float2(0.5, 0.5), SkyMapParams.y).rgb : float3(0.0, 0.0, 0.0);
     float plain = 0.0, wisps = 0.0;  // of the haze on the way: even, and as its wisps make it
     // Cloud shadows change slowly along the ray: its two ends are enough.
     float cloudNear = cloudShadow(origin), cloudFar = cloudShadow(origin + dir * marchDist);
-    const uint lamps = lampsOnTheWay(origin, dir, marchDist, lightCount);
-    [loop] for (int i = 0; i < steps; ++i) {
+    float2 lampReach;
+    const uint lamps = lampsOnTheWay(origin, dir, marchDist, lightCount, ofSky ? FogColor.w * 1.4 + (noRoom ? 0.0 : kRoomHaze) : 0.0, lampReach);
+    float3 sunbeam = SunDirection.w > 0.5 ? SunColor.rgb * (phaseHG(dot(dir, SunDirection.xyz), g) * SunColor.w * FogParams2.w) : float3(0.0, 0.0, 0.0);
+    bool beams = SunDirection.w > 0.5 && SunColor.w > 0.0;
+    // Steps are for what differs on the way: rooms, lamps, wisps, and shadows in the sunbeams. The rest of the way in
+    // even haze is all sun, and has its light at once.
+    if (ofSky) steps = min(steps, (int)(10.0 + marchDist * 0.5));  // within a room they'd be closer than any light needs
+    int first = 0, last = steps;
+    bool stepBeams = beams;
+    if (ofSky) {
+        float strongest = max(sunbeam.r, max(sunbeam.g, sunbeam.b)) * max(cloudNear, cloudFar);
+        beams = beams && strongest * FogColor.w * max(marchDist - begins, 0.0) > 0.0005 || beams && !noRoom;
+        float shadowEnd = CascadeSplits[max((int)SunParams.x - 1, 0)] / max(-mul((float3x3)View, dir).z, 0.2);
+        // Shadows that take less than this out of the haze can't be seen.
+        float shaded = strongest * (1.0 - hazeLeft(origin, dir, min(shadowEnd, marchDist)));
+        stepBeams = beams && (!even || !noRoom || (shafts && shaded > 0.003));
+        if (even) {
+            float2 way = float2(marchDist, 0.0);
+            if (lamps != 0u) way = lampReach;
+            if (!noRoom) way = float2(min(way.x, roomFrom), max(way.y, roomTo));
+            else if (stepBeams) way = float2(min(way.x, begins), max(way.y, shadowEnd));
+            way = saturate(way / max(marchDist, 1e-3));
+            first = (int)(steps * sqrt(way.x));
+            last = way.y > way.x ? min((int)ceil(steps * sqrt(way.y)) + 1, steps) : 0;
+            if (last <= first) first = last = 0;
+        }
+    }
+    float2 stepped = float2(0.0, 0.0);
+    if (first > 0) stepped.x = marchDist * (first - 1 + noise) * (first - 1 + noise) / (steps * steps);
+    if (last > first) stepped.y = marchDist * (last - 1 + noise) * (last - 1 + noise) / (steps * steps);
+    prevT = stepped.x;
+    if (even && beams) {
+        float before = stepBeams ? hazeLeft(origin, dir, stepped.x) : 1.0, after = stepBeams ? hazeLeft(origin, dir, stepped.y) : 1.0;
+        scatter += sunbeam * cloudNear * (1.0 - before);
+        scatter += sunbeam * lerp(cloudNear, cloudFar, 0.5) * max(after - hazeLeft(origin, dir, marchDist), 0.0);
+    }
+    [loop] for (int i = first; i < last; ++i) {
         // Denser samples near the camera, where detail matters.
         float u = (i + noise) / steps;
         float t = marchDist * u * u;
@@ -138,9 +191,9 @@ float4 main(PSInput input) : SV_Target0 {
             inscatter += radiance * phaseHG(dot(dir, l), g) * shadow * vol * FogParams2.w;
         }
 
-        if (SunDirection.w > 0.5 && SunColor.w > 0.0) {
+        if (stepBeams) {
             float shadow = shafts ? sampleSunShadow(p, 0.0, 0.0, 1) : 1.0;
-            inscatter += SunColor.rgb * phaseHG(dot(dir, SunDirection.xyz), g) * shadow * lerp(cloudNear, cloudFar, tMid / max(marchDist, 1e-3)) * SunColor.w * FogParams2.w;
+            inscatter += sunbeam * shadow * lerp(cloudNear, cloudFar, tMid / max(marchDist, 1e-3));
         }
 
         // Energy-conserving integration over the step (Hillaire 2015).

@@ -159,7 +159,7 @@ void applyWeather(inout float3 albedo, inout float roughness, inout float3 norma
     float3 toEye = CameraPos.xyz - P;
     float grazing = 1.0 - saturate(abs(toEye.y) / max(length(toEye), 0.1) * 5.0);
     // It does not lie everywhere: bands of shine and of bare sand, drawn out along the shore, one behind the other.
-    float bands = smoothstep(0.36, 0.60, valueNoise(float3(P.x * 0.022, P.z * 0.075, 5.0)) * 0.62 + valueNoise(float3(P.x * 0.09, P.z * 0.31, 9.0)) * 0.38);
+    float bands = grazing * w.wet * flatness <= 0.0 ? 0.0 : smoothstep(0.36, 0.60, valueNoise(float3(P.x * 0.022, P.z * 0.075, 5.0)) * 0.62 + valueNoise(float3(P.x * 0.09, P.z * 0.31, 9.0)) * 0.38);
     float film = w.wet * bands * lerp(0.08, 1.0, gHolds) * grazing * smoothstep(0.93, 0.995, geomN.y) * flatness;
     roughness = lerp(roughness, min(roughness, 0.14), film * 0.85);
     normal = normalize(lerp(normal, geomN, film * 0.6));
