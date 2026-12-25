@@ -1,5 +1,6 @@
 #include "ExitMotion.h"
 #include "PlayerModel.h"
+#include "Footwork.h"
 #include <algorithm>
 #include <doctest/doctest.h>
 
@@ -45,5 +46,39 @@ TEST_CASE("exits: the gate and hatch close after the runner clears them") {
         exitFilm(e, 0, -5.0f, 3.39f).pose(e, -5.0f, p);
         if (kind == ExitKind::Gate) CHECK(p.feet.z < -3.0f);
         else CHECK(p.feet.y < -2.0f);
+    }
+}
+
+TEST_CASE("exits: planted boots travel with the moving deck") {
+    for (ExitKind kind : {ExitKind::Skip, ExitKind::Boat}) {
+        ExitPlace e;
+        e.kind = kind;
+        Footwork boots;
+        Gait g;
+        MotionTuning tuning;
+        std::array<vec3, 2> local;
+        for (int frame = 0; frame < 60; ++frame) {
+            g.feet = ridePosition(e, -1.0f, 0.0f, 1.0f + static_cast<float>(frame) / 30.0f);
+            boots.step(g, tuning, 1.0f / 30.0f);
+            for (int s = 0; s < 2; ++s) {
+                const vec3 contact = boots.foot(s).at - g.feet;
+                if (!frame) local[static_cast<size_t>(s)] = contact;
+                CHECK(glm::distance(contact, local[static_cast<size_t>(s)]) < 0.001f);
+            }
+        }
+    }
+}
+
+TEST_CASE("exits: the free hand targets the moving plate and the bell grip") {
+    ExitPlace e;
+    e.board = {0.0f, 0.0f, 1.8f};
+    for (ExitKind kind : {ExitKind::Gate, ExitKind::Boat}) {
+        e.kind = kind;
+        const auto m = exitFilm(e, 2, 0.0f, 0.94f);
+        PlayerPose p;
+        m.pose(e, 0.0f, p);
+        CHECK(p.search.kind == SearchView::Kind::Control);
+        CHECK(p.search.at == (kind == ExitKind::Gate ? m.gateButton(e) : m.bellGrip(e, 0.0f)));
+        CHECK(glm::distance(p.search.at, p.feet + 1.4f * math::kUp) < 0.70f);
     }
 }

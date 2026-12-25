@@ -17,6 +17,8 @@ struct ExitMotion {
     bool reaching() const { return call >= 0.0f && call < 0.85f; }
     float lid() const;
     float gate() const;
+    vec3 gateButton(const ExitPlace& e) const;
+    vec3 bellGrip(const ExitPlace& e, float water) const;
     void pose(const ExitPlace& e, float water, PlayerPose& p) const;
     void view(const ExitPlace& e, float water, vec3& eye, vec3& look) const;
 };

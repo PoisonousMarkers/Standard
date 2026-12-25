@@ -1,5 +1,6 @@
 #include "ExitMotion.h"
 #include "PlayerModel.h"
+#include "RaidGround.h"
 #include <algorithm>
 #include <cmath>
 
@@ -17,7 +18,20 @@ bool vehicle(const ExitPlace& e) { return e.kind == ExitKind::Boat || e.kind == 
 } // namespace
 
 float ExitMotion::lid() const { return ramp(0.55f, 1.15f, left) * (1.0f - ramp(2.32f, 2.90f, left)); }
-float ExitMotion::gate() const { return ramp(0.08f, 0.88f, left) * (1.0f - ramp(2.08f, 2.94f, left)); }
+float ExitMotion::gate() const { return ramp(0.74f, 1.37f, left) * (1.0f - ramp(2.31f, 2.98f, left)); }
+
+vec3 ExitMotion::gateButton(const ExitPlace& e) const {
+    // On the yard the plate is in front of the arch. On the Flats its centre is under it.
+    const vec3 centre = e.board == e.at ? vec3(-RaidGround::kHalfWidth + 0.5f, e.at.y, e.at.z) : e.at;
+    const float pressed = ramp(0.45f, 0.55f, left) * (1.0f - ramp(0.62f, 0.75f, left));
+    return centre + math::kUp * math::lerp(1.23f, 4.19f, gate()) - outside(e) * (0.21f + 0.035f * pressed);
+}
+
+vec3 ExitMotion::bellGrip(const ExitPlace& e, float water) const {
+    const float pull = ramp(0.35f, 0.58f, call) * (1.0f - ramp(0.66f, 0.85f, call));
+    const vec3 side = reaching() ? sideOf(start - e.at, -yawRight(e.yaw)) : -yawRight(e.yaw);
+    return afloat(e.at, water) + side * 0.73f + math::kUp * (0.61f - 0.22f * pull);
+}
 
 vec3 ridePosition(const ExitPlace& e, float water, float until, float leaving) {
     const float in = ramp(0.0f, ExitMotion::approach, until);
@@ -36,7 +50,7 @@ ExitMotion exitFilm(const ExitPlace& e, int index, float water, float seconds) {
     m.call = seconds - 0.25f;
     const vec3 side = yawRight(e.yaw);
     if (vehicle(e)) {
-        const vec3 post = afloat(e.at, water) - side * 0.77f;
+        const vec3 post = afloat(e.at, water) - side * (e.kind == ExitKind::Boat ? 1.15f : 0.77f);
         const vec3 boarding = afloat(e.board, water) - side * 1.65f;
         const float walk = ramp(2.4f, 4.95f, seconds);
         m.start = glm::mix(post, boarding, walk) + yawForward(e.yaw) * (0.95f * std::sin(math::kPi * walk));
@@ -71,10 +85,13 @@ void ExitMotion::pose(const ExitPlace& e, float water, PlayerPose& p) const {
     if (e.kind == ExitKind::Gate) {
         const vec3 front = outside(e);
         p.yaw = facing(-front);
-        const float walk = ramp(0.33f, 2.35f, left);
-        p.feet = glm::mix(start, e.at - 3.4f * front, walk);
-        p.velocity = -front * (2.9f * std::sin(math::kPi * walk));
-        p.stride = 17.0f * walk;
+        const float approachGate = ramp(0.0f, 0.40f, left), walk = ramp(1.02f, 2.54f, left);
+        const vec3 pad = ExitMotion{}.gateButton(e) - 1.23f * up;
+        const vec3 stop = pad + 0.58f * front;
+        p.feet = glm::mix(glm::mix(start, stop, approachGate), pad - 3.30f * front, walk);
+        p.velocity = (stop - start) * (3.2f * std::sin(math::kPi * approachGate)) - front * (3.6f * std::sin(math::kPi * walk));
+        p.stride = 4.0f * approachGate + 15.0f * walk;
+        if (left > 0.08f && left < 0.69f) reach(gateButton(e));
     } else if (e.kind == ExitKind::Hatch) {
         const float step = ramp(0.82f, 1.57f, left), down = ramp(1.30f, 2.36f, left);
         const vec3 side = sideOf(start - e.at, yawForward(e.yaw));
@@ -101,8 +118,8 @@ void ExitMotion::pose(const ExitPlace& e, float water, PlayerPose& p) const {
         }
         if (reaching()) {
             const float weight = ramp(0.0f, 0.34f, call) * (1.0f - ramp(0.54f, 0.85f, call));
-            p.feet = glm::mix(start, post + 0.76f * side - (boat ? 1.06f : 0.0f) * up, weight);
-            reach(post + side * (boat ? 0.43f : 0.13f) + up * (boat ? 0.41f - 0.20f * ramp(0.35f, 0.58f, call) : 1.40f));
+            p.feet = glm::mix(start, post + (boat ? 1.15f : 0.76f) * side - (boat ? 1.06f : 0.0f) * up, weight);
+            reach(boat ? bellGrip(e, water) : post + side * 0.13f + up * 1.40f);
         }
     } else {
         const float step = ramp(0.06f, 0.97f, left), jump = std::sin(math::kPi * step);
@@ -125,14 +142,17 @@ void ExitMotion::view(const ExitPlace& e, float water, vec3& eye, vec3& look) co
         const vec3 ride = ridePosition(e, water, 0.0f, left);
         look = glm::mix(post + up * (e.kind == ExitKind::Boat ? 0.33f : 1.14f) - side * 0.34f,
                         deck + 1.25f * up + (ride - deck) * 0.76f, wide);
-        eye = glm::mix(post + 2.4f * front - 1.65f * side + up * 1.62f,
-                       deck + 5.2f * front - 4.6f * side + 2.45f * up + (ride - deck) * 0.34f, wide);
+        const vec3 close = e.kind == ExitKind::Boat ? 3.4f * front - 1.70f * side + up * 1.39f : 2.4f * front - 1.65f * side + up * 1.62f;
+        if (e.kind == ExitKind::Boat) look += up * (0.61f * (1.0f - wide));
+        eye = glm::mix(post + close, deck + 5.9f * front - 2.9f * side + 2.45f * up + (ride - deck) * 0.42f, wide);
     } else if (e.kind == ExitKind::Hatch) {
         eye = e.at + 2.6f * side + 2.3f * front + 2.35f * up;
         look = e.at + 0.55f * up;
     } else {
-        eye = e.at + outside(e) * 5.5f + glm::cross(up, outside(e)) * 2.3f + up * 2.25f;
-        look = e.at + up * 1.52f;
+        const float wide = ramp(0.53f, 1.51f, left);
+        const vec3 pad = ExitMotion{}.gateButton(e);
+        eye = pad + outside(e) * math::lerp(2.5f, 5.7f, wide) - glm::cross(up, outside(e)) * 1.83f + up * math::lerp(0.48f, 1.02f, wide);
+        look = pad + up * (0.29f * wide);
     }
 }
 } // namespace wl
