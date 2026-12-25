@@ -458,7 +458,7 @@
     {"model": "models/env/trace_plate_tally.glb", "at": [-56.8, -0.05, -10.9], "yaw": 180.0},
     {"model": "models/env/trace_plate_water.glb", "at": [46.6, -0.05, -38.6], "yaw": 90.0},
     {"model": "models/env/trace_stakes.glb", "at": [53.4, -0.05, -33.4], "yaw": 88.0},
-    {"model": "models/env/prop_net_heap.glb", "at": [4.6, -0.05, -23.0], "yaw": 0.0},
+    {"model": "models/env/prop_net_heap.glb", "at": [4.6, -0.45, -23.0], "yaw": 0.0},
     {"model": "models/env/prop_chain_pile.glb", "at": [-46.0, -0.05, -33.0], "yaw": 0.0},
     {"model": "models/env/trace_ladder.glb", "at": [-41.6, -0.05, 22.6], "yaw": 88.0},
     {"model": "models/env/old_shells.glb", "at": [54.6, -0.05, -17.8], "yaw": 30.0},

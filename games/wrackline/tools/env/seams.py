@@ -7,6 +7,7 @@ from scipy.ndimage import distance_transform_edt, map_coordinates
 
 BARE = ("silt", "sand")                                          # what the flats themselves are made of: a place does not draw it
 APRON = 2.6                                                       # m of cast floor round an open trench, whatever the plan says
+LIP = 1.7                                                         # m of cast floor before a trench that runs out at the border of its place: under it the land falls to the bottom
 STEP = .2                                                         # m, the picture this is worked out on
 smooth = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
 
@@ -14,6 +15,19 @@ smooth = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
 def bare(s, x, z, kind):
     """Is the ground here the open land's own? kind: what the plan says it is made of. For floors that a place would draw (dress.ground)."""
     return kind in BARE and not any(a - APRON < x < b + APRON and c - APRON < z < d + APRON for a, b, c, d, _, _ in s.cuts)
+
+
+def lips(s):
+    """The floor outside the border before each trench that ends there: (x0, x1, z0, z1)."""
+    out = []
+    for a, b, c, d, _, roofed in s.cuts:
+        if roofed: continue
+        x, z = (max(a - APRON, s.x0), min(b + APRON, s.x1)), (max(c - APRON, s.z0), min(d + APRON, s.z1))
+        if abs(a - s.x0) < .5: out.append((s.x0 - LIP, s.x0, *z))
+        if abs(b - s.x1) < .5: out.append((s.x1, s.x1 + LIP, *z))
+        if abs(c - s.z0) < .5: out.append((*x, s.z0 - LIP, s.z0))
+        if abs(d - s.z1) < .5: out.append((*x, s.z1, s.z1 + LIP))
+    return out
 
 
 def pictures(s, room=10.0):
@@ -24,6 +38,7 @@ def pictures(s, room=10.0):
     for a, b, c, d, k in s.floors: q = box(a, b, c, d); floor[q] = k not in BARE; road[q] = k == "road"
     for a, b, c, d, _, _ in s.cuts:
         trench[box(a, b, c, d)] = True; floor[box(max(a - APRON, s.x0), min(b + APRON, s.x1), max(c - APRON, s.z0), min(d + APRON, s.z1))] = True
+    for q in lips(s): floor[box(*q)] = True
     for r in s.rooms:
         if abs(r["lo"][1]) < .3 and r["hi"][1] > 1.9: dry[box(r["lo"][0], r["hi"][0], r["lo"][2], r["hi"][2])] = True
     far = lambda m: distance_transform_edt(m) * STEP if (~m).any() else np.full(m.shape, 99.0)
@@ -60,6 +75,7 @@ def lay(F, h, layers):
         e = slabs(s, X, Z); sand = .098 + .035 * (.5 * lump + .5 * F.noise(94, 2.2)[at]) - .11 * np.maximum(e, 0)     # a slab's top is at .03 to .055: sand on its rim, here and there half over it
         over = np.where((e > -1.8) & (f < .3), np.maximum(over, np.where(e > 0, sand, sand * smooth(1 + e / 1.8))) - .10 * smooth((e - .9) / .5) * (lump < .3), over)
         over = np.minimum(over, -.06 + .06 * (t - 1.4) + .04 * lump)                            # it has run out before a trench, in no straight line either
-        new = np.where(inside | (f > -4) & (np.abs(h[at] - y) < .06), y + over, h[at]); new = np.where((t < 1.35) & inside, y - 4.0, new); h[at] = new
+        near = np.maximum.reduce([np.zeros_like(X)] + [smooth(1.4 - np.hypot(np.maximum(np.maximum(a - X, X - b), 0), np.maximum(np.maximum(c - Z, Z - d_), 0)) / 3) for a, b, c, d_ in lips(s)])      # up to such a floor the land comes in level
+        new = np.where(inside | (f > -4) & (np.abs(h[at] - y) < .06), y + over, h[at] * (1 - near) + (y + over) * near); new = np.where((t < 1.35) & inside, y - 4.0, new); h[at] = new
         old = layers[at]; k = (smooth((r + 1.1 * F.noise(93, 5)[at]) / 1.6 + .3) * (r > -3) * inside)[..., None]; layers[at] = old * (1 - k) + np.array((0, 0, 0, 1.0)) * k
     return h, layers

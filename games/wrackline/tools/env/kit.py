@@ -35,6 +35,11 @@ def unit(v):
     return v / max(np.linalg.norm(v), 1e-9)
 
 
+def up_from(y, mat):
+    """How high in its picture a face shows. What goes on into the ground goes up again in it, from above the line of sand at its foot, for where the ground lies lower."""
+    return .16 - y if mat == "cast_low" and len(y) and y.max() <= 1e-6 else y
+
+
 def _hash(*k):
     return (zlib.crc32(repr(k).encode()) % 997) / 997
 
@@ -42,6 +47,26 @@ def _hash(*k):
 def at_random(*place):
     """Random numbers that belong to a place."""
     return np.random.default_rng(zlib.crc32(np.round(np.asarray(place, float) * 50).astype(np.int64).tobytes()))
+
+
+def convex(pts, n=None):
+    """A flat outline in pieces that a fan can fill: itself if it bulges everywhere, else triangles. A fan over a hollow one covers what
+    should be open and leaves holes, which show the black inside."""
+    p = np.asarray(pts, float); k = len(p)
+    if k < 4: return [list(pts)]
+    a = np.cross(p - p[0], np.roll(p, -1, 0) - p[0]).sum(0); L = np.linalg.norm(a)
+    if L < 1e-12: return [list(pts)]
+    a /= L; turn = lambda u, v, w: np.cross(v - u, w - v) @ a; tiny = 1e-7 * max(np.ptp(p, axis=0).max() ** 2, 1e-6)
+    if all(turn(p[i - 1], p[i], p[(i + 1) % k]) >= -tiny for i in range(k)): return [list(pts)]
+    left, out = list(range(k)), []
+    while len(left) > 3:
+        for j in range(len(left)):
+            u, v, w = left[j - 1], left[j], left[(j + 1) % len(left)]
+            if turn(p[u], p[v], p[w]) <= tiny: continue
+            if any(min(turn(p[u], p[v], p[q]), turn(p[v], p[w], p[q]), turn(p[w], p[u], p[q])) >= -tiny for q in left if q not in (u, v, w)): continue
+            out.append([p[u], p[v], p[w]]); left.pop(j); break
+        else: left.pop(min(range(len(left)), key=lambda j: abs(turn(p[left[j - 1]], p[left[j]], p[left[(j + 1) % len(left)]]))))      # three in a line
+    return out + [[p[i] for i in left]]
 
 
 class Wear:
@@ -122,7 +147,10 @@ class Mesh:
 
     # --- Faces ---
     def face(s, pts, n, mat="concrete", base=0.0, style="wall", near=False):
-        """One flat convex polygon. `n` is only roughly the way it looks: it settles the winding."""
+        """One flat polygon. `n` is only roughly the way it looks: it settles the winding."""
+        if len(parts := convex(pts)) > 1:
+            for p in parts: s.face(p, n, mat, base, style, near)
+            return
         pts = [np.asarray(p, float) for p in pts]
         real = np.cross(pts[1] - pts[0], pts[2] - pts[0])
         if len(pts) > 3 and np.linalg.norm(real) < 1e-9: real = np.cross(pts[2] - pts[0], pts[3] - pts[0])
@@ -132,7 +160,7 @@ class Mesh:
         if mat == "concrete":
             if n[1] > .72 or n[1] < -.72 or style == "clean": return s._put(pts, n, "cast", 0, near)
             lo, hi = s._cut(pts, base + LOW)
-            if len(lo) > 2 and min(p[1] for p in lo) < base - .02:      # what goes on into the ground: its picture stands still there, and must not pull on the rest
+            if len(lo) > 2 and min(p[1] for p in lo) < base - .02:      # what goes on into the ground: its picture turns round there, see up_from()
                 under, lo = s._cut(lo, base)
                 if len(under) > 2: s._put(under, n, "cast_low", base, near, .5 if style == "block" else 0)
             if len(lo) > 2: s._put(lo, n, "cast_low", base, near, .5 if style == "block" else 0)
@@ -160,7 +188,7 @@ class Mesh:
         elif abs(n[1]) > .72: uv = np.c_[p[:, 0] / w, -p[:, 2] / h]
         else:
             off = _hash(round(n[0], 1) + 0.0, round(n[2], 1) + 0.0, round(float(n @ p[0]) * 2 + .01)) if mat in ("cast_low", "cast", "hull", "steel") else 0
-            uv = np.c_[p @ t / w + off, (p[:, 1] - base) / h]
+            uv = np.c_[p @ t / w + off, up_from(p[:, 1] - base, mat) / h]
             if mat == "cast_low": uv[:, 1] = np.clip(uv[:, 1], .004, .496) + half
             if mat == "hull": uv[:, 1] = np.clip(uv[:, 1], .004, .996)
         k = len(pts)
@@ -203,7 +231,7 @@ class Mesh:
             if flat: uv = np.c_[p[:, 0] / w, -p[:, 2] / h]
             else:
                 off = _hash(round(uvn[0], 1) + 0.0, round(uvn[2], 1) + 0.0, round(float(uvn @ ref) * 2 + .01)) if m in ("cast_low", "cast", "hull", "steel") else 0
-                uv = np.c_[p @ t / w + off, (p[:, 1] - b + dn) / h]
+                uv = np.c_[p @ t / w + off, up_from(p[:, 1] - b + dn, m) / h]
                 if m == "cast_low": uv[:, 1] = np.clip(uv[:, 1], .004, .496) + half
             s._own(p, nn, uv, [i for q in tri for i in q], m, near)
 
@@ -313,13 +341,12 @@ class Mesh:
                     s.face([k + m * (0, 1, 1), k + m * (1, 0, 1), k + m * (1, 1, 0)], -m, **kw)
 
     def prism(s, outline, axis, a, b, mat="concrete", base=0.0, style="wall", near=False, caps=True):
-        """A convex outline drawn along x or z. Outline points are (across, up); across is z for axis x and x for axis z."""
+        """An outline drawn along x or z. Outline points are (across, up); across is z for axis x and x for axis z."""
         put = (lambda p, t: (t, p[1], p[0])) if axis == "x" else (lambda p, t: (p[0], p[1], t))
-        c = np.mean(np.asarray(outline, float), 0)
+        o = np.asarray(outline, float); r = np.roll(o, -1, 0); way = 1 if (o[:, 0] * r[:, 1] - r[:, 0] * o[:, 1]).sum() > 0 else -1      # which way round it goes
         kw = dict(mat=mat, base=base, style=style, near=near)
         for p, q in zip(outline, list(outline[1:]) + [outline[0]]):
-            d = np.array([q[1] - p[1], -(q[0] - p[0])], float)      # one of the two normals of this edge
-            if d @ (np.asarray(p) - c) < 0: d = -d
+            d = np.array([q[1] - p[1], -(q[0] - p[0])], float) * way
             s.face([put(p, a), put(p, b), put(q, b), put(q, a)], put(d, 0), **kw)
         if caps:
             along = (1, 0, 0) if axis == "x" else (0, 0, 1)

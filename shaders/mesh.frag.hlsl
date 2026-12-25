@@ -158,13 +158,14 @@ void siltUp(inout Surface s, float3 P, float3 geomN, float reach) {
     if (up > 4.0 || up < -1.0) return;
     float wide = valueNoise(float3(P.xz * 0.9, 2.3)), fine = valueNoise(P * float3(7.0, 5.0, 7.0)), grain = valueNoise(P * 41.0);
     float upward = saturate(geomN.y);
-    float top = reach * (0.12 + 1.05 * wide * wide + 0.22 * fine) * lerp(0.75, 1.5, upward);
-    float sand = 1.0 - smoothstep(top * 0.45, top, up + (grain - 0.5) * 0.05);
+    float speck = valueNoise(P * 113.0);
+    float top = reach * (0.03 + 0.60 * wide * wide + 0.20 * fine) * lerp(0.6, 1.5, upward);  // a hand high on a wall, with gaps, or it reads as a painted stripe
+    float sand = 1.0 - smoothstep(top * 0.70, top, up + ((grain - 0.5) * 0.9 + (speck - 0.5) * 0.5) * min(top, 0.07));
     sand *= 1.0 - smoothstep(0.6, 0.95, upward) * smoothstep(0.05, 0.10, up);  // a plate on a cast floor (the land lies 12 cm under that) stays clean
     float band = (1.0 - smoothstep(top, top + reach * (0.5 + 0.9 * fine), up)) * (1.0 - s.metallic * 0.5);
     s.albedo *= lerp(1.0, 0.62, band * (1.0 - sand));          // soaked, and slime
     s.roughness = lerp(s.roughness, min(s.roughness, 0.45), band * (1.0 - sand) * 0.7);
-    float3 ground = lerp(StandLow.rgb, StandHigh.rgb, saturate(wide * 1.3 - 0.1)) * (0.72 + 0.42 * fine + 0.16 * grain);
+    float3 ground = lerp(StandLow.rgb, StandHigh.rgb, saturate(wide * 1.3 - 0.1)) * (0.56 + 0.38 * fine + 0.32 * grain + 0.24 * speck);
     float foot = sand * (1.0 - smoothstep(0.0, 0.10, up));      // at the very bottom it lies nearly level
     // What stood in the sea is still green and brown low down: weed film in runs that thin out upward, and barnacles in close patches at the foot.
     float run = valueNoise(float3(P.x * 5.0, P.y * 0.7, P.z * 5.0)), thin = valueNoise(float3(P.x * 23.0, P.y * 2.2, P.z * 23.0));

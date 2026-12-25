@@ -88,7 +88,9 @@ def uv(field, u, t):
 
 # --- Shapes ------------------------------------------------------------------------------------------------------------------
 class Tuft:
-    def __init__(s, seed): s.P, s.N, s.U, s.I, s.g = [], [], [], [], np.random.default_rng(seed)
+    def __init__(s, seed): s.P, s.N, s.U, s.I, s.g, s.seed = [], [], [], [], np.random.default_rng(seed), seed
+
+    def dice(s, *which): s.g = np.random.default_rng((s.seed, *which))
 
     def add(s, P, N, U, I, both=False):
         o = sum(len(p) for p in s.P); I = np.asarray(I, int).reshape(-1, 3); s.P.append(np.asarray(P, float)); s.N.append(np.asarray(N, float)); s.U.append(np.asarray(U, float))
@@ -112,26 +114,26 @@ class Tuft:
 
     def dome(s, x, z, rx, rz, h, field, sides=7, rings=2, ragged=.2, y=-.02, span=.5, carpet=None):
         """A low mound with an uneven rim; carpet: metres across the picture of the mussels."""
-        g = s.g; ph = g.uniform(0, 6.28, 3); P, N, U, I = [(x, y + h, z)], [(0, 1, 0)], [], []; u0 = g.uniform(.3, .7), g.uniform(.3, .7)
+        g = s.g; ph = g.uniform(0, 6.28, 3); P, N, U, I = [(x, y + h, z)], [(0, 1, 0)], [], []; u0 = g.uniform(.3, .7), g.uniform(.3, .7); o = g.uniform(.0, .12, 2)
         for i in range(1, rings + 1):
             f = i / rings
             for j in range(sides):
                 a = j * math.tau / sides + .3 * i; e = 1 + ragged * (.6 * math.sin(2 * a + ph[0]) + .5 * math.sin(3 * a + ph[1]) + .4 * math.sin(5 * a + ph[2])) * f; r = f ** .8
                 P.append((x + rx * r * e * math.cos(a), y + h * (1 - f ** 2.4) * (1 + (g.uniform(-.2, .2) if i < rings else 0)), z + rz * r * e * math.sin(a))); N.append(unit((math.cos(a) * f * .9, 1 - .35 * f, math.sin(a) * f * .9)))
         P = np.array(P)
-        if carpet: x0, y0, w, h_ = CARPET; o = g.uniform(.0, .12, 2); U = np.stack([(x0 + 6 + np.clip((P[:, 0] / carpet + .5) * .88 + o[0], 0, 1) * (w - 12)) / W, (y0 + 6 + np.clip((P[:, 2] / carpet + .5) * .88 + o[1], 0, 1) * (h_ - 12)) / H], 1)
+        if carpet: x0, y0, w, h_ = CARPET; U = np.stack([(x0 + 6 + np.clip((P[:, 0] / carpet + .5) * .88 + o[0], 0, 1) * (w - 12)) / W, (y0 + 6 + np.clip((P[:, 2] / carpet + .5) * .88 + o[1], 0, 1) * (h_ - 12)) / H], 1)
         else: U = np.stack(uv(field, np.clip(u0[0] + (P[:, 0] - x) / (2 * rx) * span, 0, 1), np.clip(.25 + .75 * (P[:, 1] - y) / max(h, 1e-3), 0, 1)), 1)
         for j in range(sides): I.append((0, 1 + (j + 1) % sides, 1 + j))
         for i in range(rings - 1):
             for j in range(sides): a, b = 1 + i * sides + j, 1 + i * sides + (j + 1) % sides; I += [(a, b, b + sides), (a, b + sides, a + sides)]
         s.add(P, N, U, I)
 
-    def stone(s, x, z, r, field, flat=.6, sides=6):
-        """A pebble, its lower half in the ground."""
-        g = s.g; a = np.arange(sides) * math.tau / sides + g.uniform(-.25, .25, sides); e = g.uniform(.8, 1.15, sides); q = g.uniform(.7, 1.0); t = g.uniform(0, 3.14); u0, v0 = g.uniform(.15, .85), g.uniform(.25, .95); P, N, U, I = [], [], [], []
-        for y, k in ((-.12, 1.0), (.62, .74)):
-            for b, f in zip(a, e): p = np.array([math.cos(b) * f * k, 0, math.sin(b) * f * k * q]); P.append((x + r * (p[0] * math.cos(t) - p[2] * math.sin(t)), r * flat * y * g.uniform(.85, 1.15), z + r * (p[0] * math.sin(t) + p[2] * math.cos(t)))); N.append(unit((P[-1][0] - x, r * (.15 + y), P[-1][2] - z))); U.append(uv(field, np.clip(u0 + p[0] * .12, 0, 1), np.clip(v0 + p[2] * .06 - .12 * (1 - y), 0, 1)))
-        P.append((x + r * g.uniform(-.15, .15), r * flat, z + r * g.uniform(-.15, .15))); N.append((0, 1, 0)); U.append(uv(field, u0, v0))
+    def stone(s, x, z, r, field, flat=.6, sides=6, step=1):
+        """A pebble, its lower half in the ground. step: only every so many of its corners, for one far off."""
+        g = s.g; a = np.arange(sides) * math.tau / sides + g.uniform(-.25, .25, sides); e = g.uniform(.8, 1.15, sides); q = g.uniform(.7, 1.0); t = g.uniform(0, 3.14); u0, v0 = g.uniform(.15, .85), g.uniform(.25, .95); top = g.uniform(-.15, .15, 2); lift = g.uniform(.85, 1.15, (2, sides))[:, ::step]; a, e = a[::step], e[::step]; sides = len(a); P, N, U, I = [], [], [], []
+        for (y, k), up in zip(((-.12, 1.0), (.62, .74)), lift):
+            for b, f, m in zip(a, e, up): p = np.array([math.cos(b) * f * k, 0, math.sin(b) * f * k * q]); P.append((x + r * (p[0] * math.cos(t) - p[2] * math.sin(t)), r * flat * y * m, z + r * (p[0] * math.sin(t) + p[2] * math.cos(t)))); N.append(unit((P[-1][0] - x, r * (.15 + y), P[-1][2] - z))); U.append(uv(field, np.clip(u0 + p[0] * .12, 0, 1), np.clip(v0 + p[2] * .06 - .12 * (1 - y), 0, 1)))
+        P.append((x + r * top[0], r * flat, z + r * top[1])); N.append((0, 1, 0)); U.append(uv(field, u0, v0))
         for j in range(sides): B = (j + 1) % sides; I += [(j, j + sides, B + sides), (j, B + sides, B), (sides + j, 2 * sides, sides + B)]
         s.add(P, N, U, I)
 
@@ -151,75 +153,83 @@ def arc(root, a, lean, high, curve, n, droop=0.0):
 def spot(g, r, power=.6): a, d = g.uniform(0, math.tau), r * g.uniform(0, 1) ** power; return a, np.array([d * math.cos(a), -.03, d * math.sin(a)])
 
 
+# The four levels of a kind are one and the same clump: every blade, stone and shell comes from its own number (each()), so level 2 has
+# some of those of level 1, at the same place and of the same size, only made of fewer triangles. Whoever walks up to it sees nothing
+# move. So: count with each(), draw everything that the levels share before what only the near ones have, and never let a count or a
+# level decide where something is.
+def each(q, n, part=0):
+    """0..n-1, each with dice of its own."""
+    for i in range(n): q.dice(part, i); yield i
+
+
 def litter(q, r, n, field="litter", L=(.15, .40), wide=.010):
-    for _ in range(n): a, p = spot(q.g, r, .4); b = a + q.g.uniform(-1.1, 1.1); l = q.g.uniform(*L); e = np.array([math.cos(b), 0, math.sin(b)]); q.blade([p + (0, .045, 0), p + e * l * .5 + (0, .055, 0), p + e * l + (0, .034, 0)], wide, field, side=np.array([-e[2], 0, e[0]]), up=.9)
+    for _ in each(q, n, 9): a, p = spot(q.g, r, .4); b = a + q.g.uniform(-1.1, 1.1); l = q.g.uniform(*L); e = np.array([math.cos(b), 0, math.sin(b)]); q.blade([p + (0, .045, 0), p + e * l * .5 + (0, .055, 0), p + e * l + (0, .034, 0)], wide, field, side=np.array([-e[2], 0, e[0]]), up=.9)
 
 
 def cordgrass(q, v, l):
-    g = q.g; n, segs, wide = ((52, 3, .0092), (16, 3, .025), (9, 2, .068), (4, 2, .145))[l]; r = (.30, .22, .36)[v]; tall = (.60, .48, .68)[v]
-    for i in range(n):
-        a, p = spot(g, r); f = np.hypot(p[0], p[2]) / r; high = tall * g.uniform(.55, 1.08) * (1 - .30 * f) * (1, 1, .92, .85)[l]; q.blade(arc(p, a + g.normal(0, .8), .10 + .34 * f * g.uniform(.5, 1.3), high, g.uniform(.05, .38), segs + (l == 0 and i % 4 == 0)), wide * g.uniform(.65, 1.25), "olive" if g.random() < (.45, .30, .5)[v] else "straw", shape=(1, .9, .6, 0) if l < 2 else (1, 0))
-    if l < 2:                                                        # last summer's heads: a stiff stalk with a narrow ear
-        for _ in range((5, 2)[l]): a, p = spot(g, r * .7); P = arc(p, a, .06, tall * g.uniform(1.05, 1.25), .10, 4); q.blade(P[[0, 2]], wide * .5, "straw", shape=(1, .7)); q.blade(P[[2, 3]], wide * .9, "litter", shape=(1, .3), t=(.3, .7))
-    if l == 0: litter(q, r * 1.35, 7)
+    n, segs, wide = ((52, 3, .0092), (28, 3, .0165), (15, 2, .036), (6, 2, .095))[l]; r = (.30, .22, .36)[v]; tall = (.60, .48, .68)[v]
+    for i in each(q, n):
+        g = q.g; a, p = spot(g, r); f = np.hypot(p[0], p[2]) / r; high = tall * g.uniform(.55, 1.08) * (1 - .30 * f); q.blade(arc(p, a + g.normal(0, .8), .10 + .34 * f * g.uniform(.5, 1.3), high, g.uniform(.05, .38), segs + (l == 0 and i % 4 == 0)), wide * g.uniform(.65, 1.25), "olive" if g.random() < (.45, .30, .5)[v] else "straw", shape=(1, .9, .6, 0) if l < 2 else (1, 0))
+    for _ in each(q, (5, 4, 2, 0)[l], 1): g = q.g; a, p = spot(g, r * .7); P = arc(p, a, .06, tall * g.uniform(1.05, 1.25), .10, 4); q.blade(P[[0, 2]], wide * .5, "straw", shape=(1, .7)); q.blade(P[[2, 3]], wide * .9, "litter", shape=(1, .3), t=(.3, .7))      # last summer's heads: a stiff stalk with a narrow ear
+    litter(q, r * 1.35, (7, 3, 0, 0)[l])
 
 
 def marram(q, v, l):
-    g = q.g; n, segs, wide = ((56, 4, .0078), (20, 3, .020), (13, 2, .042), (5, 2, .125))[l]; r = (.20, .15, .26)[v]; tall = (.85, .70, .95)[v]
-    for i in range(n): a, p = spot(g, r); high = tall * g.uniform(.5, 1.05); q.blade(arc(p, a + g.normal(0, .5), .15, high, g.uniform(.35, .95), segs, g.uniform(.3, .8)), wide * g.uniform(.7, 1.25), "marram" if g.random() < .7 else "straw", shape=(1, .95, .7, 0) if l < 3 else (1, 0))
-    if l == 0: litter(q, r * 1.9, 9)
+    n, segs, wide = ((56, 4, .0078), (30, 3, .0142), (18, 3, .026), (7, 2, .080))[l]; r = (.20, .15, .26)[v]; tall = (.85, .70, .95)[v]
+    for i in each(q, n): g = q.g; a, p = spot(g, r); high = tall * g.uniform(.5, 1.05); q.blade(arc(p, a + g.normal(0, .5), .15, high, g.uniform(.35, .95), segs, g.uniform(.3, .8)), wide * g.uniform(.7, 1.25), "marram" if g.random() < .7 else "straw", shape=(1, .95, .7, 0) if l < 3 else (1, 0))
+    litter(q, r * 1.9, (9, 4, 0, 0)[l])
 
 
 def reeds(q, v, l):
-    g = q.g; n = ((14, 10, 17)[v], (9, 6, 11)[v], (7, 5, 8)[v], (4, 3, 5)[v])[l]; r = (.45, .34, .55)[v]; w = (.010, .015, .030, .060)[l]
-    for i in range(n):
-        a, p = spot(g, r, .5); high = g.uniform(1.25, 2.05) * (.9, 1.0, .85)[v]; b = .5 + g.normal(0, .5); P = arc(p, b, g.uniform(.0, .12), high, g.uniform(.02, .14), (4, 3, 2, 2)[l]); broken = g.random() < .16
+    n = (14, 10, 17)[v] if l < 3 else (8, 6, 10)[v]; r = (.45, .34, .55)[v]; w = (.010, .013, .021, .042)[l]
+    for i in each(q, n):
+        g = q.g; a, p = spot(g, r, .5); high = g.uniform(1.25, 2.05) * (.9, 1.0, .85)[v]; b = .5 + g.normal(0, .5); P = arc(p, b, g.uniform(.0, .12), high, g.uniform(.02, .14), (4, 4, 2, 2)[l]); broken = g.random() < .16; bald = g.random() > .75
         if broken and l < 2: P[-1] = P[-2] + (P[-2] - P[-3]) * (1, -.55, 1) + (.15 * math.cos(b), 0, .15 * math.sin(b))
         for _ in range((2, 1, 1, 1)[l]): q.blade(P, w, "reed", shape=(1, .9, .6))
-        for k in range((3, 1, 1, 0)[l]):                             # leaves, most of them blown to one side
-            t = g.uniform(.25, .9); o = np.array([np.interp(t, np.linspace(0, 1, len(P)), P[:, c]) for c in range(3)]); c = .5 + g.normal(0, .8); L = g.uniform(.25, .5); e = np.array([math.cos(c), 0, math.sin(c)]); path = [o, o + e * L * .45 + (0, L * .28, 0), o + e * L * .85 + (0, L * .10, 0), o + e * L + (0, -L * .18, 0)]
-            q.blade(path if l == 0 else [path[0], path[1], path[3]] if l == 1 else [path[0], path[2]], (.020, .030, .05)[l], "reed", side=unit((-e[2], .3, e[0])), shape=(.5, 1, .7, 0) if l == 0 else (.6, 1, 0) if l == 1 else (1, 0), up=.6)
-        if not broken and g.random() < .75:                          # the plume, nodding
-            o = P[-1]; d = np.array([math.cos(.5), 0, math.sin(.5)]); m = (8, 3, 1, 1)[l]
-            for k in range(m): f = (k + .5) / m; c = o - (0, .05 + .20 * (1 - f) - .10 * f, 0); L = (.17 - .07 * f) * g.uniform(.8, 1.2); e = unit(d * (.55 + .3 * g.random()) + (g.normal(0, .22), .55 + .5 * f, g.normal(0, .22))); end = c + e * L + d * L * .22 - (0, L * .16, 0); q.blade([c, c + e * L * .6, end] if l < 2 else [c - (0, .1, 0), end], (.011, .024, .06, .11)[l], "plume", shape=(.4, 1, 0) if l < 2 else (1, 0), t=(.2, 1), up=.6)
-    if l == 0: litter(q, r * 1.3, 9, L=(.25, .6), wide=.014)
+        for k in range((3, 3, 1, 0)[l]):                             # leaves, most of them blown to one side
+            q.dice(1, i, k); g = q.g; t = g.uniform(.25, .9); o = np.array([np.interp(t, np.linspace(0, 1, len(P)), P[:, c]) for c in range(3)]); c = .5 + g.normal(0, .8); L = g.uniform(.25, .5); e = np.array([math.cos(c), 0, math.sin(c)]); path = [o, o + e * L * .45 + (0, L * .28, 0), o + e * L * .85 + (0, L * .10, 0), o + e * L + (0, -L * .18, 0)]
+            q.blade(path if l == 0 else [path[0], path[1], path[3]], (.020, .024, .040)[l], "reed", side=unit((-e[2], .3, e[0])), shape=(.5, 1, .7, 0) if l == 0 else (.6, 1, 0), up=.6)
+        if not broken and not bald:                                  # the plume, nodding
+            o = P[-1]; d = np.array([math.cos(.5), 0, math.sin(.5)])
+            for k in range((8, 8, 3, 1)[l]): q.dice(2, i, k); g = q.g; f = (k * 5 % 8 + .5) / 8; c = o - (0, .05 + .20 * (1 - f) - .10 * f, 0); L = (.17 - .07 * f) * g.uniform(.8, 1.2); e = unit(d * (.55 + .3 * g.random()) + (g.normal(0, .22), .55 + .5 * f, g.normal(0, .22))); end = c + e * L + d * L * .22 - (0, L * .16, 0); q.blade([c, c + e * L * .6, end] if l < 2 else [c - (0, .1, 0), end], (.011, .013, .034, .09)[l], "plume", shape=(.4, 1, 0) if l < 2 else (1, 0), t=(.2, 1), up=.6)
+    litter(q, r * 1.3, (9, 6, 0, 0)[l], L=(.25, .6), wide=.014)
 
 
 def glasswort(q, v, l):
-    g = q.g; n = (24, 11, 7, 3)[l]; r = (.42, .34, .50)[v]; w = (.0066, .014, .042, .085)[l]
-    for i in range(n):
-        a, p = spot(g, r, .55); high = g.uniform(.10, .24) * (1 - .3 * np.hypot(p[0], p[2]) / r); b = g.uniform(0, 6.28); P = arc(p, b, .12, high, .1, 2); q.blade(P, w * 1.2, "glass", shape=(1, .5) if l == 0 else (1, 0))
-        for k in range((6, 3, 1, 1)[l]): t = g.uniform(.18, .75); c = k * 2.4 + b; o = P[0] + (P[1] - P[0]) * t; L = high * (1 - t) * g.uniform(.75, 1.15); e = np.array([math.cos(c), 0, math.sin(c)]); q.blade([o, o + e * L * .42 + (0, L * .40, 0), o + e * L * .50 + (0, L, 0)] if l == 0 else [o, o + e * L * .5 + (0, L, 0)], w, "glass", shape=(.7, 1, .0) if l == 0 else (1, 0), t=(.3, 1))
+    n = (24, 24, 14, 6)[l]; r = (.42, .34, .50)[v]; w = (.0066, .0078, .020, .048)[l]
+    for i in each(q, n):
+        g = q.g; a, p = spot(g, r, .55); high = g.uniform(.10, .24) * (1 - .3 * np.hypot(p[0], p[2]) / r); b = g.uniform(0, 6.28); P = arc(p, b, .12, high, .1, 2); q.blade(P, w * 1.2, "glass", shape=(1, .5) if l < 2 else (1, 0))
+        for k in range((6, 5, 2, 1)[l]): q.dice(1, i, k); g = q.g; t = g.uniform(.18, .75); c = k * 2.4 + b; o = P[0] + (P[1] - P[0]) * t; L = high * (1 - t) * g.uniform(.75, 1.15); e = np.array([math.cos(c), 0, math.sin(c)]); q.blade([o, o + e * L * .42 + (0, L * .40, 0), o + e * L * .50 + (0, L, 0)] if l == 0 else [o, o + e * L * .5 + (0, L, 0)], w, "glass", shape=(.7, 1, .0) if l == 0 else (1, 0), t=(.3, 1))
 
 
 def purslane(q, v, l):
     """A sprawling bush: brown stems that lie outward and turn up at their ends, mealy grey-green leaves all along them."""
-    g = q.g; r = (.46, .36, .56)[v]; h = (.27, .22, .30)[v]; m, k, w, L0 = ((30, 11, .021, .062), (13, 5, .054, .115), (8, 3, .10, .18), (4, 2, .19, .30))[l]
-    for i in range(m):
-        a = i * 2.4 + g.normal(0, .3); f = (i + .7) / m; e = np.array([math.cos(a), 0, math.sin(a)]); R = r * f * g.uniform(.75, 1.05); top = h * (1.05 - .62 * f * f) * g.uniform(.75, 1.1); P = np.array([e * r * .10 + (0, -.03, 0), e * R * .62 + (0, top * .42, 0), e * R + (0, top, 0)])
-        if l < 2: q.blade(P, .009 * (1 + l), "twig", shape=(1, .5))
+    r = (.46, .36, .56)[v]; h = (.27, .22, .30)[v]; m, k, w, L0 = ((30, 11, .021, .062), (24, 9, .028, .076), (14, 5, .054, .115), (7, 3, .11, .19))[l]
+    for i in each(q, m):
+        g = q.g; a = i * 2.4 + g.normal(0, .3); f = .03 + .97 * ((i + 1) * .618034 % 1); e = np.array([math.cos(a), 0, math.sin(a)]); R = r * f * g.uniform(.75, 1.05); top = h * (1.05 - .62 * f * f) * g.uniform(.75, 1.1); P = np.array([e * r * .10 + (0, -.03, 0), e * R * .62 + (0, top * .42, 0), e * R + (0, top, 0)])
+        if l < 2: q.blade(P, .009, "twig", shape=(1, .5))
         for n in range(k):
-            t = (n + g.random()) / k; t = .22 + .78 * t; c = np.array([np.interp(t, (0, .5, 1), P[:, x]) for x in range(3)]) + g.normal(0, .016, 3); b = a + g.normal(0, 1.3); d = unit((math.cos(b), g.uniform(.1, .95), math.sin(b))); L = L0 * g.uniform(.7, 1.25)
-            q.blade([c - d * L * .3, c + d * L * .25, c + d * L * .8] if l == 0 else [c - d * L * .4, c + d * L * .7], w, "leaf", side=unit(np.cross(d, (g.normal(), 1, g.normal()))), shape=(0, 1, 0) if l == 0 else (1, 0), t=(.05 + .55 * t, .35 + .65 * t), up=.55)
-    for i in range((9, 4, 0, 0)[l]): a = g.uniform(0, 6.28); p = np.array([math.cos(a) * r * .5, h * .7, math.sin(a) * r * .45]); q.blade(p + arc((0, 0, 0), a, .5, g.uniform(.10, .18), .3, 2), .006 * (1 + l), "lavender", shape=(1, .4))
+            q.dice(1, i, n); g = q.g; t = .22 + .78 * ((n * .618034 + .15 * g.random()) % 1); c = np.array([np.interp(t, (0, .5, 1), P[:, x]) for x in range(3)]) + g.normal(0, .016, 3); b = a + g.normal(0, 1.3); d = unit((math.cos(b), g.uniform(.1, .95), math.sin(b))); L = L0 * g.uniform(.7, 1.25)
+            q.blade([c - d * L * .3, c + d * L * .25, c + d * L * .8] if l == 0 else [c - d * L * .4, c + d * L * .8], w, "leaf", side=unit(np.cross(d, (g.normal(), 1, g.normal()))), shape=(0, 1, 0) if l == 0 else (1, 0), t=(.05 + .55 * t, .35 + .65 * t), up=.55)
+    for i in each(q, (9, 9, 3, 0)[l], 2): g = q.g; a = g.uniform(0, 6.28); p = np.array([math.cos(a) * r * .5, h * .7, math.sin(a) * r * .45]); q.blade(p + arc((0, 0, 0), a, .5, g.uniform(.10, .18), .3, 2), (.006, .007, .012, 0)[l], "lavender", shape=(1, .4))
 
 
 def lavender(q, v, l):
-    g = q.g; r = (.20, .15, .26)[v]
-    for i in range((10, 4, 2, 1)[l]): a, p = spot(g, r * .6); e = np.array([math.cos(a), 0, math.sin(a)]); L = g.uniform(.09, .17); q.blade([p + (0, .03, 0), p + e * L * .6 + (0, .075, 0), p + e * L + (0, .045, 0)], .034, "twig", side=np.array([-e[2], 0, e[0]]), shape=(.4, 1, 0), t=(.5, 1))
-    for i in range((8, 5, 3, 3)[l]):
-        a, p = spot(g, r * .5); high = g.uniform(.24, .40); P = arc(p, a, .22, high, .18, 3); w = (.0042, .009, .020, .05)[l]; q.blade(P if l == 0 else P[[0, 2]], w, "lavender", shape=(1, .6) if l < 3 else (1, 0))
-        for k in range((11, 4, 2, 0)[l]):                            # the flat spray of dead flowers
-            t = g.uniform(.45, 1); o = P[0] + (P[2] - P[0]) * t; c = g.uniform(0, 6.28); e = np.array([math.cos(c), 0, math.sin(c)]); L = g.uniform(.07, .13); top = o + e * L + (0, max(.03, high * 1.02 - o[1]) * g.uniform(.8, 1.1), 0); q.blade([o, top], w * .8, "lavender", shape=(1, .6)); f = np.array([-e[2], 0, e[0]])
-            q.blade([top - e * .045 * (1 + l * .3), top + (0, .012, 0), top + e * .06 * (1 + l * .3) + (0, .006, 0)] if l == 0 else [top - e * .05, top + e * .08], (.0075, .018, .045)[l], "lavender", side=f, shape=(0, 1, 0) if l == 0 else (1, 0), t=(.55, 1), up=.6)
+    r = (.20, .15, .26)[v]
+    for i in each(q, (10, 10, 5, 2)[l], 3): g = q.g; a, p = spot(g, r * .6); e = np.array([math.cos(a), 0, math.sin(a)]); L = g.uniform(.09, .17); q.blade([p + (0, .03, 0), p + e * L * .6 + (0, .075, 0), p + e * L + (0, .045, 0)], .034, "twig", side=np.array([-e[2], 0, e[0]]), shape=(.4, 1, 0), t=(.5, 1))
+    for i in each(q, (8, 8, 8, 4)[l]):
+        g = q.g; a, p = spot(g, r * .5); high = g.uniform(.24, .40); P = arc(p, a, .22, high, .18, 3); w = (.0042, .0052, .010, .028)[l]; q.blade(P if l < 2 else P[[0, 2]], w, "lavender", shape=(1, .6) if l < 3 else (1, 0))
+        for k in range((11, 8, 3, 1)[l]):                            # the flat spray of dead flowers
+            q.dice(1, i, k); g = q.g; t = g.uniform(.45, 1); o = P[0] + (P[-1] - P[0]) * t; c = g.uniform(0, 6.28); e = np.array([math.cos(c), 0, math.sin(c)]); L = g.uniform(.07, .13); top = o + e * L + (0, max(.03, high * 1.02 - o[1]) * g.uniform(.8, 1.1), 0); q.blade([o, top], w * .8, "lavender", shape=(1, .6)); f = np.array([-e[2], 0, e[0]])
+            q.blade([top - e * .045, top + (0, .012, 0), top + e * .06 + (0, .006, 0)] if l == 0 else [top - e * .05, top + e * .08], (.0075, .0105, .020, .040)[l], "lavender", side=f, shape=(0, 1, 0) if l == 0 else (1, 0), t=(.55, 1), up=.6)
 
 
 def eelgrass(q, v, l):
     """Ribbons that the ebb has combed one way (+z) and laid down wet."""
-    g = q.g; n, segs, w = ((52, 5, .012), (22, 3, .030), (10, 3, .080), (5, 2, .20))[l]; rx, rz = ((.55, .60), (.40, .75), (.70, .55))[v]
-    for i in range(n):
-        x, z = g.uniform(-1, 1, 2); x, z = x * rx * math.sqrt(1 - .6 * z * z), z * rz - .25; L = g.uniform(.35, .85); T = np.linspace(0, 1, segs); a = g.normal(0, .20); ph = g.uniform(0, 6.28); amp = g.uniform(.01, .05); y = .012 + .030 * np.sin(T * 2.8) * g.uniform(.3, 1.2) + .004 * (i % 6)
-        q.blade(np.stack([x + L * T * math.sin(a) + amp * np.sin(T * 5 + ph), y, z + L * T * math.cos(a)], 1), w * g.uniform(.7, 1.25), "eel", side=np.array([math.cos(a), 0, -math.sin(a)]), shape=(.7, 1, 1, .8, 0) if l < 3 else (1, 0), up=.8)
+    n, segs, w = ((52, 5, .012), (40, 4, .015), (22, 4, .024), (12, 3, .040))[l]; rx, rz = ((.55, .60), (.40, .75), (.70, .55))[v]
+    for i in each(q, n):
+        g = q.g; x, z = g.uniform(-1, 1, 2); x, z = x * rx * math.sqrt(1 - .6 * z * z), z * rz - .25; L = g.uniform(.35, .85); T = np.linspace(0, 1, segs); a = g.normal(0, .20); ph = g.uniform(0, 6.28); amp = g.uniform(.01, .05); y = .010 + .016 * np.sin(T * 2.8) * g.uniform(.2, 1.3)
+        q.blade(np.stack([x + L * T * math.sin(a) + amp * np.sin(T * 5 + ph), y, z + L * T * math.cos(a)], 1), w * g.uniform(.7, 1.25), "eel", side=np.array([math.cos(a), 0, -math.sin(a)]), shape=(.7, 1, 1, .8, 0), up=.8)
 
 
 def frond(q, p, a, L, w, l, lift=.05, slope=0.0):
@@ -234,29 +244,27 @@ def frond(q, p, a, L, w, l, lift=.05, slope=0.0):
 
 
 def wrack(q, v, l):
-    g = q.g; r = (.12, .09, .18)[v]
-    for i in range((14, 10, 6, 3)[l]): a, p = spot(g, r, .5); frond(q, p + (0, .06 + .03 * g.random(), 0), a + g.normal(0, .5), g.uniform(.10, .17) * (1, 1.45, 2.3, 2.6)[l], (.021, .036, .085, .16)[l], l, .05)
+    r = (.12, .09, .18)[v]
+    for i in each(q, (14, 14, 9, 5)[l]): g = q.g; a, p = spot(g, r, .5); frond(q, p + (0, .042 + .012 * g.random(), 0), a + g.normal(0, .5), g.uniform(.10, .17) * (1, 1, 1.35, 1.9)[l], (.021, .024, .042, .075)[l], max(l - 1, 0), .05)
 
 
 def mussels(q, v, l):
     """A clump: shells on their edge, side by side, thinner toward its rim, on a little of the mud that they hold."""
-    g = q.g; rx, rz, h = ((.34, .27, .055), (.27, .33, .045), (.42, .26, .06))[v]; q.dome(0, 0, rx, rz, h, "twig", (11, 8, 6, 5)[l], (2, 1, 1, 1)[l], .42, -.03, carpet=1.5)
-    for i in range((84, 26, 8, 0)[l]):
-        a = g.uniform(0, 6.28); f = (g.uniform(0, 1) ** .55) * 1.35; y = max(.004, h * (1 - min(f, 1) ** 2.4) - .012); c = g.uniform(0, 6.28); q.mussel((math.cos(a) * rx * f, y, math.sin(a) * rz * f), g.uniform(.042, .072) * (1, 1.5, 2.4)[l], (math.cos(c), g.uniform(.0, .9), math.sin(c)), (math.cos(a) * .5 * f + g.normal(0, .45), 1, math.sin(a) * .5 * f + g.normal(0, .45)))
-    if l < 2 and v == 0: a = g.uniform(0, 6.28); frond(q, (math.cos(a) * rx * .6, h * .75, math.sin(a) * rz * .6), a, .11, .025, l, .03, .2)
+    rx, rz, h = ((.34, .27, .055), (.27, .33, .045), (.42, .26, .06))[v]; q.dice(5); q.dome(0, 0, rx, rz, h, "twig", (11, 11, 11, 7)[l], (2, 2, 1, 1)[l], .42, -.03, carpet=1.5)
+    for i in each(q, (84, 60, 20, 0)[l]):
+        g = q.g; a = g.uniform(0, 6.28); f = (g.uniform(0, 1) ** .55) * 1.35; y = max(.004, h * (1 - min(f, 1) ** 2.4) - .012); c = g.uniform(0, 6.28); q.mussel((math.cos(a) * rx * f, y, math.sin(a) * rz * f), g.uniform(.042, .072), (math.cos(c), g.uniform(-.1, .5), math.sin(c)), (math.cos(a) * .5 * f + g.normal(0, .45), 1, math.sin(a) * .5 * f + g.normal(0, .45)))
+    if l < 2 and v == 0: q.dice(6); a = q.g.uniform(0, 6.28); frond(q, (math.cos(a) * rx * .6, h * .75, math.sin(a) * rz * .6), a, .11, .025, 0, .03, .2)
 
 
 def cobbles(q, v, l):
-    g = q.g; R = (.95, .75, 1.15)[v]
-    for i in range((44, 20, 9, 4)[l]):
-        a, p = spot(g, R, .62); big = g.uniform(0, 1) ** 2.6; r = (.018 + .090 * big) * (1, 1.2, 1.6, 2.2)[l]
-        q.stone(p[0], p[2], r, ("pebble", "pale", "warm", "pebble")[int(g.integers(0, 4))], g.uniform(.45, .75), ((8 if big > .15 else 5), 5, 4, 3)[l])
+    for i in each(q, 44):                                            # far off only those that are more than two or three points of the picture
+        g = q.g; a, p = spot(g, (.95, .75, 1.15)[v], .62); r = .018 + .090 * g.uniform(0, 1) ** 2.6; field = ("pebble", "pale", "warm", "pebble")[int(g.integers(0, 4))]; flat = g.uniform(.45, .75)
+        if r > (0, 0, .024, .048)[l]: q.stone(p[0], p[2], r, field, flat, 8 if r > .05 else 6, 1 if l < 2 or r > .05 and l < 3 else 2)
 
 
 def shells(q, v, l):
-    g = q.g
-    for i in range((46, 16, 1, 1)[l]): a, p = spot(g, (.9, .7, 1.1)[v], .7); r = g.uniform(.010, .026) * (1, 1.5, 1, 1)[l]; q.stone(p[0], p[2], r, "shell" if g.random() < .7 else "pale", g.uniform(.35, .6), 4)
-    for i in range((7, 2, 0, 0)[l]): a, p = spot(g, .8, .7); q.mussel(p + (0, .04, 0), .06, (math.cos(a), .2, math.sin(a)), (g.normal(0, .3), 1, g.normal(0, .3)))
+    for i in each(q, (46, 46, 16, 6)[l]): g = q.g; a, p = spot(g, (.9, .7, 1.1)[v], .7); r = g.uniform(.010, .026); field = "shell" if g.random() < .7 else "pale"; q.stone(p[0], p[2], r, field, g.uniform(.35, .6), 4)
+    for i in each(q, (7, 7, 0, 0)[l], 1): g = q.g; a, p = spot(g, .8, .7); q.mussel(p + (0, .04, 0), .06, (math.cos(a), .2, math.sin(a)), (g.normal(0, .3), 1, g.normal(0, .3)))
 
 
 KINDS = [cordgrass, marram, reeds, glasswort, purslane, lavender, eelgrass, wrack, mussels, cobbles, shells]
@@ -344,7 +352,7 @@ def models():
     for k, f in enumerate(KINDS):
         n = []
         for v in range(3):
-            for l in range(4): q = Tuft(1000 * k + 10 * v + l); f(q, v, l); P, N, U, I = q.done(); parts.append((f"{f.__name__}_{'abc'[v]}{l}", "plant", P, N, U, I)); n.append(len(I))
+            for l in range(4): q = Tuft(1000 * k + 10 * v); f(q, v, l); P, N, U, I = q.done(); parts.append((f"{f.__name__}_{'abc'[v]}{l}", "plant", P, N, U, I)); n.append(len(I))
         print(f"  {f.__name__:10} triangles, by level: " + "   ".join(" ".join(map(str, n[i:i + 4])) for i in (0, 4, 8)))
     write(OUT / "plant_growth.glb", parts, dict(plant=PLANT))
     for i, (k, (w, d, h)) in enumerate(BOULDERS.items()):

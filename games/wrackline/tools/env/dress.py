@@ -359,8 +359,8 @@ def ground(m, s, step=4.0):
             if c[1]: m.face(q(-.3), (0, -1, 0))
             for (ax, sd) in ((0, -1), (0, 1), (2, -1), (2, 1)):
                 e = 1e-3; p = [cx, cz]; p[0 if ax == 0 else 1] = (x0 if sd < 0 else x1) + sd * e if ax == 0 else (z0 if sd < 0 else z1) + sd * e
-                if not (s.x0 < p[0] < s.x1 and s.z0 < p[1] < s.z1): continue
-                o = level(*p); n = (-sd, 0, 0) if ax == 0 else (0, 0, -sd); p[0 if ax == 0 else 1] += sd * (7e-3 if stands(*p) else -e)      # on the very edge: when settle.py lifts the ground, the top of the side goes with it. Behind the foot of a wall that stands there
+                # at the border a trench ends in a wall
+                o = level(*p) if s.x0 < p[0] < s.x1 and s.z0 < p[1] < s.z1 else None; n = (-sd, 0, 0) if ax == 0 else (0, 0, -sd); p[0 if ax == 0 else 1] += sd * (7e-3 if stands(*p) else -e)      # on the very edge: when settle.py lifts the ground, the top of the side goes with it. Behind the foot of a wall that stands there
                 side = lambda ya, yb: m.face([(p[0], ya, z0), (p[0], ya, z1), (p[0], yb, z1), (p[0], yb, z0)] if ax == 0 else [(x0, ya, p[1]), (x1, ya, p[1]), (x1, yb, p[1]), (x0, yb, p[1])], n, base=y, style="block")
                 top = -.3 if c[1] else 0
                 if o is None: side(y, top)
@@ -369,6 +369,10 @@ def ground(m, s, step=4.0):
                     if o[1] and not c[1]: side(-.3, 0)
 
 
+    for a, b, c, d in seams.lips(s) if hasattr(s, "key") else ():
+        for x0, x1 in zip(v := np.linspace(a, b, max(1, math.ceil((b - a) / step)) + 1), v[1:]):
+            for z0, z1 in zip(w := np.linspace(c, d, max(1, math.ceil((d - c) / step)) + 1), w[1:]): m.face([(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)], (0, 1, 0), "floor")
+        for p, q, n in (((a, c), (b, c), (0, 0, -1)), ((a, d), (b, d), (0, 0, 1)), ((a, c), (a, d), (-1, 0, 0)), ((b, c), (b, d), (1, 0, 0))): m.face([(p[0], -.5, p[1]), (q[0], -.5, q[1]), (q[0], 0, q[1]), (p[0], 0, p[1])], n, style="clean")
     for r in dry: wet_edges(m, s, r, plain_, level)
 
 

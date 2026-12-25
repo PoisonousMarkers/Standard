@@ -102,7 +102,7 @@ def layout():
     stand(s, "site_outfall_flap", 38.6, -11.6, 96, LOW); stand(s, "prop_channel_buoy", -36.8, -17.8, 200, LOW); stand(s, "prop_skiff", 25.6, -17.6, 62, LOW, .16); stand(s, "prop_tyres", 6.4, -11.4, 40, LOW); stand(s, "prop_barrel_b", -19.4, -17.0, 20, LOW); stand(s, "prop_grille", -40.6, -7.8, 84, LOW)
     # traces
     I = dict(drift=0)
-    for q in (("trace_meal", -32.2, -36.2, 20), ("trace_waders", -34.4, -38.0, 200), ("trace_plate_arrow", -63.4, -40.2, 262), ("trace_plate_tally", -56.8, -10.9, 180), ("trace_plate_water", 46.6, -38.6, 90), ("trace_stakes", 53.4, -33.4, 88), ("prop_net_heap", 4.6, -23.0, 0), ("prop_chain_pile", -46.0, -33.0, 0), ("trace_ladder", -41.6, 22.6, 88), ("old_shells", 54.6, -17.8, 30), ): stand(s, *q, solid=False, **I)
+    for q in (("trace_meal", -32.2, -36.2, 20), ("trace_waders", -34.4, -38.0, 200), ("trace_plate_arrow", -63.4, -40.2, 262), ("trace_plate_tally", -56.8, -10.9, 180), ("trace_plate_water", 46.6, -38.6, 90), ("trace_stakes", 53.4, -33.4, 88), ("prop_net_heap", 4.6, -23.0, 0, -.4), ("prop_chain_pile", -46.0, -33.0, 0), ("trace_ladder", -41.6, 22.6, 88), ("old_shells", 54.6, -17.8, 30), ): stand(s, *q, solid=False, **I)
     for q in (("trace_tool_cart", -53.8, -31.6, 30), ("trace_lamp_stand", -44.4, -39.6, 200), ("trace_cairn", 57.6, -42.4, 0), ("trace_tool_cart", 65.6, 38.9, 100)): stand(s, *q, **I)
     # the shafts at both ends of the block, piers against its sides, frames with stop logs over the drain
     K.stair_tower(s, -39.1, 38.6, 4.6, 5, 17.5); K.stair_tower(s, 39.1, 38.6, 4.6, 5, 17.5)
