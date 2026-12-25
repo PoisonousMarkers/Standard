@@ -336,6 +336,14 @@ Surface readSurface(PSInput input) {
     }
 #endif
 
+#if !defined(FOLIAGE) && !defined(TERRAIN)
+    if (ProbeParams.z > 0.0) {
+        // Dark things stay as they are; what is lighter than half the limit closes in on it.
+        float light = max(luminance(s.albedo), 1e-4), knee = 0.5 * ProbeParams.z;
+        if (light > knee) s.albedo *= (knee + (ProbeParams.z - knee) * (1.0 - exp((knee - light) / (ProbeParams.z - knee)))) / light;
+    }
+#endif
+
     // Specular anti-aliasing (Kaplanyan): widen roughness where the normal varies fast.
     float3 dndu = ddx(n), dndv = ddy(n);
     float variance = 0.25 * (dot(dndu, dndu) + dot(dndv, dndv));

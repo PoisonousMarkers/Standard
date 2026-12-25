@@ -131,7 +131,7 @@ void Renderer::writeProbeConstants(void* frameConstants) const {
     const bool box = glm::all(glm::greaterThan(m_env.probeBoxMax, m_env.probeBoxMin));
     fc.probeBoxMin = vec4(m_env.probeBoxMin, box ? 1.0f : 0.0f);
     fc.probeBoxMax = vec4(m_env.probeBoxMax, 0.0f);
-    fc.probeParams = vec4(std::max(m_env.reflectionIntensity, 0.0f), std::max(m_env.bounceLight, 0.0f), 0.0f, 0.0f);
+    fc.probeParams = vec4(std::max(m_env.reflectionIntensity, 0.0f), std::max(m_env.bounceLight, 0.0f), std::max(m_env.whitest, 0.0f), 0.0f);
 }
 
 void Renderer::updateFrameConstants() {

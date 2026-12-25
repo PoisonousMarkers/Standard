@@ -283,6 +283,7 @@ struct Environment {
     vec3 probeBoxMax{0.0f};
     float reflectionIntensity = 1.0f;
     float bounceLight = 1.0f;        // diffuse light bounced off the surroundings (0 = off)
+    float whitest = 0.0f;            // no surface throws back more light than this: white paint under a bright sky keeps its detail (0 = off)
     // Off: once baked reflection probes are in use (Renderer::setBakedLighting), the camera
     // probe stops capturing the scene every frame; outside every probe's box surfaces then
     // reflect the flat ambient light. Saves the capture's cost in baked levels.

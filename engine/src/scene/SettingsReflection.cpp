@@ -67,6 +67,7 @@ const ComponentInfo& environmentInfo() {
             .field("Probe Box Max", &Environment::probeBoxMax, {.speed = 0.05f})
             .field("Reflection Intensity", &Environment::reflectionIntensity, {.min = 0, .max = 4, .speed = 0.01f})
             .field("Bounce Light", &Environment::bounceLight, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Diffuse light bounced off the surroundings"})
+            .field("Whitest Surface", &Environment::whitest, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "No surface throws back more light than this, so white paint keeps its detail; 0 = no limit"})
             .field("Realtime Probe", &Environment::realtimeProbe, {.tooltip = "Off: with baked reflection probes the camera probe stops capturing the scene"})
             .field("Shadow Distance", &Environment::shadowDistance, {.min = 0, .max = 1000, .speed = 0.1f, .tooltip = "Metres of sun shadows; 0 = the machine's setting"})
             .field("Shadow Softness", &Environment::shadowSoftness, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Multiplies the machine's shadow softness"});
