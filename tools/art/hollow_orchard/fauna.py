@@ -12,6 +12,7 @@ The fakes (hare, deer, rook, fox, songbird, bees) are "made": their paint is lai
 Burr the dog is the one real animal: loose strong strokes, shaggy, asymmetric, no variants.
 """
 import math
+import os
 import random
 
 import bmesh
@@ -30,6 +31,9 @@ AMBER = "#C98A2E"
 # ----------------------------------------------------------------------------- extra paint masks (local)
 def _patch_paint():
     """("fx_cell", scale, a, b, stretch, seed, mirror)  per-cell random value thresholded a..b (painted dabs)
+       ("fx_patch", scale, a, b, stretch, seed, mirror) broad soft brush patches (low-detail noise)
+       ("fx_attr", name, a, b)                          ramp of a per-vertex float (locks of hair, see locks())
+       ("fx_hair", scale, a, b, seed)                   long strokes along each lock of hair
        ("fx_ell", centre, radii, soft)                  1 inside an axis-aligned ellipsoid
        ("fx_dir", (nx, ny, nz), a, b)                   ramp of position . direction
        ("fx_ndir", (nx, ny, nz), a, b)                  ramp of normal . direction
@@ -71,6 +75,44 @@ def _patch_paint():
             self.l.new(self.scaled_coords(stretch, mirror, (seed * 3.17 + 0.013, seed * 1.3, seed * 7.1)),
                        vo.inputs["Vector"])
             return self.ramp(vo.outputs["Distance"], m[2], m[2] * 0.6)
+        if k == "fx_patch":
+            stretch = m[4] if len(m) > 4 else (1, 1, 1)
+            nz = self.noise(m[1], stretch, m[5] if len(m) > 5 else 0, detail=1.0,
+                            mirror=m[6] if len(m) > 6 else False, distortion=0.8)
+            return self.ramp(nz, m[2], m[3])
+        if k == "fx_attr":
+            at = self.n.new("ShaderNodeAttribute")
+            at.attribute_name = m[1]
+            return self.ramp(at.outputs["Fac"], m[2], m[3])
+        if k == "fx_hair":
+            # strokes running along a lock: noise over (stroke coordinate, a little of the way down); on bare skin
+            # (no lock) long strokes down the body instead
+            at = self.n.new("ShaderNodeAttribute")
+            at.attribute_name = "fx_h"
+            au = self.n.new("ShaderNodeAttribute")
+            au.attribute_name = "fx_u"
+            sd = m[4] if len(m) > 4 else 0
+            cb = self.n.new("ShaderNodeCombineXYZ")
+            self._in(cb.inputs[0], self.math("ADD", at.outputs["Fac"], sd * 1.7))
+            self._in(cb.inputs[1], self.math("MULTIPLY", au.outputs["Fac"], 0.35))
+            nz = self.n.new("ShaderNodeTexNoise")
+            nz.inputs["Scale"].default_value = m[1]
+            nz.inputs["Detail"].default_value = 1.0
+            self.l.new(cb.outputs[0], nz.inputs["Vector"])
+            sk = self.n.new("ShaderNodeAttribute")
+            sk.attribute_name = "fx_sk"                     # position squeezed along the lie of the hair
+            nk = self.n.new("ShaderNodeTexNoise")
+            nk.inputs["Scale"].default_value = 85.0
+            nk.inputs["Detail"].default_value = 1.0
+            av = self.n.new("ShaderNodeVectorMath")
+            av.inputs[1].default_value = (sd * 0.71, 0.3, 0.1)
+            self.l.new(sk.outputs["Vector"], av.inputs[0])
+            self.l.new(av.outputs[0], nk.inputs["Vector"])
+            skin = self.math("ADD", self.math("MULTIPLY", nk.outputs["Fac"], 0.72), 0.14)    # calmer than the locks
+            lock = self.ramp(at.outputs["Fac"], 0.0, 0.001)
+            mx = self.math("ADD", self.math("MULTIPLY", nz.outputs["Fac"], lock),
+                           self.math("MULTIPLY", skin, self.math("SUBTRACT", 1.0, lock)))
+            return self.ramp(mx, m[2], m[3])
         if k == "fx_ell":
             c, rad, soft = m[1], m[2], m[3]
             a = self.n.new("ShaderNodeVectorMath")
@@ -109,6 +151,50 @@ def _patch_uv():
         return
     orig = paint.smart_uv
 
+    def hair_uv(ob):
+        """Every lock of hair is one clean ribbon in the atlas (root at the bottom, true size) instead of a scatter of
+        single triangles, so the long strokes painted along it have room. Its underside shares a corner of the hidden
+        root. The body is smart-projected as usual, at the same texel density."""
+        me = ob.data
+        lock = [d.value for d in me.attributes["fx_lock"].data]
+        fn = [Vector(d.vector) for d in me.attributes["fx_n"].data]
+        fv = [d.value for d in me.attributes["fx_v"].data]
+        fl = [d.value for d in me.attributes["fx_l"].data]
+        hair = [lock[p.vertices[0]] > 0.5 for p in me.polygons]
+        for p, h in zip(me.polygons, hair):
+            p.select = not h
+        for v in me.vertices:
+            v.select = lock[v.index] < 0.5
+        for e in me.edges:
+            e.select = lock[e.vertices[0]] < 0.5
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_mode(type="FACE")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(45), island_margin=0.003, area_weight=0.0,
+                                 scale_to_bounds=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        uv = me.uv_layers.active.data
+        a3 = a2 = 0.0
+        for p, h in zip(me.polygons, hair):
+            if not h:
+                q = [uv[i].uv for i in p.loop_indices]
+                a2 += abs(sum(q[i].x * q[(i + 1) % len(q)].y - q[(i + 1) % len(q)].x * q[i].y for i in range(len(q)))) / 2
+                a3 += p.area
+        k = math.sqrt(a2 / max(a3, 1e-9))
+        for p, h in zip(me.polygons, hair):
+            if not h:
+                continue
+            back = sum((fn[i] for i in p.vertices), Vector()).dot(p.normal) < 0
+            for li, vi in zip(p.loop_indices, p.vertices):
+                x, y = fv[vi], fl[vi]
+                if back:
+                    x, y = x * 0.2, y * 0.12
+                uv[li].uv = (3.0 + (lock[vi] * 0.2 + x) * k, y * k)     # clear of the body's islands (0..1)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.pack_islands(rotate=True, margin=0.0025, shape_method="CONVEX", merge_overlap=True)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
     def smart_uv(ob):
         if ob.name not in MODELS:
             return orig(ob)
@@ -116,6 +202,8 @@ def _patch_uv():
         C.view_layer.objects.active = ob
         for o in C.view_layer.objects:
             o.select_set(o == ob)
+        if ob.data.attributes.get("fx_n") is not None:
+            return hair_uv(ob)
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.smart_project(angle_limit=math.radians(45), island_margin=0.003, area_weight=0.0,
@@ -127,6 +215,34 @@ def _patch_uv():
         bpy.ops.object.mode_set(mode="OBJECT")
 
     paint.smart_uv = smart_uv
+    bake = paint.bake_atlas
+
+    def soft_normals(ob):
+        """Locks of hair are lit mostly like the body under them (fx_n), so a coat reads as one soft mass."""
+        me = ob.data
+        at = me.attributes.get("fx_n")
+        if at is None:
+            return
+        want = [Vector(d.vector) for d in at.data]
+        cn = [Vector(c.vector) for c in me.corner_normals]
+        out = [None] * len(cn)
+        for p in me.polygons:
+            for li, vi in zip(p.loop_indices, p.vertices):
+                n, w = cn[li], want[vi]
+                hair = w.length_squared > 0.25 and w.dot(p.normal) > 0
+                out[li] = (n * 0.22 + w * 0.78).normalized() if hair else n
+        me.normals_split_custom_set(out)
+
+    def bake_atlas(ob, *a, **kw):
+        """The painted per-vertex helpers (fx_*) are only for the bake: drop them so they never reach the GLB."""
+        soft_normals(ob)
+        out = bake(ob, *a, **kw)
+        soft_normals(ob)
+        for n in [x.name for x in ob.data.attributes if x.name.startswith("fx_")]:
+            ob.data.attributes.remove(ob.data.attributes[n])
+        return out
+
+    paint.bake_atlas = bake_atlas
     paint._fauna_uv = True
 
 
@@ -188,6 +304,21 @@ def fur(name, hexc, layers, real=False, scale=30.0, dab=None, stretch=(1, 0.35, 
                  strokes=(0.42 if real else 0.3) if strokes is None else strokes, stroke_scale=scale * 0.45,
                  even=not real, **kw)
     return m
+
+
+# painted hair on the locks of the made animals (calmer than Burr's): shade at the root, light at the tip, a few strokes
+HAIR = [
+    ("#f0d9ae", allof(("fx_attr", "fx_u", 0.55, 1.0), ("fx_attr", "fx_lock", 0.4, 0.6)), 0.3),
+    ("#3a2418", allof(("fx_hair", 3.0, 0.45, 0.39), ("fx_attr", "fx_lock", 0.4, 0.6)), 0.25),
+    ("#f0d9ae", allof(("fx_hair", 3.4, 0.57, 0.63, 9), ("fx_attr", "fx_lock", 0.4, 0.6)), 0.25),
+]
+
+
+FEATHER = [     # each covert: dark at the root, a soft pale edge at the tip, darker where it was drawn darker
+    ("#0a0808", allof(("fx_attr", "fx_t", 0.5, 0.15), ("fx_attr", "fx_lock", 0.4, 0.6)), 0.2),
+    ("#0a0808", allof(("fx_attr", "fx_u", 0.5, 0.0), ("fx_attr", "fx_lock", 0.4, 0.6)), 0.35),
+    ("#c9c2b4", allof(("fx_attr", "fx_u", 0.72, 1.0), ("fx_attr", "fx_lock", 0.4, 0.6)), 0.22),
+]
 
 
 # ----------------------------------------------------------------------------- fused organic bodies
@@ -287,6 +418,7 @@ def ear(name, length, width, outer, inner, M, cup0=2.4, cup1=0.7, thick=0.004, b
     width = widest half-width; base = half-width at the root as a fraction; cup0/cup1 = roll angle (rad) of the
     cross-section at root and tip; point: 1 = straight-sided triangle, 2+ = rounded tip."""
     bm = bmesh.new()
+    rim = bm.verts.layers.float.new("fx_rim")      # 0 in the middle, 1 at the edge and tip (for a painted edge)
     rows = []
     for i in range(nu + 1):
         u = i / nu
@@ -302,6 +434,7 @@ def ear(name, length, width, outer, inner, M, cup0=2.4, cup1=0.7, thick=0.004, b
             v = j / nv * 2 - 1
             a = v * phi
             row.append(bm.verts.new((R * math.sin(a), -R * (1 - math.cos(a)) + bend * u * u * length, u * length)))
+            row[-1][rim] = max(abs(v), ((u - 0.6) / 0.4) if u > 0.6 else 0.0)
         rows.append(row)
     for i in range(nu):
         for j in range(nv):
@@ -360,53 +493,6 @@ def rim_layers(c, n, r, dark="#241a14", pale=None, sink=0.55, w=0.22):
         L.append((pale[0], ("sphere", s, rv * pale[1], rv * 0.9), pale[2]))
     L.append((dark, ("sphere", s, rv * (1 + w), rv * 0.12), 0.9))
     return L
-
-
-def tufts(name, body, material, rnd, n, length, width, where=None, flow=(0, 0.4, -1), lift=0.35, curl=0.3,
-          sides=3, segs=3, jitter=0.35):
-    """Locks of fur: tapered curved spikes rooted in the body surface, lying along `flow` (a vector or a
-    function of the root point), lifted off the surface by `lift` and drooping by `curl`."""
-    me = body.data
-    polys = [p for p in me.polygons if not where or where(p.center, p.normal)]
-    bm = bmesh.new()
-    if not polys:
-        return K.obj_from_bm(name, bm, material)
-    for p in rnd.choices(polys, weights=[p.area for p in polys], k=n):
-        c = p.center.copy()
-        nrm = p.normal.copy()
-        f = Vector(flow(c) if callable(flow) else flow).normalized()
-        f = (f + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * jitter).normalized()
-        t = f - nrm * f.dot(nrm)
-        if t.length < 0.15:
-            t = nrm.orthogonal()
-        t.normalize()
-        d0 = (t + nrm * lift).normalized()
-        L = length * rnd.uniform(0.6, 1.25)
-        w = width * rnd.uniform(0.7, 1.2)
-        side = d0.cross(nrm).normalized()
-        pts = []
-        for i in range(segs + 1):
-            u = i / segs
-            pts.append(c - nrm * w * 0.6 + d0 * (L * u) + Vector((0, 0, -1)) * (curl * L * u * u)
-                       - d0 * (w * 0.5))
-        rings = []
-        for i, q in enumerate(pts[:-1]):
-            u = i / segs
-            rr = w * (1 - u * 0.55)
-            upv = side.cross(d0).normalized()
-            rings.append([bm.verts.new(q + (side * math.cos(2 * math.pi * k / sides)
-                                            + upv * math.sin(2 * math.pi * k / sides) * 0.55) * rr)
-                          for k in range(sides)])
-        tip = bm.verts.new(pts[-1])
-        for i in range(len(rings) - 1):
-            for k in range(sides):
-                bm.faces.new((rings[i][k], rings[i][(k + 1) % sides], rings[i + 1][(k + 1) % sides], rings[i + 1][k]))
-        for k in range(sides):
-            bm.faces.new((rings[-1][k], rings[-1][(k + 1) % sides], tip))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    ob = K.obj_from_bm(name, bm, material)
-    K.set_smooth(ob, True, 75)
-    return ob
 
 
 def mirror_obj(ob, name):
@@ -501,11 +587,12 @@ def hare_body(variant="plain"):
     b.limb([(0, 0.135, 0.118), (0, 0.04, 0.165), (0, -0.06, 0.218), (0, -0.118, 0.258)],
            [0.104, 0.097, 0.08, 0.064], sx=0.84, n=3)
     # neck and head
-    b.limb([(0, -0.12, 0.27), (0, -0.148, 0.33), (0, -0.168, 0.368)], [0.06, 0.05, 0.045], n=2)
-    b.ell((0, -0.186, 0.38), (0.042, 0.066, 0.046), rot=(16, 0, 0))
-    b.limb([(0, -0.215, 0.378), (0, -0.25, 0.366), (0, -0.272, 0.357)], [0.039, 0.032, 0.023], sx=0.88)
+    b.limb([(0, -0.12, 0.27), (0, -0.148, 0.33), (0, -0.168, 0.368)], [0.069, 0.06, 0.05], n=2)
+    b.ell((0, -0.13, 0.25), (0.058, 0.055, 0.075), rot=(20, 0, 0))   # full chest
+    b.ell((0, -0.186, 0.381), (0.044, 0.066, 0.048), rot=(16, 0, 0))
+    b.limb([(0, -0.21, 0.381), (0, -0.244, 0.369), (0, -0.262, 0.36)], [0.041, 0.035, 0.026], sx=0.9)
     b.ell2((0.024, -0.208, 0.352), (0.023, 0.034, 0.028))           # cheeks
-    b.ell2((0.012, -0.272, 0.35), (0.013, 0.014, 0.012))            # whisker pads
+    b.ell2((0.013, -0.264, 0.35), (0.015, 0.016, 0.014))            # whisker pads
     # haunches, knees, long hind feet
     b.ell2((0.068, 0.088, 0.105), (0.046, 0.108, 0.1), rot=(-12, 0, 0))
     b.ell2((0.084, 0.004, 0.072), (0.03, 0.055, 0.055))
@@ -518,11 +605,13 @@ def hare_body(variant="plain"):
 
     spine_tail = (0, 0.235, 0.13)
     L = [
+        ("#b78a52", ("fx_patch", 13, 0.52, 0.6, (1, 0.6, 1), 3, True), 0.5),           # broad brush patches
+        ("#6d4c2c", ("fx_patch", 14, 0.54, 0.62, (1, 0.6, 1), 8, True), 0.45),
         ("#b9814a", ("z", 0.20, 0.08), 0.55),                                          # rusty flanks and legs
         ("#a8733f", ("sphere", (0, -0.13, 0.31), 0.06, 0.05), 0.7),                    # rusty nape
         ("#6a5136", allof(("nz", 0.15, 0.85), ("y", -0.2, -0.05)), 0.7),               # darker grizzled back
-        ("#2b2119", allof(("nz", 0.0, 0.7), ("fx_cell", 330, 0.17, 0.16, (1, 0.22, 0.7), 2, tell)), 0.6),  # ticking
-        ("#d9b98a", allof(("nz", 0.0, 0.7), ("fx_cell", 330, 0.86, 0.87, (1, 0.22, 0.7), 2, tell)), 0.5),
+        ("#2b2119", allof(("nz", 0.0, 0.7), ("fx_cell", 200, 0.2, 0.14, (1, 0.18, 0.6), 2, tell)), 0.35),  # ticking
+        ("#d9b98a", allof(("nz", 0.0, 0.7), ("fx_cell", 200, 0.84, 0.9, (1, 0.18, 0.6), 2, tell)), 0.25),
         ("#f1e8d6", anyof(allof(("nz", -0.1, -0.6), ("z", 0.2, 0.12), ("z", 0.07, 0.1), ("y", -0.085, -0.06)),
                           allof(("ax", 0.03, 0.018), ("z", 0.19, 0.12), ("y", -0.06, 0.0))), 1.0),         # belly
         ("#e9d9bc", allof(("z", 0.035, 0.012), ("y", -0.05, -0.1)), 0.6),              # pale front paws
@@ -531,7 +620,7 @@ def hare_body(variant="plain"):
         ("#ead9b8", ("fx_ell", (0, -0.24, 0.336), (0.03, 0.04, 0.014), 0.5), 0.9),    # chin
         ("#d8b98c", both(lambda s: ("sphere", (s * 0.03, -0.205, 0.35), 0.016, 0.02)), 0.6),   # pale cheek
     ]
-    body = b.mesh(None, voxel=0.0035, smooth=6, tris=13000, fur_amp=0.0012, fur_freq=70)
+    body = b.mesh(None, voxel=0.0035, smooth=6, tris=13000, fur_amp=0.0006, fur_freq=50)
     objs = [body]
 
     # eyes: big, set on the sides of the head, amber with a dark pupil
@@ -561,7 +650,7 @@ def hare_body(variant="plain"):
         thin += thin_layers((0.075, 0.1, 0.14), 0.075, seed=4, scale=70)
         thin += thin_layers((-0.035, -0.2, 0.385), 0.034, seed=9, scale=120)
         thin += thin_layers((0.05, -0.12, 0.08), 0.03, seed=5, scale=120)
-    fm = fur("hare_fur", "#94703f", L + thin, scale=110, stretch=(1, 0.25, 0.7), seed=3, dab=0.05)
+    fm = fur("hare_fur", "#94703f", L + thin, scale=45, stretch=(1, 0.4, 0.7), seed=3, dab=0.0)
     body.data.materials.append(fm)
 
     # ears: long, cupped, black tips, pale inside
@@ -612,24 +701,31 @@ def hoof(name, p, material, r=0.022, h=0.04, lean=-0.012, M=None):
     return objs
 
 
+def aim_matrix(p, axis, face):
+    """Frame at p with local +Z along `axis` and local -Y turned toward `face` (used to set ears)."""
+    z = Vector(axis).normalized()
+    y = -Vector(face)
+    y = (y - z * y.dot(z)).normalized()
+    x = y.cross(z).normalized()
+    return Matrix(((x.x, y.x, z.x, p[0]), (x.y, y.y, z.y, p[1]), (x.z, y.z, z.z, p[2]), (0, 0, 0, 1)))
+
+
 def deer_body(variant="plain"):
-    """Grazing doe (as in the storybook mockup): head down in the grass, one foreleg a step forward."""
+    """Grazing doe, proportions taken off the storybook mockup: high rounded croup sloping down to low withers, deep
+    body, slender neck, head down in the grass; the right legs a stride apart, the left ones carrying her."""
     tell = variant in ("tell", "reveal")
     reveal = variant == "reveal"
     b = Blob("deer_body")
-    # trunk: rump, loin (tucked up), deep ribcage, chest
-    b.limb([(0, 0.42, 0.79), (0, 0.18, 0.80), (0, -0.1, 0.765), (0, -0.31, 0.77)], [0.15, 0.138, 0.178, 0.158],
-           sx=0.86, n=3)
-    b.ell((0, -0.1, 0.70), (0.15, 0.26, 0.155))                      # belly depth under the ribs
-    b.ell((0, -0.39, 0.74), (0.1, 0.1, 0.145), rot=(20, 0, 0))       # breast
-    b.ell((0, -0.25, 0.885), (0.055, 0.14, 0.045), rot=(-4, 0, 0))   # withers
-    b.ell((0, 0.4, 0.86), (0.1, 0.12, 0.07), rot=(10, 0, 0))         # croup
+    # trunk: one unbroken line from the croup down to the withers, deep ribcage, tucked flank
+    b.limb([(0, 0.35, 0.79), (0, 0.25, 0.795), (0, 0.1, 0.735), (0, -0.08, 0.675), (0, -0.23, 0.645),
+            (0, -0.33, 0.625)], [0.115, 0.147, 0.172, 0.19, 0.182, 0.15], sx=0.67, n=3)
+    b.ell((0, -0.36, 0.565), (0.075, 0.09, 0.13), rot=(24, 0, 0))    # breast
     # neck, sweeping down to the grass: deep at the base, laterally flat
-    b.limb([(0, -0.35, 0.8), (0, -0.465, 0.665), (0, -0.545, 0.535), (0, -0.59, 0.43)],
-           [0.155, 0.124, 0.1, 0.082], sx=0.8, n=3)
+    b.limb([(0, -0.29, 0.67), (0, -0.41, 0.545), (0, -0.53, 0.43), (0, -0.625, 0.34)],
+           [0.145, 0.1, 0.07, 0.057], sx=0.76, n=3)
     # head: modelled level (as an alert head) about its skull centre, then pitched down to graze
-    HC = Vector((0, -0.605, 0.33))
-    Mh = Matrix.Translation(HC) @ Matrix.Rotation(math.radians(42), 4, "X") @ Matrix.Scale(1.2, 4)
+    HC = Vector((0, -0.665, 0.29))
+    Mh = Matrix.Translation(HC) @ Matrix.Rotation(math.radians(66), 4, "X") @ Matrix.Scale(1.1, 4)
 
     def hp(p):
         return tuple(Mh @ Vector(p))
@@ -638,42 +734,47 @@ def deer_body(variant="plain"):
         return tuple((Mh.to_3x3() @ Vector(d)).normalized())
 
     b.M = Mh
-    b.ell((0, 0, 0), (0.07, 0.095, 0.078), rot=(24, 0, 0))                     # skull
-    b.limb([(0, -0.04, -0.008), (0, -0.135, -0.063), (0, -0.195, -0.092)], [0.062, 0.05, 0.039], sx=0.8)
-    b.ell((0, -0.075, -0.075), (0.036, 0.075, 0.036), rot=(28, 0, 0))           # jaw
-    b.ell2((0.04, 0.005, -0.048), (0.028, 0.058, 0.052))                        # cheek / masseter
-    b.ell2((0.047, -0.03, 0.03), (0.02, 0.032, 0.018), rot=(20, 0, 0))          # brow over the eye
+    b.ell((0, 0, 0), (0.061, 0.088, 0.068), rot=(24, 0, 0))                     # skull
+    b.limb([(0, -0.035, -0.008), (0, -0.13, -0.05), (0, -0.2, -0.074)], [0.056, 0.039, 0.028], sx=0.82)
+    b.ell((0, -0.06, -0.058), (0.03, 0.075, 0.032), rot=(26, 0, 0))             # jaw
+    b.ell2((0.029, 0.0, -0.034), (0.022, 0.048, 0.04))                        # cheek / masseter
+    b.ell2((0.041, -0.03, 0.026), (0.018, 0.032, 0.016), rot=(20, 0, 0))        # brow over the eye
     b.M = Matrix.Identity(4)
     # forelegs: shoulder blade, upper arm, elbow, forearm, knee (carpus), cannon, fetlock, pastern
-    LX = 0.1
+    LX = 0.082
     fore = {}
     for s in (1, -1):
-        step = -0.07 if s == -1 else 0.0            # the near-left foreleg a step forward
-        b.ell(mx((LX - 0.004, -0.33, 0.73), s), (0.056, 0.105, 0.15), rot=(18, 0, 0))
+        step = -0.2 if s == -1 else 0.0             # the right foreleg a stride ahead
+        b.ell(mx((0.082, -0.255, 0.635), s), (0.05, 0.1, 0.155), rot=(20, 0, 0))
 
         def st(p, step=step):                        # swing the leg forward about the shoulder
-            k = max(0.0, (0.69 - p[2]) / 0.69)
+            k = max(0.0, (0.6 - p[2]) / 0.6)
             return (p[0], p[1] + step * k, p[2])
-        up = [st((LX, -0.37, 0.69)), st((LX + 0.004, -0.29, 0.575)), st((LX, -0.32, 0.45)), st((LX, -0.33, 0.33))]
-        lo = [st((LX, -0.33, 0.33)), st((LX, -0.332, 0.2)), st((LX, -0.336, 0.1)), st((LX, -0.36, 0.05))]
-        ur = [0.068, 0.058, 0.04, 0.033]
-        lr = [0.033, 0.024, 0.029, 0.026]
+        up = [st((LX, -0.27, 0.6)), st((LX + 0.004, -0.205, 0.48)), st((LX, -0.185, 0.36)), st((LX, -0.175, 0.25))]
+        lo = [st((LX, -0.175, 0.25)), st((LX, -0.165, 0.16)), st((LX, -0.16, 0.085)), st((LX, -0.185, 0.045))]
+        ur = [0.07, 0.056, 0.035, 0.027]
+        lr = [0.027, 0.0175, 0.022, 0.02]
         fore[s] = (up, lo)
         if reveal and s == 1:
             # the knee is pushed back the wrong way: forearm angles back to it, cannon comes forward to the hoof
-            KN = (LX, -0.225, 0.335)
-            b.limb([mx(p, s) for p in up[:3]] + [KN], ur[:3] + [0.034])
+            KN = (LX, -0.075, 0.265)
+            b.limb([mx(p, s) for p in up[:3]] + [KN], ur[:3] + [0.032])
         else:
-            b.limb([mx(p, s) for p in up + lo[1:]], ur + lr[1:])
-    # hind legs: thigh, stifle, gaskin, hock, cannon, fetlock, pastern
-    HX = 0.1
-    b.ell2((0.09, 0.39, 0.73), (0.07, 0.145, 0.2), rot=(-14, 0, 0))
-    b.limb2([(HX, 0.33, 0.65), (HX + 0.005, 0.27, 0.55), (HX, 0.45, 0.385), (HX, 0.425, 0.215),
-             (HX, 0.405, 0.1), (HX, 0.375, 0.05)], [0.082, 0.064, 0.036, 0.025, 0.029, 0.026])
-    b.limb2([(HX, 0.36, 0.49), (HX, 0.455, 0.4)], [0.034, 0.023])           # hamstring to the point of hock
-    # tail
-    b.limb([(0, 0.55, 0.845), (0, 0.588, 0.79), (0, 0.598, 0.71)], [0.036, 0.032, 0.019], sx=0.8)
-    body = b.mesh(None, voxel=0.0065, smooth=6, tris=17000, fur_amp=0.0022, fur_freq=30, fur_stretch=(1, 0.3, 0.6))
+            b.limb([mx(p, s) for p in up + lo[1:]], ur + lr[1:], n=2)
+    # hind legs: big smooth haunch, stifle, gaskin, hock, cannon, fetlock, pastern
+    HX = 0.082
+    b.ell2((0.072, 0.29, 0.725), (0.062, 0.145, 0.18), rot=(-16, 0, 0))
+    hind = {1: [(HX, 0.29, 0.66), (HX + 0.004, 0.26, 0.55), (HX, 0.375, 0.455), (HX, 0.47, 0.37), (HX, 0.492, 0.22),
+                (HX, 0.505, 0.09), (HX, 0.483, 0.045)],
+            -1: [(HX, 0.27, 0.66), (HX + 0.004, 0.2, 0.55), (HX, 0.265, 0.45), (HX, 0.335, 0.355), (HX, 0.29, 0.215),
+                 (HX, 0.25, 0.09), (HX, 0.222, 0.045)]}
+    for s in (1, -1):
+        h = hind[s]
+        b.limb([mx(p, s) for p in h], [0.105, 0.083, 0.048, 0.029, 0.019, 0.023, 0.02], n=2)
+        b.limb([mx((HX, h[2][1] + 0.0, 0.53), s), mx((HX, h[3][1] + 0.012, 0.382), s)], [0.036, 0.021])  # hamstring
+    # tail, hanging close down the rump
+    b.limb([(0, 0.43, 0.84), (0, 0.468, 0.785), (0, 0.474, 0.65)], [0.024, 0.028, 0.013], sx=0.85, n=3)
+    body = b.mesh(None, voxel=0.0065, smooth=16, tris=17000)
     objs = [body]
 
     hoof_m = K.mat("deer_hoof", "#2a2420", rough=0.45)
@@ -681,93 +782,101 @@ def deer_body(variant="plain"):
     for s in (1, -1):
         if not (reveal and s == 1):
             p = fore[s][1][-1]
-            objs += hoof(f"deer_hoofF{s}", (s * LX, p[1] - 0.006, 0.0), hoof_m, r=0.028, h=0.05)
-        objs += hoof(f"deer_hoofH{s}", (s * HX, 0.37, 0.0), hoof_m, r=0.028, h=0.05)
+            objs += hoof(f"deer_hoofF{s}", (s * LX, p[1] - 0.004, 0.0), hoof_m, r=0.023, h=0.043)
+        objs += hoof(f"deer_hoofH{s}", (s * HX, hind[s][-1][1] - 0.004, 0.0), hoof_m, r=0.023, h=0.043)
 
-    rump = (0, 0.58, 0.8)
-    nose = Vector(hp((0, -0.222, -0.088)))
+    nose = Vector(hp((0, -0.226, -0.08)))
+    coat = ("z", 0.42, 0.5)
+    hk = [Vector(mx(hind[s][3], s)) + Vector((0, 0.02, 0.0)) for s in (1, -1)]
     L = [
-        ("#b8875c", allof(("z", 0.8, 0.6), ("nz", 0.5, -0.2)), 0.5),                          # warmer lower flanks
-        ("#7d5536", allof(("nz", 0.45, 0.95), ("z", 0.78, 0.9)), 0.5),                         # darker back
-        ("#5a3d27", allof(("ax", 0.035, 0.012), ("nz", 0.5, 0.9), ("z", 0.8, 0.9)), 0.55),    # dorsal line
-        ("#f0e5cf", allof(("nz", -0.15, -0.7), ("z", 0.8, 0.66), ("y", -0.32, -0.2)), 1.0),    # belly
-        ("#e3cfab", allof(("z", 0.55, 0.4), ("nax", 0.6, 0.2), ("ax", 0.12, 0.08)), 0.5),     # inner legs
-        ("#e8d6b6", ("z", 0.26, 0.08), 0.3),                                                  # paler shanks
-        ("#f3ead8", allof(("sphere", rump, 0.13, 0.05), ("ny", 0.2, 0.6), ("z", 0.68, 0.74)), 0.95),   # rump patch
-        ("#4e3624", allof(("ax", 0.03, 0.016), ("y", 0.57, 0.6), ("ny", 0.1, 0.5), ("z", 0.74, 0.8)), 0.8),  # tail top
-        ("#eee2ca", allof(("sphere", hp((0, 0.03, -0.09)), 0.07, 0.04), ("fx_ndir", hd((0, 0, -1)), 0.1, 0.6)), 0.7),
-        ("#f1e6d0", ("sphere", hp((0, -0.15, -0.115)), 0.035, 0.025), 0.95),                  # chin
-        ("#f1e6d0", ("sphere", hp((0, -0.1, -0.1)), 0.03, 0.025), 0.8),
-        ("#e6d2ae", allof(("sphere", hp((0, -0.165, -0.06)), 0.06, 0.01),
-                          ("fx_dir", hd((0, -1, 0)), (Vector(hp((0, -0.15, 0))) - Vector()).dot(Vector(hd((0, -1, 0)))),
-                           (Vector(hp((0, -0.16, 0))) - Vector()).dot(Vector(hd((0, -1, 0))))),
-                          ("inv", ("fx_dir", hd((0, -1, 0)),
-                                   (Vector(hp((0, -0.178, 0)))).dot(Vector(hd((0, -1, 0)))),
-                                   (Vector(hp((0, -0.188, 0)))).dot(Vector(hd((0, -1, 0))))))), 0.6),  # muzzle band
-        ("#2a211d", ("sphere", tuple(nose), 0.03, 0.012), 1.0),                                 # nose
-        ("#6d4a30", allof(("sphere", hp((0, -0.09, 0.03)), 0.06, 0.03), ("ax", 0.03, 0.012)), 0.45),  # face blaze
+        # broad brush patches, the same on both flanks (she is made): sunlit chestnut, deep red-brown shade
+        ("#b56a34", ("fx_patch", 5.5, 0.5, 0.58, (1, 0.8, 1), 3, True), 0.55),
+        ("#7a3f20", ("fx_patch", 6.5, 0.53, 0.6, (1, 0.8, 1), 9, True), 0.5),
+        ("#c27a40", both(lambda s: ("fx_ell", (s * 0.12, -0.05, 0.66), (0.08, 0.13, 0.085), 0.7)), 0.45),   # ribs
+        ("#c27a40", both(lambda s: ("fx_ell", (s * 0.12, -0.29, 0.62), (0.07, 0.055, 0.12), 0.7)), 0.45),   # shoulder
+        ("#bd7239", both(lambda s: ("fx_ell", (s * 0.12, 0.31, 0.72), (0.08, 0.085, 0.13), 0.7)), 0.4),     # haunch
+        ("#6e381d", both(lambda s: ("fx_ell", (s * 0.12, -0.165, 0.57), (0.09, 0.022, 0.12), 0.9)), 0.5),   # behind it
+        ("#6e381d", both(lambda s: ("fx_ell", (s * 0.12, 0.155, 0.64), (0.09, 0.025, 0.11), 0.9)), 0.45),   # flank fold
+        ("#7d4423", allof(("nz", 0.55, 0.95), ("z", 0.74, 0.84)), 0.45),                      # darker back
+        ("#f4ead6", allof(("nz", -0.12, -0.42), ("z", 0.64, 0.56), ("y", -0.17, -0.135), ("y", 0.17, 0.12),
+                          ("z", 0.40, 0.44)), 1.0),                                                    # belly
+        ("#e8d6b4", allof(("z", 0.53, 0.48), ("z", 0.26, 0.38), ("y", -0.4, -0.36),
+                          both(lambda s: allof(("fx_ndir", (-s, 0, 0), 0.5, 0.8), ("x", 0.0, s * 0.01)))), 0.7),                # inner legs
+        ("#8a6a4c", ("z", 0.3, 0.12), 0.5),                                                   # greyer shanks
+        ("#f6eedd", allof(("fx_ell", (0, 0.45, 0.7), (0.088, 0.1, 0.17), 0.12), ("ny", 0.35, 0.55)), 1.0),  # rump edge
+        ("#33231a", anyof(*[("sphere", tuple(h), 0.03, 0.02) for h in hk]), 0.8),            # dark point of hock
+        ("#33241b", allof(("ax", 0.03, 0.025), ("y", 0.452, 0.462), ("z", 0.62, 0.64)), 0.95),   # dark tail
+        ("#eee2ca", allof(("sphere", hp((0, 0.0, -0.08)), 0.055, 0.04), ("fx_ndir", hd((0, 0, -1)), 0.2, 0.7)), 0.7),
+        ("#e9dbc2", ("sphere", hp((0, -0.17, -0.106)), 0.026, 0.022), 0.85),                   # chin
+        ("#5a3a28", ("sphere", hp((0, -0.2, -0.07)), 0.036, 0.03), 0.75),                      # dusky muzzle
+        ("#241c19", ("sphere", tuple(nose), 0.024, 0.01), 1.0),                                 # nose
+        ("#6d3d22", allof(("sphere", hp((0, -0.09, 0.02)), 0.07, 0.03), ("ax", 0.03, 0.012)), 0.45),  # face blaze
     ]
     if tell:   # summer spots, but in a perfect lattice, mirrored exactly: barely there
         L.append(("#e9dcc0", allof(("fx_mspots", 15, 0.19, (1, 1, 1), 4, True, 0.0),
-                                   ("z", 0.72, 0.78), ("y", -0.3, -0.2), ("y", 0.46, 0.36), ("nz", 0.98, 0.7)), 0.42))
+                                   ("z", 0.66, 0.74), ("y", -0.26, -0.18), ("y", 0.4, 0.3), ("nz", 0.98, 0.7)), 0.34))
     em = K.mat("deer_eye", "#2a1a10", rough=0.06)
     eL = []
-    er = 0.0145 * 1.2
+    er = 0.0155
     for s in (1, -1):
-        e, c, n = eye(body, f"deer_eye{s}", hp((s * 0.05, -0.045, 0.03)), hd((-s, 0.12, 0)), er, em, sink=0.68)
+        e, c, n = eye(body, f"deer_eye{s}", hp((s * 0.05, -0.045, 0.024)), hd((-s, 0.12, 0)), er, em, sink=0.62)
         objs.append(e)
-        eL += eye_layers(c, n, er, pupil="#0a0807", pupil_r=0.8, up=hd((0, 0, 1)), fwd=hd((0, -1, 0)))
-        L += rim_layers(c, n, er, pale=("#dcc097", 1.9, 0.4), sink=0.68, w=0.35)
+        eL += eye_layers(c, n, er, pupil="#0a0807", pupil_r=0.8, up=hd((0, 0.7, 0.7)), fwd=hd((0, -1, 0)))
+        L += rim_layers(c, n, er, pale=("#d9b68a", 1.9, 0.35), sink=0.62, w=0.4)
     paint.recipe(em, eL, var=0.0, grain=0.0, strokes=0.0, ao=0.2, lift=0.0)
 
+    hock = Vector(hind[1][3])
     thin = []
     if variant == "tell":
-        thin += thin_layers((HX, 0.458, 0.39), 0.032, seed=3, scale=110)             # point of the hock
+        thin += thin_layers((HX, hock.y + 0.02, hock.z + 0.008), 0.032, seed=3, scale=110)   # point of the hock
     if reveal:
-        thin += thin_layers((0.11, 0.37, 0.77), 0.19, seed=4, scale=34)              # haunch
-        thin += thin_layers((LX + 0.01, -0.27, 0.38), 0.1, seed=6, scale=60, solid=0.75)   # round the bad knee
-        thin += thin_layers(hp((-0.05, -0.06, 0.0)), 0.07, seed=9, scale=60)          # cheek
-        thin += thin_layers((0.06, -0.46, 0.7), 0.09, seed=12, scale=50)             # neck
-    fm = fur("deer_fur", "#a46b40", L + thin, scale=75, stretch=(1, 0.28, 0.5), seed=2, dab=0.04)
+        thin += thin_layers((0.11, 0.3, 0.73), 0.18, seed=4, scale=34)               # haunch
+        thin += thin_layers((LX + 0.01, -0.12, 0.31), 0.1, seed=6, scale=60, solid=0.75)   # round the bad knee
+        thin += thin_layers(hp((-0.045, -0.05, 0.0)), 0.07, seed=9, scale=60)         # cheek
+        thin += thin_layers((0.06, -0.43, 0.56), 0.09, seed=12, scale=50)            # neck
+    fm = fur("deer_fur", "#8c4f27", L + thin, scale=26, stretch=(1, 0.5, 0.7), seed=2, dab=0.0, strokes=0.34)
     body.data.materials.append(fm)
 
-    # ears: large leaves held out and up
-    eo = fur("deer_ear_out", "#9a643c", [("#5a3e2a", ("ax", 0.0, 0.0), 0.0)], scale=60, seed=5)
-    ei = fur("deer_ear_in", "#ecdcc4", [("#c9a98c", ("ax", 0.2, 0.1), 0.5)], scale=80, seed=6, dab=0.07)
+    # ears: narrow upright leaves, dark along the edges
+    edge = [("#3a281e", ("fx_attr", "fx_rim", 0.5, 0.85), 0.9)]
+    eo = fur("deer_ear_out", "#7c4a2b", edge, scale=40, seed=5)
+    ei = fur("deer_ear_in", "#a67c5a", edge, scale=40, seed=6, dab=0.05)
     for s in (1, -1):
-        M = Mh @ K.T((s * 0.054, 0.035, 0.05), (-20, s * 48, s * 36))
-        objs.append(ear(f"deer_ear{s}", 0.17, 0.044, eo, ei, M, cup0=2.5, cup1=0.6, thick=0.005, base=0.4,
-                        peak=0.45, bend=-0.05, point=1.7))
+        M = aim_matrix(hp((s * 0.036, 0.048, 0.036)), (s * 0.42, -0.32, 1.0), (s * 0.75, -0.75, 0.0))
+        objs.append(ear(f"deer_ear{s}", 0.145, 0.03, eo, ei, M, cup0=2.5, cup1=0.75, thick=0.005, base=0.45,
+                        peak=0.45, bend=-0.03, point=1.8))
 
     if tell:
-        objs.append(seam(body, (HX, 0.36, 0.47), (0, 0.18, -0.165), "deer_seam", r=0.0018 if reveal else 0.0009,
-                         color="#5e3c22"))      # round the right gaskin
+        g0, g1 = Vector(hind[1][2]), hock
+        objs.append(seam(body, tuple(g0.lerp(g1, 0.45)), tuple(g1 - g0), "deer_seam", r=0.0018 if reveal else 0.0009,
+                         color="#5e3c22"))      # round the left gaskin
     if reveal:
         rnd = random.Random(5)
         m = mech_mats()
         amber = K.mat("mech_amber", AMBER, rough=0.3)
-        facet(body, (0.11, 0.37, 0.77), 0.15, 0.045)
-        # the right foreleg bends backwards at the knee on a clean ball joint: the cannon comes forward to the hoof
-        jc = Vector((LX, -0.225, 0.335))
-        objs.append(K.ico("deer_joint", 0.036, loc=jc, material=m["bone"], sub=1, smooth=False))
-        objs.append(K.torus("deer_collar", 0.03, 0.007, loc=jc + Vector((0, 0.0, 0.032)), material=m["resin"],
-                            seg=16, rseg=6))
-        objs.append(K.cyl("deer_pin", 0.009, 0.009, 0.09, loc=jc - Vector((0.045, 0, 0)), rot=(0, 90, 0),
+        facet(body, (0.11, 0.3, 0.73), 0.14, 0.045)
+        # the left foreleg bends backwards at the knee on a clean ball joint: the cannon comes forward to the hoof
+        jc = Vector(KN)
+        objs.append(K.ico("deer_joint", 0.034, loc=jc, material=m["bone"], sub=1, smooth=False))
+        c1 = K.torus("deer_collar", 0.034, 0.006, loc=(0, 0, 0.034), material=m["resin"], seg=16, rseg=6)
+        c1.data.transform(Matrix.Translation(jc) @ TL._basis(Vector(fore[1][0][2]) - jc, up=(1, 0, 0)))
+        objs.append(c1)
+        objs.append(K.cyl("deer_pin", 0.009, 0.009, 0.086, loc=jc - Vector((0.043, 0, 0)), rot=(0, 90, 0),
                           material=amber, seg=8))
-        foot = Vector((LX, -0.42, 0.05))
+        foot = Vector((LX, -0.235, 0.045))
         d = (foot - jc).normalized()
         Mleg = Matrix.Translation(jc) @ TL._basis(d, up=(1, 0, 0))
         span = (foot - jc).length
         lb = Blob("deer_shank")
         lb.M = Mleg
-        lb.limb([(0, 0, 0.05), (0, 0.0, span * 0.5), (0, 0.0, span * 0.84), (0, 0.0, span)],
-                [0.03, 0.024, 0.029, 0.026])
+        lb.limb([(0, 0, 0.045), (0, 0.0, span * 0.5), (0, 0.0, span * 0.84), (0, 0.0, span)],
+                [0.028, 0.021, 0.026, 0.023])
         shank = lb.mesh(fm, voxel=0.006, smooth=4, tris=1500, sym=False)
         objs.append(shank)
-        c2 = K.torus("deer_collar2", 0.025, 0.006, loc=(0, 0, 0.05), material=m["resin"], seg=16, rseg=6)
+        c2 = K.torus("deer_collar2", 0.024, 0.0055, loc=(0, 0, 0.045), material=m["resin"], seg=16, rseg=6)
         c2.data.transform(Mleg)
         objs.append(c2)
-        objs += hoof("deer_hoofR", (LX, foot.y - 0.006, 0.0), hoof_m, r=0.028, h=0.05)
+        objs += hoof("deer_hoofR", (LX, foot.y - 0.004, 0.0), hoof_m, r=0.023, h=0.043)
         objs += fibres("deer_fib", jc + Vector((0, 0.02, 0.01)), (0, 0.6, -0.5), rnd, n=7, length=0.05, r=0.0022,
                        spread=0.4)
     return objs
@@ -779,9 +888,9 @@ def fox_body(variant="plain"):
     reveal = variant == "reveal"
     b = Blob("fox_body")
     # lean trunk: deep narrow ribcage, tucked waist, small hips
-    b.limb([(0, 0.2, 0.375), (0, 0.06, 0.38), (0, -0.1, 0.385), (0, -0.2, 0.39)], [0.077, 0.064, 0.08, 0.078],
-           sx=0.82, n=3)
-    b.ell((0, -0.11, 0.348), (0.07, 0.13, 0.102))                                       # ribcage
+    b.limb([(0, 0.2, 0.375), (0, 0.06, 0.38), (0, -0.1, 0.385), (0, -0.2, 0.39)], [0.088, 0.082, 0.09, 0.086],
+           sx=0.8, n=3)
+    b.ell((0, -0.11, 0.342), (0.072, 0.135, 0.108))                                       # ribcage
     b.ell((0, -0.235, 0.345), (0.06, 0.065, 0.095), rot=(25, 0, 0))                     # breast
     b.limb([(0, -0.22, 0.405), (0, -0.29, 0.47), (0, -0.33, 0.512)], [0.08, 0.07, 0.061], sx=0.9, n=2)
     b.ell((0, -0.37, 0.54), (0.064, 0.07, 0.057), rot=(12, 0, 0))                      # broad skull
@@ -793,17 +902,19 @@ def fox_body(variant="plain"):
     b.limb2([(0.063, -0.2, 0.31), (0.066, -0.168, 0.23), (0.063, -0.186, 0.09), (0.063, -0.19, 0.03),
              (0.063, -0.226, 0.019)], [0.04, 0.029, 0.0175, 0.018, 0.0165])
     # hind legs: thigh, stifle forward, hock back, long foot
-    b.ell2((0.054, 0.175, 0.33), (0.042, 0.082, 0.1), rot=(-15, 0, 0))
-    b.limb2([(0.066, 0.17, 0.3), (0.07, 0.125, 0.212), (0.068, 0.232, 0.11), (0.067, 0.222, 0.03),
-             (0.067, 0.188, 0.019)], [0.046, 0.033, 0.019, 0.0175, 0.0165])
+    b.ell2((0.054, 0.18, 0.33), (0.045, 0.092, 0.115), rot=(-15, 0, 0))
+    b.limb2([(0.066, 0.17, 0.3), (0.07, 0.142, 0.215), (0.068, 0.232, 0.115), (0.067, 0.224, 0.03),
+             (0.067, 0.19, 0.019)], [0.054, 0.039, 0.019, 0.0175, 0.0165])
     # brush
     b.limb([(0, 0.265, 0.38), (0, 0.39, 0.315), (0, 0.53, 0.255), (0, 0.66, 0.225), (0, 0.74, 0.215)],
            [0.04, 0.07, 0.082, 0.06, 0.02], n=3)
-    body = b.mesh(None, voxel=0.0045, smooth=6, tris=15000, fur_amp=0.002, fur_freq=55, fur_stretch=(1, 0.3, 0.8))
+    body = b.mesh(None, voxel=0.0045, smooth=6, tris=12500, fur_amp=0.001, fur_freq=30, fur_stretch=(1, 0.3, 0.8))
     objs = [body]
 
     white = "#f3ecdd"
     L = [
+        ("#d98a45", ("fx_patch", 9, 0.52, 0.6, (1, 0.55, 1), 3, True), 0.5),                   # broad brush patches
+        ("#9a4518", ("fx_patch", 10, 0.54, 0.61, (1, 0.55, 1), 8, True), 0.5),
         ("#d9813a", allof(("z", 0.4, 0.3), ("nz", 0.5, -0.3)), 0.5),                           # brighter flanks
         ("#8f4a22", allof(("nz", 0.4, 0.95), ("y", -0.3, -0.2), ("y", 0.5, 0.3)), 0.5),        # darker back
         ("#8c7a6a", allof(("fx_ell", (0, 0.2, 0.32), (0.2, 0.09, 0.1), 0.6), ("nz", 0.6, -0.2)), 0.3),    # grey haunch
@@ -836,33 +947,34 @@ def fox_body(variant="plain"):
         thin += thin_layers((0.06, -0.415, 0.565), 0.085, seed=4, scale=70, solid=0.7)
         thin += thin_layers((0.03, 0.62, 0.25), 0.12, seed=7, scale=50)
         thin += thin_layers((0.08, -0.2, 0.2), 0.06, seed=5, scale=80)
-    fm = fur("fox_fur", "#c2642a", L + thin, scale=70, stretch=(1, 0.28, 0.7), seed=4, dab_mask=("z", 0.12, 0.22),
-             dab=0.06)
+    fm = fur("fox_fur", "#c2642a", L + HAIR + thin, scale=30, stretch=(1, 0.4, 0.7), seed=4, dab=0.0)
     body.data.materials.append(fm)
 
     eo = fur("fox_ear_out", "#1d1715", [("#c2642a", ("z", 0.615, 0.59), 1.0)]
              + (thin_layers((0.045, -0.37, 0.64), 0.05, seed=2, scale=90) if reveal else []), scale=90, seed=5)
-    ei = fur("fox_ear_in", "#efe4d2", [("#5a4436", ("z", 0.6, 0.63), 0.5), ("#2a211d", ("z", 0.63, 0.66), 0.9)],
-             scale=110, seed=6, dab=0.07)
+    ei = fur("fox_ear_in", "#7a5a46", [("#e6d6bd", ("fx_attr", "fx_rim", 0.35, 0.75), 0.8), ("#2a1d18", ("z", 0.625, 0.65), 0.85)],
+             scale=40, seed=6, dab=0.0)
     for s in (1, -1):
-        M = K.T((s * 0.046, -0.352, 0.572), (-14, s * 18, s * 22))
-        objs.append(ear(f"fox_ear{s}", 0.086, 0.037, eo, ei, M, cup0=1.5, cup1=0.5, thick=0.005, base=0.95,
+        M = K.T((s * 0.046, -0.352, 0.572), (-10, s * 16, s * 20))
+        objs.append(ear(f"fox_ear{s}", 0.09, 0.04, eo, ei, M, cup0=1.7, cup1=0.7, thick=0.006, base=0.95,
                         peak=0.2, bend=-0.03, point=1.35))
     rnd = random.Random(3)
     # fluff: cheek ruffs, chest, brush  (mirrored exactly: made things are symmetrical)
     def half(fn):
         return lambda c, n: c.x > 0.004 and fn(c, n)
-    tf = tufts("fox_tuft", body, fm, rnd, 50, 0.055, 0.014,
-               where=half(lambda c, n: 0.33 < c.y < 0.67 and (c - Vector((0, c.y, 0.25))).length > 0.03),
-               flow=(0, 1, -0.25), lift=0.3, curl=0.15)
-    t2 = tufts("fox_tuft2", body, fm, rnd, 12, 0.03, 0.009,
-               where=half(lambda c, n: (c - Vector((0.058, -0.36, 0.495))).length < 0.04 and n.x > 0.3),
-               flow=(0.5, 0.6, -0.7), lift=0.3, curl=0.1)
-    t3 = tufts("fox_tuft3", body, fm, rnd, 10, 0.035, 0.01,
-               where=half(lambda c, n: (c - Vector((0, -0.27, 0.33))).length < 0.08 and n.y < -0.3),
-               flow=(0, -0.2, -1), lift=0.25, curl=0.1)
-    for t in (tf, t2, t3):
-        objs += [t, mirror_obj(t, t.name + "_m")]
+    tree = tree_of(body)
+    for args, kw in (
+            ((0.026, 0.13, 0.027, half(lambda c, n: 0.31 < c.y < 0.7 and not (reveal and c.z > 0.27 and c.y > 0.5)),
+              lambda c: (c.x * 1.5, 1, -0.32)), dict(lift=0.07, curl=0.12)),                         # brush
+            ((0.022, 0.05, 0.022, half(lambda c, n: (c - Vector((0.055, -0.35, 0.5))).length < 0.05 and n.x > 0.2),
+              (0.35, 0.75, -0.6)), dict(lift=0.16, curl=0.1)),                                       # cheek ruff
+            ((0.0225, 0.085, 0.022, half(lambda c, n: 0.29 < c.z < 0.45 and c.y < -0.24 and n.y < 0.1),
+              lambda c: (c.x * 3, 0.1, -1)), dict(lift=0.06, curl=0.1)),                             # bib
+            ((0.032, 0.075, 0.034, half(lambda c, n: c.y > 0.17 and c.y < 0.29 and 0.22 < c.z < 0.4 and n.y > 0.2
+                                        and not reveal), (0, 0.3, -1)), dict(lift=0.08, curl=0.1))):  # breeches
+        sp, ln, wd, wh, fl = args
+        objs += twin_locks(locks("fox_locks", body, tree, fm, rnd, sp, ln, wd, wh, fl, cols=2, rows=2, jitter=0.07,
+                                 spread=0.12, root=0.2, **kw))
 
     if tell:
         objs.append(seam(body, (0, 0.3, 0.37), (0, 0.8, -0.45), "fox_seam", r=0.0014 if reveal else 0.0007, color="#6a3414"))
@@ -916,19 +1028,20 @@ def rook_body(variant="plain"):
     reveal = variant == "reveal"
     b = Blob("rook_body")
     b.ell((0, 0.01, 0.165), (0.062, 0.115, 0.07), rot=(-28, 0, 0))
-    b.ell((0, -0.055, 0.178), (0.052, 0.06, 0.062))
-    b.limb([(0, -0.072, 0.225), (0, -0.098, 0.268), (0, -0.11, 0.29)], [0.047, 0.04, 0.037], n=2)
+    b.limb([(0, -0.02, 0.178), (0, -0.056, 0.2), (0, -0.088, 0.246), (0, -0.108, 0.288)],
+           [0.062, 0.06, 0.044, 0.037], sx=0.92, n=3)                               # breast into the neck, one line
     b.ell((0, -0.11, 0.303), (0.033, 0.042, 0.034), rot=(10, 0, 0))                # peaked crown
     b.limb([(0, -0.128, 0.296), (0, -0.156, 0.286)], [0.027, 0.017])              # bare face
     b.ell2((0.036, 0.03, 0.112), (0.028, 0.04, 0.056), rot=(18, 0, 0))            # shaggy "trousers"
     b.limb([(0, 0.09, 0.128), (0, 0.15, 0.1)], [0.04, 0.022])
-    body = b.mesh(None, voxel=0.003, smooth=5, tris=7000, fur_amp=0.0012, fur_freq=90, fur_stretch=(1, 0.4, 0.8))
+    body = b.mesh(None, voxel=0.003, smooth=5, tris=5400, fur_amp=0.0006, fur_freq=60, fur_stretch=(1, 0.4, 0.8))
     objs = [body]
     blue, violet = "#2c3a6e", "#43305f"
     L = [
-        (blue, allof(("nz", 0.2, 0.9), ("fx_cell", 110, 0.55, 0.6, (1, 0.5, 0.8), 1, True)), 0.4),   # gloss
-        (violet, allof(("nz", -0.2, 0.6), ("fx_cell", 90, 0.7, 0.74, (1, 0.5, 0.8), 6, True)), 0.35),
-        ("#5a6690", allof(("nz", 0.5, 1.0), ("fx_cell", 200, 0.86, 0.87, (1, 0.4, 0.8), 3, True)), 0.4),
+        # gloss laid on in long soft strokes that follow the feathers, not in flecks
+        ("#26305a", allof(("nz", -0.1, 0.8), ("fx_patch", 14, 0.46, 0.6, (1, 0.45, 0.8), 1, True)), 0.6),
+        ("#352a4c", allof(("nz", -0.4, 0.6), ("fx_patch", 16, 0.52, 0.64, (1, 0.45, 0.8), 6, True)), 0.5),
+        ("#3f4a72", allof(("nz", 0.45, 1.0), ("fx_patch", 34, 0.55, 0.63, (1, 0.25, 0.7), 3, True)), 0.4),
         ("#0b0a0d", ("nz", -0.1, -0.7), 0.6),
         ("#c9c3b4", ("fx_ell", (0, -0.152, 0.287), (0.03, 0.026, 0.024), 0.3), 1.0),                   # bare face
         ("#8f887a", allof(("fx_ell", (0, -0.152, 0.287), (0.03, 0.026, 0.024), 0.3),
@@ -950,7 +1063,7 @@ def rook_body(variant="plain"):
     if reveal:
         thin += thin_layers((0.03, -0.09, 0.3), 0.04, seed=4, scale=150)
         thin += thin_layers((0.04, 0.05, 0.12), 0.045, seed=8, scale=130)
-    fm = plume_mat("rook_plume", "#15141a", L + thin, scale=130, seed=2, light="#4a5478", dark="#060508", dab=0.2,
+    fm = plume_mat("rook_plume", "#15141a", L + FEATHER + thin, scale=45, seed=2, dab=0.0, strokes=0.2,
                    rough=0.36)
     body.data.materials.append(fm)
 
@@ -964,24 +1077,23 @@ def rook_body(variant="plain"):
 
     # wings and tail: separate overlapping plates and slats
     wm = plume_mat("rook_wing", "#121116", [
-        (blue, allof(("nz", 0.1, 0.8), ("fx_cell", 70, 0.52, 0.57, (1, 0.35, 0.8), 4, True)), 0.45),
-        (violet, ("fx_cell", 60, 0.76, 0.8, (1, 0.35, 0.8), 9, True), 0.3),
-        ("#59658f", ("fx_cell", 150, 0.88, 0.89, (1, 0.3, 0.8), 5, True), 0.4)]
+        ("#26305a", ("fx_patch", 15, 0.46, 0.6, (1, 0.35, 0.8), 4, True), 0.6),
+        ("#352a4c", ("fx_patch", 17, 0.54, 0.64, (1, 0.35, 0.8), 9, True), 0.5)] + FEATHER
         + (thin_layers((0.075, 0.07, 0.165), 0.05, seed=5, scale=110) if reveal else [])
         + (thin_layers((0.03, 0.245, 0.06), 0.016, seed=5, scale=240) if variant == "tell" else []),
-        scale=100, seed=7, light="#465078", dark="#050507", dab=0.2, rough=0.33)
+        scale=45, seed=7, dab=0.0, strokes=0.2, rough=0.38)
     for s in (1, -1):
-        w = K.sphere(f"rook_wing{s}", 1.0, loc=(s * 0.05, 0.03, 0.172), scale=(0.014, 0.118, 0.052),
+        w = K.sphere(f"rook_wing{s}", 1.0, loc=(s * 0.05, 0.03, 0.172), scale=(0.019, 0.118, 0.056),
                      rot=(-29, 0, s * 5), material=wm, seg=14, rings=9)
         objs.append(w)
         for i in range(4):
             p0 = Vector((s * (0.066 - i * 0.004), 0.07 + i * 0.012, 0.165 - i * 0.012))
             p1 = Vector((s * (0.05 - i * 0.012), 0.2 + i * 0.016, 0.098 - i * 0.004))
             objs.append(blade(f"rook_prim{s}{i}", p0, p1, 0.034 - i * 0.003, wm, up=(s * 0.9, 0, 0.45)))
-        for i in range(3):
-            p0 = Vector((s * 0.068, -0.05 + i * 0.045, 0.2 - i * 0.018))
-            p1 = p0 + Vector((s * 0.004, 0.085, -0.05))
-            objs.append(blade(f"rook_cov{s}{i}", p0, p1, 0.05, wm, up=(s * 0.95, 0, 0.3), taper=0.6))
+        if s > 0:        # rows of broad overlapping coverts, the same on both wings
+            objs += twin_locks(locks("rook_cov", w, tree_of(w), wm, random.Random(8), 0.022, 0.062, 0.033,
+                                     lambda c, n: n.x > 0.05 and c.y < 0.13, (0.1, 0.86, -0.5), lift=0.05, curl=0.0, cols=4,
+                                     rows=2, jitter=0.04, spread=0.1, round_tip=True))
     for i in range(5):
         a = (i - 2) * 9
         p1 = Vector((math.sin(math.radians(a)) * 0.16, 0.115 + math.cos(math.radians(a)) * 0.16,
@@ -1056,13 +1168,17 @@ def songbird_body(variant="plain"):
     b.ell((0, -0.02, 0.066), (0.029, 0.03, 0.032))                                 # round breast
     b.ell((0, -0.033, 0.094), (0.0225, 0.025, 0.0225))                             # head
     b.limb([(0, 0.03, 0.055), (0, 0.055, 0.047)], [0.018, 0.009])
-    body = b.mesh(None, voxel=0.0016, smooth=5, tris=3200, fur_amp=0.0006, fur_freq=200)
+    body = b.mesh(None, voxel=0.0016, smooth=5, tris=3200, fur_amp=0.0003, fur_freq=120)
     objs = [body]
     red = "#d8642a"
     L = [
         ("#efe6d4", ("nz", 0.0, -0.6), 1.0),                                                         # pale belly
         ("#9aa2a6", anyof(("fx_ell", (0, -0.03, 0.078), (0.036, 0.04, 0.04), 0.25)), 0.7),            # grey edge
         (red, allof(("fx_ell", (0, -0.04, 0.078), (0.034, 0.034, 0.034), 0.18), ("ny", 0.25, -0.1)), 1.0),   # breast, face
+        ("#e98a45", allof(("fx_ell", (0, -0.045, 0.084), (0.026, 0.026, 0.026), 0.3), ("ny", 0.2, -0.2),
+                          ("fx_patch", 60, 0.44, 0.62, (1, 1, 0.6), 2, True)), 0.4),                  # sunlit strokes
+        ("#b04a1c", allof(("fx_ell", (0, -0.04, 0.07), (0.032, 0.034, 0.026), 0.2), ("ny", 0.2, -0.1),
+                          ("fx_patch", 70, 0.5, 0.65, (1, 1, 0.6), 7, True)), 0.3),
         ("#efe6d4", allof(("z", 0.056, 0.048), ("nz", 0.2, -0.3)), 1.0),
     ]
     em = K.mat("songbird_eye", "#120e0c", rough=0.05)
@@ -1075,14 +1191,19 @@ def songbird_body(variant="plain"):
     paint.recipe(em, eL, var=0.0, grain=0.0, strokes=0.0, ao=0.2, lift=0.0)
     thin = thin_layers((0.0, 0.118, 0.03), 0.012, seed=3, scale=400) if tell else []
     fm = plume_mat("songbird_plume", "#7b6747", L + (thin_layers((0.02, -0.03, 0.115), 0.008, seed=2, scale=500)
-                                                    if tell else []), scale=330, seed=2, dab=0.08, rough=0.8)
+                                                    if tell else []), scale=100, seed=2, dab=0.0, strokes=0.3, rough=0.8)
     body.data.materials.append(fm)
-    wm = plume_mat("songbird_wing", "#6d5a3e", [("#57472f", ("fx_cell", 420, 0.3, 0.33, (1, 0.25, 0.8), 4, True), 0.4),
-                                                ("#93805c", ("fx_cell", 520, 0.85, 0.86, (1, 0.25, 0.8), 5, True), 0.4)]
-                   + thin, scale=420, seed=7, dab=0.07, rough=0.8)
+    wm = plume_mat("songbird_wing", "#6d5a3e", [("#57472f", ("fx_patch", 55, 0.5, 0.58, (1, 0.35, 0.8), 4, True), 0.5),
+                                                ("#93805c", ("fx_patch", 70, 0.56, 0.62, (1, 0.35, 0.8), 5, True), 0.45)] + FEATHER
+                   + thin, scale=130, seed=7, dab=0.0, strokes=0.25, rough=0.8)
     for s in (1, -1):
         objs.append(K.sphere(f"songbird_wing{s}", 1.0, loc=(s * 0.0245, 0.012, 0.066), scale=(0.0055, 0.04, 0.02),
                              rot=(-26, 0, s * 6), material=wm, seg=12, rings=8))
+        if s > 0:
+            w = objs[-1]
+            objs += twin_locks(locks("songbird_cov", w, tree_of(w), wm, random.Random(8), 0.0088, 0.024, 0.0135,
+                                     lambda c, n: n.x > 0.05 and -0.016 < c.y < 0.045, (0.1, 0.88, -0.46), lift=0.05, curl=0.0, cols=3,
+                                     rows=2, jitter=0.04, spread=0.12, round_tip=True))
         for i in range(2):
             p0 = Vector((s * (0.029 - i * 0.003), 0.025, 0.064 - i * 0.006))
             p1 = Vector((s * (0.016 - i * 0.006), 0.075 + i * 0.006, 0.043))
@@ -1224,29 +1345,237 @@ def _burr_head_matrix(HP, yaw=0.0, roll=0.0, pitch=0.0):
             @ Matrix.Scale(BURR_HEAD_SCALE, 4))
 
 
+def _tone(p, seed=0.0):
+    """Slow, broad drift of value over the coat (0 dark .. 1 pale): the same field colours the skin and the locks, so
+    neighbouring locks belong together and the coat never breaks up into blotches."""
+    q = Vector((p.x * 4.2 + seed, p.y * 4.2 + 3.1, p.z * 3.0 - 1.7))
+    return 0.5 + 0.85 * noise.noise(q)
+
+
+def locks(name, body, tree, material, rnd, spacing, length, width, where, flow, lift=0.2, curl=0.15, cols=4, rows=3,
+          jitter=0.12, tone=0.0, spread=0.16, tip=0.5, root=1.0,
+          round_tip=False):
+    """Broad overlapping locks, each one flat brush-stroke of hair: a ribbon a few columns wide that is draped over the
+    body (so it hugs the form), swells in the middle and ends in a ragged, uneven tip. Roots are spread by dart
+    throwing (`spacing`, a number or a function of the root), so there are neither gaps nor clots.
+    root < 1 softens the shade painted at the roots (short hair on the face must not look like scales).
+    Painted through per-vertex floats: fx_u root..tip, fx_t tone of the lock, fx_h stroke coordinate across the lock."""
+    me = body.data
+    bm = bmesh.new()
+    lu = bm.verts.layers.float.new("fx_u")
+    lt = bm.verts.layers.float.new("fx_t")
+    lh = bm.verts.layers.float.new("fx_h")
+    ln = bm.verts.layers.float_vector.new("fx_n")
+    li = bm.verts.layers.float.new("fx_lock")
+    lv = bm.verts.layers.float.new("fx_v")
+    ll = bm.verts.layers.float.new("fx_l")
+    polys = [p for p in me.polygons if where(p.center, p.normal)]
+    if not polys:
+        return K.obj_from_bm(name, bm, material)
+    roots = []
+    cell = {}
+    big = 0.05
+    for p in rnd.choices(polys, weights=[p.area for p in polys], k=len(polys) * 2):
+        c = p.center
+        sp = spacing(c) if callable(spacing) else spacing
+        key = (int(c.x // big), int(c.y // big), int(c.z // big))
+        near = [q for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)
+                for q in cell.get((key[0] + i, key[1] + j, key[2] + k), ())]
+        if any((q - c).length_squared < sp * sp for q in near):
+            continue
+        cell.setdefault(key, []).append(c.copy())
+        roots.append((c.copy(), p.normal.copy()))
+    for c, nrm in roots:
+        locks.count = lock_id = locks.count + 1
+        f = Vector(flow(c) if callable(flow) else flow).normalized()
+        f = (f + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * jitter)
+        t = f - nrm * f.dot(nrm)
+        if t.length < 0.12:
+            t = nrm.orthogonal()
+        t.normalize()
+        k = rnd.uniform(0.78, 1.25)
+        L = (length(c) if callable(length) else length) * k
+        w = (width(c) if callable(width) else width) * rnd.uniform(0.8, 1.2) * 0.5
+        lf = lift * rnd.uniform(0.6, 1.35)
+        tn = max(0.02, min(1.0, _tone(c) + tone + rnd.uniform(-spread, spread)))
+        hs = rnd.uniform(0, 50)
+        bend = rnd.uniform(-1, 1) * 0.35
+        # march over the skin
+        path = []
+        p, n, d = c - t * L * 0.1, nrm, t
+        for i in range(rows + 1):
+            u = i / rows
+            q = tree.find_nearest(p)
+            if q[0] is not None and (p - q[0]).dot(q[1]) < 0.5 * L:
+                n = (n * 0.45 + q[1] * 0.55).normalized()
+                base = q[0]
+            else:
+                base = p
+            if (p - base).length > 0.35 * L:      # the skin has turned away: hang free, falling back toward it
+                base = p
+                d = (d - n * 0.4).normalized()
+            side = d.cross(n).normalized()
+            h = -min(0.004, w * 0.2) + w * 0.35 * min(1.0, u * 3) + lf * L * u * u
+            path.append((base + n * h + Vector((0, 0, -1)) * (curl * L * u * u * 0.5), side, n))
+            f2 = (d + side * bend * 0.5 / rows + Vector((0, 0, -1)) * curl * 0.5)
+            d = f2 - n * f2.dot(n) * 0.85
+            d.normalize()
+            p = base + d * L / rows
+        shape = (0.6, 1.0, 0.82)
+        top, back = [], []
+        for i in range(rows):
+            u = i / rows
+            ww = w * TL_interp(shape, u * rows / max(1, rows - 1) * (len(shape) - 1))
+            q, side, n = path[i]
+            r = []
+            for j in range(cols + 1):
+                v = j / cols * 2 - 1
+                vv = bm.verts.new(q + side * (v * ww) + n * (w * 0.34 * (1 - v * v)))
+                vv[lu], vv[lt], vv[lh] = max(u, 0.26 * (1 - root)), tn, hs + v
+                vv[ln] = (n + side * v * 0.25).normalized()
+                vv[li], vv[lv], vv[ll] = lock_id, v * ww, u * L
+                r.append(vv)
+            top.append(r)
+        # ragged tip: the columns run on to different lengths, notched between
+        q0, q1 = path[-2][0], path[-1][0]
+        side, n = path[-1][1], path[-1][2]
+        ends = []
+        main = rnd.uniform(-0.35, 0.35)
+        for j in range(cols + 1):
+            v = j / cols * 2 - 1
+            reach = 1.0 - abs(v - main) * 0.75
+            if j % 2 == 0 and cols > 2:
+                reach *= tip
+            reach = max(0.08, reach + rnd.uniform(-0.1, 0.1))
+            if round_tip:                       # a feather: a clean rounded end
+                reach = 0.45 + 0.55 * math.sqrt(max(0.0, 1 - v * v))
+            vv = bm.verts.new(q0.lerp(q1, reach) + side * (v * w * (0.82 - 0.5 * reach)) + n * (w * 0.2 * (1 - v * v)))
+            vv[lu], vv[lt], vv[lh] = (rows - 1 + reach) / rows, tn, hs + v
+            vv[ln] = (n + side * v * 0.25).normalized()
+            vv[li], vv[lv], vv[ll] = lock_id, v * w * (0.82 - 0.5 * reach), (rows - 1 + reach) / rows * L
+            ends.append(vv)
+        top.append(ends)
+        for a, b in zip(top, top[1:]):
+            for j in range(cols):
+                bm.faces.new((a[j], a[j + 1], b[j + 1], b[j]))
+        # flat underside, so the lock is closed (the game culls back faces)
+        for a, b in zip(top[:-2], top[1:-1]):
+            bm.faces.new((a[cols], a[0], b[0], b[cols]))
+        bm.faces.new([top[-2][cols], top[-2][0]] + ends)
+        bm.faces.new(list(reversed(top[0])))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    ob = K.obj_from_bm(name, bm, material)
+    K.set_smooth(ob, True, 62)
+    return ob
+
+
+locks.count = 0
+
+
+def tree_of(ob):
+    from mathutils.bvhtree import BVHTree
+    return BVHTree.FromPolygons([v.co for v in ob.data.vertices], [p.vertices for p in ob.data.polygons])
+
+
+def twin_locks(ob):
+    """[ob, its exact mirror image]: the made animals' hair and feathers are the same on both sides. Both sides share
+    the same strokes in the atlas, too."""
+    o = mirror_obj(ob, ob.name + "_m")
+    for d in o.data.attributes["fx_n"].data:
+        d.vector.x = -d.vector.x
+    return [ob, o]
+
+
+def TL_interp(vals, x):
+    i = min(len(vals) - 2, max(0, int(x)))
+    return vals[i] + (vals[i + 1] - vals[i]) * min(1.0, max(0.0, x - i))
+
+
+def _drop_ear(name, Mh, s, material, length=0.165, width=0.05, out=0.0, swing=0.0):
+    """A big soft hanging ear: folds over at the root, hangs beside the cheek, broad low down with a round end. Lens
+    shaped in section and smooth all over, so it looks like thick velvet and not like a flap of card."""
+    pts = [Vector(p) for p in ((s * 0.056, 0.03, 0.032), (s * 0.078, 0.026, 0.041), (s * (0.095 + out), 0.018, 0.022),
+                               (s * (0.105 + out), 0.006 + swing * 0.3, -0.024),
+                               (s * (0.09 + out), -0.002 + swing, 0.047 - length))]
+    path = TL.spline(pts, 3)
+    n = len(path) - 1
+    nv = 8
+    bm = bmesh.new()
+    rim = bm.verts.layers.float.new("fx_rim")
+    lu = bm.verts.layers.float.new("fx_u")
+    front, back = [], []
+    for i, p in enumerate(path):
+        u = i / n
+        d = (path[min(n, i + 1)] - path[max(0, i - 1)]).normalized()
+        across = Vector((0, 1, 0.12))
+        across = (across - d * across.dot(d)).normalized()
+        nrm = d.cross(across) * s
+        w = width * (0.36 + 0.64 * math.sin(min(1.0, u / 0.68) * math.pi / 2) ** 1.3)
+        if u > 0.6:
+            w *= math.sqrt(max(0.02, 1 - ((u - 0.6) / 0.403) ** 2.2))
+        th = 0.011 * (1 - 0.35 * u)
+        f, b = [], []
+        for j in range(nv + 1):
+            v = math.sin((j / nv * 2 - 1) * math.pi / 2)
+            q = (p + across * (v * w) - nrm * (v * v * w * 0.5)
+                 + nrm * (0.007 * math.sin(2.6 * v + 6 * u + s) * u))
+            t = th * math.sqrt(max(0.0, 1 - v * v)) * min(1.0, (1 - u) * 6 + 0.15)
+            f.append(bm.verts.new(q + nrm * t))
+            b.append(f[-1] if j in (0, nv) else bm.verts.new(q - nrm * t))
+            for vv in (f[-1], b[-1]):
+                vv[rim] = max(abs(v), (u - 0.8) / 0.2 if u > 0.8 else 0)
+                vv[lu] = u
+        front.append(f)
+        back.append(b)
+    for i in range(n):
+        for j in range(nv):
+            bm.faces.new((front[i][j], front[i + 1][j], front[i + 1][j + 1], front[i][j + 1]))
+            bm.faces.new((back[i][j + 1], back[i + 1][j + 1], back[i + 1][j], back[i][j]))
+    bm.faces.new(front[0] + back[0][nv - 1:0:-1])
+    bmesh.ops.pointmerge(bm, verts=front[n] + back[n][1:nv], merge_co=path[-1])
+    bmesh.ops.dissolve_degenerate(bm, dist=1e-6, edges=bm.edges)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = K.obj_from_bm(name, bm, material)
+    ob.data.transform(Mh)
+    K.set_smooth(ob, True)
+    return ob
+
+
 def _burr_head(b, Mh):
-    """Long wolfhound head: skull, tapering muzzle, bearded jaw, brows, occiput."""
+    """Broad, soft wolfhound head: round skull, deep square muzzle, full bearded jaw, cheeks."""
     b.M = Mh
-    b.ell((0, 0, 0), (0.066, 0.086, 0.068))
-    b.limb([(0, -0.065, -0.012), (0, -0.165, -0.03), (0, -0.205, -0.034)], [0.047, 0.037, 0.03], sx=0.9)
-    b.ell((0, -0.13, -0.052), (0.03, 0.075, 0.03))                                  # jaw and beard
-    b.ell2((0.03, -0.06, 0.04), (0.02, 0.028, 0.016))                               # brows
-    b.ell((0, 0.02, 0.045), (0.04, 0.05, 0.03))                                     # occiput
+    b.ell((0, 0.004, 0.004), (0.086, 0.09, 0.076))
+    b.limb([(0, -0.05, -0.014), (0, -0.12, -0.03), (0, -0.166, -0.034)], [0.062, 0.054, 0.045], sx=0.98)
+    b.ell((0, -0.105, -0.068), (0.05, 0.078, 0.04))                               # jaw and beard
+    b.ell2((0.031, -0.135, -0.043), (0.03, 0.045, 0.034))                          # moustache
+    b.ell2((0.05, -0.012, -0.034), (0.04, 0.056, 0.047))                           # cheeks
+    b.ell2((0.034, -0.052, 0.046), (0.024, 0.026, 0.014), rot=(0, 18, 0))           # brows, sloping down and out: kind
+    b.ell((0, 0.02, 0.046), (0.044, 0.055, 0.032))                                  # crown
     b.M = Matrix.Identity(4)
 
 
+def _burr_paw(b, x, y, z=0.028, r=0.031):
+    """Four toes at the front of a paw whose leg ends at (x, y, z); all his paws point along -Y."""
+    for i in (-1.5, -0.5, 0.5, 1.5):
+        b.ell((x + i * r * 0.47, y - r * (0.72 - 0.16 * abs(i)), z - r * 0.22), (r * 0.27, r * 0.62, r * 0.6), seg=12)
+    return [(x + i * r * 0.47, y - r * 0.95, z + r * 0.05) for i in (-1, 0, 1)]
+
+
 def _burr_body_mesh(b):
-    return b.mesh(None, voxel=0.006, smooth=6, tris=10500, sym=False, fur_amp=0.006, fur_freq=22,
-                  fur_stretch=(1, 1, 0.35), seed=4)
+    return b.mesh(None, voxel=0.006, smooth=7, tris=8000, sym=False, fur_amp=0.004, fur_freq=16,
+                  fur_stretch=(1, 1, 0.3), seed=4)
 
 
 def _burr_dress(body, Mh, rnd, zones):
-    """Paint, eyes, nose, ears and shaggy locks for a Burr body whose head sits in frame Mh.
-    zones: chest=(centre, radii) pale bib; socks=mask of pale feet; coat/legs/chest_tufts/tail = where(c, n) filters
-    for the locks (tail also takes tail_flow); n_* override lock counts; floor = lowest z a lock may reach."""
+    """Paint, eyes, nose, ears and the shaggy coat for a Burr body whose head sits in frame Mh.
+    zones: chest=(centre, radii) pale bib; socks=mask of pale feet; region(c, n) -> "coat" (long locks), "ruff" (the
+    longest, on chest and neck), "leg" (short feathering), "tail" or None (bare paint); flow(c) = the lie of the hair;
+    beard_flow in the head frame; floor = lowest z a lock may reach."""
     objs = [body]
     Mi = Mh.inverted()
     HPv = Mh.to_translation()
+    tree = tree_of(body)
 
     def hp(p):
         return tuple(Mh @ Vector(p))
@@ -1254,91 +1583,150 @@ def _burr_dress(body, Mh, rnd, zones):
     def hd(d):
         return (Mh.to_3x3() @ Vector(d)).normalized()
 
-    pale, darkc = "#c9c3b5", "#68645f"
+    at = body.data.attributes.new("fx_t", "FLOAT", "POINT")
+    at.data.foreach_set("value", [max(0.02, min(1.0, _tone(v.co))) for v in body.data.vertices])
+    at = body.data.attributes.new("fx_u", "FLOAT", "POINT")
+    at.data.foreach_set("value", [0.3] * len(body.data.vertices))
+    face = ("fx_ell", hp((0, -0.13, -0.035)), (0.1, 0.11, 0.075), 0.35)
+    cream = "#e2d3b6"
+    lit = ("fx_attr", "fx_u", 0.4, 1.0)
     L = [
-        (darkc, ("noise", 5.0, 0.45, 0.65, (1, 1, 0.5), 3), 0.45),                              # darker grizzle
-        ("#6b665f", allof(("nz", 0.3, 0.9), ("y", -0.1, 0.1)), 0.5),                           # saddle
-        ("#978a76", ("noise", 7.0, 0.5, 0.7, (1, 1, 0.6), 11), 0.4),                           # warm brindle
-        (pale, ("noise", 9.0, 0.52, 0.7, (1, 1, 0.4), 5), 0.4),
-        (pale, allof(("fx_ell",) + tuple(zones["chest"]) + (0.6,), ("ny", 0.0, -0.6)), 0.7),   # chest
-        (pale, zones["socks"], 0.6),                                                          # paws
-        ("#d6d0c2", ("fx_ell", hp((0, -0.14, -0.035)), (0.08, 0.1, 0.055), 0.5), 0.8),         # beard, muzzle
-        ("#cfc8b8", both(lambda s: ("sphere", hp((s * 0.033, -0.062, 0.05)), 0.022, 0.02)), 0.7),   # brows
-        ("#4a4642", ("fx_ell", hp((0, -0.02, 0.07)), (0.05, 0.07, 0.03), 0.6), 0.45),           # dark crown
-        ("#4a4846", ("fx_cell", 90, 0.2, 0.19, (1, 1, 0.16), 8, False), 0.45),                  # long dark strokes
-        ("#e4dfd2", ("fx_cell", 90, 0.82, 0.83, (1, 1, 0.16), 8, False), 0.5),                 # long pale strokes
+        ("#332d2b", ("fx_attr", "fx_t", 0.46, 0.12), 0.7),                                    # dark clumps
+        ("#8e8379", ("fx_attr", "fx_t", 0.5, 0.95), 0.75),                                     # warm pale clumps
+        ("#3f3a36", allof(("nz", 0.3, 0.95), zones.get("saddle", ("z", 0.0, 0.01))), 0.45),    # cooler, darker saddle
+        ("#d3bd9a", allof(("fx_ell",) + tuple(zones["chest"]) + (0.7,), ("ny", 0.25, -0.3)), 0.85),   # chest
+        ("#c2ad8d", zones["socks"], 0.75),                                                    # paws
+        ("#2e2723", anyof(*[("fx_ell", g, (0.0026, 0.028, 0.03), 0.5) for g in zones["toes"]]), 0.7),    # between his toes
+        ("#d2c1a4", face, 0.88),                                                              # muzzle
+        ("#c9bca4", both(lambda s: ("sphere", hp((s * 0.032, -0.062, 0.054)), 0.018, 0.018)), 0.7),   # brows
+        ("#b09f86", ("fx_ell", hp((0, -0.06, 0.055)), (0.03, 0.05, 0.03), 0.6), 0.6),           # forehead
+        ("#3a322c", ("fx_attr", "fx_u", 0.3, 0.0), 0.24),                                      # shade under each lock
+        (cream, allof(lit, ("fx_attr", "fx_t", 0.25, 0.9)), 0.34),                            # lit tips
+        ("#38302a", ("fx_hair", 2.6, 0.46, 0.4), 0.32),                                       # long strokes in the lock
+        (cream, ("fx_hair", 3.4, 0.56, 0.63, 9), 0.34),
     ]
-    em = K.mat("burr_eye", "#4a2e16", rough=0.08)
+    em = K.mat("burr_eye", "#2c1a0e", rough=0.08)
     eL = []
-    er = 0.015
+    er = 0.0175
     eyes_c = []
     for s in (1, -1):
-        e, c, n = eye(body, f"burr_eye{s}", hp((s * 0.045, -0.078, 0.016)), hd((-s, 0.75, -0.1)), er, em, sink=0.5)
+        e, c, n = eye(body, f"burr_eye{s}", hp((s * 0.044, -0.082, 0.016)), hd((-s * 0.72, 0.9, -0.1)), er, em, sink=0.45)
         objs.append(e)
         eyes_c.append(c)
-        eL += eye_layers(c, n, er, pupil="#0c0908", pupil_r=0.62, fwd=hd((0, -1, 0)))
-        L += rim_layers(c, n, er, dark="#2e2926", sink=0.5, w=0.45)
-    paint.recipe(em, eL, var=0.0, grain=0.0, strokes=0.0, ao=0.2, lift=0.0)
-    fm = fur("burr_fur", "#99948a", L, real=True, scale=70, stretch=(1, 1, 0.2), seed=6, dab=0.22, strokes=0.45)
+        eL += eye_layers(c, n, er, pupil="#0a0706", pupil_r=0.8, up=hd((0, 0, 1)), fwd=hd((0, -1, 0)))
+        L.append(("#4b423b", ("sphere", tuple(c + n * er * 0.3 + hd((-s * 0.7, -0.5, -0.5)) * 0.011), 0.013, 0.014), 0.7))
+        L += rim_layers(c, n, er, dark="#26201c", sink=0.45, w=0.42)
+    paint.recipe(em, eL, var=0.0, grain=0.0, strokes=0.0, ao=0.15, lift=0.0)
+    L.append(("#2b2420", allof(("fx_ell", hp((0, -0.15, -0.058)), (0.075, 0.055, 0.0045), 0.6),
+                               ("inv", ("fx_attr", "fx_h", 0.5, 0.6))), 0.75))                     # line of the mouth
+    fm = fur("burr_fur", "#5c5450", L, real=True, scale=26, stretch=(1, 1, 0.25), seed=6, dab=0.0, strokes=0.09,
+             var=0.05)
     body.data.materials.append(fm)
 
-    nm = K.mat("burr_nose", "#1c1917", rough=0.3)
-    paint.recipe(nm, [("#4a4541", ("nz", 0.5, 1.0), 0.5)], var=0.05, strokes=0.3)
-    nose = K.sphere("burr_nose", 0.0145, loc=(0, -0.229, -0.026), scale=(1.15, 0.8, 0.85), material=nm, seg=12,
-                    rings=8)
+    nm = K.mat("burr_nose", "#1b1816", rough=0.32)
+    paint.recipe(nm, [("#57504b", ("fx_ndir", tuple(hd((0, -0.35, 1))), 0.6, 0.95), 0.7),
+                      ("#050404", both(lambda s: ("sphere", hp((s * 0.0125, -0.2225, -0.0235)), 0.0055, 0.002)), 1.0)],
+                 var=0.03, strokes=0.12)
+    nose = K.sphere("burr_nose", 0.019, loc=(0, -0.2055, -0.0145), scale=(1.3, 0.88, 0.98), material=nm, seg=14, rings=9)
+    for v in nose.data.vertices:                    # wide on top, narrow below
+        if v.co.z < -0.017:
+            v.co.x *= 1 - 0.35 * min(1.0, (-0.017 - v.co.z) / 0.019)
     nose.data.transform(Mh)
     objs.append(nose)
 
-    # ears: small folded drop ears, the right one sits a little higher (he is not symmetrical)
-    eo = fur("burr_ear", "#6d6862", [("#4a4642", ("noise", 12, 0.45, 0.6, (1, 1, 1), 2), 0.6)], real=True, scale=60,
-             stretch=(1, 1, 0.3), seed=9)
-    for s, ry, rz, ln in ((1, 132, -62, 0.1), (-1, 150, -55, 0.11)):
-        M = Mh @ K.T((s * 0.055, 0.012, 0.04), (10, s * ry, s * rz))
-        objs.append(ear(f"burr_ear{s}", ln, 0.04, eo, eo, M, cup0=1.5, cup1=0.5, thick=0.007, base=0.7, peak=0.35,
-                        bend=0.12, point=1.2))
+    # ears: big soft dark drop ears; the right one hangs a little further back (he is not symmetrical)
+    eo = fur("burr_ear", "#3b3430", [("#292422", ("fx_attr", "fx_u", 0.55, 0.1), 0.5),
+                                     ("#564b40", ("fx_attr", "fx_rim", 0.7, 1.0), 0.6),
+                                     ("#3f3731", ("fx_patch", 20, 0.52, 0.6, (1, 1, 0.3), 2), 0.5)],
+             real=True, scale=26, stretch=(1, 1, 0.3), seed=9, dab=0.0, strokes=0.2, var=0.05)
+    ears = zones.get("ears", ((0.0, 0.0), (0.004, 0.012)))
+    for s, (out, swing) in zip((1, -1), ears):
+        objs.append(_drop_ear(f"burr_ear{s}", Mh, s, eo, length=0.168 if s > 0 else 0.16, out=out, swing=swing))
 
-    # shaggy coat: locks of hair all over, long on the beard, brows, chest, elbows and tail
+    # ------------------------------------------------------------------ the coat
     def on_head(c):
-        return (c - HPv).length < 0.2 and (Mi @ c).z > -0.1
+        if c.z < zones.get("paws_below", -1.0):            # lying: the forepaws under his chin are not his beard
+            return False
+        q = Mi @ c
+        return q.length < 0.1 or (q.y < 0.04 and (c - HPv).length < 0.3 and q.z > -0.13)
 
     def eyes_clear(c, d):
         return min((c - e).length for e in eyes_c) > d
 
-    fwd, upv = hd((0, -1, 0)), hd((0, 0, 1))
-    beard_c = Vector(hp((0, -0.15, -0.06)))
-    beard_n = zones.get("beard_n", 0.2)
-    locks = [
-        tufts("burr_coat", body, fm, rnd, zones.get("n_coat", 380), 0.06, 0.0105,
-              where=lambda c, n: not on_head(c) and zones["coat"](c, n),
-              flow=lambda c: (c.x * 0.5, 0.25, -1), lift=0.22, curl=0.25, jitter=0.3),
-        tufts("burr_legs", body, fm, rnd, zones.get("n_legs", 80), zones.get("legs_len", 0.04), 0.008,
-              where=lambda c, n: not on_head(c) and zones["legs"](c, n), flow=zones.get("legs_flow", (0, 0.3, -1)),
-              lift=0.3, curl=0.2),
-        tufts("burr_chest", body, fm, rnd, zones.get("n_chest", 50), 0.075, 0.011,
-              where=lambda c, n: not on_head(c) and zones["chest_tufts"](c, n), flow=(0, -0.2, -1),
-              lift=0.35, curl=0.3),
-        tufts("burr_beard", body, fm, rnd, 40, 0.036, 0.009,
-              where=lambda c, n: (c - beard_c).length < 0.085 and n.z < beard_n,
-              flow=zones.get("beard_flow", lambda f: tuple(f * 0.3 + Vector((0, 0, -1))))(fwd),
-              lift=0.15, curl=zones.get("beard_curl", 0.45), jitter=0.2),
+    region, flow = zones["region"], zones["flow"]
+
+    def zone(k):
+        return lambda c, n: not on_head(c) and region(c, n) == k
+
+    def hflow(fn):
+        return lambda c: hd(fn(Mi @ c))
+
+    def hw(fn):
+        return lambda c, n: on_head(c) and eyes_clear(c, 0.021) and fn(Mi @ c, (Mi.to_3x3() @ n).normalized())
+
+    sg = lambda x: math.copysign(min(1.0, abs(x) * 40), x)
+    # strokes on the bare skin follow the lie of the hair too (on the face: back from the nose, out over the cheeks)
+    sk = body.data.attributes.new("fx_sk", "FLOAT_VECTOR", "POINT")
+    val = []
+    for v in body.data.vertices:
+        c = v.co
+        if on_head(c):
+            q = Mi @ c
+            f, o = hd((q.x * 3, 1.0, -0.15 - abs(q.x) * 4)), HPv
+        else:
+            f = Vector((0, 0.25, -1)) if v.normal.z < 0.6 and c.z > 0.07 else Vector((0, 1, -0.1))
+            f.normalize()
+            val.extend(c - f * (c.dot(f) * 0.9))
+            continue
+        f = (f - v.normal * f.dot(v.normal))
+        f = f.normalized() if f.length > 1e-3 else Vector((0, 0, -1))
+        val.extend(c - f * ((c - o).dot(f) * 0.9))
+    sk.data.foreach_set("vector", val)
+    bf = zones.get("beard_flow", (0, -0.3, -1))
+    sp = zones.get("spacing", 1.0)
+    H = [
+        locks("burr_coat", body, tree, fm, rnd, 0.0305 * sp, 0.15, 0.03, zone("coat"), flow, lift=0.05, curl=0.1,
+              cols=2, spread=0.1, jitter=0.17),
+        locks("burr_ruff", body, tree, fm, rnd, 0.0295 * sp, 0.15, 0.031, zone("ruff"), flow, lift=0.12, curl=0.25,
+              cols=2, tone=0.14, spread=0.1, jitter=0.2),
+        locks("burr_leg", body, tree, fm, rnd, 0.0225 * sp, 0.064, 0.019, zone("leg"), flow, lift=0.13, curl=0.1, cols=2,
+              rows=2, tone=0.22),
+        locks("burr_tail", body, tree, fm, rnd, 0.027 * sp, 0.09, 0.03, zone("tail"), zones["tail_flow"], lift=0.2, curl=0.2,
+              cols=2, rows=2),
+        # skull and cheeks
+        locks("burr_head", body, tree, fm, rnd, 0.0195, 0.08, 0.022,
+              hw(lambda q, n: q.y > -0.035 and n.y > -0.7 and not (q.z > 0.055 and abs(q.x) < 0.035)
+                 and not (-0.03 < q.y < 0.06 and -0.07 < q.z < 0.035 and abs(q.x) > 0.05)),
+              hflow(lambda q: (sg(q.x) * 0.35, 0.6, -0.8)), lift=0.1, curl=0.1, cols=2, rows=2, tone=0.1, root=0.35),
+        # the tuft on his crown: loose hair standing up and falling back and to one side
+        locks("burr_tuft", body, tree, fm, rnd, 0.0125, 0.072, 0.0135,
+              hw(lambda q, n: q.z > 0.05 and -0.06 < q.y < 0.05 and abs(q.x) < 0.045),
+              hflow(lambda q: (q.x * 18 + 0.2, 0.25 if q.y > -0.03 else -0.15, 0.8)), lift=0.42, curl=0.45, cols=2,
+              rows=2, jitter=0.4, tone=0.4, root=0.35),
+        # moustache: from the bridge of the muzzle down over the lip
+        locks("burr_muzzle", body, tree, fm, rnd, 0.0122, 0.07, 0.0165,
+              hw(lambda q, n: (-0.19 < q.y < -0.06 and -0.064 < q.z < 0.016 or -0.07 < q.y < -0.025 and -0.09 < q.z < 0.0)
+                 and abs(n.x) > 0.25),
+              hflow(lambda q: (sg(q.x) * 0.25, 0.1 if q.y > -0.15 else -0.12, -1)), lift=0.09, curl=0.1, cols=2, rows=2,
+              tone=0.35, root=0.12),
+        # beard
+        locks("burr_beard", body, tree, fm, rnd, 0.0135, 0.074, 0.016,
+              hw(lambda q, n: q.y < -0.05 and q.z < -0.055 and n.z < zones.get("beard_n", 0.3)),
+              hflow(lambda q: bf), lift=0.12, curl=zones.get("beard_curl", 0.45), cols=2, rows=2, tone=0.32, root=0.3),
+        locks("burr_brow", body, tree, fm, rnd, 0.0115, 0.042, 0.0115,
+              hw(lambda q, n: 0.036 < q.z < 0.07 and q.y < -0.045 and 0.012 < abs(q.x) < 0.058),
+              hflow(lambda q: (sg(q.x) * 0.9, -0.35, 0.05)), lift=0.25, curl=0.15, cols=2, rows=2, tone=0.42,
+              root=0.2),
     ]
-    brow_l, brow_r = Vector(hp((0.033, -0.07, 0.05))), Vector(hp((-0.033, -0.07, 0.05)))
-    locks.append(tufts("burr_brow", body, fm, rnd, 16, 0.03, 0.007,
-                       where=lambda c, n: min((c - brow_l).length, (c - brow_r).length) < 0.022 and eyes_clear(c, 0.026),
-                       flow=tuple(fwd * 0.3 + upv * 1.0), lift=0.3, curl=0.05))
-    locks.append(tufts("burr_head", body, fm, rnd, 60, 0.04, 0.008,
-                       where=lambda c, n: on_head(c) and (c - beard_c).length > 0.07 and n.dot(fwd) < 0.3
-                       and eyes_clear(c, 0.04),
-                       flow=tuple(-fwd * 0.8 + Vector((0, 0, -0.7))), lift=0.3, curl=0.25))
-    locks.append(tufts("burr_tail", body, fm, rnd, zones.get("n_tail", 36), 0.042, 0.009,
-                       where=zones["tail"], flow=zones["tail_flow"], lift=0.25, curl=0.4))
     # a lock may rest on the ground but never poke through it (that would also lift the whole model)
     floor = min(v.co.z for v in body.data.vertices) + zones.get("floor", 0.004)
-    for t in locks:
+    for t in H:
         for v in t.data.vertices:
             if v.co.z < floor:
                 v.co.z = floor
-    return objs + locks
+    if os.environ.get("BURR_COUNT"):
+        print("locks", {t.name: K.tri_count(t) for t in H}, "body", K.tri_count(body))
+    return objs + H
 
 
 def build_burr():
@@ -1364,18 +1752,35 @@ def build_burr():
     for s in (1, -1):
         b.limb([(s * 0.16, 0.0, 0.2), (s * 0.158, 0.19, 0.055), (s * 0.155, 0.03, 0.034), (s * 0.158, -0.05, 0.027)],
                [0.062, 0.038, 0.031, 0.03])
+    toes = [_burr_paw(b, s * 0.1 + (0.012 if s > 0 else 0.0), -0.245, 0.028, 0.032) for s in (1, -1)]
+    toes += [_burr_paw(b, s * 0.158, -0.05, 0.027, 0.031) for s in (1, -1)]
     # tail lying curled round to his left
     b.limb([(0.02, 0.37, 0.1), (0.12, 0.5, 0.045), (0.26, 0.54, 0.03), (0.37, 0.47, 0.028), (0.41, 0.4, 0.024)],
            [0.045, 0.034, 0.028, 0.022, 0.012], n=3)
     body = _burr_body_mesh(b)
+    def region(c, n):
+        if c.z < 0.1 and c.y > 0.36:
+            return "tail" if n.z > -0.3 and c.x < 0.38 else None
+        if c.y < -0.03 and c.z < 0.3:                      # forelegs (and the hind feet beside them)
+            return "leg" if c.z > 0.06 and abs(c.x) < 0.17 else None
+        if c.z < 0.06:
+            return None
+        if c.y < -0.1 and n.y < -0.25 or c.z > 0.62:
+            return "ruff"
+        return "coat" if n.z > -0.7 else None
+
+    def flow(c):
+        if c.y < -0.1 and c.z > 0.28:
+            return (c.x * 1.5, -0.12, -1)
+        if c.z < 0.3 and c.y > 0.0:                        # over the haunch: forward to the knee, down behind
+            return (c.x * 1.2, 0.35 if c.y > 0.15 else -0.25, -1)
+        return (c.x * 1.2, 0.42, -1)
     zones = dict(
-        chest=((0, -0.2, 0.42), (0.1, 0.1, 0.2)),
-        socks=("z", 0.13, 0.03),
-        coat=lambda c, n: c.z > 0.1 and n.z > -0.6,
-        legs=lambda c, n: 0.03 < c.z < 0.3 and c.y < -0.05,
-        chest_tufts=lambda c, n: 0.3 < c.z < 0.7 and n.y < -0.5 and abs(c.x) < 0.1,
-        tail=lambda c, n: c.z < 0.1 and c.y > 0.36 and n.z > -0.2 and c.x < 0.37,
-        tail_flow=lambda c: (0.6, 0.3, -0.5),
+        toes=sum(toes, []),
+        chest=((0, -0.2, 0.42), (0.11, 0.1, 0.22)),
+        socks=("z", 0.15, 0.03),
+        saddle=("y", -0.12, 0.0),
+        region=region, flow=flow, tail_flow=lambda c: (0.75, 0.3 if c.x < 0.2 else -0.3, -0.35),
     )
     return _burr_dress(body, Mh, rnd, zones)
 
@@ -1407,6 +1812,8 @@ def burr_stand_body(b):
     for s, dy in ((1, 0.0), (-1, 0.03)):
         b.limb([(s * 0.1, 0.27, 0.47 + z), (s * 0.106, 0.18, 0.33), (s * 0.105, 0.37 + dy, 0.14),
                 (s * 0.105, 0.352 + dy, 0.042), (s * 0.105, 0.3 + dy, 0.028)], [0.058, 0.04, 0.026, 0.028, 0.026])
+    b.toes = [_burr_paw(b, s * 0.09, -0.215 + dy, 0.028, 0.029) for s, dy in ((1, 0.0), (-1, -0.025))]
+    b.toes += [_burr_paw(b, s * 0.105, 0.3 + dy, 0.028, 0.028) for s, dy in ((1, 0.0), (-1, 0.03))]
     # tail hanging low between the hocks, a slight upward curve at the tip
     b.limb([(0, 0.37, 0.57 + z), (0, 0.45, 0.5 + z), (0.004, 0.5, 0.38 + z), (0.016, 0.5, 0.27 + z * 0.5),
             (0.045, 0.455, 0.2)], [0.038, 0.03, 0.024, 0.018, 0.011], n=3)
@@ -1418,18 +1825,30 @@ def build_burr_stand():
     b = Blob("burr_body")
     Mh = burr_stand_body(b)
     body = _burr_body_mesh(b)
+    def region(c, n):
+        if c.y > 0.395 and abs(c.x) < 0.075 and c.z > 0.18:
+            return "tail" if n.y > -0.6 else None
+        if c.z < 0.4:
+            if c.z < 0.075:
+                return None
+            return "leg"
+        if c.y < -0.17 and (n.y < -0.1 or c.z < 0.52) or c.y < -0.2 and c.z > 0.62:
+            return "ruff"
+        return "coat" if n.z > -0.8 else None
+
+    def flow(c):
+        if c.z < 0.4:
+            return (0, 0.45, -1)
+        if c.y < -0.2:
+            return (c.x * 1.5, 0.15 if c.z > 0.6 else 0.0, -1)
+        side = max(-1.0, min(1.0, c.x * 14))
+        return (side * 0.35, 0.62, -0.25 - 0.75 * abs(side))
     zones = dict(
-        chest=((0, -0.27, 0.5), (0.1, 0.1, 0.17)),
-        socks=("z", 0.12, 0.03),
-        coat=lambda c, n: c.z > 0.36 and n.z > -0.6,
-        legs=lambda c, n: 0.07 < c.z < 0.4 and n.z < 0.5 and (c.z < 0.15 or n.dot(Vector((0, 1 if c.y < 0 else -0.3, 0))) > -0.2),
-        legs_len=0.034,
-        legs_flow=lambda c: (0, 0.5, -1) if c.y < 0 else (0, 0.6, -1),
-        n_legs=170,
-        chest_tufts=lambda c, n: 0.35 < c.z < 0.65 and c.y < -0.2 and n.y < -0.4 and abs(c.x) < 0.1,
-        tail=lambda c, n: c.y > 0.4 and 0.18 < c.z < 0.6 and n.y > -0.5 and abs(c.x) < 0.07,
-        tail_flow=lambda c: (0.1, 0.7, -0.6),
-        n_tail=40,
+        toes=sum(b.toes, []),
+        chest=((0, -0.27, 0.5), (0.11, 0.1, 0.2)),
+        socks=("z", 0.14, 0.03),
+        saddle=("z", 0.6, 0.64),
+        region=region, flow=flow, tail_flow=lambda c: (0.1, 0.35, -1),
     )
     return _burr_dress(body, Mh, rnd, zones)
 
@@ -1460,26 +1879,40 @@ def build_burr_lie():
     b.ell((-0.11, 0.21, 0.13), (0.07, 0.14, 0.1), rot=(0, 0, -14))
     b.limb([(-0.11, 0.27, 0.17), (-0.17, 0.1, 0.07), (-0.2, 0.34, 0.035), (-0.215, 0.21, 0.03), (-0.22, 0.14, 0.028)],
            [0.055, 0.04, 0.03, 0.032, 0.029])
+    toes = [_burr_paw(b, 0.066, -0.5, 0.028, 0.031), _burr_paw(b, -0.072, -0.525, 0.028, 0.031),
+            _burr_paw(b, 0.165, 0.11, 0.028, 0.031), _burr_paw(b, -0.22, 0.14, 0.028, 0.031)]
     # tail laid round to his left on the ground
     b.limb([(0.0, 0.38, 0.2), (0.07, 0.48, 0.07), (0.19, 0.49, 0.034), (0.29, 0.42, 0.03), (0.33, 0.32, 0.026)],
            [0.042, 0.032, 0.026, 0.02, 0.011], n=3)
     body = _burr_body_mesh(b)
+    def region(c, n):
+        if c.y > 0.37 and c.z < 0.16:
+            return "tail" if n.z > -0.3 else None
+        if c.z < 0.05 or n.z < -0.5:
+            return None
+        if c.y < -0.2 and c.z < 0.1 or c.z < 0.09:
+            return "leg" if n.z < 0.8 and c.y > -0.35 else None
+        if c.y < -0.17:
+            return "ruff"
+        return "coat"
+
+    def flow(c):
+        side = max(-1.0, min(1.0, c.x * 10))
+        if c.y < -0.12 and c.z > 0.17:                     # neck: back from the head toward the shoulders
+            return (side * 0.45, 0.75, -0.5 * abs(side))
+        if c.y < -0.2:
+            return (side * 0.5, 0.25, -1)
+        return (side * 0.55, 0.7, -0.2 - 0.6 * abs(side))
     zones = dict(
+        toes=sum(toes, []),
         chest=((0, -0.26, 0.2), (0.1, 0.1, 0.14)),
         socks=anyof(("fx_ell", (0.07, -0.47, 0.03), (0.045, 0.08, 0.05), 0.5),
                     ("fx_ell", (-0.072, -0.5, 0.03), (0.045, 0.08, 0.05), 0.5),
                     ("fx_ell", (0.165, 0.14, 0.03), (0.04, 0.08, 0.05), 0.5),
                     ("fx_ell", (-0.22, 0.17, 0.03), (0.04, 0.08, 0.05), 0.5)),
-        coat=lambda c, n: c.z > 0.08 and n.z > -0.4,
-        legs=lambda c, n: c.z < 0.12 and n.z > -0.3 and (c.y < -0.2 or abs(c.x) > 0.13),
-        legs_flow=lambda c: (0.3 if c.x > 0 else -0.3, 0.5, -1),
-        n_legs=90,
-        n_coat=420,
-        chest_tufts=lambda c, n: 0.06 < c.z < 0.3 and c.y < -0.24 and n.y < -0.4 and abs(c.x) < 0.1,
-        n_chest=35,
-        tail=lambda c, n: c.y > 0.36 and c.z < 0.16 and n.z > -0.2,
-        tail_flow=lambda c: (0.6, 0.2, -0.5),
-        beard_n=-0.2, beard_curl=0.1, beard_flow=lambda f: tuple(f * 0.9 + Vector((0, 0, -0.35))),
+        saddle=("z", 0.24, 0.3),
+        region=region, flow=flow, tail_flow=lambda c: (0.75, 0.15, -0.35),
+        paws_below=0.067, beard_n=-0.1, beard_curl=0.1, beard_flow=(0, -0.9, -0.35),
         floor=0.003,
     )
     return _burr_dress(body, Mh, rnd, zones)
@@ -1494,14 +1927,14 @@ MODELS = {
     "hare_reveal": dict(build=lambda: hare_body("reveal"), group="animals", head=(0, -0.19, 0.4),
                         note="Reveal: paint flaked from haunch, ear and cheek over faceted pale geometry; "
                              "flank open on pale fibre and amber resin.", cam=dict(view=(1.3, -0.7, 0.4))),
-    "deer": dict(build=lambda: deer_body("plain"), group="animals", head=(0, -0.67, 0.3),
+    "deer": dict(build=lambda: deer_body("plain"), group="animals", head=(0, -0.7, 0.2),
                  note="Fallow-type doe, plain warm brown, grazing with her head in the grass and the near "
-                      "foreleg a step forward. ~0.9 m at the withers.",
+                      "foreleg a step forward. ~0.95 m at the croup.",
                  cam=dict(view=(1.0, -1.0, 0.25))),
-    "deer_tell": dict(build=lambda: deer_body("tell"), group="animals", head=(0, -0.67, 0.3),
+    "deer_tell": dict(build=lambda: deer_body("tell"), group="animals", head=(0, -0.7, 0.2),
                       note="Subtle: faint summer spots along the back in a perfect, mirrored lattice; a hairline "
                            "seam round the right gaskin; paint thinning on the point of the hock.", cam=dict(view=(1.0, -1.0, 0.25))),
-    "deer_reveal": dict(build=lambda: deer_body("reveal"), group="animals", head=(0, -0.67, 0.3),
+    "deer_reveal": dict(build=lambda: deer_body("reveal"), group="animals", head=(0, -0.7, 0.2),
                         note="Reveal: the right foreleg bends backwards at the knee on a clean pale ball joint, "
                              "the cannon angled forward to the hoof; paint gone from the haunch, neck, cheek and "
                              "round the knee.", cam=dict(view=(1.0, -1.0, 0.25))),

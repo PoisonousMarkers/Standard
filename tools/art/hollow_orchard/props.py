@@ -11,8 +11,9 @@ from mathutils import Matrix, Vector, noise
 import common as K
 import paint
 from common import P
-from tools import (BRUSH, bar, brass, brush, extrude_poly, fieldstone, helix, iron, mirror_x, moss_clump, moss_mat, moss_patch, recipe,
-                   rod, shade, spline, spoked_wheel, steel, stone, stone_mats, sweep, wood, xform)
+from tools import (BRUSH, bar, boulder, brass, brush, bvh_of, drape_rays, extrude_poly, fieldstone, helix, iron, mirror_x, moss_clump,
+                   moss_drape, moss_mat, moss_patch, recipe, rod, shade, soft_brush, spline, spoked_wheel, steel, stone, stone_mats, sweep,
+                   wood, xform)
 
 
 # ----------------------------------------------------------------------------- shared builders
@@ -40,76 +41,133 @@ def rubble_mat(name, hexc="#b3a58a", sc=3.0, mortar="#7b715f", grime=(0.0, 0.6),
     return m
 
 
+def _cells(x0, x1, z0, z1, course, sw, rnd):
+    """Fits a rectangle with stones the way a waller does: a Voronoi pattern of loose rows, wide stones, no straight courses.
+    Returns convex outlines [(x, z), ...]."""
+    W, H = x1 - x0, z1 - z0
+    n = max(1, round(H / course))
+    hs = [1.0 + 0.16 * (n - 1 - 2 * i) / max(1, n - 1) * rnd.uniform(0.6, 1.2) for i in range(n)]      # bigger at the foot
+    t = sum(hs)
+    asp = (sw[0] + sw[1]) / 2 / course      # squash x so that cells come out wide
+    P_, z = [], z0
+    for i, h in enumerate(hs):
+        h = h / t * H
+        k = max(1, round(W / (rnd.uniform(0.9, 1.1) * (sw[0] + sw[1]) / 2 * (h / course) ** 0.5)))
+        ws = [rnd.uniform(sw[0], sw[1]) for _ in range(k)]
+        x = x0
+        for j, w in enumerate(ws):
+            w = w / sum(ws) * W
+            P_.append((x + w * rnd.uniform(0.38, 0.62), z + h * rnd.uniform(0.3, 0.7)))
+            x += w
+        z += h
+    out = []
+    for i, (px, pz) in enumerate(P_):
+        poly = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+        for j, (qx, qz) in enumerate(P_):
+            if i == j or not poly:
+                continue
+            nx_, nz_ = (qx - px) / asp ** 2, qz - pz
+            c = nx_ * (px + qx) / 2 + nz_ * (pz + qz) / 2
+            new = []
+            for (ax, az), (bx, bz) in zip(poly, poly[1:] + poly[:1]):
+                da, db = nx_ * ax + nz_ * az - c, nx_ * bx + nz_ * bz - c
+                if da <= 0:
+                    new.append((ax, az))
+                if da * db < 0:
+                    f = da / (da - db)
+                    new.append((ax + (bx - ax) * f, az + (bz - az) * f))
+            poly = new
+        if len(poly) >= 3:
+            out.append(poly)
+    return out
+
+
+def _wall_stone(name, poly, y_face, d, face, material, rnd, gap=0.014, chamf=0.46, closed=False):
+    """A stone with the given front outline: sides leaning in toward the front, the front rim broken into facets."""
+    # drop slivers in the outline
+    q = []
+    for p in poly:
+        if not q or (Vector(p) - Vector(q[-1])).length > 0.045:
+            q.append(p)
+    if len(q) > 3 and (Vector(q[0]) - Vector(q[-1])).length <= 0.045:
+        q.pop()
+    cx, cz = sum(p[0] for p in q) / len(q), sum(p[1] for p in q) / len(q)
+    planes = []
+    half = min(max(p[0] for p in q) - min(p[0] for p in q), max(p[1] for p in q) - min(p[1] for p in q)) / 2
+    for i, ((ax, az), (bx, bz)) in enumerate(zip(q, q[1:] + q[:1])):
+        e = Vector((bx - ax, bz - az))
+        n = Vector((e.y, -e.x)).normalized()
+        mid = Vector(((ax + bx) / 2, (az + bz) / 2))
+        if n.dot(mid - Vector((cx, cz))) < 0:
+            n = -n
+        g = gap / 2 * rnd.uniform(0.5, 1.7)
+        planes.append((Vector((mid.x - n.x * g, y_face + face * -0.09, mid.y - n.y * g)), Vector((n.x, face * rnd.uniform(0.06, 0.26), n.y)).normalized()))
+        if rnd.random() < 0.88:
+            c = half * chamf * rnd.uniform(0.55, 1.35)
+            planes.append((Vector((mid.x - n.x * c, y_face, mid.y - n.y * c)),
+                           Vector((n.x, face * rnd.uniform(0.75, 1.5), n.y + rnd.uniform(-0.15, 0.15))).normalized()))
+    for i in range(len(q)):         # knock the outline's corners off: the sharper, the more
+        a, b, c = Vector(q[i - 1]), Vector(q[i]), Vector(q[(i + 1) % len(q)])
+        u, v = (a - b).normalized(), (c - b).normalized()
+        n = -(u + v)
+        if n.length < 0.55:
+            continue
+        cut = min(0.3 * min((a - b).length, (c - b).length), 0.075) * (0.5 + n.length * 0.6) * rnd.uniform(0.7, 1.3)
+        n.normalize()
+        planes.append((Vector((b.x - n.x * cut, y_face, b.y - n.y * cut)), Vector((n.x, face * rnd.uniform(0.2, 0.6), n.y)).normalized()))
+    # the front is split along a ridge: one plane turns up to the light, the other down or sideways
+    a = rnd.uniform(-0.9, 0.9)
+    for sg, k in ((1, rnd.uniform(0.2, 0.42)), (-1, rnd.uniform(0.05, 0.24))):
+        planes.append((Vector((cx + rnd.uniform(-0.2, 0.2) * half, y_face, cz + rnd.uniform(-0.2, 0.2) * half)),
+                       Vector((math.sin(a) * k * sg, face, math.cos(a) * k * sg)).normalized()))
+    planes.append((Vector((cx, y_face - face * d, cz)), Vector((0, -face, 0))))
+    if closed:              # seen from the wall's end: round the inner edge too
+        xe = max(q, key=lambda p: abs(p[0]))[0]
+        sg = 1 if xe > 0 else -1
+        c = rnd.uniform(0.04, 0.08)
+        planes.append((Vector((xe - sg * c, y_face - face * d, cz)), Vector((sg, -face * rnd.uniform(0.7, 1.3), rnd.uniform(-0.2, 0.2))).normalized()))
+    return boulder(name, planes, material, bevel=0.016, weld=0.022, open_back=None if closed else (0, -face, 0))
+
+
 def dry_wall(prefix, length, breaks, t0, t1, mats, rnd, holes=(), course=0.2, sw=(0.24, 0.46), front_seg=2,
              depth=0.3, back=True, back_seg=None):
-    """Dry-stone wall along x, centred on the origin, laid from chunky rounded field stones in rough courses.
-    breaks: z levels where a course line is forced (first = base, last = top). t0/t1: thickness at base/top.
-    holes: (x0, x1, z0, z1) openings in the front face (stones are trimmed to them).
-    front_seg: subdivision cuts of the stones (2 = rounder)."""
+    """Dry-stone wall along x, centred on the origin: boulders fitted together with dark joints.
+    breaks: z levels where a straight joint is forced (first = base, last = top). t0/t1: thickness at base/top.
+    holes: (x0, x1, z0, z1) openings in the front face."""
     objs = []
     ztop, zbase = breaks[-1], breaks[0]
     half = length / 2
     k = 0
-    course_i = 0
-    for za, zb in zip(breaks, breaks[1:]):
-        n = max(1, round((zb - za) / course))
-        cuts = [za + (zb - za) * i / n for i in range(n + 1)]
-        for i in range(1, n):
-            cuts[i] += rnd.uniform(-0.03, 0.03)
-        for c0, c1 in zip(cuts, cuts[1:]):
-            course_i += 1
-            h = c1 - c0
-            zc = (c0 + c1) / 2
-            thick = t0 + (t1 - t0) * (zc - zbase) / (ztop - zbase)
-            # through stones at both ends
-            ends = []
-            for sx in (-1, 1):
-                w = rnd.uniform(0.38, 0.5) if (course_i + (sx > 0)) % 2 else rnd.uniform(0.22, 0.3)
-                ends.append(w)
-                objs.append(fieldstone(f"{prefix}_e{k}", (w * 1.06, thick + rnd.uniform(-0.03, 0.03), h * 1.1),
-                                       (sx * (half - w / 2), 0, zc), mats[rnd.randrange(len(mats))], rnd,
-                                       rot=(0, rnd.uniform(-3, 3), rnd.uniform(-2, 2)), cuts=front_seg, rnd_k=0.5))
-                k += 1
-            for face in ((-1, 1) if back else (-1,)):
-                x = -half + ends[0]
-                x_end = half - ends[1]
-                while x < x_end - 1e-4:
-                    w = rnd.uniform(*sw) * (1.2 if c0 < zbase + 0.3 else 1.0) * (h / course) ** 0.5
-                    if x + w > x_end - 0.14:
-                        w = x_end - x
-                    xa, xb = x, x + w
-                    x += w
-                    skip = False
-                    trimmed = False
-                    if face == -1:
-                        for (h0, h1, hz0, hz1) in holes:
-                            if c1 <= hz0 + 1e-3 or c0 >= hz1 - 1e-3:
-                                continue
-                            if xa >= h0 - 0.03 and xb <= h1 + 0.03:
-                                skip = True
-                            elif xa < h0 < xb and xb <= h1 + 0.03:
-                                xb = h0
-                                trimmed = True
-                            elif xa >= h0 - 0.03 and xa < h1 < xb:
-                                xa = h1
-                                trimmed = True
-                            elif xa < h0 and xb > h1:
-                                xb = h0       # spans the whole hole: keep the left part only
-                                x = h1
-                                trimmed = True
-                    if skip or xb - xa < 0.05:
-                        continue
-                    d = depth + rnd.uniform(-0.03, 0.04)
-                    out = rnd.uniform(-0.02, 0.025)
-                    hh = h * rnd.uniform(0.98, 1.14)
-                    objs.append(fieldstone(f"{prefix}_s{k}", ((xb - xa) * (1.0 if trimmed else 1.07), d, hh),
-                                           ((xa + xb) / 2, face * (thick / 2 - d / 2 + out),
-                                            zc + rnd.uniform(-0.012, 0.012)),
-                                           mats[rnd.randrange(len(mats))], rnd,
-                                           rot=(rnd.uniform(-4, 4), rnd.uniform(-5, 5), rnd.uniform(-3, 3)),
-                                           cuts=front_seg if face == -1 else (back_seg or front_seg),
-                                           rnd_k=rnd.uniform(0.45, 0.7)))
+    for face in ((-1, 1) if back else (-1,)):
+        bands = list(zip(breaks, breaks[1:])) if (holes and face == -1) else [(zbase, ztop)]
+        for za, zb in bands:
+            free = [(-half, half)]
+            for (h0, h1, hz0, hz1) in holes if face == -1 else ():
+                if zb <= hz0 + 1e-3 or za >= hz1 - 1e-3:
+                    continue
+                free = [p for (a_, b_) in free for p in ((a_, min(b_, h0)), (max(a_, h1), b_)) if p[1] - p[0] > 0.07]
+            for (a_, b_) in free:
+                big = 1.0 if face == -1 else 1.25       # the back is seen less: fewer, bigger stones
+                for poly in _cells(a_, b_, za, zb, course * big, (sw[0] * big, sw[1] * big), rnd):
+                    zc = sum(p[1] for p in poly) / len(poly)
+                    thick = t0 + (t1 - t0) * (zc - zbase) / (ztop - zbase)
+                    end = min(abs(p[0]) for p in poly) < half and max(abs(p[0]) for p in poly) > half - 0.01
+                    out = rnd.uniform(-0.02, 0.03)
+                    # the joint on the wall's end steps from one row to the next
+                    step = 0.07 * face * (-1) ** int((zc - zbase) / (ztop - zbase) * max(1, round((ztop - zbase) / course)))
+                    d = thick / 2 + out + step + 0.045 if end else min(depth, thick / 2)
+                    objs.append(_wall_stone(f"{prefix}_s{k}", poly, face * (thick / 2 + out), d, face,
+                                            mats[rnd.randrange(len(mats))], rnd, closed=end))
                     k += 1
+    return objs
+
+
+def wall_moss(prefix, stones, moss, rnd, y_face, z_top, spots, tufts=0.35, step=0.05):
+    """Moss draped over the top stones and down the face. spots: (x, half length, how far back, how far down, thickness)."""
+    tree = bvh_of(stones)
+    objs = []
+    for i, (x, half, back, drop, th) in enumerate(spots):
+        objs += moss_drape(f"{prefix}{i}", tree, (x, y_face, z_top), drape_rays(back, drop), half, moss, rnd, thick=th, tufts=tufts, step=step)
     return objs
 
 
@@ -127,10 +185,10 @@ def cap_stones(prefix, length, z, depth, mats, rnd, h=(0.13, 0.22), w=(0.26, 0.4
         yy = rnd.uniform(-0.02, 0.02)
         objs.append(fieldstone(f"{prefix}_c{k}", (ww * 1.06, dd, hh), (x + ww / 2, yy, z + hh / 2 - 0.025),
                                mats[rnd.randrange(len(mats))], rnd,
-                               rot=(rnd.uniform(-4, 4), rnd.uniform(-6, 6), rnd.uniform(-4, 4)), cuts=cuts,
-                               rnd_k=rnd.uniform(0.5, 0.72)))
+                               rot=(rnd.uniform(-6, 6), rnd.uniform(-9, 9), rnd.uniform(-6, 6)), cuts=cuts,
+                               rnd_k=rnd.uniform(0.75, 1.0), chops=5))
         if moss is not None and rnd.random() < moss_n:
-            r = rnd.uniform(0.09, 0.15)
+            r = rnd.uniform(0.11, 0.17)
             objs += moss_patch(f"{prefix}_m{k}", (x + ww * rnd.uniform(0.3, 0.9), yy + rnd.uniform(-0.3, 0.1) * dd,
                                                   z + hh - 0.05), r, moss, rnd, n=rnd.choice((3, 3, 4, 5)),
                                along=(1, rnd.uniform(-0.5, 0.5), 0))
@@ -262,26 +320,26 @@ def plank_panel(prefix, x0, x1, z0, z1, y, thick, mats, rnd, n=5, bevel=0.004, g
 
 def painted_wood(name, hexc, axis="z", n=2, s=30.0, chip=0.5, under="#8a7354", grime=None):
     """Old paint over wood: brush streaks, sun fade, chips down to the timber."""
-    st = {"x": (0.1, 1, 1), "y": (1, 0.1, 1), "z": (1, 1, 0.1)}[axis]
+    st = {"x": (0.09, 1, 1), "y": (1, 0.09, 1), "z": (1, 1, 0.09)}[axis]
     out = []
     for i in range(n):
-        m = K.mat(f"{name}_{axis}{i}", shade(hexc, 1.0 + 0.1 * (i - (n - 1) / 2)), rough=0.75)
+        c = shade(hexc, 1.0 + 0.1 * (i - (n - 1) / 2))
+        m = K.mat(f"{name}_{axis}{i}", c, rough=0.75)
+        A = lambda ch, a, b: ("br", s * 0.8, a, b, st, 3 * i + ch, 0.12)
+        B = lambda ch, a, b: ("br", s * 1.9, a, b, st, 3 * i + ch, 0.12)
         layers = [
-            (shade(hexc, 0.7), ("noise", s, 0.5, 0.62, st, i + 1), 0.6),
-            (shade(hexc, 1.3), ("noise", s * 2, 0.55, 0.66, st, i + 4), 0.5),
-            (under, ("mul", ("noise", s * 0.5, 0.5, 0.58, (1, 1, 1), i + 6), ("noise", s * 2.5, 0.42, 0.5, st, 2)),
-             chip),
-            (shade(under, 0.6), ("noise", s * 3, 0.66, 0.72, st, i + 8), chip * 0.8),
-            (shade(hexc, 1.4), ("nz", 0.6, 1.0), 0.3),
+            (shade(c, 0.84), ("isl", 0.4, 0.32), 0.6), (shade(c, 1.1, 0.03), ("isl", 0.68, 0.76), 0.6),
+            (shade(c, 0.72), A(0, 0.42, 0.34), 0.65),
+            (shade(c, 1.2, 0.04), A(1, 0.6, 0.68), 0.6),
+            (shade(c, 1.35, 0.05), B(1, 0.8, 0.86), 0.5),
+            (under, ("mul", A(2, 0.72, 0.78), B(0, 0.4, 0.5)), chip),
+            (under, ("mul", ("edge", 0.35 / s, 0.03, 0.12), A(0, 0.3, 0.45)), chip * 0.9),
+            (shade(under, 0.45), ("mul", ("hx_edge", s * 0.55, 0.025, {"x": (0.035, 1, 1), "y": (1, 0.035, 1), "z": (1, 1, 0.035)}[axis], i),
+                                  A(1, 0.36, 0.28)), 0.7),
         ]
         if grime:
-            layers.append(("#4a3d2e", ("mul", ("z", grime[1], grime[0]), ("noise", s * 0.5, 0.3, 0.6)), 0.6))
-        ss = BRUSH["scale"] * 1.6
-        dst = {"x": (0.2, 1, 1), "y": (1, 0.2, 1), "z": (1, 1, 0.2)}[axis]
-        d = BRUSH["dabs"]
-        layers += [(shade(hexc, 1.35, 0.03), ("hx_cell", ss * 3.2, 0.7, 0.71, dst, i), d * 1.2),
-                   (shade(hexc, 0.6, -0.04), ("hx_cell", ss * 3.2, 0.3, 0.29, dst, i), d * 1.3)]
-        recipe(m, layers, var=0.1, scale=s * 0.2, streak=st, grain=0.1, grain_scale=s * 2.5, dabs=0, stroke_scale=ss)
+            layers.append(("#4a3d2e", ("mul", ("z", grime[1], grime[0]), A(2, 0.2, 0.6)), 0.5))
+        recipe(m, layers, var=0.05, scale=s * 0.2, streak=st, grain=0.04, grain_scale=s * 2.5, dabs=0, strokes=0.0, lift=0.08)
         out.append(m)
     return out
 
@@ -359,16 +417,16 @@ def _crate_mats():
     wy = wood("crate_wood", "#ab8856", axis="y", n=2, **kw)
     wz = wood("crate_wood", "#a07d4e", axis="z", n=2, **kw)
     for m in wx + wy + wz:
-        paint.RECIPES[m.name]["layers"].append(("#5a4632", ("mul", ("z", 0.06, 0.0), ("noise", 30, 0.3, 0.6)), 0.6))
+        paint.RECIPES[m.name]["layers"].append(("#5a4632", ("mul", ("z", 0.06, 0.0), ("br", 30, 0.3, 0.5)), 0.5))
     for m in wx:     # faded red stencil band on the middle slats
         paint.RECIPES[m.name]["layers"].insert(3, ("#b5452f", ("mul", ("mul", ("z", 0.118, 0.124), ("z", 0.152, 0.146)),
-                                                                ("mul", ("ax", 0.2, 0.17), ("noise", 50, 0.38, 0.55, (0.15, 1, 1), 6))),
+                                                                ("mul", ("ax", 0.2, 0.17), ("br", 60, 0.3, 0.42, (0.12, 1, 1), 6))),
                                                     0.8))
     return wx, wy, wz, iron("crate_nail", s=200, rust=0.6)
 
 
 def build_fruit_crate():
-    brush(20, 0.4, 0.2)
+    soft_brush(28)
     rnd = random.Random(4)
     return _crate(*_crate_mats(), rnd)
 
@@ -388,7 +446,7 @@ def apple_mats():
 
 
 def build_fruit_crate_full():
-    brush(20, 0.4, 0.2)
+    soft_brush(28)
     import flora
     rnd = random.Random(4)
     objs = _crate(*_crate_mats(), rnd)
@@ -425,33 +483,30 @@ def gap_mat(name, hexc="#3b3936"):
 
 
 def build_terrace_wall():
-    brush(7.0, 0.42, 0.26)
+    soft_brush(9)
     rnd = random.Random(21)
-    st = stone_mats("wall_stone", n=5, s=9, moss=0.6, lichen=0.5, grime=(0.0, 0.25))
+    st = stone_mats("wall_stone", n=5, s=13, moss=0.6, lichen=0.5, grime=(0.0, 0.25))
     core = gap_mat("wall_core")
     moss = moss_mat("wall_moss")
-    objs = dry_wall("tw", 3.0, [0.0, 0.72], 0.64, 0.5, st, rnd, course=0.2, sw=(0.2, 0.33))
+    objs = dry_wall("tw", 3.06, [0.0, 0.74], 0.64, 0.52, st, rnd, course=0.225, sw=(0.2, 0.42))
     objs.append(K.box("tw_core", (2.86, 0.3, 0.72), loc=(0, 0, 0.36), material=core))
-    objs += cap_stones("tw", 3.0, 0.72, 0.5, st, rnd, moss=moss, moss_n=0.75, w=(0.24, 0.38), h=(0.16, 0.24))
-    # moss hanging in a few joints of the face, and a few fallen stones at the foot
-    for i in range(5):
-        x, z = rnd.uniform(-1.3, 1.3), rnd.choice((0.36, 0.54, 0.54, 0.72))
-        z = round(z / 0.72 * 4) * 0.18
-        t = 0.64 + (0.5 - 0.64) * z / 0.72
-        objs += moss_patch(f"tw_jm{i}", (x, -t / 2 + 0.035, z - 0.02), rnd.uniform(0.06, 0.09), moss, rnd, n=3,
-                           scale=(1.0, 0.7, 0.6))
+    objs += cap_stones("tw", 3.06, 0.72, 0.5, st, rnd, w=(0.2, 0.36), h=(0.16, 0.235))
+    # moss lies over the cap in long cushions and runs down the face in a few places
+    objs += wall_moss("tw_moss", objs, moss, rnd, -0.22, 0.91,
+                      ((-0.98, 0.4, 0.36, 0.14, 0.045), (-0.12, 0.33, 0.32, 0.5, 0.05), (0.52, 0.32, 0.38, 0.1, 0.045),
+                       (1.12, 0.33, 0.34, 0.56, 0.05)))
     for i, (x, y, s) in enumerate(((-1.0, -0.5, 0.2), (0.72, -0.52, 0.16), (0.98, -0.42, 0.12))):
-        objs.append(fieldstone(f"tw_fallen{i}", (s * 1.5, s, s * 0.8), (x, y, s * 0.36), st[i % 5], rnd,
+        objs.append(fieldstone(f"tw_fallen{i}", (s * 1.5, s, s * 0.85), (x, y, s * 0.36), st[i % 5], rnd, rnd_k=0.9, chops=5,
                                rot=(rnd.uniform(-10, 10), 0, rnd.uniform(0, 180))))
     return objs
 
 
 # ----------------------------------------------------------------------------- bee wall
 def build_bee_wall():
-    brush(7, 0.42, 0.26)
+    soft_brush(9)
     rnd = random.Random(33)
-    st = stone_mats("bee_stone", n=4, s=8, moss=0.55, lichen=0.5, grime=(0.0, 0.3))
-    slab = stone_mats("bee_slab", "#8d8a84", n=2, s=7, moss=0.4, lichen=0.5)
+    st = stone_mats("bee_stone", n=4, s=13, moss=0.55, lichen=0.5, grime=(0.0, 0.3))
+    slab = stone_mats("bee_slab", "#82745f", n=2, s=10, wash=True, moss=0.3, lichen=0.5)
     core = gap_mat("bee_core")
     moss = moss_mat("bee_moss")
     straw = straw_mat()
@@ -463,8 +518,8 @@ def build_bee_wall():
     holes = [(x - NW / 2, x + NW / 2, NZ0, NZ1) for x in NX]
     holes += [(x - NW / 2 - 0.085, x + NW / 2 + 0.085, NZ0 - 0.09, NZ0) for x in NX]
     holes += [(x - NW / 2 - 0.125, x + NW / 2 + 0.125, NZ1, NZ1 + 0.13) for x in NX]
-    objs = dry_wall("bw", Lw, [0.0, NZ0 - 0.09, NZ0, NZ1, NZ1 + 0.13, Ht], T0, T1, st, rnd, holes=holes, course=0.18,
-                    sw=(0.24, 0.42), front_seg=2, back_seg=1)
+    objs = dry_wall("bw", Lw, [0.0, NZ0 - 0.09, NZ0, NZ1, NZ1 + 0.13, Ht], T0, T1, st, rnd, holes=holes, course=0.2,
+                    sw=(0.2, 0.4))
     # core with the niches cut out of it
     corebox = K.box("bw_core", (Lw - 0.12, T1 - 0.2, Ht - 0.02), loc=(0, 0.02, Ht / 2), material=core)
     for i, x in enumerate(NX):
@@ -479,13 +534,16 @@ def build_bee_wall():
     objs.append(corebox)
     yf = -T0 / 2 + 0.04
     for i, x in enumerate(NX):
-        objs.append(stone(f"bw_sill{i}", (NW + 0.16, 0.6, 0.09), (x, yf + 0.3 - 0.11, NZ0 - 0.045), slab[i % 2], rnd,
-                          jit=0.05, bevel=0.16, seg=2))
-        objs.append(stone(f"bw_lintel{i}", (NW + 0.24, 0.5, 0.13), (x, yf + 0.25 - 0.03, NZ1 + 0.065), slab[(i + 1) % 2],
-                          rnd, jit=0.05, bevel=0.16, seg=2))
+        objs.append(fieldstone(f"bw_sill{i}", (NW + 0.16, 0.6, 0.095), (x, yf + 0.3 - 0.11, NZ0 - 0.045), slab[i % 2], rnd,
+                               rnd_k=0.3, skew=0.05, chops=3))
+        objs.append(fieldstone(f"bw_lintel{i}", (NW + 0.24, 0.5, 0.15), (x, yf + 0.25 - 0.03, NZ1 + 0.065), slab[(i + 1) % 2],
+                               rnd, rnd_k=0.3, skew=0.05, chops=3))
         objs += skep(f"bw_skep{i}", (x + rnd.uniform(-0.02, 0.02), yf + 0.2, NZ0 + 0.03), straw, dark, board,
                      R=0.2 * rnd.uniform(0.95, 1.03), H=0.34 * rnd.uniform(0.94, 1.05), rot_z=rnd.uniform(-12, 12))
-    objs += cap_stones("bw", Lw, Ht, T1 + 0.02, st, rnd, moss=moss, moss_n=0.6, w=(0.26, 0.42), h=(0.15, 0.22))
+    objs += cap_stones("bw", Lw, Ht, T1 + 0.02, st, rnd, w=(0.22, 0.4), h=(0.13, 0.2))
+    objs += wall_moss("bw_moss", objs, moss, rnd, -T1 / 2 + 0.04, Ht + 0.16,
+                      ((-1.25, 0.32, 0.4, 0.16, 0.045), (-0.2, 0.36, 0.42, 0.08, 0.045), (0.5, 0.2, 0.3, 0.3, 0.045),
+                       (1.3, 0.3, 0.4, 0.34, 0.05)))
     return objs
 
 
@@ -523,7 +581,7 @@ def slate_roof(name, M, width, slope_len, mats, rnd, pitch=0.33, expo=0.27, slat
 
 
 def build_keepers_house():
-    brush(7.0, 0.4, 0.2)
+    soft_brush(7)
     rnd = random.Random(12)
     W, Dp, Hw, TH = 6.0, 4.2, 2.5, 0.4
     hx, hy = W / 2, Dp / 2
@@ -531,29 +589,26 @@ def build_keepers_house():
     a = math.atan2(rise, hy)
     Hr = Hw + rise
     # the wall behind the facing stones: only seen as the dark joints between them
-    wall = rubble_mat("house_wall", "#55514b", sc=4.2, mortar="#2b2927", grime=(0.0, 0.7), moss=0.3)
-    stn = stone_mats("house_stone", "#a8a297", n=3, s=5, moss=0.22, lichen=0.35, grime=(0.0, 0.6))
+    wall = rubble_mat("house_wall", "#665845", sc=4.2, mortar="#3d3429", grime=(0.0, 0.7), moss=0.3)
+    stn = stone_mats("house_stone", "#8c7758", n=3, s=8, moss=0.2, lichen=0.35, grime=(0.0, 0.6))
     for m in stn:      # soot and rain streaks under the eaves, green damp at the foot
         paint.RECIPES[m.name]["layers"].insert(-4, ("#5f5b55", ("mul", ("z", Hw - 0.6, Hw + 0.2),
                                                                 ("noise", 3, 0.35, 0.6, (1, 1, 0.3), 4)), 0.35))
     dressed = [stn[0], stn[2], stn[1]]
     slates = []
-    for i, c in enumerate(("#49525b", "#565b63")):
+    for i, c in enumerate(("#3d4653", "#474d58")):
         m = K.mat(f"house_slate{i}", c, rough=0.7)
-        recipe(m, [(shade(c, 0.7), ("noise", 6, 0.5, 0.64, (1, 0.3, 0.3), i), 0.5),
-                   (shade(c, 1.3), ("noise", 14, 0.56, 0.68, (1, 0.3, 0.3), i + 3), 0.45),
-                   ("#6a6474", ("hx_cell", 3.4, 0.7, 0.71, (1, 0.8, 0.8), i), 0.4),
-                   ("#3f4a55", ("hx_cell", 3.4, 0.25, 0.24, (1, 0.8, 0.8), i), 0.45),
-                   ("#7f8f45", ("mul", ("noise", 1.3, 0.56, 0.66, (1, 1, 1), 5), ("noise", 9, 0.4, 0.55, (1, 1, 1), 6)),
-                    0.38),
-                   ("#b9ad4c", ("mul", ("noise", 2, 0.56, 0.6, (1, 1, 1), 9), ("noise", 22, 0.42, 0.5, (1, 1, 1), 2)), 0.45),
-                   ("#c5c8bf", ("mul", ("noise", 2.5, 0.58, 0.62, (1, 1, 1), 12), ("noise", 26, 0.42, 0.5, (1, 1, 1), 3)),
-                    0.45)],
-               var=0.12, scale=2, grain=0.1, grain_scale=60, ao=0.6, lift=0.22, strokes=0.3, dabs=0.1)
+        A = lambda ch, a, b: ("br", 5, a, b, (1, 0.6, 0.6), 3 * i + ch)
+        recipe(m, [(shade(c, 0.82), ("isl", 0.3, 0.2), 0.7), (shade(c, 1.16), ("isl", 0.7, 0.8), 0.7),       # slate by slate
+                   ("#5d5552", ("isl", 0.93, 0.935), 0.6),                                                 # a few brown ones
+                   (shade(c, 0.82), A(0, 0.4, 0.3), 0.5), (shade(c, 1.2, 0.02), A(1, 0.62, 0.72), 0.45),
+                   ("#8a8f98", ("mul", ("edge", 0.02, 0.05, 0.2), A(2, 0.4, 0.55)), 0.4),
+                   ("#5e6038", ("mul", ("z", 3.4, 2.4), ("br", 1.8, 0.72, 0.8, (1, 1, 1), 5)), 0.45)],
+               var=0.05, scale=2, grain=0.03, grain_scale=60, ao=0.6, lift=0.06, strokes=0.0, dabs=0)
         slates.append(m)
     under = K.mat("house_under", "#3a342c", rough=0.95)
     recipe(under, [], var=0.08, ao=0.6)
-    brush(10.0, 0.4, 0.2)        # woodwork and fittings are small: finer dabs
+    soft_brush(14)        # woodwork and fittings are small: finer dabs
     tim_x = wood("house_timber", "#6b4a2f", axis="x", n=1, s=22, weather=0.3)[0]
     tim_z = wood("house_timber", "#74512f", axis="z", n=1, s=26, weather=0.25)[0]
     tim_s = tim_z
@@ -614,6 +669,13 @@ def build_keepers_house():
     objs.append(rubble_face("house_rub_l", Matrix.Translation((-hx, 0, 0)) @ col((0, -1, 0), Z, (-1, 0, 0)),
                             -hy + 0.3, hy - 0.3, 0.0, Hr, stn, rnd, top=rake,
                             holes=[(-0.42, 0.42, 2.84, 3.68)], breaks=(2.84, 3.68)))
+    # squared stones up both sides of the door
+    for sx in (-1, 1):
+        z = 0.0
+        for i, h in enumerate((0.42, 0.36, 0.44, 0.38, 0.4)):
+            objs.append(fieldstone(f"house_jamb{sx}{i}", (0.27, 0.3, h * 1.02), (sx * (DW / 2 + 0.135), yf + 0.09 - 0.012 * (i % 2), z + h / 2),
+                                   stn[(i + (sx > 0)) % 3], rnd, cuts=1, rnd_k=0.2, lump=0.08, skew=0.04, chops=1))
+            z += h
     # big corner stones, long and short sides alternating
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -727,16 +789,16 @@ def build_keepers_house():
             xform(sh, K.T((sxc, yf, 0), (0, 0, ss * rnd.uniform(-3, 7))) @ K.T((-sxc, -yf, 0)))
             objs += sh
     # moss: cushions low on the roof, on the step and where the walls meet the ground
-    moss = moss_mat("house_moss", s=10)
+    moss = moss_mat("house_moss", s=26)
     ez = zr - (hy + over_e) * math.tan(a)
     for i, (x, d) in enumerate(((-2.6, 0.35), (-1.9, 0.2), (-0.3, 0.3), (1.2, 0.22), (2.5, 0.5), (2.9, 0.25), (0.4, 1.3),
                                 (-1.2, 0.9))):
-        objs += xform(moss_patch(f"house_rm{i}", (0, 0, 0), rnd.uniform(0.09, 0.14), moss, rnd, n=rnd.choice((2, 3, 4)),
+        objs += xform(moss_patch(f"house_rm{i}", (0, 0, 0), rnd.uniform(0.09, 0.14), moss, rnd, tris=90, n=rnd.choice((2, 3, 4)),
                                  scale=(1, 1, 0.3)),
                       K.T((x, -(hy + over_e) + d * math.cos(a), ez + d * math.sin(a) + 0.075), (math.degrees(a), 0, 0)))
     for i, (x, y) in enumerate(((-2.2, yf - 0.06), (2.75, yf - 0.05), (0.75, yf - 0.42), (hx + 0.05, -1.0),
                                 (hx + 0.06, 1.3), (-hx - 0.05, 0.4), (-1.0, hy + 0.05), (1.6, hy + 0.06))):
-        objs += moss_patch(f"house_gm{i}", (x, y, 0.03), rnd.uniform(0.09, 0.14), moss, rnd, n=3, scale=(1, 1, 0.5),
+        objs += moss_patch(f"house_gm{i}", (x, y, 0.03), rnd.uniform(0.09, 0.14), moss, rnd, tris=90, n=3, scale=(1, 1, 0.5),
                            along=(1, 0, 0) if abs(y) > hy - 0.5 and abs(x) < hx else (0, 1, 0))
     # water butt under the left eave and a bench by the door
     bw = tim_z
@@ -759,7 +821,7 @@ def build_keepers_house():
 
 # ----------------------------------------------------------------------------- rail cart
 def build_rail_cart():
-    brush(9, 0.4, 0.22)
+    soft_brush(12)
     rnd = random.Random(17)
     sl = wood("rail_sleeper", "#5c4633", axis="x", n=3, s=22, weather=0.45, wear=0.25)
     wx = wood("cart_wood", "#8f6e48", axis="x", n=3, s=30, weather=0.35, wear=0.4)
@@ -871,17 +933,17 @@ def build_rail_cart():
 
 # ----------------------------------------------------------------------------- cider press
 def build_cider_press():
-    brush(8, 0.4, 0.22)
+    soft_brush(12)
     rnd = random.Random(9)
     kw = dict(s=16, weather=0.15, wear=0.3)
     wz = wood("press_oak", "#7d5a36", axis="z", n=2, **kw)
     wx = wood("press_oak", "#80603a", axis="x", n=2, **kw)
     wy = wood("press_oak", "#775633", axis="y", n=2, **kw)
     stave = wood("press_stave", "#9a7446", axis="z", n=3, s=34, wear=0.2)
-    stain = ("#5e3d1e", ("mul", ("z", 1.3, 0.55), ("noise", 5, 0.35, 0.62, (1, 1, 0.3), 4)), 0.55)
+    stain = ("#5e3d1e", ("mul", ("z", 1.3, 0.55), ("br", 7, 0.3, 0.5, (1, 1, 0.3), 4)), 0.4)
     for m in wz + wx + wy + stave:
         paint.RECIPES[m.name]["layers"].append(stain)
-        paint.RECIPES[m.name]["layers"].append(("#3f3324", ("mul", ("z", 0.25, 0.0), ("noise", 8, 0.3, 0.6)), 0.6))
+        paint.RECIPES[m.name]["layers"].append(("#3f3324", ("mul", ("z", 0.25, 0.0), ("br", 9, 0.3, 0.5)), 0.5))
     ir = iron("press_iron", "#44484a", s=28, rust=0.55)
     juice = K.mat("press_juice", "#9a6420", rough=0.2)
     recipe(juice, [("#d9a23c", ("noise", 14, 0.5, 0.62), 0.6)], var=0.1, lift=0.05)
@@ -977,9 +1039,9 @@ def build_cider_press():
 
 # ----------------------------------------------------------------------------- sluice gate
 def build_sluice_gate():
-    brush(7, 0.42, 0.24)
+    soft_brush(9)
     rnd = random.Random(27)
-    st = stone_mats("sluice_stone", "#96938c", n=4, s=9, moss=0.75, lichen=0.35, grime=(0.0, 0.45))
+    st = stone_mats("sluice_stone", n=4, s=13, moss=0.75, lichen=0.35, grime=(0.0, 0.45))
     moss = moss_mat("sluice_moss")
     for m in st:
         paint.RECIPES[m.name]["layers"].append(("#4d5a48", ("mul", ("ax", 0.75, 0.45), ("z", 0.75, 0.3)), 0.6))
@@ -989,7 +1051,7 @@ def build_sluice_gate():
     wx = wood("sluice_oak", "#74583a", axis="x", n=2, **oak)
     for m in wz + wx:
         paint.RECIPES[m.name]["layers"].append(("#3a3a2c", ("z", 0.95, 0.35), 0.6))          # wet, dark timber
-        paint.RECIPES[m.name]["layers"].append(("#6d8048", ("mul", ("z", 1.0, 0.5), ("noise", 6, 0.5, 0.62)), 0.6))
+        paint.RECIPES[m.name]["layers"].append(("#6d8048", ("mul", ("z", 1.0, 0.5), ("br", 9, 0.52, 0.64)), 0.5))
     ir = iron("sluice_iron", "#474b4c", s=30, rust=0.6)
     water = K.mat("sluice_water", "#7fa3b5", rough=0.08)
     recipe(water, [("#4f7385", ("noise", 2.5, 0.42, 0.6, (1, 0.25, 1), 2), 0.7),
@@ -1001,7 +1063,7 @@ def build_sluice_gate():
     objs = []
     CW, WT, WL, WH = 0.5, 0.5, 2.2, 0.82
     for sx in (-1, 1):
-        w = dry_wall(f"sl{sx}", WL, [0.0, 0.42, WH], WT, WT - 0.04, st, rnd, course=0.2, sw=(0.2, 0.36))
+        w = dry_wall(f"sl{sx}", WL, [0.0, 0.42, WH], WT, WT - 0.04, st, rnd, course=0.24, sw=(0.26, 0.44))
         w.append(K.box(f"sl_core{sx}", (WL - 0.1, WT - 0.22, WH - 0.02), loc=(0, 0, WH / 2), material=core))
         # flat cope slabs to walk on
         x = -WL / 2
@@ -1011,11 +1073,13 @@ def build_sluice_gate():
             w.append(fieldstone(f"sl_cope{sx}{k}", (Lc + 0.01, WT + 0.1, 0.12), (x + Lc / 2, 0, WH + 0.045), st[k % 4],
                                 rnd, rot=(rnd.uniform(-2, 2), rnd.uniform(-2, 2), rnd.uniform(-2, 2)), rnd_k=0.3,
                                 lump=0.08, skew=0.05))
-            if rnd.random() < 0.45:
-                w += moss_patch(f"sl_cm{sx}{k}", (x + Lc * rnd.uniform(0.2, 0.8), rnd.uniform(-0.2, 0.2), WH + 0.085),
-                                rnd.uniform(0.07, 0.1), moss, rnd, n=3, scale=(1, 1, 0.35))
             x += Lc
             k += 1
+        for face in (-1, 1):        # cushions over both edges of the wall
+            M = Matrix.Rotation(math.pi if face > 0 else 0.0, 4, "Z")
+            for i, xm in enumerate((-0.72, 0.62) if face < 0 else (-0.55, 0.8)):
+                w += moss_drape(f"sl_dr{sx}{face}{i}", bvh_of(w), (xm, face * (WT / 2 - 0.02), WH + 0.1), drape_rays(0.18, rnd.uniform(0.12, 0.34)),
+                                rnd.uniform(0.2, 0.27), moss, rnd, thick=0.04, M=M, step=0.042)
         xform(w, K.T((sx * (CW + WT / 2), 0, 0), (0, 0, 90 * sx)))
         objs += w
     for i, y in enumerate((-0.74, 0.0, 0.74)):
@@ -1083,7 +1147,7 @@ def build_sluice_gate():
 
 # ----------------------------------------------------------------------------- fence with gate
 def build_fence_gate():
-    brush(8, 0.4, 0.22)
+    soft_brush(12)
     rnd = random.Random(41)
     kw = dict(s=24, weather=0.6, wear=0.3)
     wz = wood("fence_wood", "#84694a", axis="z", n=3, grime=(0.0, 0.35), moss=0.45, **kw)
@@ -1135,11 +1199,11 @@ def build_fence_gate():
     lp = [Vector((LX + 0.02, -0.07, 1.14)), Vector((LX - 0.05, -0.085, 1.15)), Vector((LX - 0.1, -0.03, 1.15)),
           Vector((LX - 0.1, 0.04, 1.15)), Vector((LX - 0.05, 0.085, 1.15)), Vector((LX + 0.02, 0.07, 1.14))]
     objs.append(sweep("gate_loop", spline(lp, 4), 0.007, ir, sides=6))
-    stn = stone_mats("fence_stone", "#9d9688", n=2, s=12, moss=0.5)
+    stn = stone_mats("fence_stone", n=2, s=30, moss=0.5)
     for i, (x, y, s) in enumerate(((HX - 0.2, 0.09, 0.12), (HX - 0.02, -0.14, 0.09), (LX + 0.22, 0.08, 0.11), (-2.3, 0.11, 0.09),
                                    (2.18, -0.12, 0.1))):
-        objs.append(stone(f"fence_chock{i}", (s * 1.4, s, s * 0.8), (x, y, s * 0.3), stn[i % 2], rnd,
-                          rot=(rnd.uniform(-10, 10), rnd.uniform(-10, 10), rnd.uniform(0, 180)), jit=0.13, seg=2))
+        objs.append(fieldstone(f"fence_chock{i}", (s * 1.4, s, s * 0.85), (x, y, s * 0.3), stn[i % 2], rnd, rnd_k=0.85, chops=4,
+                               rot=(rnd.uniform(-10, 10), rnd.uniform(-10, 10), rnd.uniform(0, 180))))
     return objs
 
 
@@ -1155,17 +1219,18 @@ def _spiral(c, r0, r1, turns, a0, n=22, cw=1):
 
 
 def build_grove_gate():
-    brush(7, 0.4, 0.2)
+    soft_brush(7, 0.0)
     rnd = random.Random(1)
-    ash = stone_mats("grove_stone", "#b9b2a2", n=2, s=5, moss=0.35, lichen=0.35, grime=(0.0, 0.5), mirror=True)
+    ash = stone_mats("grove_stone", "#a09483", n=2, wash=True, s=8, moss=0.35, lichen=0.35, grime=(0.0, 0.5), mirror=True)
     ir = iron("grove_iron", "#2c3230", s=24, rust=0.12, rough=0.5, metal=0.5)
     paint.RECIPES[ir.name]["layers"] = [
         ("#3f4a45", ("hx_mnoise", 9, 0.5, 0.64, (1, 1, 0.3), 2), 0.6),
         ("#6b4a34", ("hx_mnoise", 16, 0.62, 0.72, (1, 1, 1), 5), 0.3),
         ("#7c8a84", ("nz", 0.6, 1.0), 0.3)]
+    paint.RECIPES[ir.name].update(var=0.0, grain=0.0)
     gold = K.mat("grove_gilt", "#d9a93a", rough=0.35, metal=0.6)
     recipe(gold, [("#8f6a22", ("hx_mnoise", 40, 0.5, 0.64, (1, 1, 1), 3), 0.55), ("#f6e7c8", ("nz", 0.5, 1.0), 0.4)],
-           var=0.06, scale=10)
+           var=0.0, grain=0.0, dabs=0)
     half = []
     # --- pillar (right side, x > 0)
     PX, PS, PHt = 1.6, 0.64, 2.66
@@ -1296,22 +1361,22 @@ def daisy(prefix, c, r, petal, heart, rnd, n=9, tilt=(0, 0, 0)):
 
 
 def build_mabry_grave():
-    brush(13.0, 0.44, 0.26)
+    soft_brush(18, 0.2)
     rnd = random.Random(58)
-    st = stone_mats("grave_stone", "#9b978c", n=1, s=12, moss=0.75, lichen=0.75, grime=(0.02, 0.4))[0]
+    st = stone_mats("grave_stone", "#8d8070", n=1, wash=True, s=17, moss=0.7, lichen=0.75, grime=(0.02, 0.4))[0]
     L = paint.RECIPES[st.name]["layers"]
-    L.append(("#59603a", ("mul", ("z", 0.5, 0.05), ("noise", 7, 0.4, 0.6, (1, 1, 0.4), 3)), 0.55))     # green damp rising
-    L.append(("#4b4a44", ("mul", ("z", 0.95, 0.55), ("noise", 9, 0.52, 0.64, (1, 1, 0.12), 6)), 0.4))  # rain streaks
+    L.append(("#59603a", ("mul", ("z", 0.5, 0.05), ("br", 9, 0.35, 0.55, (1, 1, 0.6), 3)), 0.5))     # green damp rising
+    L.append(("#4b4a44", ("mul", ("z", 0.95, 0.55), ("br", 14, 0.62, 0.74, (1, 1, 0.12), 6)), 0.35))  # rain streaks
     cut = K.mat("grave_cut", "#4f4b44", rough=1.0)
     recipe(cut, [("#5f6a3c", ("noise", 30, 0.45, 0.6, (1, 1, 1), 2), 0.5),
                  ("#2f2c29", ("noise", 60, 0.5, 0.62, (1, 1, 1), 4), 0.5)], var=0.1, ao=0.8, lift=0.0, dabs=0.1)
-    rocks = stone_mats("grave_rock", "#8e8a82", n=2, s=10, moss=0.7, lichen=0.5, grime=(0.0, 0.12))
-    moss = moss_mat("grave_moss", s=16)
+    rocks = stone_mats("grave_rock", n=2, s=22, moss=0.7, lichen=0.5, grime=(0.0, 0.12))
+    moss = moss_mat("grave_moss", s=55)
     grass = []
     for i, c in enumerate(("#84a03c", "#6c9236")):
         m = K.mat(f"grave_grass{i}", c, rough=1.0)
-        recipe(m, [("#5d8232", ("hx_cell", 34, 0.36, 0.35, (0.5, 1.6, 1), 2 + i), 0.5),
-                   ("#a9b848", ("hx_cell", 34, 0.68, 0.69, (0.5, 1.6, 1), 2 + i), 0.55),
+        recipe(m, [("#567a2e", ("br", 16, 0.42, 0.34, (0.6, 1.3, 1), 2 + i), 0.6),
+                   ("#a9b848", ("br", 16, 0.62, 0.7, (0.6, 1.3, 1), 7 + i), 0.55),
                    ("#c9c95a", ("mul", ("nz", 0.6, 1.0), ("noise", 14, 0.52, 0.62, (1, 1, 1), 5)), 0.5),
                    ("#6b5a3a", ("mul", ("z", 0.03, 0.0), ("noise", 12, 0.4, 0.6, (1, 1, 1), 7)), 0.5)],
                var=0.14, scale=5, grain=0.1, grain_scale=90, ao=0.7, lift=0.25, dabs=0.08)
@@ -1366,12 +1431,10 @@ def build_mabry_grave():
     stone_objs = [slab]
     stone_objs.append(K.ico("grave_bl_c", 0.012, loc=(0, yface + 0.004, bz), scale=(1, 0.5, 1), material=st, sub=1))
     # moss on the head and one shoulder, lichen is painted
-    for i, x in enumerate((-0.17, -0.11, -0.05, 0.03)):
-        zt = sh + 0.02 + (1 - (x / (hw - 0.05)) ** 2) ** 0.5 * (Ht - sh - 0.02)
-        stone_objs.append(moss_clump(f"grave_m0{i}", (x, rnd.uniform(-0.015, 0.02), zt - 0.014), rnd.uniform(0.04, 0.06),
-                                     moss, rnd, scale=(1.25, 0.95, 0.5), rot_z=rnd.uniform(-20, 20)))
-    stone_objs += moss_patch("grave_m1", (-hw + 0.045, 0.0, sh + 0.0), 0.05, moss, rnd, n=2, scale=(1, 0.9, 0.5))
-    stone_objs += moss_patch("grave_m2", (0.17, yface + 0.012, 0.035), 0.05, moss, rnd, n=3, scale=(1, 0.5, 0.8))
+    stone_objs += moss_drape("grave_m0", bvh_of(stone_objs), (-0.09, yface, Ht - 0.02), drape_rays(0.085, 0.09, r=0.03, n=3, step=0.02),
+                             0.17, moss, rnd, step=0.02, thick=0.03)
+    stone_objs += moss_patch("grave_m1", (-hw + 0.045, 0.0, sh + 0.0), 0.05, moss, rnd, n=2, scale=(1, 0.9, 0.5), tris=110)
+    stone_objs += moss_patch("grave_m2", (0.17, yface + 0.012, 0.035), 0.05, moss, rnd, n=3, scale=(1, 0.5, 0.8), tris=110)
     # it has settled: leaning back and a little to one side
     xform(stone_objs, K.T((0, 0.16, 0.04), (-5.0, 3.2, -2.0)))
     objs = list(stone_objs)
@@ -1388,9 +1451,9 @@ def build_mabry_grave():
     # stones set round the foot
     for i, (x, y, sz, rz) in enumerate(((-0.33, -0.02, 0.2, 20), (-0.16, -0.12, 0.15, -30), (0.3, 0.0, 0.17, 70),
                                         (0.4, 0.2, 0.13, 10), (-0.42, 0.2, 0.12, 50), (0.14, -0.16, 0.1, 0))):
-        objs.append(fieldstone(f"grave_rock{i}", (sz * 1.35, sz, sz * 0.75), (x, y, 0.11 * max(0.0, 1 - (x / 0.73) ** 2 - ((y + 0.1) / 0.58) ** 2) ** 1.5 + sz * 0.2), rocks[i % 2], rnd,
+        objs.append(fieldstone(f"grave_rock{i}", (sz * 1.35, sz, sz * 0.75), (x, y, 0.11 * max(0.0, 1 - (x / 0.73) ** 2 - ((y + 0.1) / 0.58) ** 2) ** 1.5 + sz * 0.2), rocks[i % 2], rnd, rnd_k=0.95, chops=4,
                                rot=(rnd.uniform(-8, 8), rnd.uniform(-8, 8), rz)))
-    objs += moss_patch("grave_m3", (-0.33, -0.03, 0.2), 0.06, moss, rnd, n=3)
+    objs += moss_patch("grave_m3", (-0.33, -0.03, 0.2), 0.06, moss, rnd, n=3, tris=150)
     # grass tufts crowding the stone and the mound's edge
     k = 0
     tufts = [(-0.24, 0.1), (0.05, 0.08), (0.24, 0.07), (0.33, -0.2), (-0.45, -0.15), (-0.05, -0.42), (0.5, -0.02),
