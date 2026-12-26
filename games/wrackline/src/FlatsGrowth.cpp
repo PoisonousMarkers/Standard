@@ -1,5 +1,6 @@
 #include "FlatsGrowth.h"
 #include "core/Profile.h"
+#include "scene/SurfaceMotion.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -147,6 +148,8 @@ void FlatsGrowth::update(const vec3& eye, float fovY, float dt) {
             Slot fresh{m_world.create(Transform{}, "Growth")};
             m_world.add<MeshRenderer>(fresh.entity, mesh, m_material);
             m_world.add<NoInterpolation>(fresh.entity);
+            // The slot may stand for a different rock or plant next frame. Nothing travelled between them.
+            m_world.add<WorldSurface>(fresh.entity);
             m_slots.push_back(fresh);
         }
         Slot& slot = m_slots[used++];
