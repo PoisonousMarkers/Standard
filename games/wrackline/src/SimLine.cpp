@@ -71,8 +71,6 @@ void Sim::stepLineHands(PlayerInput& in, float dt) {
 void Sim::stepLine(float dt) {
     const LineInput in = std::exchange(lineInput, LineInput{.held = lineInput.held});
     if (!m_gadgetsOn) return;
-    if (in.held && !m_lineAsked && !m_line.has() && alive()) notice = "You have no line gun in your Tool slot";
-    m_lineAsked = in.held;
     for (const LineEvent& e : m_line.step(in, lineHands(), [this](const HitShape& s) { return lineOn(s); }, dt)) {
         Robot* r = find(e.robot);
         if (*e.why) notice = e.why;

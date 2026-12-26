@@ -27,8 +27,6 @@ struct TownHelp {
     std::string boat;          // the exit where a boat waits for you (Boathouse 3); empty: none
     bool heavyPatrols = false; // you know where heavy machines go (Radio room 2)
     bool hearGantry = false;   // you hear where the Gantry is (Radio room 3)
-    float lineLength = 0.0f, winchTime = 0.0f; // of your line gun (Winch room); 0: as gadgets.json has it
-    int lines = 0;
     SkillEffects skills;       // what your own three skills give
     SkillRules practice;       // and what counts towards the next step
 };

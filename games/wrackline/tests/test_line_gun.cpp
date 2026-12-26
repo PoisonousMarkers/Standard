@@ -10,7 +10,7 @@ using namespace wl;
 namespace {
 constexpr float kEast = -0.5f * math::kPi, kWest = 0.5f * math::kPi;
 
-struct Play {
+struct YardPlay {
     World world;
     PhysicsWorld physics{world};
     Navigation nav{world, physics};
@@ -21,7 +21,7 @@ struct Play {
     std::vector<FxEvent> fx;
     std::vector<std::string> notices;
 
-    explicit Play(wl::Area area = wl::Area::Range) {
+    explicit YardPlay(wl::Area area = wl::Area::Range) {
         sim.tryGadgets();
         sim.start(area);
         step(20);
@@ -107,6 +107,13 @@ struct Play {
     MoveState body() const { return sim.motor().state(); }
 };
 
+// Only this fixture can equip the retired tool, to keep the legacy physics covered.
+struct Play : YardPlay {
+    explicit Play(wl::Area area = wl::Area::Range) : YardPlay(area) {
+        const_cast<LineGun&>(sim.line()).setHas(true);
+    }
+};
+
 // The still Drover, with its side to you.
 Robot& still(Play& p, float away = 6.0f) {
     Robot& d = p.robot(RobotKind::Dummy);
@@ -119,6 +126,29 @@ int plates(const Robot& r) {
 }
 float flatLength(const vec3& v) { return glm::length(vec2(v.x, v.z)); }
 } // namespace
+
+TEST_CASE("yard: stale line input neither equips a tool nor interferes with firing or gadgets") {
+    YardPlay p;
+    REQUIRE_FALSE(p.sim.line().has());
+    p.sim.lineInput.held = true;
+    p.step(5);
+    CHECK_FALSE(p.sim.line().busy());
+    CHECK_FALSE(p.sim.stance().gunLowered);
+    CHECK_FALSE(p.said("line gun"));
+    p.in.firePressed = true;
+    p.step(10);
+    CHECK(p.count(Fx::MuzzleFlash) == 1);
+    CHECK(p.count(Fx::LineFire) == 0);
+
+    p.sim.restart();
+    p.step(30);
+    p.sim.gadgetInput = {.select = 0, .held = true};
+    p.sim.lineInput.held = true;
+    p.step(3);
+    CHECK(p.sim.gadgets().aiming());
+    CHECK_FALSE(p.sim.line().has());
+    CHECK_FALSE(p.sim.save().contains("line"));
+}
 
 // --- In the hand ------------------------------------------------------------------------------
 
