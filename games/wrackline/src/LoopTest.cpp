@@ -132,6 +132,7 @@ void LoopTest::script() {
         return r && r->reporting();
     };
     const auto storage = [this] { return page("Storage"); };
+    const auto trade = [this] { return page("Trade"); };
     const auto town = [this] { return home() && home()->walking(); };
     const auto wait = [this, then](double seconds, const char* what, std::function<void()> look) {
         then(what, [this] { m_seconds = m_app->timing().timeSeconds; }, [this, seconds] { return m_app->timing().timeSeconds - m_seconds > seconds; }, std::move(look));
@@ -142,7 +143,7 @@ void LoopTest::script() {
     // A new game
     then("the game opens on the main menu, which offers a new game", {}, [this, focused] { return menu() && focused("menu_new"); },
          [this] { check(!m_app->saves().exists(Campaign::kSlot), "and nothing is saved before there is one"); });
-    then("Enter starts it, on foot in High Staithe", key(SDL_SCANCODE_RETURN), town, [this] {
+    then("Enter starts it at the traders in High Staithe", key(SDL_SCANCODE_RETURN), trade, [this] {
         const Campaign& g = *home()->campaign();
         check(g.home.storage.empty() && g.home.pack.empty() && g.town.money() == g.data.market.rules.startMoney, "with an empty storage and the town's first money");
         check(disk()->home.save() == g.home.save() && disk()->town.save() == g.town.save(), "and it is in the file");
@@ -150,6 +151,14 @@ void LoopTest::script() {
     });
 
     // About the town: to a stall, and what it opens
+    then("a click on Walk around leaves the menus", [this] {
+        auto& ui = home()->ui();
+        const UiNode* button = ui.find("home_walk");
+        check(button && button->visible(), "Walk around is available");
+        if (button) click((button->rect().pos + button->rect().size * 0.5f) * ui.scale());
+    }, town);
+    then("clicking in town reopens the traders", [this] { click(home()->ui().size() * (0.5f * home()->ui().scale())); }, trade);
+    then("Esc walks again", key(SDL_SCANCODE_ESCAPE), town);
     then("W walks", [this] { press(SDL_SCANCODE_W, true); }, [this] { return home() && home()->steps() > 2.0f; }, [this] { press(SDL_SCANCODE_W, false); });
     then("in front of the gunsmith there is something to open", [this] { home()->standAt("gunsmith"); }, [this] { return home()->offered() == "gunsmith"; });
     then("E opens the gunsmith's page", key(SDL_SCANCODE_E), [this] { return page("Trade") && home()->screen().about() == "gunsmith"; });
@@ -190,8 +199,7 @@ void LoopTest::script() {
         check(!d->out() && d->first.number() == 2 && d->town.raids() == 1, "the next one is due");
         check(d->home.count("radio_valve") == 0 && d->town.money() == d->data.market.rules.startMoney + d->data.firsts.raids[0].money, "the town has the valve, and you its reward");
     });
-    then("Enter leads back to High Staithe", key(SDL_SCANCODE_RETURN), town);
-    then("Tab opens the storage", key(SDL_SCANCODE_TAB), storage);
+    then("Enter leads straight to storage after the first raid", key(SDL_SCANCODE_RETURN), storage);
 
     // And the rest of them skipped
     then("G", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
@@ -254,8 +262,7 @@ void LoopTest::script() {
         check(!d->out() && !d->profile.inRaid() && d->home.count("copper_cable") == 3 && d->home.count("scupper") == 1 && d->town.raids() == 2, "what you carried is at home as soon as you are out");
         check(d->home.count("bodkin") == 0 && d->home.count("bandage") == 0, "and the free kit went back");
     });
-    then("Enter leads back to High Staithe", key(SDL_SCANCODE_RETURN), town);
-    then("Tab opens the storage", key(SDL_SCANCODE_TAB), storage);
+    then("Enter leads straight to storage after extraction", key(SDL_SCANCODE_RETURN), storage);
 
     // Sell something, and pack the gun
     then("W turns to the traders", key(SDL_SCANCODE_W), [this] { return page("Trade"); }, [this] { m_money = home()->campaign()->town.money(); });
@@ -297,10 +304,9 @@ void LoopTest::script() {
         check(!d->out() && d->home.count("scupper") == 0 && d->home.pack.empty() && d->town.raids() == 3, "the gun is lost");
         check(d->profile.pack && d->profile.pack->things.dump().find("scupper") != std::string::npos, "and waits on the wrack line");
     });
-    then("Enter leads back to High Staithe", key(SDL_SCANCODE_RETURN), town, [this] { m_was = {home()->campaign()->home.save(), home()->campaign()->town.save(), home()->campaign()->profile.toJson()}; });
+    then("Enter leads straight to storage after a loss", key(SDL_SCANCODE_RETURN), storage, [this] { m_was = {home()->campaign()->home.save(), home()->campaign()->town.save(), home()->campaign()->profile.toJson()}; });
 
     // A new start of the game reads the same file as going to the main menu does
-    then("Esc opens the menus", key(SDL_SCANCODE_ESCAPE), storage);
     then("M leads to the main menu", key(SDL_SCANCODE_M), [this, focused] { return menu() && focused("menu_continue"); });
     then("Down goes to a new game", key(SDL_SCANCODE_DOWN), [focused] { return focused("menu_new"); });
     then("which asks first", key(SDL_SCANCODE_RETURN), [focused] { return focused("menu_keep"); });
@@ -310,11 +316,11 @@ void LoopTest::script() {
     then("Esc leads back from them", key(SDL_SCANCODE_ESCAPE), [focused] { return focused("menu_tests"); });
     then("Up goes to the new game", key(SDL_SCANCODE_UP), [focused] { return focused("menu_new"); });
     then("Up goes to \"Continue\"", key(SDL_SCANCODE_UP), [focused] { return focused("menu_continue"); });
-    then("and Enter on with it", key(SDL_SCANCODE_RETURN), town, [this] {
+    then("and Enter continues at the traders", key(SDL_SCANCODE_RETURN), trade, [this] {
         const Campaign& g = *home()->campaign();
         check(m_was == Json{g.home.save(), g.town.save(), g.profile.toJson()}, "everything is as it was");
     });
-    then("Tab opens the storage again", key(SDL_SCANCODE_TAB), storage);
+    then("Q opens the storage again", key(SDL_SCANCODE_Q), storage);
     then("G once more", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
     then("to the page", key(SDL_SCANCODE_RETURN), [this] { return home() && home()->goingOut(); });
     then("and out once more", key(SDL_SCANCODE_RETURN), playing, [this] { check(raid()->game().raid()->lostPack().has_value(), "the lost pack lies there"); });

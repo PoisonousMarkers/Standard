@@ -25,7 +25,8 @@ constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
 constexpr int kFirstShot = 300, kLastFirstShot = 303; // the pages before the four first raids
 constexpr int kWalkShot = 304; // --home-shot 304, along the hall at both speeds
-constexpr int kFreshBuildShot = 305, kDemoBuildShot = 306, kMakeRoundsShot = 314, kLastDemoShot = 318;
+constexpr int kFreshBuildShot = 305, kDemoBuildShot = 306, kMakeRoundsShot = 314, kWorkshopsShot = 318;
+constexpr int kTradeShot = 319, kWalkBackShot = 320;
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
@@ -100,7 +101,7 @@ void HomeScene::onEnter() {
         FirstRaids& first = m_homeOptions.game->first;
         if (m_homeOptions.shot < kFirstShot || m_homeOptions.shot > kLastFirstShot) {
             first.skip();
-            if (m_homeOptions.shot >= kDemoBuildShot && m_homeOptions.shot <= kLastDemoShot)
+            if (m_homeOptions.shot >= kDemoBuildShot && m_homeOptions.shot <= kWalkBackShot)
                 stockDemoAccount(*m_homeOptions.game);
         } else {
             Json j = first.save();
@@ -181,9 +182,9 @@ void HomeScene::onEnter() {
     ceramicLook(m_reportOn->style);
     m_reportOn->onClick([this] {
         m_report->setVisible(false);
-        if (!m_staithe.there()) return m_screen.open("Storage");
-        m_staithe.body().put(m_staithe.file().back, m_staithe.file().backYaw);
-        walk();
+        if (m_staithe.there()) m_staithe.body().put(m_staithe.file().back, m_staithe.file().backYaw);
+        m_stay = true;
+        m_screen.open("Storage");
     });
     m_report->setVisible(false);
 
@@ -227,7 +228,11 @@ void HomeScene::onEnter() {
     if (notice.empty() && m_story->unread() > 0 && !m_homeOptions.arrived && m_homeOptions.shot == 0) // also those an older game had in the storage
         notice = m_story->unread() == 1 ? "A sheet in the ledger is still to be read" : std::to_string(m_story->unread()) + " sheets in the ledger are still to be read";
     dress();
-    m_staithe.there() ? walk() : m_screen.open();
+    if (m_homeOptions.shot == 0 || m_homeOptions.shot == kTradeShot || m_homeOptions.shot == kWalkBackShot) {
+        m_stay = true; // Walk around starts at the entrance, or on the ramp after a raid.
+        m_screen.open(m_homeOptions.arrived ? "Storage" : "Trade");
+    } else if (m_staithe.there()) walk();
+    else m_screen.open();
     if (!notice.empty()) tell(notice);
 
     for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json", "data/skills.json", "data/story.json", "data/townspeople.json"})
@@ -492,6 +497,13 @@ void HomeScene::sampleThings(int money) {
 void HomeScene::update(float dt) {
     Input& in = app().input();
     if (m_options.selftest) selftestStep();
+    if (m_homeOptions.shot == kWalkBackShot) {
+        const int t = m_frame++;
+        if (t == 40) {
+            if (UiNode* button = ui().find("home_walk")) button->click();
+        }
+        if (t == 130 || t == 133) press(SDL_SCANCODE_TAB, t == 130);
+    }
     if (!m_keys.empty() && m_homeOptions.shot > 0) {
         const int t = m_frame++;
         const size_t i = static_cast<size_t>(t / kKeyEvery);
@@ -501,7 +513,7 @@ void HomeScene::update(float dt) {
     if (!real() && m_screen.visible() && !m_ledger.telling() && in.pressed(SDL_SCANCODE_F8)) {
         m_file->startNew();
         save();
-        m_screen.open("Storage");
+        m_screen.open("Trade");
         m_screen.say("A new game");
     }
     if (!real() && m_screen.visible() && !m_ledger.telling() && in.pressed(SDL_SCANCODE_F9)) {
@@ -636,7 +648,7 @@ void HomeScene::walkAbout(Input& in, float dt) {
         setText(*m_signs.key, pad ? "A  " : "E  ");
         setText(*m_signs.what, near->name);
     }
-    setText(*m_signs.hints, pad ? "View  menus from here     L3  hurry" : "Tab  menus from here     Shift  hurry");
+    setText(*m_signs.hints, pad ? "View  menus     L3  hurry" : "Tab or click  menus     Shift  hurry");
     setText(*m_signs.money, m_town->coins(m_town->money()) + (m_town->moraleName().empty() ? "" : "     Morale: " + m_town->moraleName()));
     m_signs.newsLeft -= dt;
     if (m_signs.newsLeft <= 0.0f) setText(*m_signs.news, "");
@@ -644,7 +656,8 @@ void HomeScene::walkAbout(Input& in, float dt) {
     if (near && (in.pressed(SDL_SCANCODE_E) || in.pressed(SDL_SCANCODE_RETURN) || in.pressed(SDL_GAMEPAD_BUTTON_SOUTH) || in.pressed(SDL_GAMEPAD_BUTTON_WEST))) {
         uiCue("ui_click");
         openAt(*near);
-    } else if (in.pressed(SDL_SCANCODE_TAB) || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_BACK) || in.pressed(SDL_GAMEPAD_BUTTON_START)) {
+    } else if (in.pressed(SDL_SCANCODE_TAB) || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(MouseButton::Left) ||
+               in.pressed(SDL_GAMEPAD_BUTTON_BACK) || in.pressed(SDL_GAMEPAD_BUTTON_START)) {
         m_stay = true;
         m_screen.open(m_screen.page()); // the one you had last
     }
@@ -719,7 +732,8 @@ void HomeScene::stage() {
         m_keys.push_back(SDL_SCANCODE_RETURN);
     };
     const int n = m_homeOptions.shot;
-    if (n >= kFreshBuildShot && n <= kLastDemoShot) {
+    if (n == kTradeShot || n == kWalkBackShot) return m_staithe.finish(app().renderer());
+    if (n >= kFreshBuildShot && n <= kWorkshopsShot) {
         m_staithe.finish(app().renderer());
         if (n > kMakeRoundsShot) {
             constexpr const char* pages[] = {"Storage", "Upgrades", "Skills", "Workshops"};
@@ -961,16 +975,24 @@ void HomeScene::selftestStep() {
 
     if (m_homeOptions.part == 1) {
         if (t < 10) return;
-        check(m_town->raids() == 1 && m_town->level("net_loft") == 1 && saved(), "after a restart everything is as it was");
+        check(page("Trade") && m_town->raids() == 1 && m_town->level("net_loft") == 1 && saved(), "after a restart the traders open and everything is as it was");
         end();
         m_homeOptions.part = 2;
         return;
     }
     if (m_homeOptions.part > 1) return;
 
-    if (t == 3 && m_staithe.there()) check(walking(), "a new game starts on foot in the town");
+    if (t == 3) {
+        check(page("Trade") && !walking(), "a new game opens on the traders");
+        if (m_staithe.there()) {
+            if (UiNode* button = ui().find("home_walk")) button->click();
+            check(walking(), "Walk around takes you into the town");
+            m_meetsSince = SDL_GetTicks();
+        }
+    }
     if (t == 4 && m_staithe.there() && m_meets >= 0) { // the rest waits
         --m_frame;
+        if (m_meets == 0 && !m_staithe.settled() && SDL_GetTicks() - m_meetsSince < 20000) return;
         const auto& folk = m_staithe.file().folk;
         const auto goal = std::find_if(folk.begin(), folk.end(), [](const StaitheFile::Person& p) { return p.who == "chandler"; });
         if (m_meets++ == 0) {
@@ -1002,11 +1024,14 @@ void HomeScene::selftestStep() {
         check(apart(*m_signs.name) && apart(*m_signs.money) && apart(*m_signs.news) && apart(*m_signs.use) && apart(*m_signs.hints), "and it covers none of the other signs");
         return;
     }
-    if (t == 4 && walking()) press(SDL_SCANCODE_TAB, true);
-    if (t == 7) press(SDL_SCANCODE_TAB, false);
+    if (m_staithe.there()) {
+        tap(4, SDL_SCANCODE_TAB);
+        if (t == 6) check(page("Trade"), "Tab returns to the same traders");
+    }
+    tap(6, SDL_SCANCODE_Q);
     if (t == 8) {
         if (m_staithe.there()) check(!m_signs.said->visible(), "nobody talks over a page");
-        check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "Tab opens the menus, on an empty storage");
+        check(page("Storage") && m_storage.visible() && m_home->storage.empty(), "Q turns to the empty storage");
         for (const Amount& a : m_town->next("net_loft")->cost) m_home->add(a.item, a.count + 10);
         m_home->add("wiring", 5);
         m_home->add("bodkin", 1);
@@ -1039,7 +1064,7 @@ void HomeScene::selftestStep() {
     if (t == 150) check(m_report->visible() && !m_screen.visible() && m_town->raids() == 1 && saved(), "G and Enter go out, and what came of it is told");
     tap(152, SDL_SCANCODE_RETURN);
     if (t == 162) {
-        check((m_staithe.there() ? walking() : page("Storage")) && !m_report->visible() && !m_home->out(), "Enter leads back home");
+        check(page("Storage") && !m_report->visible() && !m_home->out(), "Enter opens storage after the report");
         HomeOptions next = m_homeOptions;
         next.part = 1;
         app().setScene(std::make_unique<HomeScene>(m_options, next));
