@@ -649,6 +649,15 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
         header.row().setAlign(UiAlign::Center).setGap(22.0f);
         wl::title(header, "Choose a destination", 44.0f, kWhite);
         header.add<UiNode>().setWidth(fill());
+        // Keep the workshop intelligence available without covering either chart by default.
+        if (!info.forecast.empty() || !info.word.empty() || !info.patrols.empty()) {
+            std::string report;
+            for (const auto& line : info.word) report += line + "\n";
+            for (const auto& [name, time] : info.forecast) report += name + (time.empty() ? "" : "   " + time) + "\n";
+            report += info.patrols;
+            label(header, info.uplands ? "Gate times" : "Field report", 21.0f, kSoft)
+                .setTooltip(report).setBlocksInput(true);
+        }
         label(header, "RAID  " + std::to_string(info.raid), 22.0f, kSoft, true);
         if (!info.error.empty()) label(desk, info.error, 22.0f, kRed, true).setWidth(fill());
 
@@ -662,9 +671,15 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
             UiButton& tile = maps.add<UiButton>();
             tile.setId(hills ? "out_uplands" : "out_flats");
             tile.setSize(fill(), fill()).setPadding(UiEdges(12.0f)).setGap(10.0f);
-            darkLook(tile.style);
             tile.style.image = {};
-            tile.style.radius = 4.0f;
+            flat(tile, color::hex(0x1a272e, 1.0f), 4.0f);
+            tile.style.normal.border = color::hex(0x3a4a53, 1.0f);
+            tile.style.normal.borderWidth = 1.0f;
+            tile.style.hover = tile.style.normal;
+            tile.style.hover.background = color::hex(0x273b46, 1.0f);
+            tile.style.pressed = tile.style.focused = tile.style.hover;
+            tile.style.focused.border = kCream;
+            tile.style.focused.borderWidth = 3.0f;
             if (selected) {
                 tile.style.normal.border = tile.style.hover.border = tile.style.focused.border = kPlayer;
                 tile.style.normal.borderWidth = tile.style.hover.borderWidth = tile.style.focused.borderWidth = 4.0f;
