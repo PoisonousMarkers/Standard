@@ -875,8 +875,9 @@ TEST_CASE("home screen: building") {
     b.give("bolts", 14);
     b.give("wiring", 9);
     b.open("Build");
-    CHECK(b.reads("Gun bench, level 1"));
-    CHECK(b.reads("Net loft, not built yet"));
+    CHECK(b.reads("Category"));
+    CHECK(b.reads("of 4 ready"));
+    CHECK_FALSE(b.rowOf(0, "Halyard rifle"));
     UiNode* rounds = b.list(0).front();
     CHECK(HomeBench::nameOf(rounds) == "Pistol rounds");
     CHECK(b.column(rounds, 1) == "Can build 3");
@@ -917,26 +918,29 @@ TEST_CASE("home screen: building") {
     else b.open("Build");
 
     // Locked: why, by level and by drawing.
+    b.click(b.ui().find("home_shelf_1"));
     b.focus(b.rowOf(0, "Halyard rifle"));
     CHECK(b.column(b.ui().focused(), 1) == "Needs level 2");
     CHECK(b.reads("Needs Gun bench level 2"));
     b.key(SDL_SCANCODE_RETURN);
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.changed == 1);
-    // A gun part is one line, whatever its tier.
+    // A gun part is one tile, whatever its tier.
+    b.click(b.ui().find("home_shelf_4"));
     CHECK(b.rowOf(0, "Long barrel 2, rifles") == nullptr);
     b.focus(b.rowOf(0, "Long barrel 1, rifles"));
-    CHECK(b.column(b.ui().focused(), 1) == "Not enough yet");
+    CHECK(b.column(b.ui().focused(), 1) == "Missing materials");
     b.ui().find("home_tier_2")->click();
     b.frame();
     CHECK(b.rowOf(0, "Long barrel 1, rifles") == nullptr);
-    CHECK(b.column(b.rowOf(0, "Long barrel 2, rifles"), 1) == "Needs level 2 and a drawing");
+    CHECK(b.column(b.rowOf(0, "Long barrel 2, rifles"), 1) == "Level 2 + drawing");
     b.ui().find("home_tier_3")->click();
     b.frame();
-    CHECK(b.column(b.rowOf(0, "Long barrel 3, rifles"), 1) == "Needs level 3 and a drawing");
+    CHECK(b.column(b.rowOf(0, "Long barrel 3, rifles"), 1) == "Level 3 + drawing");
     CHECK(b.reads("Needs a Weapon drawing to learn it from\nNeeds Gun bench level 3"));
     b.focus(b.rowOf(0, "Muffled barrel 1, rifles"));
     b.focus(b.rowOf(0, "Long barrel 3, rifles")); // it stays as you left it
+    b.click(b.ui().find("home_shelf_5"));
     b.focus(b.rowOf(0, "Heavy rounds, Halyard"));
     CHECK_FALSE(b.ui().find("home_tier_1")->parent()->visible());
     CHECK(b.reads("Needs a Beam emitter to learn it from"));
@@ -947,6 +951,7 @@ TEST_CASE("home screen: a gun that was lost says at what level it comes back") {
     b.rich();
     b.town->gunLost("scupper", 3);
     b.open("Build");
+    b.click(b.ui().find("home_shelf_1"));
     b.focus(b.rowOf(0, "Bodkin pistol"));
     CHECK_FALSE(b.reads("back at level"));
     b.focus(b.rowOf(0, "Scupper shotgun"));
@@ -978,6 +983,7 @@ TEST_CASE("home screen: studying a drawing") {
     HomeBench b;
     b.give("weapon_drawing", 2);
     b.open("Build");
+    b.click(b.ui().find("home_shelf_7"));
     CHECK(b.reads("Drawings you own"));
     UiNode* drawing = b.list(0).front();
     CHECK(HomeBench::nameOf(drawing) == "Weapon drawing");
@@ -1041,6 +1047,7 @@ TEST_CASE("home screen: a drawing that teaches by chance") {
     b.data.rules.chooseFromDrawing = false;
     b.give("weapon_drawing", 1);
     b.open("Build");
+    b.click(b.ui().find("home_shelf_7"));
     CHECK(b.reads("It teaches one of these, by chance"));
     CHECK(b.list(1).empty());
     const size_t could = b.town->teaches("weapon_drawing").size();
@@ -1068,19 +1075,26 @@ TEST_CASE("home screen: long lists keep the focus in view") {
     b.rich();
     b.open("Build");
     b.focusIsSeen();
+    b.key(SDL_SCANCODE_LEFT);
+    CHECK(b.ui().focused() == b.ui().find("home_shelf_0"));
+    b.button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    b.button(kA);
     const size_t n = b.list(0).size();
-    REQUIRE(n > 30);
-    for (size_t i = 0; i + 1 < n; ++i) {
+    REQUIRE(n == 12); // guns only, in two columns
+    b.key(SDL_SCANCODE_RIGHT);
+    CHECK(b.ui().focused() == b.list(0)[1]);
+    for (size_t i = 1; i + 2 < n; i += 2) {
         b.key(SDL_SCANCODE_DOWN);
-        CHECK(b.ui().focused() == b.list(0)[i + 1]);
+        CHECK(b.ui().focused() == b.list(0)[i + 2]);
         b.focusIsSeen();
     }
-    for (size_t i = n - 1; i > 0; --i) {
+    for (size_t i = n - 1; i >= 2; i -= 2) {
         b.key(SDL_SCANCODE_UP);
-        CHECK(b.ui().focused() == b.list(0)[i - 1]);
+        CHECK(b.ui().focused() == b.list(0)[i - 2]);
         b.focusIsSeen();
     }
-    CHECK(b.node("Drawings you own")->clipRect().size.y > 5.0f); // the heading above the first too
+    b.key(SDL_SCANCODE_LEFT);
+    CHECK(b.ui().focused() == b.list(0).front());
 
     // The wheel scrolls for the mouse, and leaves the focus alone.
     UiNode* first = b.ui().focused();
@@ -1254,11 +1268,15 @@ TEST_CASE("home screen: everything fits at every size") {
         b.open("Workshops");
         b.fits();
         b.open("Build");
-        for (UiNode* r : b.list(0)) {
-            b.focus(r);
-            b.fits();
-            b.key(SDL_SCANCODE_F);
-            b.fits();
+        for (int i = 0; i < 8; ++i) {
+            b.click(b.ui().find("home_shelf_" + std::to_string(i)));
+            REQUIRE_FALSE(b.list(0).empty());
+            for (UiNode* r : b.list(0)) {
+                b.focus(r);
+                b.fits();
+                b.key(SDL_SCANCODE_F);
+                b.fits();
+            }
         }
         b.focus(b.list(0).front());
         b.key(SDL_SCANCODE_RETURN);
@@ -1276,7 +1294,8 @@ TEST_CASE("home screen: a drawing that only the workshops need says so") {
     HomeBench b;
     b.give("workshop_drawing", 1);
     b.open("Build");
-    CHECK(b.column(b.list(0).front(), 1) == "Wanted for the workshops");
+    b.click(b.ui().find("home_shelf_7"));
+    CHECK(b.column(b.list(0).front(), 1) == "For workshop upgrades");
     CHECK(b.reads("the higher levels of the workshops need it"));
     b.levels(3);
     b.frame();
