@@ -3,6 +3,7 @@ filter hall with half its roof along one side and a control hut with the hatch a
 import math
 import numpy as np
 from place import Site
+from inland_lights import hang_lights
 import dress as D
 from causeway import W, E, N, S, big_roof, cast_tower, cowl, flange, bend, litter, loft, octagon, rail, road, stairs
 from pieces import bars, drifts, links, ragged, shelter, wall
@@ -286,6 +287,7 @@ def modules(s, m):
 
 
 def extras(s, m):
+    hang_lights(s, m)
     from pumphouse import console                             # its look is there
     H = 8; K.mud(m, lambda x, z: "deep" if x > -44 else "silt"); s.drifts = [q for i, q in enumerate(getattr(s, "drifts", [])) if i % 5 < 2]; drifts(s, m); [K.roof_silo(s, m, x, z, H + .5, 1.75, h) for x, z, h in SILOS]
     # chains still hold the blade under the bridge; one hangs off the second bridge into the basin, with a hook on it
@@ -433,6 +435,14 @@ def tramway(m):
     for u in np.arange(5, L, 9.0): c = at(u); m.litter(c[0] + g.choice([-1.3, 1.3]), c[2], 1.6, 16, 0, "tide", 1.3, .35, g.uniform(60, 120))
 
 
+def hut_ladder(m):
+    # The ladder clears the projecting rim. Its lower feet need a longer reach to the shaft.
+    K.ladder(m, 50, 4.6, 1.75, S, 2.4, False)
+    for x in (49.78, 50.22):
+        m.box((x - .065, 4.68, 1.39), (x + .065, 4.91, 1.43), .012, "steel", skip="n")
+        m.box((x - .03, 4.76, 1.42), (x + .03, 4.82, 1.90), 0, "steel", skip="n")
+
+
 def hut(m):
     """The control hut inside: trays and boxes on the walls, shelves, hooks, the clock."""
     with H_.On(m, 49.95, "W") as o: H_.tray(m, *sorted((o.u(-7.4), o.u(3.5))), 3.05, 5, .45); H_.bundle(m, o.u(-4.4), .2, 2.9, 4); [H_.bundle(m, o.u(z), 2.1, 2.95, 3, .03, .09) for z in (-3.2, -1.96)]
@@ -521,7 +531,7 @@ def works(s, m):
     # the hut: louvres, a ladder to its head, the walls of its court once carried a channel
     for x in (51.6,): K.louvre(m, x, 2.55, -8.3, N, 2.2, .8)
     K.louvre(m, 56.3, 2.5, -4.6, E, 2.6, .9); K.louvre(m, 56.3, 2.5, .6, E, 2.6, .9); K.louvre(m, 47.2, 2.6, 4.3, S, 1.8, .7); K.louvre(m, 43.7, 2.6, -5.6, W, 1.6, .7)
-    K.goose(m, 55.4, 4.45, -7.2, 2.4, .28, 0, .5); K.goose(m, 54.2, 4.45, -7.2, 1.9, .28, 0, .5); K.ladder(m, 50, 4.6, 1.75, S, 2.4, False); K.stack(m, 44.6, 3.6, 4.45, .32, 3.6)
+    K.goose(m, 55.4, 4.45, -7.2, 2.4, .28, 0, .5); K.goose(m, 54.2, 4.45, -7.2, 1.9, .28, 0, .5); hut_ladder(m); K.stack(m, 44.6, 3.6, 4.45, .32, 3.6)
     for ax, at, a0, a1 in (("z", 44.3, 8.6, 17.4), ("x", 17.7, 47.4, 56), ("z", 55.7, 11, 17.4)): K.flume(m, ax, at, a0, a1, 2.5)
     K.pipe_run(m, [(47.6, 1.95, 18.12), (55.8, 1.95, 18.12)], .06, (0, 1), 1.8, 7, False); K.pipe_run(m, [(43.88, 1.95, 8.8), (43.88, 1.95, 17.2)], .06, (-1, 0), 1.8, 7, False)
     for q in ((48.6, 17.7, S), (51.7, 17.7, S), (54.6, 17.7, S)): K.flap(m, q[0], 1.45, 18.0, S, .34, m.rng.uniform(4, 16), .04)
