@@ -363,6 +363,10 @@ int main(int argc, char** argv) {
         cfg.maxFrames = 1 << 30;
         cfg.appName = "Wrackline-film";
     }
+    if (uplands && flats) {
+        std::fprintf(stderr, "--uplands cannot be combined with Long Flats options.\n");
+        return 1;
+    }
     if (!bakeWays.empty()) {
         sd::assets::setRoot(sd::assets::baseDir() + "wrackline_assets/");
         const bool ok = wl::FlatsLand::bakeWays(bakeWays, uplands);

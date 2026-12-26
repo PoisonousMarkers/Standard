@@ -499,6 +499,22 @@ TEST_CASE("uplands: cancelled work gives nothing and each optional reward surviv
     REQUIRE_FALSE(game.motion());
     CHECK(game.raid()->control(Device::Intake).before == 0);
 
+    for (bool line : {false, true}) {
+        controls.start(Device::Single);
+        for (int i = 0; i < 30; ++i) controls.tick();
+        game.sim().gadgetInput.held = !line;
+        game.sim().lineInput.held = line;
+        controls.tick();
+        CHECK_FALSE(game.motion());
+        CHECK(game.raid()->control(Device::Single).before == 1);
+        game.sim().gadgetInput = {.cancel = true};
+        game.sim().lineInput = {.cancel = true};
+        controls.tick();
+        game.sim().gadgetInput = {};
+        game.sim().lineInput = {};
+        for (int i = 0; i < 60; ++i) controls.tick();
+    }
+
     controls.start(Device::Relay);
     for (int i = 0; i < 55; ++i) controls.tick();
     REQUIRE(game.motion());

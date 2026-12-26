@@ -433,6 +433,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     const auto station = m_raid->deviceAt(motor.feet());
     const float health = m_sim.health();
     const bool walking = glm::length(in.move) > 0.06f;
+    const bool usingTool = m_sim.gadgetInput.held || m_sim.lineInput.held;
     // Walk the capsule to the grip, including on a diagonal approach. Physics still owns walls and ledges.
     if (m_control && m_control->t == 0 && station == m_control->device && use.able && !use.pressed && !walking) {
         const vec3 to = m_control->anchor + vec3(0, 0, 0.75f) - motor.feet();
@@ -477,7 +478,8 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     bool apply = use.pressed && use.able && raids && now == station;
     std::optional<Device> finished;
     if (m_control || station) {
-        const bool free = l.able && !l.afloat && !rides && !m_sim.guns().reloading() && m_sim.partProgress() >= 1 &&
+        const bool free = l.able && !l.afloat && !rides && !usingTool && !m_sim.gadgets().busy() && !m_sim.line().busy() &&
+            !m_sim.guns().swapping() && !m_sim.guns().reloading() && m_sim.melee(1) >= 1 && m_sim.partProgress() >= 1 &&
             !walking && !in.crouchPressed && !in.fireHeld && !in.firePressed && !in.jumpPressed && !in.rollPressed &&
             !in.melee && !in.reloadPressed && !in.aim && in.selectWeapon < 0 && !in.cycleWeapon &&
             health <= m_sim.health() && station && station == now;

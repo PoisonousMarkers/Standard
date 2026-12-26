@@ -315,7 +315,7 @@ void RaidScene::save(bool playing) {
     m_sinceSave = 0.0f;
     if (real() && m_raidShot > 0) return;
     JobSystem* const later = playing ? &app().jobs() : nullptr;
-    if (m_game->running() && m_page != Page::Start && !m_land->chart().empty()) {
+    if (m_game->raid() && m_page != Page::Start && !m_land->chart().empty()) {
         Json& kept = profile().chart;
         if (!kept.is_object()) kept = Json::object();
         kept[m_land->key()] = m_notes.save();
@@ -1325,14 +1325,19 @@ void RaidScene::stageFlats() {
     if (m_controlFilm) m_game->plan({.posts = std::vector<Post>{}});
     setOut(RaidGame::Kit::Own);
     if (m_game->map().lockdown) {
-        const auto console = [&](const vec3& at) { stand(at + vec3(0, 1.7f, 1.55f), at + vec3(0, 1.25f, 0)); };
-        if (n == 1 || n == 2 || n == 3) console(Raid::archive);
+        const auto console = [&](Device d) {
+            const auto& s = Raid::station(d);
+            stand({s.anchor.x, s.floor + 1.7f, s.anchor.z + 0.78f}, s.anchor);
+        };
+        if (n == 1 || n == 2 || n == 3) console(Device::Archive);
         if (n == 2 || n == 3) {
             run(2.4f, true);
-            console(Raid::relay);
+            if (!m_game->raid()->archived()) throw std::runtime_error("Archive shot failed");
+            console(Device::Relay);
         }
         if (n == 3) {
             run(2.1f, true);
+            if (!m_game->raid()->linked()) throw std::runtime_error("Relay shot failed");
             m_game->skipAhead(m_game->raid()->times().length - 90.0f);
             stand({-186, 5.7f, -95}, {-200, 6, -95});
         }
