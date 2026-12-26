@@ -473,6 +473,43 @@ TEST_CASE("home screen: an empty order buys or sells the selected single item") 
     CHECK(b.changed == 2);
 }
 
+TEST_CASE("home screen: trade filters follow each shelf and preserve the order") {
+    HomeBench b;
+    b.give("bodkin", 1);
+    b.give("bodkin_barrel_long", 1);
+    b.town->earn(1000);
+    b.open("Trade");
+    b.key(SDL_SCANCODE_X);
+    REQUIRE(b.reads("Sells rounds"));
+    b.click(b.ui().find("trade_filter_Weapons"));
+    REQUIRE(b.list(kTheirs).size() == 1);
+    CHECK(b.focusName() == "Bodkin pistol");
+    b.key(SDL_SCANCODE_C);
+    CHECK(b.rowOf(kTheirs, "Pistol rounds"));
+    CHECK_FALSE(b.rowOf(kTheirs, "Bodkin pistol"));
+    b.focus(b.rowOf(kTheirs, "Pistol rounds"));
+    b.key(SDL_SCANCODE_RETURN);
+    b.click("Sell");
+    b.button(SDL_GAMEPAD_BUTTON_LEFT_STICK);
+    CHECK(b.focusName() == "Bodkin pistol");
+    REQUIRE(b.list(kOurs).size() == 1);
+    b.key(SDL_SCANCODE_LEFT);
+    CHECK(b.rowOf(kTheirs, "Pistol rounds"));
+    CHECK_FALSE(b.rowOf(kTheirs, "Bodkin pistol"));
+    b.key(SDL_SCANCODE_RIGHT);
+    REQUIRE(b.list(kOurs).size() == 1);
+    CHECK(b.screen.trade().counter().take.contains("bodkin_round"));
+    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_E);
+    CHECK(b.have("bodkin") == 0);
+    CHECK(b.have("bodkin_round") == 1);
+    REQUIRE(b.list(kOurs).size() == 1);
+    CHECK(b.ui().focused() == b.list(kOurs).front()); // no weapons left, back to All
+    CHECK_FALSE(b.node("Weapons"));
+    b.key(SDL_SCANCODE_X);
+    CHECK(b.rowOf(kTheirs, "Bandage"));
+}
+
 TEST_CASE("home screen: buying without money says so and changes nothing") {
     HomeBench b;
     b.town->earn(-b.town->money());
@@ -515,7 +552,7 @@ TEST_CASE("home screen: selling, with prices that fall") {
     }
     SUBCASE("mouse") {
         b.click(cells);
-        b.click("All");
+        b.click("Max");
         CHECK(b.reads("Sell for " + b.town->coins(b.town->quoteSell("breaker", "power_cell", 5).money)));
         b.click("-1");
         b.click("-1");
