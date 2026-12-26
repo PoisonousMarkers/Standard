@@ -221,7 +221,7 @@ void LookSwitch::startFonts(int first, bool remember, bool named) {
             }
         }
     }
-    selectUiFont(std::max(0, first));
+    selectUiFont(first < 0 ? uiFontOf("Inter") : first);
     if (named) m_fontCard = true, m_since = 0.0f;
 }
 
