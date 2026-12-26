@@ -10,7 +10,7 @@ def relief(x, z, wind, gullies):
         along = v - pz
         return np.exp(-((u - px - along * skew) / width)**2 - (along / length)**2)
 
-    hills = (3.1 * bank(2, 12, 52, 65, .12)
+    hills = (2.25 * bank(2, 12, 52, 65, .12)
              + 6.4 * bank(-58, 52, 24, 47, -.58)
              + 5.8 * bank(52, 83, 25, 44, .49)
              + 4.2 * bank(-53, 151, 31, 28, .72)
@@ -34,5 +34,6 @@ def relief(x, z, wind, gullies):
                 + 2.15 * bank(107, 30, 15, 45, -.38)
                 + 2.65 * bank(1, -79, 19, 42, -.36)
                 + 1.95 * bank(-20, 114, 20, 35, -.52))
-    glade = np.hypot((x + 3 - .25 * z) / 43, (z - 23) / 55)
+    glade = np.minimum(np.hypot((x + 3 - .25 * z) / 46, (z - 23) / 55),
+                       np.hypot((x - 39 + .4 * (z - 51)) / 37, (z - 51) / 29))
     return hills, drainage, glade

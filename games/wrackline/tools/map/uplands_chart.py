@@ -241,6 +241,15 @@ def print_sheet(proof):
         a = round(i * S * GRID)
         grid_pen.line((X, Y + a, X + SIDE, Y + a), fill=(*INK, 95), width=2)
         grid_pen.line((X + a, Y, X + a, Y + SIDE), fill=(*INK, 95), width=2)
+    # The field sheet is also used without the live exit overlays. Match the
+    # tally on the index to the crossing itself, including the thin hoist mast.
+    for count, gate in enumerate(sites["uplands"]["exits"], 1):
+        x, _, z = gate["at"]
+        a, b = point(x, z)
+        d.ellipse((a-47, b-47, a+47, b+47), fill=GREEN, outline=PAPER, width=5)
+        for j in range(count):
+            u = a + 13 * j - (count-1) * 6.5
+            d.rectangle((u-4, b-18, u+4, b+18), fill=PAPER)
     printed = []
     for i, (key, (x, _, z)) in enumerate(PLAN.items(), 1):
         a, b = point(x, z)
