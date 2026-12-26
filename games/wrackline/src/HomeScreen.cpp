@@ -440,26 +440,32 @@ struct HomeScreen::Impl {
     UiNode* want = nullptr; // gets the focus once the layout knows where it is
 
     Root* root = nullptr;
-    UiNode *column = nullptr, *vendor = nullptr, *facts = nullptr;
+    UiNode *header = nullptr, *column = nullptr, *vendor = nullptr, *facts = nullptr;
     UiLabel *seller = nullptr, *role = nullptr, *description = nullptr;
     UiNode *dim = nullptr, *dimEdge = nullptr;
     bool trading() const { return current < tabs.size() && tabs[current].page.name == "Trade"; }
-    float beside() const {
+    float beside(bool shop) const {
         const float wide = ui->size().x;
         if (!actions.back) return 0.0f;
-        if (trading()) return std::clamp(wide - 1150.0f, 0.0f, wide * 0.54f);
+        if (shop) return std::clamp(wide - 1150.0f, 0.0f, wide * 0.54f);
         const float over = wide - kBeside * kSmaller;
         return over >= kLeast ? over : 0.0f;
     }
+    static constexpr float kTop = 20, kSections = 72, kTabs = 45, kGap = 10;
     void makeRoom() {
         const bool shop = trading();
-        const float x = beside(), wide = ui->size().x, high = ui->size().y;
-        const float s = shop ? std::min(1.0f, wide / 1560.0f) : x > 0 ? kSmaller : std::min(1.0f, wide / kBeside);
+        const float x = beside(shop), wide = ui->size().x, high = ui->size().y;
+        // Trade has a wider content layout. Keep both navigation rows in the same screen space.
+        const float nav = beside(false) > 0 ? kSmaller : std::min(1.0f, wide / kBeside);
+        const vec2 bar(wide / nav, kTop + kSections + kGap + kTabs);
+        header->scale = nav;
+        header->anchorTo(anchor::TopLeft, -0.5f * (1.0f - nav) * bar).setSize(px(bar.x), px(bar.y));
+        const float s = shop ? std::min(1.0f, wide / 1560.0f) : nav;
         const vec2 size = vec2(wide, high) / s;
         column->scale = s;
         column->anchorTo(anchor::TopLeft, -0.5f * (1.0f - s) * size).setSize(px(size.x), px(size.y));
         const float inset = shop ? 66.0f : kMargin;
-        column->setPadding(UiEdges(inset, 20.0f));
+        column->setPadding(UiEdges(inset, (bar.y + kGap) * nav / s, inset, 20.0f));
         pages->setPadding(UiEdges(std::max(x / s - inset, 0.0f), 0, 0, 0));
         facts->setVisible(!shop || !actions.back);
         if (!dim) return;
@@ -1400,7 +1406,7 @@ struct HomeScreen::Impl {
                          .acted = [this] { acted(); },
                          .wantedFor = [this](const std::string& item) { return wantedFor(item); },
                          .goOut = [this] { want = out; askedOut = true; },
-                         .showsTrader = [this] { return beside() > 350.0f; },
+                         .showsTrader = [this] { return beside(trading()) > 350.0f; },
                          .focus = [this](UiNode* n) { want = n; }});
         };
         t.page.show = [this](bool shown) { trade.show(shown); };
@@ -1479,10 +1485,10 @@ struct HomeScreen::Impl {
         seller = &label(*vendor, "", 44.0f, kCream, true);
         description = &label(*vendor, "", 20.0f, kCream);
 
-        UiNode& all = *(column = &root->add<UiNode>());
-        all.setGap(10.0f);
-        tabRow = &all.add<UiNode>();
-        tabRow->row().setAlign(UiAlign::Center).setGap(12.0f).setHeight(px(72.0f));
+        header = &root->add<UiNode>();
+        header->setGap(kGap).setPadding(UiEdges(kMargin, kTop, kMargin, 0));
+        tabRow = &header->add<UiNode>();
+        tabRow->row().setAlign(UiAlign::Center).setGap(12.0f).setHeight(px(kSections));
         picture(*tabRow, sign("staithe"), vec2(38.0f), kCream);
         label(*tabRow, "High Staithe", 29.0f, kCream, true).setWidth(fill());
         for (int k = 0; k < SectionCount; ++k) {
@@ -1500,8 +1506,8 @@ struct HomeScreen::Impl {
             b.setPadding(UiEdges(58, 9, 22, 9)).setSize(px(222), px(62));
             group.button = &b;
         }
-        UiNode& sub = all.add<UiNode>();
-        sub.row().setAlign(UiAlign::Center).setGap(10.0f).setHeight(px(45.0f));
+        UiNode& sub = header->add<UiNode>();
+        sub.row().setAlign(UiAlign::Center).setGap(kGap).setHeight(px(kTabs));
         facts = &sub.add<UiNode>();
         facts->row().setAlign(UiAlign::Center).setGap(26.0f);
         sub.add<UiNode>().setWidth(fill());
@@ -1516,6 +1522,8 @@ struct HomeScreen::Impl {
         money = &label(*facts, "", 22.0f, kCream, true);
         moraleBox = morale = &label(*facts, "", 20.0f, kSoft);
         raids = &label(*facts, "", 20.0f, kSoft);
+        UiNode& all = *(column = &root->add<UiNode>());
+        all.setGap(kGap);
         pages = &all.add<UiNode>();
         pages->setHeight(fill());
         for (Tab& t : tabs) {
@@ -1655,7 +1663,7 @@ const std::string& HomeScreen::page() const {
 
 bool HomeScreen::goingOut() const { return visible() && m->ui->focused() == m->out && m->ui->focusVisible() && !m->outByItself; }
 
-float HomeScreen::free() const { return visible() ? m->beside() / std::max(m->ui->size().x, 1.0f) : 1.0f; }
+float HomeScreen::free() const { return visible() ? m->beside(m->trading()) / std::max(m->ui->size().x, 1.0f) : 1.0f; }
 
 const TradePage& HomeScreen::trade() const { return m->trade; }
 std::string HomeScreen::about() const {

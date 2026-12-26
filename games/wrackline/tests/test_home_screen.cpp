@@ -1432,6 +1432,34 @@ TEST_CASE("home screen: a drawing that only the workshops need says so") {
     CHECK(b.column(b.list(0).front(), 1) == "Nothing to learn");
 }
 
+TEST_CASE("home screen: town section buttons stay put when switching pages") {
+    for (const vec2 size : {vec2(1024, 768), vec2(1920, 1080), vec2(3440, 1440)}) {
+        CAPTURE(size.x);
+        HomeBench b(false);
+        b.size = size;
+        b.screen.addPage({"Storage", [](UiNode&) {}, nullptr, nullptr});
+        b.screen.addPage({"Skills", [](UiNode&) {}, nullptr, nullptr});
+        HomeScreen::Actions a;
+        a.back = [] {};
+        b.screen.build(b.scene, *b.town, a);
+        b.open("Trade");
+        for (const char* name : {"Gear", "Market", "Workshop", "Progress"}) {
+            CAPTURE(name);
+            REQUIRE(b.node(name));
+            const auto before = b.node(name)->screenRect();
+            for (const char* page : {"Storage", "Workshops", "Skills", "Trade"}) {
+                CAPTURE(page);
+                b.open(page);
+                REQUIRE(b.screen.page() == page);
+                REQUIRE(b.node(name));
+                const auto after = b.node(name)->screenRect();
+                CHECK(after.pos == before.pos);
+                CHECK(after.size == before.size);
+            }
+        }
+    }
+}
+
 TEST_CASE("home screen: beside the town, Esc shuts it and M leads to the main menu") {
     HomeBench b(false);
     int back = 0;
