@@ -42,7 +42,11 @@ vec3 ExitMotion::gateButton(const ExitPlace& e) const {
 
 vec3 ExitMotion::bellGrip(const ExitPlace& e, float water) const {
     const float pull = ramp(0.35f, 0.58f, call) * (1.0f - ramp(0.66f, 0.85f, call));
-    const vec3 side = reaching() ? sideOf(start - e.at, -yawRight(e.yaw)) : -yawRight(e.yaw);
+    const vec3 rest = -yawRight(e.yaw), front = yawForward(e.yaw);
+    const vec3 direction = sideOf(start - e.at, rest);
+    const float angle = std::atan2(glm::dot(direction, front), glm::dot(direction, rest));
+    const float turn = angle * ramp(0.0f, 0.31f, call) * (1.0f - ramp(0.66f, 0.85f, call));
+    const vec3 side = rest * std::cos(turn) + front * std::sin(turn);
     return afloat(e.at, water) + side * 0.73f + math::kUp * (0.61f - 0.22f * pull);
 }
 
@@ -113,28 +117,31 @@ void ExitMotion::pose(const ExitPlace& e, float water, PlayerPose& p) const {
         const float approachGate = ramp(0.0f, 0.40f, left), walk = ramp(1.12f, 2.64f, left);
         const vec3 pad = ExitMotion{}.gateButton(e) - 1.23f * up;
         const vec3 stop = pad + 0.58f * front;
-        p.feet = glm::mix(glm::mix(start, stop, approachGate), pad - 3.30f * front, walk);
-        p.velocity = (stop - start) * rate(0.0f, 0.40f, left) - front * (3.88f * rate(1.12f, 2.64f, left));
-        const float distance = glm::distance(stop, start) * approachGate + 3.88f * walk;
+        // At the camera cut, begin within one step of the plate even from the far edge of the trigger.
+        const vec3 offset = start - stop, across = glm::cross(front, up);
+        const vec3 approach = front * std::clamp(glm::dot(offset, front), 0.0f, 0.88f)
+                            + across * std::clamp(glm::dot(offset, across), -0.32f, 0.32f);
+        p.feet = glm::mix(stop + approach * (1.0f - approachGate), pad - 3.30f * front, walk);
+        p.velocity = -approach * rate(0.0f, 0.40f, left) - front * (3.88f * rate(1.12f, 2.64f, left));
+        const float distance = glm::length(approach) * approachGate + 3.88f * walk;
         p.stride = math::kPi * distance / stepLength(2.5f, 1.0f);
         p.crouch = 0.23f * ramp(0.86f, 1.19f, left) * (1.0f - ramp(1.33f, 1.79f, left));
         if (left > 0.02f && left < 0.69f) reach(gateButton(e));
     } else if (e.kind == ExitKind::Hatch) {
         const vec3 front = yawForward(e.yaw), right = yawRight(e.yaw);
         // Work from the free edge, clear of the hinge even when called from behind.
-        const vec3 from = sideOf(start - e.at, front);
-        const float angle = std::atan2(glm::dot(from, right), glm::dot(from, front));
         const float align = ramp(0.0f, 0.49f, left);
-        const float turn = angle * (1.0f - align);
-        const vec3 side = front * std::cos(turn) + right * std::sin(turn);
+        const vec3 side = front;
         const vec3 edge = e.at + side * 0.91f + up * 0.117f;
-        const vec3 approach = e.at + side * glm::length(vec2(start.x - e.at.x, start.z - e.at.z)) + up * (start.y - e.at.y);
+        const vec3 approach = edge + front * std::clamp(glm::dot(start - edge, front), 0.0f, 0.27f)
+                                   + right * std::clamp(glm::dot(start - edge, right), -0.20f, 0.20f);
         const float step = ramp(0.98f, 1.68f, left);
         const float down = 0.38f * ramp(1.35f, 1.75f, left) + 2.04f * ramp(1.68f, 2.48f, left);
         p.feet = glm::mix(glm::mix(approach, edge, align), e.at + up * 0.117f, step) - up * down;
         p.yaw = facing(-side);
         const float speed = rate(0.0f, 0.49f, left);
-        p.velocity = (edge - approach) * speed - glm::cross(side, up) * (angle * speed * glm::length(p.feet - e.at));
+        p.velocity = (edge - approach) * speed;
+        p.stride = glm::distance(edge, approach) * align * math::kPi / stepLength(1.0f, 1.0f);
         p.crouch = 0.90f * ramp(0.02f, 0.42f, left) * (1.0f - ramp(0.74f, 1.14f, left))
                  + 0.68f * ramp(1.14f, 1.58f, left) * (1.0f - ramp(1.65f, 2.12f, left));
         if (left >= 0.0f && left < 0.83f) {
@@ -171,13 +178,21 @@ void ExitMotion::pose(const ExitPlace& e, float water, PlayerPose& p) const {
     } else {
         const vec3 ride = ridePosition(e, water, 0.0f, left);
         const vec3 deck = afloat(e.board, water), right = yawRight(e.yaw), front = yawForward(e.yaw);
-        const vec3 delta = start - deck;
+        vec3 delta = start - deck;
         const float x = glm::dot(delta, right), z = glm::dot(delta, front);
         // Approach the nearest open side, never diagonally through a corner post.
         const vec3 side = !boat && std::abs(z) > std::abs(x) ? (z < 0.0f ? -front : front) : (x > 0.0f ? right : -right);
         const vec3 across = glm::cross(-side, up);
         p.yaw = facing(-side);
-        const float along = boat ? std::clamp(glm::dot(delta, across), -1.32f, 1.32f) : 0.0f;
+        // The trigger also accepts a swimmer under the hull or a runner beside a corner post.
+        // Stage the first frame of the cut on the nearest clear boarding lane.
+        const float along = boat ? std::clamp(glm::dot(delta, across), -0.90f, 0.90f) : 0.0f;
+        if (boat) {
+            delta = side * std::clamp(std::abs(x), 1.55f, 1.80f) + across * along + up * std::clamp(delta.y, -1.05f, -0.82f);
+        } else {
+            delta = side * glm::dot(delta, side) + across * std::clamp(glm::dot(delta, across), -0.40f, 0.40f)
+                  + up * std::clamp(delta.y, -0.08f, 0.12f);
+        }
         const float approachDistance = boat ? 1.55f : std::min(1.47f, glm::dot(delta, side));
         const vec3 entry = side * approachDistance + across * along;
         const float height = boat ? 0.20f : 0.12f;
@@ -235,7 +250,11 @@ void ExitMotion::view(const ExitPlace& e, float water, vec3& eye, vec3& look) co
         const vec3 close = e.kind == ExitKind::Boat ? 3.4f * front - 1.70f * side + up * 1.39f : 2.4f * front - 1.65f * side + up * 1.62f;
         if (e.kind == ExitKind::Boat) look += up * (0.61f * (1.0f - wide));
         const bool boat = e.kind == ExitKind::Boat;
-        const float follow = boat ? 0.72f : 0.56f;
+        if (film) {
+            const float approaching = wide * (1.0f - ramp(3.38f, 4.83f, call));
+            look = glm::mix(look, start + up * (boat ? 1.35f : 1.10f), 0.53f * approaching);
+        }
+        const float follow = boat ? 0.72f : 0.79f;
         const vec3 offset = boat ? 4.1f * front - 3.75f * side + 1.95f * up : 4.5f * front - 2.05f * side + 1.91f * up;
         eye = glm::mix(post + close, deck + offset + (ride - deck) * follow, wide);
     } else if (e.kind == ExitKind::Hatch) {
