@@ -5,6 +5,7 @@ Written 25 December 2026. Tick off, change and add here in the pull request that
 
 **Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
 The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
+The fourth review build groups recipes and offers a separate maxed campaign in the local package.
 The third review build separates the simplified raid HUD from the field depth-of-field change. See the review routes in STATUS.md.
 The second local pass covers prop detail transitions, field focus, plants, the raid HUD, typeface cycling, unarmed movement and kicking.
 See [STATUS.md](STATUS.md) for controls and capture commands. Continue the model review on `codex/realism`.

@@ -6,6 +6,19 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Fourth Windows review build
+
+**Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left
+count ready recipes, with one per displayed family of gun parts. Each tile shows the number of items you could make
+or what is missing. The stepper still counts batches. Left from the first column goes to categories. Pick one with
+Up, Down and Enter, or use the D-pad and A. Drawings have a separate shelf with the number of kinds owned.
+
+The local review package has a `wrackline-demo.txt` marker beside the executable. **New max demo** starts the
+separate `wrackline-max-demo` save with the workshops, training, looks, recipes, gun levels and equipment unlocked.
+**Continue demo** resumes that save. Making a new one again asks before replacing it. A standard executable with
+no marker uses its ordinary save and progression. Staged screenshots use in-memory accounts, see `--home-shot`
+305 to 318 in the game README.
+
 ## Third Windows review build
 
 The HUD work is isolated on `codex/hud-review-pass`. The health bar shows health, damage, armor and stamina, with a small
