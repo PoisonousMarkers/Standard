@@ -656,6 +656,93 @@ struct PartsBench : Bench {
 };
 } // namespace
 
+TEST_CASE("pack screen: repairing the vest previews the cost and spends once per press") {
+    PartsBench b;
+    b.loot->pack.kit.slots[Pack::kVest] = {"vest_75", 1};
+    float current = 42.0f;
+    int plates = 2, spent = 0;
+    b.screen.useRepair([&](bool use) {
+        const float gain = plates > 0 ? std::min(25.0f, 75.0f - current) : 0.0f;
+        const VestRepair before{current, 75.0f, gain, plates};
+        if (use) ++spent, --plates, current += gain;
+        return before;
+    });
+    b.openPack();
+    b.frame();
+    UiNode* repair = b.ui().find("pack_repair");
+    REQUIRE(repair);
+    REQUIRE(repair->visible());
+    REQUIRE(repair->enabled());
+    CHECK(b.reads("Vest  42 / 75"));
+    CHECK(b.reads("1 Shell plate"));
+    CHECK(repair->text() == "Repair +25");
+    CHECK(spent == 0);
+    UiNode* vest = b.slots()[Pack::kVest];
+    const vec2 at = repair->clipRect().center();
+    REQUIRE(b.ui().hitTest(at) == repair);
+
+    SUBCASE("mouse, then a smaller repair") {
+        b.click(at);
+        CHECK(spent == 1);
+        CHECK(b.reads("Vest  67 / 75"));
+        CHECK(b.reads("1 Shell plate used"));
+        CHECK(repair->text() == "Repair +8");
+        b.click(at);
+        CHECK(spent == 2);
+        CHECK(b.reads("Vest  75 / 75"));
+        CHECK_FALSE(repair->visible());
+        CHECK(b.ui().focused() == vest);
+        b.click(at);
+        CHECK(spent == 2);
+    }
+    SUBCASE("keyboard and pad navigate from the vest") {
+        b.ui().setFocus(vest);
+        b.key(SDL_SCANCODE_DOWN);
+        REQUIRE(b.ui().focused() == repair);
+        CHECK(b.reads("repair vest"));
+        b.key(SDL_SCANCODE_RETURN);
+        CHECK(spent == 1);
+        b.ui().setFocus(vest);
+        b.button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        REQUIRE(b.ui().focused() == repair);
+        b.button(SDL_GAMEPAD_BUTTON_SOUTH);
+        CHECK(spent == 2);
+        CHECK(b.ui().focused() == vest);
+    }
+    SUBCASE("missing plate") {
+        plates = 0;
+        b.frame();
+        CHECK(b.reads("Need 1 Shell plate"));
+        CHECK_FALSE(repair->enabled());
+        b.click(at);
+        CHECK(spent == 0);
+    }
+    SUBCASE("dragging or holding a stack") {
+        b.drag(b.at(kFirst), at);
+        CHECK_FALSE(b.has(kFirst).empty());
+        b.click(b.at(kFirst));
+        CHECK_FALSE(repair->enabled());
+        b.click(at);
+        CHECK(spent == 0);
+    }
+    SUBCASE("the gun sheet, a case or a closed pack") {
+        b.click(b.kit(0), MouseButton::Right);
+        REQUIRE(b.screen.parts()->visible());
+        CHECK_FALSE(repair->visible());
+        repair->click();
+        b.screen.close();
+        b.openBag({{"bolts", 1}});
+        CHECK_FALSE(repair->visible());
+        repair->click();
+        b.screen.close();
+        b.openPack();
+        REQUIRE(repair->visible());
+        b.screen.close();
+        repair->click();
+        CHECK(spent == 0);
+    }
+}
+
 TEST_CASE("pack screen: the parts of a gun, with the mouse") {
     PartsBench b;
     b.openPack();
@@ -837,12 +924,20 @@ TEST_CASE("pack screen: Take all during a search takes what turns up, also after
 // In a window of an ultrawide screen the compass and the clock lay on the pack, and a wreck's panel on your health.
 TEST_CASE("pack screen: nothing of the display lies under its panels, and they not on one another, however wide the screen") {
     for (const vec2 size : {vec2(1920, 1080), vec2(1366, 768), vec2(1920, 1200), vec2(1280, 1024), vec2(2560, 1080), vec2(3440, 1440), vec2(3440, 1378), vec2(2576, 1048), vec2(5120, 1440), vec2(3840, 1080)})
-        for (const bool wreck : {false, true}) {
+        for (const int view : {0, 1, 2}) {
             CAPTURE(size.x);
             CAPTURE(size.y);
-            CAPTURE(wreck);
+            CAPTURE(view);
+            const bool wreck = view == 1, equipped = view == 2;
             Bench b;
             b.size = size;
+            if (equipped) {
+                b.loot->pack.worn = true;
+                b.loot->pack.kit.slots[Pack::kPack] = {"big_pack", 1};
+                b.loot->pack.kit.slots[Pack::kVest] = {"vest_75", 1};
+                b.loot->pack.fit(b.data);
+                b.screen.useRepair([](bool) { return VestRepair{40.0f, 75.0f, 25.0f, 1}; });
+            }
             if (wreck) b.openBag({{"bolts", 6}, {"copper_cable", 2}});
             else b.openPack();
             for (int i = 0; i < 3; ++i) b.frame();
@@ -853,8 +948,17 @@ TEST_CASE("pack screen: nothing of the display lies under its panels, and they n
                 for (const auto& c : n.children()) walk(*c);
             };
             walk(b.ui().root());
-            REQUIRE(panels.size() == (wreck ? 2 : 1)); // without a case what you wear is there only in a raid
-            CHECK(panels.front().intersect(panels.back()).empty() == wreck);
+            REQUIRE(panels.size() == (wreck || equipped ? 2 : 1));
+            CHECK(panels.front().intersect(panels.back()).empty() == (wreck || equipped));
+            if (equipped) {
+                UiNode* repair = b.ui().find("pack_repair");
+                REQUIRE(repair);
+                CHECK(b.ui().hitTest(repair->screenRect().center()) == repair);
+                const UiRect& row = repair->parent()->screenRect();
+                CHECK(row.max().x <= panels.front().max().x);
+                CHECK(row.max().y <= panels.front().max().y);
+                for (UiNode* slot : b.slots()) CHECK(row.intersect(slot->screenRect()).empty());
+            }
             for (const UiRect& p : panels) CHECK((p.pos.x >= 0.0f && p.pos.y >= 0.0f && p.max().x <= size.x && p.max().y <= size.y));
 
             Scene over;
