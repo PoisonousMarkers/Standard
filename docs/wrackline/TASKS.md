@@ -1,5 +1,19 @@
 # WRACKLINE: open work, cut into tasks
 
+## Demo 9 release checks
+
+- Rebuild the game, tests and Character Studio together. Recheck ramp slide joint
+  speed and head recoil at the original limits, then run the full WRACKLINE unit
+  and gameplay suites and the Studio sweep.
+- Inspect rifle carry, market idle, Halyard sprint and braking on both sides with
+  heavy gear, Uplands shots 182 and 183, and near and distant firs in motion.
+  Review HUD framing at 1280×720, 1920×1080 and 3440×1440.
+- Measure woodland performance at 1080p High with ray tracing and DLSS off.
+  Verify package hashes and current navigation files before handing off a build.
+
+The numbered briefs below are historical. Check the integrated code before
+assigning work from them.
+
 For a coordinator that hands each task to a thread of its own. [`STATUS.md`](STATUS.md) says what is done and what each branch holds.
 Written 25 December 2026. Tick off, change and add here in the pull request that changes it.
 
