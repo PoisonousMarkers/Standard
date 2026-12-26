@@ -6,6 +6,9 @@
 
 namespace wl {
 
+// Holding the exits key: up to three usable ways out, with room for at most one that opens later.
+std::vector<size_t> exitPreview(const std::vector<RaidHudState::Exit>& exits);
+
 class HudTop {
 public:
     void start(const RaidHudState& s);
@@ -39,7 +42,7 @@ private:
     std::vector<size_t> m_near;
     std::string m_taskLine;
     float m_age = 0.0f;                      // since the raid began
-    float m_all = 0.0f, m_now = 0.0f;        // 0 to 1: every way out shows; one is on its way or here
+    float m_all = 0.0f, m_now = 0.0f;        // 0 to 1: preview held; one is on its way or here
     float m_hurry = 0.0f, m_soon = 0.0f;     // seconds since it is time to go, since you can't stay here
     // In a fight all but the compass, the time and what is urgent steps back, and comes again a while after it. A part that has
     // something new to say comes forward for that long.

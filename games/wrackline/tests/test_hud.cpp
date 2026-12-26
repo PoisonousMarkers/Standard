@@ -362,6 +362,36 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
     CHECK(draw([](RaidHudState& r) { r.ending = "You went down"; }) > 0);
 }
 
+TEST_CASE("display: the held exit preview labels only the usable marker closest to the reticle") {
+    HudState body;
+    body.area = wl::Area::Raid;
+    RaidHudState r = calm();
+    r.all = true;
+    for (auto& e : r.exits) e.open = true;
+    // The fourth exit is outside the short list. Its name can change the picture only in the world.
+    auto& fourth = r.exits.back();
+    const auto draw = [&] {
+        Screen screen;
+        return screen.draw(body, &r, 60);
+    };
+    fourth.spot.at = vec2(1550.0f, 430.0f);
+    const size_t far = draw();
+    fourth.name = "Ferry near the loading dock";
+    CHECK(draw() == far);
+    fourth.spot.at = vec2(960.0f, 540.0f);
+    const size_t focused = draw();
+    fourth.name = "Gate";
+    CHECK(draw() < focused);
+    fourth.open = false;
+    fourth.opens = kNever;
+    const size_t locked = draw();
+    fourth.spot.at.reset();
+    CHECK(draw() == locked);
+    fourth.open = true;
+    fourth.spot.at = r.exits[0].spot.at;
+    CHECK(draw() == locked); // coincident badges never stack
+}
+
 TEST_CASE("display: the key of the line gun") {
     CHECK(HudKeys::of(true).line == "R3");
     CHECK(HudKeys::of(false).line == "F");
