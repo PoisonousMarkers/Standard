@@ -281,4 +281,3 @@ void fitArmour(ModelData& data, const Dress& dress, const std::string& model) {
 }
 
 } // namespace wl
-
