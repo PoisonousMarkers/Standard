@@ -103,6 +103,7 @@ TEST_CASE("display: a wide face at small sizes with three-digit ammunition and e
     HudState body;
     body.area = wl::Area::Raid;
     body.ammo = 110, body.magazine = 120, body.reserve = 230;
+    body.load = 25.2f, body.loadMost = 45.0f, body.loadFactor = 0.68f;
     body.others = {{1, 4, 100, 120, 245, 2}};
     CHECK(screen.draw(body, &raid) > 0);
     raid.all = true;
