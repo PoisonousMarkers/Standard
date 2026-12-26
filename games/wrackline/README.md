@@ -269,7 +269,7 @@ under it means it crashed or was stopped from outside.
 on there, in a raid too. There is one game, in `wrackline-game.save` in the player's folder, and a new one asks first.
 
 A build with a file named `wrackline-demo.txt` beside the executable offers **New max demo** instead. It starts with
-a full kit and stocked storage. **Continue demo** keeps what you have done in `wrackline-max-demo.save`. Starting a
+a full kit and stocked storage. **Continue demo** keeps what you have done in `wrackline-max-demo-8.save`. Starting a
 new demo asks before replacing that slot. The regular campaign and its backups are separate.
 
 From the town, **Go out** (G) leads to a page with the difficulty, what you take, a pack you lost last time, and what the

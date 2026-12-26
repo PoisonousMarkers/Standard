@@ -120,7 +120,7 @@ or what is missing. The stepper still counts batches. Left from the first column
 Up, Down and Enter, or use the D-pad and A. Drawings have a separate shelf with the number of kinds owned.
 
 The local review package has a `wrackline-demo.txt` marker beside the executable. **New max demo** starts the
-separate `wrackline-max-demo` save with the workshops, training, looks, recipes, gun levels and equipment unlocked.
+separate `wrackline-max-demo-8` save with the workshops, training, looks, recipes, gun levels and equipment unlocked.
 **Continue demo** resumes that save. Making a new one again asks before replacing it. A standard executable with
 no marker uses its ordinary save and progression. Staged screenshots use in-memory accounts, see `--home-shot`
 305 to 318 in the game README.
