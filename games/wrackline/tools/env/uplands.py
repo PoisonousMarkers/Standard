@@ -14,6 +14,7 @@ from scipy.interpolate import CubicSpline
 
 from place import Site
 import uplands_landscape as landscape
+import uplands_exits
 import uplands_wood as wood
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
@@ -23,6 +24,7 @@ GATES = [("West Service", -200, -95, -90), ("East Service", 200, -95, 90),
          ("South Trail", 0, 215, 0)]
 PADS = [(-105, -60, 53, 45), (105, -60, 44, 40), (-130, 95, 26, 24),
         (130, 95, 26, 24), (0, -155, 26, 24), (0, 175, 10, 10),
+        (-200, 56, 10, 10), (80, -202, 12, 12),
         *((x, z, 10, 10) for _, x, z, _ in GATES)]
 ROADS = [
     [(-212, -95), (-181, -95), (-137, -71), (-95, -59), (-48, -61),
@@ -31,6 +33,7 @@ ROADS = [
     [(0, 175), (35, 146), (103, 115), (130, 95), (118, 54), (89, 11), (104, -61)],
     [(-102, -59), (-75, -118), (0, -155), (60, -122), (106, -62)]]
 TRAILS = [
+    [(-165, 68), (-183, 57), (-200, 56)], [(79, -180), (80, -192), (80, -202)],
     [(0, 175), (3, 130), (24, 97), (9, 43), (-11, 15), (8, -30), (1, -75), (-11, -116), (0, -155)],
     [(-135, 92), (-72, 73), (-31, 45), (9, 43), (53, 70), (99, 68), (130, 95)],
     [(-128, 93), (-165, 68), (-152, 16), (-177, -27), (-181, -95)],
@@ -123,7 +126,6 @@ def height(x, z):
 def understory(l):
     """Grass on the hill, low sprawling leaves in the shade, broken drifts along the woodland edge."""
     import growth
-    import uplands_landscape
     rng = np.random.default_rng(24071)
     plants = {k: np.empty((0, 6)) for k in growth.KINDS}
     # Nearby clumps share vigour and colour. Leave bare seams between the drifts.
@@ -146,7 +148,7 @@ def understory(l):
         }[kind]
         keep = ((l["road"][j, i] > 3.3) & (l["trail"][j, i] > 1.25) &
                 (l["away"][j, i] > .5) & (rng.random(x.size) < rate))
-        keep[keep] = uplands_landscape.margin(x[keep], z[keep]) > .3
+        keep[keep] = landscape.margin(x[keep], z[keep]) > .3
         n = keep.sum()
         size = (.66 + .49 * rate[keep]) * rng.uniform(.79, 1.18, n)
         tone = np.clip(.39 + .29 * green[keep] - .18 * shade[keep] + rng.normal(0, .12, n), 0, 1)
@@ -169,7 +171,7 @@ def write_land():
 def perimeter(s):
     # Long precast panels step with the contours. Leave the arches to RaidProps.
     s.panels = []
-    for x, z, yaw, low, high in [(-200, 0, -90, -215, -97.7), (-200, 0, -90, -92.3, 215),
+    for x, z, yaw, low, high in [(-200, 0, -90, -215, -97.7), (-200, 0, -90, -92.3, 53), (-200, 0, -90, 59, 215),
                                 (200, 0, 90, -215, 92.3), (200, 0, 90, 97.7, 215),
                                 (0, 215, 0, -200, -2.7), (0, 215, 0, 2.7, 200),
                                 (0, -215, 180, -200, 200)]:
@@ -199,6 +201,7 @@ def layout():
     s.holds_places, s.chunk = True, 36.
     s.start = dict(at=(0, 4, 175), yaw=0)
     perimeter(s)
+    uplands_exits.layout(s)
     landscape.populate(s, height)
     wood.populate(s, land(), height, STEP)
     s.shot("trailhead", (0, 5.7, 175), (4, 10, 80))
@@ -239,5 +242,6 @@ def extras(s, m):
                 m.tube([(-1, 15 + j * .6, 0), (1, 15 + j * .6, 0)], .047, 5, "steel")
             m.pop()
         m.pop()
+    uplands_exits.draw(s, m)
     landscape.draw(s, m)
     wood.models(ASSETS / "models/env")

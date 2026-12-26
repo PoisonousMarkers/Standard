@@ -191,13 +191,13 @@ def margin(d, h, sites):
         symbol(d, left + 33, y, i)
         label(d, left + 94, y, sites[key]["name"], 47, "Regular", anchor="lm")
         label(d, right, y, grid(x, z), 47, "CourierPrime-Bold", anchor="rm")
-    heading(1423, "Perimeter gates")
+    heading(1405, "Perimeter exits")
     for i, gate in enumerate(sites["uplands"]["exits"]):
         x, _, z = gate["at"]
-        y = 1540 + i * 80
+        y = 1506 + i * 64
         for j in range(i + 1):
-            a = left + 6 + j * 21
-            d.rectangle((a, y - 19, a + 12, y + 19), fill=GREEN)
+            a = left + 4 + j * 16
+            d.rectangle((a, y - 19, a + 9, y + 19), fill=GREEN)
         label(d, left + 94, y, gate["name"], 47, "Regular", anchor="lm")
         label(d, right, y, grid(x, z), 47, "CourierPrime-Bold", anchor="rm")
     heading(1834, "Key")

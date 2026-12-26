@@ -217,10 +217,12 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
            ground(79, -180), ground(143, -160), eastGate});
     route({ground(-112, 25), ground(-72, 73), ground(-31, 45), ground(9, 43), ground(53, 70),
            ground(99, 68), ground(118, 54), ground(89, 11)});
-    REQUIRE(game.map().exits.size() == 3);
+    route({ground(-165, 68), ground(-183, 57), walk(game.raid()->place(gate(*game.raid(), "West Culvert")).board)});
+    route({ground(79, -180), ground(80, -192), walk(game.raid()->place(gate(*game.raid(), "North Hoist")).board)});
+    REQUIRE(game.map().exits.size() == 5);
     for (const auto& e : game.map().exits) {
         CAPTURE(e.name);
-        CHECK(e.kind == ExitKind::Gate);
+        CHECK(nav.isReachable(start, walk(e.board)));
         const auto board = walk(e.board);
         const auto from = e.name == "South Trail" ? lab : mill;
         CHECK(nav.isReachable(from, board));
