@@ -139,6 +139,10 @@ std::vector<JointFrame> Rig::solveOwn(const std::array<JointFrame, kMain>& main,
         const vec3 offset = p.rest - restOf(shoulder ? p.follows : p.against);
         const vec3 slide = p.rule.slide * math::saturate(angle / std::max(p.rule.slideAt, 1.0f));
         out[p.name] = {anchor + base.turn * (offset + slide), base.turn * part(turn, share)};
+        if (shoulder && (life.shoulderPlate.x != 0.0f || life.shoulderPlate.y != 0.0f)) {
+            const float side = p.follows == ArmR ? 1.0f : -1.0f;
+            out[p.name].at += base.turn * vec3(side * life.shoulderPlate.x, life.shoulderPlate.y, 0.0f);
+        }
     }
     return out;
 }

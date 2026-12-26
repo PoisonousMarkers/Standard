@@ -47,6 +47,7 @@ struct RigLife {
     quat pack{1.0f, 0.0f, 0.0f, 0.0f};                 // swing against the chest
     std::array<quat, 2> pouches{quat(1, 0, 0, 0), quat(1, 0, 0, 0)}; // against the hips
     vec3 hose{0.0f};                  // metres its middle lags behind
+    vec2 shoulderPlate{0.0f};          // metres outward and upward in collarbone space
 };
 
 class Rig {

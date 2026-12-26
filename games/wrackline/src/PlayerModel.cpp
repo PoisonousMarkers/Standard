@@ -949,6 +949,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         if (std::abs(std::abs(shown1.side) - 1.0f) < 1e-3f) shown1.side = shown1.side < 0.0f ? -1.0f : 1.0f;
     }
     const PlayerPose& p = shown1;
+    const PoseAdjustments& adjust = p.adjust;
+    b.life.shoulderPlate = vec2(adjust.plateOut, adjust.plateUp) * 0.01f;
     World& world = *b.world;
     if (b.models[0].root != kNullEntity)
         for (int g = 0; g < kWeaponCount; ++g)
@@ -1224,6 +1226,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         in.stands = b.steps.front() ? -1.0f : 1.0f;
         in.side = p.side, in.sinceShot = p.sinceShot, in.weapon = p.weapon;
         body = b.trunk.step(in, p.motion, dt);
+        if (adjust.idleSway != 0.0f) body.across += 0.01f * adjust.idleSway * body.rest * std::sin(b.clock * 1.7f);
         b.search.trunk(body);
         height += body.height + b.steps.drop() * ground + b.gather.at + 0.06f * b.air * math::saturate(b.reachDown.at + 0.5f);
     } else {
@@ -1990,6 +1993,13 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         if (!p.has[i] && g != held && b.out[i] >= 1.0f) continue; // you don't have it
         Frame ahead = fluid ? holdOf(g) : inHands;
         if (!isPistol(g) && !fluid) ahead.at += longOnly;
+        // Alter the held target before holstering, collision and the hand solves.
+        if (g == held) {
+            if (adjust.gunRight != 0.0f || adjust.gunUp != 0.0f || adjust.gunForward != 0.0f)
+                ahead.at += chest.turn * (0.01f * vec3(adjust.gunRight, adjust.gunUp, -adjust.gunForward));
+            if (adjust.gunPitch != 0.0f || adjust.gunYaw != 0.0f || adjust.gunRoll != 0.0f)
+                ahead.turn = glm::normalize(ahead.turn * ry(math::radians(adjust.gunYaw)) * rx(math::radians(adjust.gunPitch)) * rz(math::radians(adjust.gunRoll)));
+        }
         Frame by{passing.at + chest.turn * vec3(0.0f, 0.0f, round[i]), passing.turn};
         if (solid && isPistol(g)) { // outside of the hip on its own side, before the belly to the other
             const float same = 0.5f + 0.5f * ofHip[i] * p.side;
@@ -2807,6 +2817,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             }
             b.search.work(static_cast<int>(s), hand, shape1, chest.point(shoulderAt({out * kShoulderWidth, -0.025f, 0.0f}, b.shoulderUp[s].at, b.shoulderForward[s].at, out)), kUpperArm + kForearm + 0.07f);
 
+            if (adjust.handSpacing != 0.0f || adjust.handHeight != 0.0f || adjust.handForward != 0.0f)
+                hand.at += chest.turn * (0.01f * vec3(out * adjust.handSpacing, adjust.handHeight, -adjust.handForward));
             hand.at = chest.point(b.follows[s].to(glm::inverse(chest.turn) * (hand.at - chest.at), starting || !solid, dt)); // no hand is quicker than a hand
 
             // --- The shoulder ---
@@ -2824,6 +2836,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             ahead -= 4.5f * b.kickBack.at * trigger, lift += 1.6f * b.kickBack.at * trigger;
             lift += 0.9f * b.lift.at * onGun + handling * (trigger * works.shoulders.x + freeHand * works.shoulders.y), ahead += handling * freeHand * works.shoulders.z;
             lift = math::clamp(lift, -0.17f, 0.43f), ahead = math::clamp(ahead, -0.26f, 0.43f);
+            if (adjust.shoulderLift != 0.0f) lift += math::radians(adjust.shoulderLift);
+            if (adjust.shoulderForward != 0.0f) ahead += math::radians(adjust.shoulderForward);
             if (starting) b.shoulderUp[s].put(lift), b.shoulderForward[s].put(ahead);
             const vec3 shoulder = chest.point(shoulderAt(rest, b.shoulderUp[s].to(lift, 24.0f, 0.8f, dt), b.shoulderForward[s].to(ahead, 24.0f, 0.8f, dt), out) + (solid ? b.shoulderYields[s].move : vec3(0.0f)));
 
@@ -2864,6 +2878,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 const vec3 at = b.models[hand0].origin + vec3(0.0f, 0.0f, 0.265f);
                 ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.08f;
             }
+            if (adjust.elbowFlare != 0.0f) ask.elbow = glm::angleAxis(-out * math::radians(adjust.elbowFlare), armTo) * ask.elbow;
             if (solid) ask.solid = &gunsNow, ask.upperThick = b.upperThick[s], ask.foreThick = b.foreThick[s];
             if (starting) b.arms[s].fresh = true;
             const ArmPose arm1 = solveArm(ask, b.arms[s], dt);
