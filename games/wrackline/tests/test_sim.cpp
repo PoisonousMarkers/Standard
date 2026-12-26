@@ -183,6 +183,24 @@ TEST_CASE("sim: the camera stays out of walls and the dot is honest") {
     }
 }
 
+TEST_CASE("sim: the swimming camera cannot rise through a flooded roof") {
+    Game g;
+    g.sim.start(Area::Range);
+    g.sim.motor().teleport({52.0f, -1.5f, 19.5f});
+    g.sim.setLook(0.0f, 0.4f);
+    g.step(60);
+    REQUIRE(g.sim.motor().state() == MoveState::Swim);
+    const vec3 open = g.sim.camera(1.0f).eye;
+    REQUIRE(open.y > Yard::kWater + 0.2f);
+    const Entity slab = g.world.create(Transform{{open.x, Yard::kWater + 0.1f, open.z}});
+    g.world.add<RigidBody>(slab, RigidBody::fixed(kLayerWorld));
+    g.world.add<CollisionShape>(slab, CollisionShape::box({0.5f, 0.04f, 0.5f}));
+    g.physics.sync();
+    const vec3 eye = g.sim.camera(1.0f).eye;
+    CHECK(eye.y <= Yard::kWater + 0.06f - g.tuning.camera.sweepRadius);
+    CHECK(g.physics.overlapSphere(eye, 0.1f, kLayerWorld, false).empty());
+}
+
 TEST_CASE("sim: looking up while you swim doesn't put the camera under the water") {
     Game g;
     g.sim.start(Area::Range);
