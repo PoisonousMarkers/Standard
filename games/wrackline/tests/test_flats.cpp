@@ -275,6 +275,32 @@ TEST_CASE("flats: a step across a grass detail boundary does not swap blades bac
     CHECK(checked == 2);
 }
 
+TEST_CASE("flats: distance thinning keeps stones and shells over the same patch of sloping sand") {
+    useAssets();
+    const auto bytes = assets::readBytes("sites/flats.plants");
+    REQUIRE(bytes.has_value());
+    std::vector<FlatsGrowth::Kind> kinds;
+    std::vector<FlatsGrowth::Plant> plants;
+    REQUIRE(FlatsGrowth::read(*bytes, kinds, plants));
+    int checked = 0;
+    for (const auto& k : kinds) {
+        if (k.name != "cobbles" && k.name != "shells" && k.name != "mussels") continue;
+        ++checked;
+        const sd::Transform base{vec3(-188.0f, -7.0f, 380.0f), glm::angleAxis(0.3f, vec3(1, 0, 0))};
+        const vec4 rim(0.8f, 0.08f, 0.5f, 1.0f);
+        const vec4 nearPoint = base.matrix() * rim;
+        for (float remaining : {1.0f, 0.5f, 0.0f}) {
+            auto at = base;
+            k.fade(at, 1.0f, remaining, 0.5f, rim.y);
+            const vec4 p = at.matrix() * rim;
+            CHECK(p.x == nearPoint.x);
+            CHECK(p.z == nearPoint.z);
+            CHECK(glm::dot(vec3(p) - base.position, base.up()) == doctest::Approx(rim.y * remaining).epsilon(0.00002));
+        }
+    }
+    CHECK(checked == 3);
+}
+
 TEST_CASE("site file: places become the world's and degrees radians") {
     const SiteFile s = small();
     const vec3 o = mapPoint(280, 520, -4);
