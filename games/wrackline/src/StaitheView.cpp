@@ -62,6 +62,7 @@ struct StaitheView::Impl {
     std::vector<Entity> figure;    // all that `you` is made of
     PlayerPose wears;
     Weather weather;
+    float tradeBlur = 0.0f;
     double clock = 0.0;
 
     struct Coming {
@@ -304,6 +305,7 @@ bool StaitheView::build(Scene& scene, const Town& town, const Tuning& tuning, co
     Renderer& r = scene.app().renderer();
     yardLook(scene);
     applyGraphics(graphics, r);
+    m->tradeBlur = graphics.focusBlur;
     scene.environment.probePosition = vec3(0.0f, 2.4f, 3.0f);
     m->walk = std::make_unique<StaitheWalk>(scene.world(), scene.physics(), m->file, staitheNow(town), tuning);
     if (home) m->walk->put(m->file.back, m->file.backYaw);
@@ -439,6 +441,13 @@ void StaitheView::render(Renderer& renderer, float alpha, float dt) {
         }
     // Out over the bow it is the weather that the next raid will have.
     m->weather.update(m->scene, SkyClock{.seconds = m->clock, .seed = static_cast<u32>(m->town.raids() + 1)}, dt);
+    if (m->at && m->at->page == "Trade") {
+        // Traders stand off-axis, closer than the shelves in the middle of the picture.
+        auto& lens = m->scene.environment.post;
+        lens.focusRange = sd::FocusRange::Far;
+        lens.focusDistance = glm::length(m->at->look - m->at->eye) + 0.35f;
+        lens.focusBlur = m->tradeBlur;
+    }
     m->scene.Scene::render(renderer, alpha);
     drawRobotModels(m->scene.world(), renderer, alpha);
     m->weather.draw(renderer);
