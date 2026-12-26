@@ -93,46 +93,8 @@ def spray(m, center, outward, length, width, rise, rng, mat, far, pine):
 
 
 def fir(index, far):
-    m = Mesh()
-    h, r, skirt, reach = FIRS[index]
-    m.lathe((0, 0, 0), "y", [(-.58, r * 1.45), (.32, r * 1.08), (h * .35, r * .8),
-                              (h * .77, r * .38), (h, .015)], 6 if far else 12, BARK)
-    if not far:
-        rng = np.random.default_rng(27 + index)
-        for i in range(7):
-            d = axis(i * 2.4)
-            m.tube([UP * r * rng.uniform(1, 2), r * d, 2.4 * r * d - UP * .55], r * .39, 7, BARK)
-        for i in range(int(skirt * 1.55)):
-            y = rng.uniform(.9, skirt)
-            d = axis(i * 2.4)
-            m.tube([UP * y, UP * (y - .15) + .58 * d, UP * (y - .08) + rng.uniform(.66, 1.2) * d],
-                   .042, 5, BARK)
-    # The same whorls and missing branches are retained across the detail switch.
-    layout = np.random.default_rng(67 + index)
-    rng = np.random.default_rng(301 + index)
-    tiers = int((h - skirt) / 1.05)
-    for i in range(tiers):
-        t = i / tiers
-        y = skirt + (h - skirt) * t
-        for j in range(5):
-            if layout.random() < .14:
-                continue
-            out = axis(i * 2.4 + math.tau * j / 5 + layout.uniform(-.3, .3))
-            length = reach * (1 - .83 * t) ** .77 * layout.uniform(.78, 1.06)
-            foot = UP * (y + layout.uniform(-.3, .3))
-            end = foot + length * out + (.52 * t - .18) * UP
-            if not far:
-                m.tube([foot, .5 * (foot + end) - .2 * UP, end], .046 + length * .009, 5, BARK)
-            spray(m, .53 * foot + .47 * end, out, .58 * length, .32 * length,
-                  .53 + .13 * length, rng, PINE, far, True)
-            # Split the end into two drooping sprays to break the straight edge of each bough.
-            for sign in (-1, 1):
-                twig = .8 * out + sign * .6 * np.cross(out, UP)
-                center = foot + .69 * (end - foot) + .21 * length * twig
-                spray(m, center, twig, .35 * length, .15 * length,
-                      .22 + .12 * length, rng, PINE, True, True)
-    spray(m, UP * (h - 1.25), axis(0), .61, .58, 1.5, rng, PINE, far, True)
-    return m
+    from uplands_fir import tree
+    return tree(index, far, FIRS[index], BARK, PINE)
 
 
 def hazel(index, far):
