@@ -1240,7 +1240,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     const float quick = math::saturate((b.speed - 3.0f) / 4.5f), shaken = fluid ? quick * (0.55f * std::sin(b.clock * 31.0f) + 0.30f * std::sin(b.clock * 47.0f + 1.0f) + 0.20f * std::sin(b.clock * 67.0f)) : 0.0f;
     const float rocks = fluid ? std::sqrt(quick) * (std::sin(b.slid * 13.0f - 0.6f) + 0.45f * std::sin(b.slid * 21.0f + 1.3f)) : 0.0f; // over the unevenness of the ground, slower than the shaking
     const float getsUp = !fluid ? 0.0f : st != MoveState::Slide ? 1.0f : smooth((4.75f - b.speed) / 1.7f);
-    const ThighSlide lie = fluid && b.slide > 0.0f ? thighSlide(b.slid, quick, b.getUp.to(getsUp, 26.0f, 1.0f, dt), b.sit.at - b.slide) : ThighSlide{};
+    // Off an edge there is nothing to push up from: the back comes up only as fast as the slide itself lets go.
+    // Any faster and it throws the shoulders, and both arms with them.
+    const float upBy = st == MoveState::Air ? 17.0f : 26.0f;
+    const ThighSlide lie = fluid && b.slide > 0.0f ? thighSlide(b.slid, quick, b.getUp.to(getsUp, upBy, 1.0f, dt), b.sit.at - b.slide) : ThighSlide{};
     if (b.slide < 0.01f) b.getUp.put(0.0f);
     const float hipsLie = std::pow(b.slide, st == MoveState::Slide ? 1.6f : 1.2f), legLies = 1.0f - std::pow(1.0f - b.slide, 1.5f);
     height = math::lerp(height, fluid ? lie.hips + 0.007f * shaken + 0.009f * rocks : 0.30f, fluid ? hipsLie : b.slide);
@@ -1461,7 +1464,16 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             tiptoe = math::damp(tiptoe, want, want > tiptoe ? 32.0f : 14.0f, dt);
             toe += tiptoe;
             foot = ankle(toe);
-            if (!hold.standing) foot.y = std::min(foot.y, std::max(hip.y - 0.22f, p.feet.y + kAnkle + 0.06f)); // low down, up from a slide: no higher than the knee can follow
+            if (!hold.standing) {
+                const float clear = p.feet.y + kAnkle + 0.06f;
+                foot.y = std::min(foot.y, std::max(hip.y - 0.22f, clear)); // low down, up from a slide: no higher than the knee can follow
+                // Hips sunk by a landing or by braking come down on a foot that swings under them. The nearer the two get,
+                // the further the knee jumps for the same step, so the foot stays lower instead. A sprint folds a leg this far, no more.
+                const float least = 0.41f * (kThigh + b.shin), drop = hip.y - foot.y, apart = glm::length(foot - hip), room = apart - least;
+                const float wanted = least + 0.5f * (room + std::sqrt(room * room + 0.0016f)); // softly, it never stops at a limit
+                const float under = hip.y - std::sqrt(drop * drop + std::max(wanted * wanted - apart * apart, 0.0f));
+                foot.y = math::lerp(foot.y, std::max(under, std::min(foot.y, clear)), 1.0f - p.crouch); // crouched, the legs are folded further anyway
+            }
             knee = yawForward(hipsYaw + 0.6f * std::sin(hold.heading - hipsYaw)) + hipsR * (out * (0.12f + 0.25f * p.crouch));
         }
 
@@ -2151,7 +2163,6 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 }
                 mat4 at = b.ofGun(g, f);
                 s.moveAll(at);
-                const Yield gaveDrawn = gives; // in the last picture, before it is let go back
                 gives.ease(math::lerp(1.0f, 14.0f, std::max(b.newDoing, bump(b.outEased[i].at, 0.0f, 0.1f, 0.9f, 1.0f))), dt);
                 const Yield gaveBefore = gives;
                 // From one shoulder to the other what gave way at the one does so at the other, the other way round.
@@ -2342,13 +2353,14 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const Yield asked = gives;
                     // In a run every knee knocks against it; the hands soften that.
                     const float running1 = std::max(smooth(b.sprint), smooth(math::saturate((b.speed - 1.5f) / 2.0f)) * ground);
-                    const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at)));
+                    // As the gun returns to low carry, let it shed the push it needed in the sprint pose.
+                    const float sprintWeight = math::saturate(b.sprint);
+                    const float braking = st == MoveState::Ground && !p.sprinting ? 4.0f * sprintWeight * (1.0f - sprintWeight) : 0.0f;
+                    const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at))) * (1.0f - braking);
                     if (soft > 0.0f) { // in two stages: it sets off as softly as it arrives
-                        // From where it was drawn. What is asked already has the way back in it: taken off here once more, the
-                        // gun stays short of the room it needs for as long as it is let go quickly, and lies in the arm in braking.
                         const float by = 1.0f - std::exp(-50.0f * dt);
                         b.softly = {math::lerp(b.softly.move, asked.move, by), math::lerp(b.softly.turn, asked.turn, by)};
-                        gives.move = math::lerp(asked.move, math::lerp(gaveDrawn.move, b.softly.move, by), soft), gives.turn = math::lerp(asked.turn, math::lerp(gaveDrawn.turn, b.softly.turn, by), soft);
+                        gives.move = math::lerp(asked.move, math::lerp(gaveBefore.move, b.softly.move, by), soft), gives.turn = math::lerp(asked.turn, math::lerp(gaveBefore.turn, b.softly.turn, by), soft);
                     } else if (inHandsNow) b.softly = asked;
                     gives.move = within(gaveBefore.move, gives.move, 4.5f * dt), gives.turn = within(gaveBefore.turn, gives.turn, 11.0f * dt);
                     if (gives.move != asked.move || gives.turn != asked.turn) {
