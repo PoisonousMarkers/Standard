@@ -8,6 +8,7 @@
 #include "PlayerMotor.h"
 #include "RaidGame.h"
 #include "Roster.h"
+#include "SiteView.h"
 #include "TideGround.h"
 #include "assets/Assets.h"
 #include <chrono>
@@ -124,6 +125,64 @@ Whole& flats() {
     return w;
 }
 } // namespace
+
+TEST_CASE("site detail: all the parts of a prop change together even when its distant model is shorter") {
+    SiteDetail detail;
+    const AABB farBox{{-1.98f, -0.2f, -0.7f}, {1.98f, 1.2f, 0.7f}};
+    const AABB pipe{{-2.01f, -0.2f, -0.7f}, {2.01f, 1.2f, 0.7f}};
+    const auto move = [&](float x) { return detail.select({x, 0.0f, 0.0f}, 1.0f); };
+
+    detail.add({kNullEntity, SiteView::kFar}, farBox, false);
+    CHECK(move(12.0f)); // only the distant model has arrived
+    CHECK(detail.shown == SiteView::kFar);
+    detail.add({kNullEntity, 0.0f}, pipe, false);
+    CHECK(move(12.0f));
+    CHECK(detail.shown == 0.0f);
+    detail.add({kNullEntity, 0.0f}, farBox, false);
+    CHECK(move(12.0f)); // the new part must be shown too
+
+    CHECK(detail.bounds.max.x == pipe.max.x);
+    CHECK_FALSE(move(152.0f)); // the eye lies between the two outlines' thresholds
+    CHECK(move(154.0f));
+    CHECK(detail.shown == SiteView::kFar);
+    CHECK_FALSE(move(151.8f)); // a small backstep must not switch back
+    CHECK(move(150.0f));
+    CHECK(detail.shown == 0.0f);
+}
+
+TEST_CASE("site detail: a wider distant model cannot leave a gap at the swap") {
+    SiteDetail detail;
+    const vec3 eye{-151.8f, 0.0f, 0.0f};
+    detail.add({kNullEntity, SiteView::kLittle}, {{-1.729f, -1.0f, -1.0f}, {2.233f, 2.5f, 1.5f}}, false);
+    detail.select(eye, 1.0f); // past the swap but the far version is still loading
+    CHECK(detail.shown == SiteView::kLittle);
+    detail.add({kNullEntity, SiteView::kFar}, {{-1.907f, -1.0f, -1.0f}, {2.233f, 2.5f, 1.5f}}, false);
+    detail.select(eye, 1.0f);
+    CHECK(detail.shown == SiteView::kLittle);
+    detail.select({-154.0f, 0.0f, 0.0f}, 1.0f);
+    CHECK(detail.shown == SiteView::kFar);
+}
+
+TEST_CASE("site detail: a sight brings back the outline and the finer mesh") {
+    SiteDetail detail;
+    const AABB box{{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    detail.add({kNullEntity, 0.0f}, box, false);
+    detail.add({kNullEntity, SiteView::kLittle}, box, false);
+    const vec3 eye{220.0f, 0.0f, 0.0f};
+    detail.select(eye, 1.0f);
+    CHECK(detail.shown < 0.0f);
+    detail.select(eye, 0.5f);
+    CHECK(detail.shown == SiteView::kLittle);
+    detail.select(eye, 0.25f);
+    CHECK(detail.shown == 0.0f);
+
+    SiteDetail fittings;
+    fittings.add({kNullEntity, 0.0f}, box, true);
+    fittings.select(eye, 0.5f);
+    CHECK(fittings.shown < 0.0f);
+    fittings.select(eye, 0.25f);
+    CHECK(fittings.shown == 0.0f);
+}
 
 TEST_CASE("site file: places become the world's and degrees radians") {
     const SiteFile s = small();
