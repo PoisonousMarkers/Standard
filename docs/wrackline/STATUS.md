@@ -6,6 +6,18 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Third Windows review build
+
+The HUD work is isolated on `codex/hud-review-pass`. The health bar shows health, damage, armor and stamina, with a small
+waveform and distance for noise. Supplies and their key bindings remain in the game. Only the persistent heal and stim indicators
+have gone. Loaded and reserve ammunition use numbers. The top strip groups the compass, place, flood warning, clock and tide.
+Use `--flats --raid-shot 150` for the Causeway and `--hud 6` with `--capture-from 0` for the moving count and reload.
+
+The separate `codex/field-lens` branch supersedes Demo 2's shoulder blur. The optional field lens now leaves the player and first
+nine metres clear and softens only the background. Aiming extends that clear range through the target. The full-resolution depth
+check keeps the half-resolution blur from spreading onto the player. The menu effect still works on both sides of the focus plane.
+Compare `--focus-blur` on and off at the Causeway, in `--shot 2` and in `--raid-shot 9`.
+
 ## Second Windows demo on `codex/next`
 
 The packaged revision is `04800f5` in `build/WRACKLINE-next-2`. On the RTX 4060 at 1920 x 1080 High, the ten stops averaged
