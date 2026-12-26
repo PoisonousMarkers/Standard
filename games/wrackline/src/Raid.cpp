@@ -80,7 +80,7 @@ Raid::Window Raid::window(size_t i) const {
     if (lockdown()) {
         const bool south = p.name == "South Trail";
         const double closes = length * (south ? kSouth : p.name == "East Service" ? kEast : 1.0);
-        if (!m_archive || (!south && !m_relay) || m_seconds >= closes) return {};
+        if (m_seconds >= closes) return {};
         return {0.0, closes};
     }
     switch (p.kind) {
@@ -115,8 +115,6 @@ std::string Raid::status(size_t i) const {
     if (lockdown()) {
         if ((place(i).name == "South Trail" && m_seconds >= kSouth * m_t.length) ||
             (place(i).name == "East Service" && m_seconds >= kEast * m_t.length)) return "Sealed";
-        if (!m_archive) return "Archive outstanding";
-        if (!m_relay && place(i).name != "South Trail") return "Service power offline";
     }
     if (w.from >= kNever) return "Closed";
     if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
@@ -146,8 +144,7 @@ Raid::Reach Raid::reach(const RaidPlayer& player) const {
 }
 
 std::string Raid::objective() const {
-    if (!m_archive) return m_relay ? "Mill online  /  Archive outstanding" : "Recover the lab archive";
-    return m_relay ? "Archive secure  /  Mill online" : "Archive secure  /  Mill offline";
+    return m_archive ? "Archive secure  /  Leave before lockdown" : "Leave before lockdown";
 }
 
 const Raid::Station& Raid::station(Device d) {

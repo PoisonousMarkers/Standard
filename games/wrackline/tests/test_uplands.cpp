@@ -168,7 +168,7 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     for (const auto& e : game.map().exits) {
         CAPTURE(e.name);
         CHECK(e.kind == ExitKind::Gate);
-        CHECK(nav.isReachable(e.name == "South Trail" ? lab : mill, walk(e.board)));
+        CHECK(nav.isReachable(start, walk(e.board)));
     }
     Controls controls{game, physics};
     // This route starts with the guards alive. Clear each work area before committing both hands.
@@ -206,13 +206,29 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(game.raid()->result().exit == west.name);
 }
 
-TEST_CASE("uplands: the early trail needs only the archive, service exits also need the relay") {
+TEST_CASE("uplands: leave by any gate with loot and both terminals untouched") {
+    for (const char* name : {"South Trail", "East Service", "West Service"}) {
+        CAPTURE(name);
+        Run r;
+        Raid& raid = r.raid;
+        const auto i = gate(raid, name);
+        REQUIRE(raid.open(i));
+        CHECK_FALSE(raid.archived());
+        CHECK_FALSE(raid.linked());
+        r.pack.put({"bolts", 2});
+        raid.step({raid.place(i).at}, 1);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().how == RaidEnd::Left);
+        CHECK(raid.result().exit == name);
+        CHECK_FALSE(raid.result().home.empty());
+    }
+}
+
+TEST_CASE("uplands: the archive is optional and does not change gate availability") {
     Run r;
     auto& raid = r.raid;
     CHECK(raid.untilFlooded(-100) == kNever);
     CHECK(raid.water() < -100);
-    raid.step({raid.place(r.south).at}, 1);
-    REQUIRE_FALSE(raid.ended());
     raid.step({Raid::archive}, 1);
     raid.step({Raid::archive + vec3(0, 0, 10), true, true}, 1);
     CHECK_FALSE(raid.archived());
@@ -221,10 +237,8 @@ TEST_CASE("uplands: the early trail needs only the archive, service exits also n
     REQUIRE_FALSE(raid.events.empty());
     CHECK(raid.events.back().noise > 0.0f);
     CHECK(raid.open(r.south));
-    CHECK_FALSE(raid.open(r.east));
-    CHECK_FALSE(raid.open(r.west));
-    raid.step({raid.place(r.east).at}, 1);
-    REQUIRE_FALSE(raid.ended());
+    CHECK(raid.open(r.east));
+    CHECK(raid.open(r.west));
     r.pack.put({"bolts", 2});
     raid.step({raid.place(r.south).at}, 1);
     REQUIRE(raid.ended());
@@ -238,7 +252,7 @@ TEST_CASE("uplands: relay first, resume in the mill and leave before the last ga
     first.use(Raid::relay);
     REQUIRE(first.raid.linked());
     CHECK_FALSE(first.raid.archived());
-    CHECK_FALSE(first.raid.open(first.west));
+    CHECK(first.raid.open(first.west));
     const auto checkpoint = first.raid.save();
     Run r;
     auto& raid = r.raid;
@@ -404,7 +418,7 @@ TEST_CASE("uplands: the drawer follows both specimen counts and a dial can wrap 
     CHECK_FALSE(r.raid.ready(Device::Optics));
     CHECK_FALSE(r.raid.archived());
     CHECK_FALSE(r.raid.linked());
-    CHECK_FALSE(r.raid.open(r.south));
+    CHECK(r.raid.open(r.south));
     for (Device d : {Device::Single, Device::Double, Device::Optics}) CHECK_FALSE(r.raid.deviceAt(approach(d)));
     CHECK(r.raid.deviceAt(approach(Device::Press)) == Device::Press);
 }
