@@ -6,6 +6,8 @@
 
 namespace wl {
 
+inline constexpr char kFullscreenRow[] = "Fullscreen (F11)";
+
 struct GraphicsActions {
     std::function<GraphicsSettings()> now;
     std::function<void(const GraphicsSettings&)> set; // use it and keep it

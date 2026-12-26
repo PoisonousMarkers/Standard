@@ -16,6 +16,7 @@ struct GraphicsSettings {
     bool weather = true;       // rain and what it does to the ground; the sky changes either way
     bool screenEffects = true; // what being hurt, low, or under water does to the picture
     bool dlss = false, rayTracing = false; // only where the graphics card has them
+    bool fullscreen = false;
     friend bool operator==(const GraphicsSettings&, const GraphicsSettings&) = default;
 };
 

@@ -129,6 +129,7 @@ void HomeScene::onEnter() {
         GraphicsSettings graphics;
         if (const std::string path = settingsPath(app()); !path.empty() && !m_options.selftest && m_homeOptions.shot == 0 && app().config().maxFrames <= 0)
             if (std::ifstream file(path); file) graphics = readGraphics(std::string(std::istreambuf_iterator<char>(file), {}));
+        if (!m_options.selftest && m_homeOptions.shot == 0) applyFullscreen(app(), graphics.fullscreen);
         if (m_options.graphics) graphics = *m_options.graphics;
         m_staithe.build(*this, *m_town, m_tuning, graphics, m_wardrobe->dress(), m_homeOptions.arrived);
     }
@@ -496,6 +497,7 @@ void HomeScene::sampleThings(int money) {
 }
 
 void HomeScene::update(float dt) {
+    if (!m_options.selftest && m_homeOptions.shot == 0) fullscreenShortcut(app());
     Input& in = app().input();
     if (m_options.selftest) selftestStep();
     if (m_homeOptions.shot == kWalkBackShot) {

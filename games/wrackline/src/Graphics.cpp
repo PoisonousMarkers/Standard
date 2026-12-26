@@ -15,6 +15,7 @@ constexpr float kLeastScale = 0.5f, kLeastEffects = 0.25f;
 
 // The switches by the names they have in the file.
 template <typename F> void switches(F&& f) {
+    f("Fullscreen", &GraphicsSettings::fullscreen);
     f("Bloom", &GraphicsSettings::bloom), f("Motion Blur", &GraphicsSettings::motionBlur);
     f("Film Grain", &GraphicsSettings::grain), f("Light Shafts", &GraphicsSettings::lightShafts), f("Weather", &GraphicsSettings::weather);
     f("Screen Effects", &GraphicsSettings::screenEffects), f("DLSS", &GraphicsSettings::dlss), f("Ray Tracing", &GraphicsSettings::rayTracing);

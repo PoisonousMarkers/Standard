@@ -321,6 +321,8 @@ void YardScene::loadGraphics() {
         if (!problem.empty()) SD_WARN("settings.json, graphics: {}. The defaults are used for that.", problem);
     }
     if (m_options.graphics) m_graphics = *m_options.graphics;
+    m_graphics.fullscreen = m_ownGraphics.fullscreen;
+    if (!m_options.selftest && m_options.shot < 0) applyFullscreen(app(), m_graphics.fullscreen);
 }
 
 void YardScene::useGraphics() {
@@ -340,6 +342,7 @@ GraphicsActions YardScene::graphicsActions() {
     GraphicsActions a;
     a.now = [this] { return m_graphics; };
     a.set = [this](const GraphicsSettings& g) {
+        if (!m_options.selftest && m_options.shot < 0) applyFullscreen(app(), g.fullscreen);
         setGraphics(g);
         m_options.graphics.reset(); // chosen here: from now on it is the player's own
         m_ownGraphics = g;
@@ -541,6 +544,12 @@ void YardScene::update(float dt) {
     (void)dt;
     gather();
     Input& in = app().input();
+    if (!m_options.selftest && m_options.shot < 0) {
+        if (const auto enabled = fullscreenShortcut(app())) {
+            m_graphics.fullscreen = m_ownGraphics.fullscreen = *enabled;
+            if (auto* row = ui().find<UiToggle>(std::string("graphics/") + kFullscreenRow)) row->setOn(*enabled);
+        }
+    }
     const float real = math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     // Pause when you leave the window (Alt+Tab, minimise).
     const bool focus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
