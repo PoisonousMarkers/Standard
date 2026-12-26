@@ -70,23 +70,25 @@ bool onOlderHills(const Json& checkpoint, const RaidMap& map) {
 }
 
 // Where feet put down at `at` come to rest, up to a step higher or lower. Nothing: no floor there, or no room.
-std::optional<vec3> restsAt(const Sim& sim, const RaidLand& land, const vec3& at, float tall) {
+std::optional<vec3> restsAt(const Sim& sim, const RaidLand& land, const vec3& at, float tall, bool saved) {
+    constexpr float kOver = 0.03f; // m: set down, not into the floor
     constexpr float kRound = 0.28f, kStep = 0.5f; // m: a little slimmer than the body, so a wall it leans on is not in the way
     if (at.y < land.height(at.x, at.z) - 0.35f) return {}; // in the ground: what is under it is no floor
     const vec3 middle = at + vec3(0.0f, kStep + kRound, 0.0f);
     const RayHit floor = sim.physics().sphereCast(middle, kRound, -math::kUp, 2.0f * kStep, kLayerWorld);
     if (!floor || floor.distance <= 0.0f) return {};
-    if (const float head = tall - kRound - (kStep + kRound); head > 0.0f && sim.physics().sphereCast(middle, kRound, math::kUp, head, kLayerWorld)) return {};
-    return vec3(at.x, middle.y - floor.distance - kRound, at.z);
+    const float ground = middle.y - floor.distance - kRound;
+    const float up = ground - at.y;
+    const float feet = saved && up > -0.1f && up < kOver ? at.y : ground + kOver;
+    // The floor cast covers the lower body. Check the rest up to the head at the final placement.
+    const float head = feet + tall - kRound - middle.y;
+    if (head > 0.0f && sim.physics().sphereCast(middle, kRound, math::kUp, head, kLayerWorld)) return {};
+    return vec3(at.x, feet, at.z);
 }
 
 // The same place if one can still stand there, else the nearest open ground with a way to it from the start.
 vec3 standAgain(Sim& sim, const RaidLand& land, const vec3& saved, float tall, const vec3& start) {
-    constexpr float kOver = 0.03f; // m: set down, not into the floor
-    if (const auto rests = restsAt(sim, land, saved, tall)) {
-        const float up = rests->y - saved.y;
-        return up > -0.1f && up < kOver ? saved : *rests + vec3(0.0f, kOver, 0.0f);
-    }
+    if (const auto rests = restsAt(sim, land, saved, tall, true)) return *rests;
     const Navigation* nav = sim.context().nav;
     const float standing = sim.context().tuning->move.standHeight;
     constexpr int kRings = 32, kWays = 16;
@@ -96,13 +98,13 @@ vec3 standAgain(Sim& sim, const RaidLand& land, const vec3& saved, float tall, c
             const float angle = math::kTau * static_cast<float>(way) / static_cast<float>(kWays), out = kApart * static_cast<float>(ring);
             vec3 at = saved + vec3(out * std::cos(angle), 0.0f, out * std::sin(angle));
             at.y = land.height(at.x, at.z);
-            const auto rests = restsAt(sim, land, at, standing);
+            const auto rests = restsAt(sim, land, at, standing, false);
             if (!rests) continue;
             if (nav && nav->hasNavMesh()) {
                 const auto on = nav->nearestPoint(*rests, vec3(0.3f, 1.0f, 0.3f));
                 if (!on || !nav->isReachable(start, *on)) continue;
             }
-            return *rests + vec3(0.0f, kOver, 0.0f);
+            return *rests;
         }
     return start;
 }

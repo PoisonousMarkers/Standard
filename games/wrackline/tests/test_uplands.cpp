@@ -823,6 +823,26 @@ TEST_CASE("uplands: a three-gate checkpoint goes on standing on the hills as the
         CHECK(game.sim().motor().roomAt(feet + vec3(0, 0.15f, 0), 1.6f));
         settles();
     }
+    SUBCASE("stepping up to the gallery must leave headroom for the placement offset") {
+        const vec3 old = gallery - vec3(0, 0.25f, 0);
+        const vec3 middle = old + vec3(0, 0.78f, 0);
+        const RayHit floor = physics.sphereCast(middle, 0.28f, -math::kUp, 1.0f, kLayerWorld);
+        REQUIRE(floor);
+        const float deck = middle.y - floor.distance - 0.28f;
+        REQUIRE(deck > old.y + 0.1f);
+        // Standing on the deck would fit. Setting the feet 3 cm above it would not.
+        const float ceiling = deck + tuning.move.standHeight + 0.015f;
+        const Entity beam = world.create(Transform{{old.x, ceiling + 0.05f, old.z}, quat(1, 0, 0, 0), {1, 0.1f, 1}});
+        world.add<RigidBody>(beam, RigidBody::fixed());
+        world.add<CollisionShape>(beam, CollisionShape::box(vec3(0.5f)));
+        physics.sync();
+        profile.raid["parts"]["game"]["crouched"] = false;
+        resume(old);
+        const vec3 feet = game.sim().motor().feet();
+        const bool underBeam = std::abs(feet.x - old.x) < 0.5f && std::abs(feet.z - old.z) < 0.5f;
+        const bool hitsBeam = underBeam && feet.y + tuning.move.standHeight > ceiling && feet.y < ceiling + 0.1f;
+        CHECK_FALSE(hitsBeam);
+    }
     SUBCASE("a floor that is still there is left exactly as saved") {
         resume(gallery);
         CHECK(game.sim().motor().feet() == gallery);
