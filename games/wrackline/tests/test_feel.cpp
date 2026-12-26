@@ -213,7 +213,14 @@ TEST_CASE("soles lie on slopes") {
     const vec2 up = footing(f.run({19, 0, 29}, -kEast, 60.0f, 2.5f, [&](float) { f.in.move = {0, 1}; }), 1.0f, 2.5f);
     CHECK(up.x > -0.03f); // the old way: 0.10 m in the ramp
     f.in = {};
-    const vec2 still = footing(f.run({25, 1.5f, 36}, kEast, 60.0f, 1.0f, [&](float) {}), 0.5f, 1.0f);
+    const auto& frames = f.run({25, 1.5f, 36}, kEast, 60.0f, 1.0f, [&](float) {});
+    const vec2 still = footing(frames, 0.5f, 1.0f);
+    for (const FeelFrame& x : frames)
+        if (still.x <= -0.01f && between(x, 0.5f, 1.0f) && x.state == MoveState::Ground && std::min(x.sole[0], x.sole[1]) == still.x) {
+            const size_t side = x.sole[1] < x.sole[0] ? 1 : 0;
+            MESSAGE("time ", x.time, " speed ", x.speed, " foot ", side, " ankle ", x.ankle[side].y, " ball ", x.ball[side].y, " ground ", x.ground[side], " heel angle ", x.heel[side]);
+            break;
+        }
     CHECK(still.x > -0.01f);
     CHECK(still.y < 0.01f);
 }
