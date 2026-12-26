@@ -57,9 +57,10 @@ bool FirstTest::to(const vec3& at, float near, bool low, bool straight) {
 void FirstTest::goOut(int number, const std::string& name) {
     const auto key = [this](SDL_Scancode k) { return [this, k] { tap(k); }; };
     const auto focused = [this](const char* id) { return m_app->scene()->ui().focused() && m_app->scene()->ui().focused() == m_app->scene()->ui().root().find(id); };
-    then(name + ": Tab opens the menus", key(SDL_SCANCODE_TAB), [this] {
+    then(name + ": Esc lets you walk around", key(SDL_SCANCODE_ESCAPE), [this] { return town() != nullptr; });
+    then(name + ": Tab returns to the same page", key(SDL_SCANCODE_TAB), [this, number] {
         auto* h = dynamic_cast<HomeScene*>(m_app->scene());
-        return h && h->screen().visible();
+        return h && h->screen().visible() && h->screen().page() == (number == 1 ? "Trade" : "Storage");
     });
     then(name + ": G goes to \"Go out\"", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
     then(name + ": Enter opens its page", key(SDL_SCANCODE_RETURN), [focused] { return focused("out_go"); }, [this, number, name] {
@@ -88,7 +89,10 @@ void FirstTest::home(bool met, int next) {
         m_waits = m_app->timing().timeSeconds;
     });
     then("a look at it", {}, [this] { return m_app->timing().timeSeconds - m_waits > 0.6; }, [this, met, next] { picture(std::to_string(met ? next - 1 : next) + (met ? " report" : " report failed")); });
-    then("Enter leads back to High Staithe", key(SDL_SCANCODE_RETURN), [this] { return town() != nullptr; });
+    then("Enter opens storage after the report", key(SDL_SCANCODE_RETURN), [this] {
+        auto* h = dynamic_cast<HomeScene*>(m_app->scene());
+        return h && h->screen().visible() && h->screen().page() == "Storage";
+    });
 }
 
 void FirstTest::openCase(const char* item) {
@@ -121,7 +125,10 @@ void FirstTest::script() {
     m_app->saves().remove(Campaign::kSlot);
 
     then("the main menu offers a new game", {}, [focused] { return focused("menu_new"); });
-    then("Enter starts it, on foot in High Staithe", key(SDL_SCANCODE_RETURN), [this] { return town() != nullptr; });
+    then("Enter opens the traders in High Staithe", key(SDL_SCANCODE_RETURN), [this] {
+        auto* h = dynamic_cast<HomeScene*>(m_app->scene());
+        return h && h->screen().visible() && h->screen().page() == "Trade";
+    });
 
     // The first: at first you stand there and do nothing that you are told.
     goOut(1, "The Causeway");
