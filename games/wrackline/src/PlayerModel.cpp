@@ -1633,13 +1633,17 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         if (!fluid) f.at.y += 0.10f * std::max(toe, 0.0f) * (1.0f - std::max({b.air, b.swim, b.slide, b.climb, tuck})); // on the toes: heel and ankle rise
         if (b.swim > 0.0f) f.turn = glm::slerp(f.turn, pelvis.turn * rx(-0.9f), b.swim);
         float raise = 0.0f;
-        // A planted ankle can move sideways as the knee straightens. Check the finished sole
-        // against the actual surface, leaving deliberate boot placements on vehicles alone.
-        if (fluid && p.world && st == MoveState::Ground && hold.standing && speed < 0.2f && boot.weight == 0.0f && brace == 0.0f) {
+        // Even a settling boot can be swinging while the body stands on a ramp.
+        // Probe the final pose from above the step, keeping exits and kicks in charge of their own feet.
+        if (fluid && p.world && st == MoveState::Ground && boot.weight == 0.0f && brace == 0.0f) {
+            const quat drawn = glm::normalize(f.turn);
             for (float z : {kHeelBehind, -kBallAhead}) {
-                const vec3 at = f.point({0.0f, -kAnkle, z});
-                const RayHit hit = p.world->raycast(Ray{at + vec3(0, 0.12f, 0), vec3(0, -1, 0)}, 0.14f, kLayerDefault);
-                if (hit && hit.distance > 0.0f && hit.normal.y > 0.6f) raise = std::max(raise, hit.point.y - at.y);
+                const vec3 at = f.at + drawn * vec3(0.0f, -kAnkle, z);
+                const Ray ray{{at.x, p.feet.y + 0.6f, at.z}, {0, -1, 0}};
+                const RayHit hit = p.world->raycast(ray, 1.1f, kLayerWorld);
+                if (!hit || hit.distance <= 0.0f || hit.normal.y < 0.6f) continue;
+                const float depth = hit.point.y - at.y;
+                if (depth < 0.12f) raise = std::max(raise, depth);
             }
             if (raise <= 0.001f) raise = 0.0f;
         }
