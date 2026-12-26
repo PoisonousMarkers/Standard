@@ -547,13 +547,14 @@ struct HomeScreen::Impl {
                 return true;
             }
         }
-        if (const auto f = actions.back) {
-            shut();
-            f();
-            return true;
-        }
-        leave();
+        if (actions.back) walkAround();
+        else leave();
         return true;
+    }
+    void walkAround() {
+        const auto resume = actions.back;
+        shut();
+        resume();
     }
     UiNode* begin() {
         Tab* t = tab();
@@ -1397,6 +1398,12 @@ struct HomeScreen::Impl {
         vents(head, 42.0f);
         seam(head, 60.0f);
         title(head, "High Staithe", 40.0f, kInk);
+        if (actions.back) {
+            head.setGap(15.0f);
+            Button& walk = mouseButton(head, "Walk around", [this] { walkAround(); }, 21.0f);
+            walk.be(Button::Kind::Dark);
+            walk.setId("home_walk");
+        }
         Rule& scale = head.add<Rule>();
         scale.colour = kInkSoft;
         seam(head, 60.0f);
@@ -1474,7 +1481,10 @@ struct HomeScreen::Impl {
         }
         // With the mouse there is no step back, see back().
         if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");
-        if (actions.back && !dialog->visible()) line += pad ? "     Menu  " : "     M  "; // the button beside it
+        if (actions.back && !dialog->visible()) {
+            if (line.ends_with("  close")) line.replace(line.size() - 5, 5, "walk around");
+            line += pad ? "     Menu  " : "     M  "; // the button beside it
+        }
         setText(*hints, line);
     }
 

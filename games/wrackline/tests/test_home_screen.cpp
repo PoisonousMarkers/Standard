@@ -1358,9 +1358,18 @@ TEST_CASE("home screen: beside the town, Esc shuts it and M leads to the main me
     CHECK(back == 1);
     CHECK(b.closed == 0);
     b.open("Trade");
+    b.click(b.ui().find("home_walk"));
+    CHECK_FALSE(b.screen.visible());
+    CHECK(back == 2);
+    CHECK(b.closed == 0);
+    b.open("Trade");
+    b.button(kB);
+    CHECK_FALSE(b.screen.visible());
+    CHECK(back == 3);
+    b.open("Trade");
     b.key(SDL_SCANCODE_M);
     CHECK(b.closed == 1);
-    CHECK(back == 1);
+    CHECK(back == 3);
 }
 
 TEST_CASE("home screen: beside the town, the place is seen at every size and the pages stay on the screen") {
@@ -1378,6 +1387,9 @@ TEST_CASE("home screen: beside the town, the place is seen at every size and the
             CHECK(b.screen.free() >= 0.0f);
             CHECK(b.screen.free() < 0.6f);
             if (size.x / size.y > 1.7f) CHECK(b.screen.free() > 0.15f);
+            const UiNode* walk = b.ui().root().find("home_walk");
+            REQUIRE(walk);
+            CHECK(walk->clipRect().size.x == doctest::Approx(walk->screenRect().size.x));
             const UiNode* out = b.ui().root().find("home_out");
             REQUIRE(out);
             CHECK(out->clipRect().size.x > 20.0f);
