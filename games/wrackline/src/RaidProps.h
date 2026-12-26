@@ -60,6 +60,8 @@ private:
     };
     std::array<Hardware, static_cast<size_t>(Device::Count)> m_controls;
     void buildControls(const Art& art);
+    void buildExtraction(ExitKind kind, const Art& art, Prop& control, Prop& ride);
+    void moveExtraction(size_t i, const ExitPlace& place, const Raid* raid, ExitMotion motion, bool jump);
 };
 
 } // namespace wl

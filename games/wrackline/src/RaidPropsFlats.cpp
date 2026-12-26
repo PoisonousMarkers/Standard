@@ -23,6 +23,10 @@ void RaidProps::flatsExit(const ExitPlace& e, const Art& art, Prop& thing, Prop&
         m_world->add<CollisionShape>(s, CollisionShape::box(size * 0.5f));
     };
     switch (e.kind) {
+    case ExitKind::Breach:
+    case ExitKind::Hoist:
+        buildExtraction(e.kind, art, thing, ride);
+        break;
     case ExitKind::Gate: {
         Gate& gate = m_gates.back();
         gate.body = prop({});

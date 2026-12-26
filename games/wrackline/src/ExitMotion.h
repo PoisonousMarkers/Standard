@@ -20,6 +20,13 @@ struct ExitMotion {
 
     bool leaving() const { return left >= 0.0f; }
     bool reaching() const { return call >= 0.0f && call < 0.85f; }
+    float grille() const;
+    float hoistHeight() const;
+    float hoistPress() const;
+    void breachPose(const ExitPlace& e, PlayerPose& p) const;
+    void breachView(const ExitPlace& e, vec3& eye, vec3& look) const;
+    void hoistPose(const ExitPlace& e, PlayerPose& p) const;
+    void hoistView(const ExitPlace& e, vec3& eye, vec3& look) const;
     float lid() const;
     float gate() const;
     float press() const;

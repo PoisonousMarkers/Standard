@@ -368,12 +368,13 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
             const bool paired = glm::dot(grip.span, grip.span) > 0.0f;
             if (!trigger || (paired && m_gunOut > 0.44f)) {
                 const float side = s ? 1.0f : -1.0f;
-                a.at = {m_v.at + side * grip.span, {0, 0, -1}, grip.opposed ? side * grip.palm : grip.palm, 0.32f};
+                const float heading = m_v.contact == SearchView::Contact::Rail ? m_facing : 0.0f;
+                a.at = {m_v.at + side * grip.span, yawForward(heading), grip.opposed ? side * grip.palm : grip.palm, 0.32f};
                 a.task = 19;
                 a.shape = mix(kHook, kHeld, grip.effort);
                 a.grabs = true;
                 a.time = 0.25f;
-                a.round = {0.05f * side, 0.09f, 0.0f};
+                a.round = 0.05f * side * yawRight(heading) + 0.09f * math::kUp;
             }
         } else if (!trigger) {
             const vec3 forward = yawForward(m_facing);

@@ -48,9 +48,19 @@ Ahead raidAhead(const Raid& raid, const RaidPlayer& player, const std::string& k
     HudPrompt p{.sign = exitSign(place.kind)};
     if (raid.open(i) && idle && (!hatch || hatchKey)) {
         p.key = key;
-        p.verb = skip ? "Call" : hatch ? "Open" : "Ring for";
-        p.thing = skip ? "The skip" : hatch ? "The hatch" : "The boat";
-        p.more = hatch ? "Uses your key" : "Here in " + clockText(static_cast<double>(skip ? raid.times().skipWait : raid.times().boatWait));
+        if (place.kind == ExitKind::Breach) {
+            p.thing = place.name;
+            if (player.crouched) p.verb = "Crawl through";
+            else p.key.clear(), p.more = "Crouch to enter";
+        } else if (place.kind == ExitKind::Hoist) {
+            p.verb = "Call";
+            p.thing = place.name;
+            p.more = "One trip   /   Here in " + clockText(Raid::kHoistWait);
+        } else {
+            p.verb = skip ? "Call" : hatch ? "Open" : "Ring for";
+            p.thing = skip ? "The skip" : hatch ? "The hatch" : "The boat";
+            p.more = hatch ? "Uses your key" : "Here in " + clockText(static_cast<double>(skip ? raid.times().skipWait : raid.times().boatWait));
+        }
     } else { // what keeps it shut, as the list of the ways out has it
         const double opens = raid.window(i).from - raid.seconds();
         p.thing = place.name;
@@ -68,15 +78,23 @@ int rareOf(const ItemDef& item, int worth) {
 float markOver(ExitKind kind) {
     switch (kind) {
     case ExitKind::Gate: return 3.4f; // in its arch
+    case ExitKind::Hoist:
     case ExitKind::Skip: return 2.0f; // the call post
     case ExitKind::Boat: return 2.9f; // the buoy
-    default: return 1.4f;             // a hatch lies in the ground
+    default: return 1.4f;             // low openings
     }
 }
 
 const char* exitSign(ExitKind kind) {
-    static constexpr const char* kSigns[] = {"exit_gate", "exit_skip", "exit_boat", "exit_hatch"};
-    return kSigns[static_cast<size_t>(kind)];
+    switch (kind) {
+    case ExitKind::Gate: return "exit_gate";
+    case ExitKind::Hoist:
+    case ExitKind::Skip: return "exit_skip";
+    case ExitKind::Boat: return "exit_boat";
+    case ExitKind::Breach:
+    case ExitKind::Hatch: return "exit_hatch";
+    }
+    return "out";
 }
 
 std::vector<float> tideCurve(const Raid& raid, int steps) {

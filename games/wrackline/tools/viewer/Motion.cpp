@@ -73,6 +73,8 @@ const std::vector<Clip>& library() {
         clips.push_back({"Exits", "Hatch", 3.4f, A::Exit, static_cast<int>(ExitKind::Hatch)});
         clips.push_back({"Exits", "Skip", 8, A::Exit, static_cast<int>(ExitKind::Skip)});
         clips.push_back({"Exits", "Boat", 8, A::Exit, static_cast<int>(ExitKind::Boat)});
+        clips.push_back({"Exits", "West Culvert", 5, A::Exit, static_cast<int>(ExitKind::Breach)});
+        clips.push_back({"Exits", "North Hoist", 8, A::Exit, static_cast<int>(ExitKind::Hoist)});
         clips.push_back({"Damage", "Death", 3, A::Down});
         return clips;
     }();

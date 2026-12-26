@@ -148,6 +148,8 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
         Prop thing, ride, winch;
         if (m_flats) flatsExit(e, art, thing, ride, winch);
         else switch (e.kind) {
+        case ExitKind::Breach:
+        case ExitKind::Hoist: break; // only on the Uplands
         case ExitKind::Gate: {
             // An arch on the left wall; you leave over the plate in front of it.
             Prop arch = prop({-w, e.at.y, e.at.z});
@@ -293,6 +295,10 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
     for (size_t i = 0; i < m_exitProps.size(); ++i) {
         const ExitPlace& place = raid ? raid->place(i) : m_map.exits[i];
         const ExitMotion m = motion.index == static_cast<int>(i) ? motion : ExitMotion{};
+        if (place.kind == ExitKind::Breach || place.kind == ExitKind::Hoist) {
+            moveExtraction(i, place, raid, m, jump);
+            continue;
+        }
         if (place.kind == ExitKind::Gate) {
             Gate& gate = m_gates[i];
             const vec3 at = m_flats ? place.at : m_world->get<Transform>(gate.body.root).position;
