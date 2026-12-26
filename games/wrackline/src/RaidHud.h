@@ -55,7 +55,7 @@ struct RaidHudState {
         Spot spot;
     };
     std::vector<Exit> exits;
-    bool all = false;     // while its key is held: every way out, and the hazard's numbers
+    bool all = false;     // while the player holds the exit guide key
     std::string allKey = "V";
     // What happens now or soon
     struct News {

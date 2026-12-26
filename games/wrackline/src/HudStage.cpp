@@ -12,7 +12,7 @@ namespace {
 constexpr float kStep = 1.0f / 60.0f;
 constexpr int kLast = 73;
 // 1 calm: slack water, walking on                     2 aiming, hits of every kind one after another
-// 3 low health, broken vest, the last water          4 all ways out while V is held
+// 3 low health, broken vest, the last water          4 exit guide while V is held
 // 5 a thing to pick up, things just picked up        6 the magazine empties and is changed
 // 7 the skip is on its way      8 gadgets: one in the hand
 // 9 bandaging, tired after a sprint                  10 a teaching task      11 your lost pack, near

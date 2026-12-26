@@ -22,7 +22,7 @@
     {
       "id": "causeway", "name": "The Causeway",
       "about": "The town's radio is dead. Fetch a valve from the Marigold lightship, and be back before the sea is.",
-      "danger": "One Drover, far from your way", "keys": ["Move, look", "Sprint", "Open, search", "Your pack", "All ways out", "Pause"],
+      "danger": "One Drover, far from your way", "keys": ["Move, look", "Sprint", "Open, search", "Your pack", "Exit guide", "Pause"],
       "start": {"site": "Causeway", "at": [2.4, -14.2], "yaw": 236},
       "clock": {"length": 10, "slack": 3, "flood": 5.5, "last water": 8, "last horn": 9.5, "skips from": 3, "skips to": 8, "boats to": 9.8},
       "damage": 0.6, "notice": 1.5, "safe": true, "radio": false,
@@ -49,7 +49,7 @@
         {"id": "case", "text": "{open} to take a thing. {pack} to close.", "when": "searching", "gone": "have radio_valve", "pack": true},
         {"id": "drover", "text": "A Drover. It hasn't noticed you, so let it walk.", "when": "sees 120", "stays": 7},
         {"id": "home", "text": "Now home. The clock says when the sea is back.", "when": "goal 2", "stays": 8},
-        {"id": "ways", "text": "{ways} to see all ways out.", "when": "goal 2, seconds 40", "gone": "ways"},
+        {"id": "ways", "text": "{ways} to check the nearest exits.", "when": "goal 2, seconds 40", "gone": "ways"},
         {"id": "gate", "text": "Walk through the gate, and you are home.", "when": "goal 2, gate 25", "stays": 8}
       ]
     },
@@ -127,7 +127,7 @@
     {
       "id": "whole_tide", "name": "The whole tide",
       "about": "All of the Flats, all of the machines, and the whole tide. Come home by boat when the sea is back.",
-      "danger": "All of them", "keys": ["Roll", "Stim", "Change gun", "Gun parts", "Swap shoulder", "All ways out"],
+      "danger": "All of them", "keys": ["Roll", "Stim", "Change gun", "Gun parts", "Swap shoulder", "Exit guide"],
       "goals": [
         {"line": "Take what is worth taking until the sea turns", "until": "flood, boat 9999"},
         {"line": "Ring at a bell buoy, and leave by boat", "mark": "exit", "leave": ["Bell buoy A", "Bell buoy B", "Bell buoy C"]}

@@ -234,6 +234,56 @@ TEST_CASE("display: a tap reloads beside loose loot but belongs to a case that n
     CHECK(cue() == Cue::None);
 }
 
+TEST_CASE("display: one thin fading arc per incoming direction, even when the vest breaks") {
+    Screen screen;
+    HudInk ink;
+    ink.c = &screen.scene.ui();
+    HudAim aim;
+    HudState s;
+    s.showAim = false;
+    aim.start(s);
+    const auto draw = [&] {
+        UiDrawList list;
+        ink.l = &list;
+        aim.draw(ink);
+        return list.vertices();
+    };
+    aim.hurt(0.0f, 5.0f, kVestAll);
+    const auto front = draw();
+    REQUIRE(front.size() == 6);
+    const UiVertex& pale = front.front();
+    CHECK(pale.params.w == static_cast<float>(UiDrawList::Arc));
+    CHECK(pale.halfSize.x == doctest::Approx(140.0f));
+    CHECK(pale.params.y > 0.0f);
+    CHECK(pale.borderColor.g < pale.color.g);
+    CHECK(pale.color.g > 0.8f);
+    for (const UiVertex& v : front) CHECK(v.position.y < ink.size.y * 0.5f - 130.0f);
+    aim.hurt(hud::kTurn, 40.0f, kVestAll); // same direction across the wrap
+    const auto burst = draw();
+    REQUIRE(burst.size() == 6);
+    CHECK(burst.front().params.x > pale.params.x);
+    CHECK(2.0f * burst.front().params.x * pale.halfSize.x < 65.0f);
+    aim.hurt(0.0f, 5.0f, kVestSome);
+    const auto split = draw();
+    REQUIRE(split.size() == 6);
+    aim.hurt(0.0f, 5.0f, kVestNone);
+    aim.turned(hud::kTurn * 0.25f);
+    const auto left = draw();
+    REQUIRE(left.size() == 6);
+    for (const UiVertex& v : left) CHECK(v.position.x < ink.size.x * 0.5f - 130.0f);
+    CHECK(left.front().color.g < split.front().color.g);
+    CHECK(split.front().color.g < pale.color.g);
+    CHECK(left.front().halfSize.y > pale.halfSize.y);
+    aim.hurt(hud::kTurn * 0.25f, 15.0f, kVestAll);
+    aim.update(s, 0.7f);
+    const auto fading = draw();
+    REQUIRE(fading.size() == 12);
+    CHECK(fading.front().color.a < pale.color.a);
+    CHECK(fading.back().position.x > ink.size.x * 0.5f + 130.0f);
+    aim.update(s, 0.4f);
+    CHECK(draw().empty());
+}
+
 TEST_CASE("display: turning, and hurt from all sides, over many turns") {
     Screen screen;
     HudState s;
@@ -360,6 +410,36 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
     screen.top.say("Slack water: the sea is at its lowest", "tide");
     CHECK(draw([](RaidHudState& r) { r.packOpen = true, r.error = "Not saved: no room"; }) > 0);
     CHECK(draw([](RaidHudState& r) { r.ending = "You went down"; }) > 0);
+}
+
+TEST_CASE("display: the held exit preview labels only the usable marker closest to the reticle") {
+    HudState body;
+    body.area = wl::Area::Raid;
+    RaidHudState r = calm();
+    r.all = true;
+    for (auto& e : r.exits) e.open = true;
+    // The fourth exit is outside the short list. Its name can change the picture only in the world.
+    auto& fourth = r.exits.back();
+    const auto draw = [&] {
+        Screen screen;
+        return screen.draw(body, &r, 60);
+    };
+    fourth.spot.at = vec2(1550.0f, 430.0f);
+    const size_t far = draw();
+    fourth.name = "Ferry near the loading dock";
+    CHECK(draw() == far);
+    fourth.spot.at = vec2(960.0f, 540.0f);
+    const size_t focused = draw();
+    fourth.name = "Gate";
+    CHECK(draw() < focused);
+    fourth.open = false;
+    fourth.opens = kNever;
+    const size_t locked = draw();
+    fourth.spot.at.reset();
+    CHECK(draw() == locked);
+    fourth.open = true;
+    fourth.spot.at = r.exits[0].spot.at;
+    CHECK(draw() == locked); // coincident badges never stack
 }
 
 TEST_CASE("display: the key of the line gun") {

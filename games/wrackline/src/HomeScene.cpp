@@ -27,6 +27,7 @@ constexpr int kFirstShot = 300, kLastFirstShot = 303; // the pages before the fo
 constexpr int kWalkShot = 304; // --home-shot 304, along the hall at both speeds
 constexpr int kFreshBuildShot = 305, kDemoBuildShot = 306, kMakeRoundsShot = 314, kWorkshopsShot = 318;
 constexpr int kTradeShot = 319, kWalkBackShot = 320;
+constexpr int kBareGunsmith = 321, kBareBreaker = 322;
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
@@ -733,6 +734,13 @@ void HomeScene::stage() {
     };
     const int n = m_homeOptions.shot;
     if (n == kTradeShot || n == kWalkBackShot) return m_staithe.finish(app().renderer());
+    if (n == kBareGunsmith || n == kBareBreaker) { // clean counter views for comparing interfaces
+        m_staithe.finish(app().renderer());
+        m_screen.open("Trade");
+        m_screen.turnTo(n == kBareGunsmith ? "gunsmith" : "breaker");
+        ui().root().setVisible(false);
+        return;
+    }
     if (n >= kFreshBuildShot && n <= kWorkshopsShot) {
         m_staithe.finish(app().renderer());
         if (n > kMakeRoundsShot) {

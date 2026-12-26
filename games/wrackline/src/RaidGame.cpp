@@ -10,8 +10,13 @@ namespace {
 constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "limpet_charge"};
 constexpr const char* kBandage = "bandage";
 constexpr const char* kStim = "stim";
+constexpr const char* kShellPlate = "shell_plate";
 constexpr const char* kQuietBoots = "quiet_boots";
 constexpr const char* kLineGun = "line_gun";
+
+struct VestRepairTuning {
+    static constexpr float pointsPerPlate = 25.0f;
+};
 
 const char* salvageOf(RobotKind k) { // as in loot.json
     switch (k) {
@@ -305,8 +310,27 @@ Stack* RaidGame::gunInKit(int gun) {
 Stack* RaidGame::vestOn(float* points) {
     Stack& s = m_loot.pack.kit.slots[Pack::kVest];
     const ItemDef* d = m_data.find(s.item);
-    if (points) *points = d ? d->points : 0.0f;
-    return d ? &s : nullptr;
+    const bool valid = s.count == 1 && d && suits(Takes::Vest, *d);
+    if (points) *points = valid ? d->points : 0.0f;
+    return valid ? &s : nullptr;
+}
+
+VestRepair RaidGame::repairVest(bool apply) {
+    Pack& pack = m_loot.pack;
+    VestRepair result;
+    result.plates = pack.count(kShellPlate);
+    Stack* vest = vestOn(&result.maximum);
+    if (!vest || !(vest->worn >= 0.0f && vest->worn <= result.maximum)) return result;
+    result.current = result.maximum - vest->worn;
+    if (!running() || m_raid->paused() || !m_sim.alive() || result.plates <= 0 || vest->worn == 0.0f) return result;
+
+    if (apply && !pack.useUp(kShellPlate)) return result;
+    result.restored = std::min(vest->worn, VestRepairTuning::pointsPerPlate);
+    if (apply) {
+        vest->worn -= result.restored;
+        supply(); // the next hit and a save on this frame both see the repaired vest
+    }
+    return result;
 }
 
 void RaidGame::hurt(float damage, const vec3& from) {

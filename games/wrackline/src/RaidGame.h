@@ -71,6 +71,7 @@ public:
     // For trying things out: the raid's clock runs on by this much at once while you stand still.
     void skipAhead(float seconds);
     void hurt(float damage, const vec3& from);
+    VestRepair repairVest(bool apply); // preview, or check again and spend one shell plate on the vest you wear
 
     bool running() const { return m_raid && !m_raid->ended(); }
     const Raid* raid() const { return m_raid.get(); }

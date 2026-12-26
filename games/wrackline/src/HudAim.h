@@ -25,7 +25,6 @@ private:
     struct Hurt {
         float angle, damage, age = 0.0f;
         VestTook vest = kVestNone;
-        int room = 0; // so many sizes smaller: another one is next to it
     };
     void aim(HudInk& ink, vec2 middle) const;
     void beside(HudInk& ink, vec2 middle, float out) const; // few rounds left, the range

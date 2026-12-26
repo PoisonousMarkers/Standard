@@ -57,13 +57,8 @@ MarkLook lookOf(Mark m) {
     }
 }
 
-constexpr float kHurtLife = 1.6f, kHalfTurn = 0.5f * kTurn;
-// Where you were hurt from: how much decides which of three marks, `less` steps smaller; half of what each covers, as in hud_aim.py.
-int sizeOf(float damage, int less = 0) { return std::max((damage < 10.0f ? 0 : damage < 26.0f ? 1 : 2) - less, 0); }
-float halfOf(float damage, int less = 0) {
-    constexpr float kHalf[] = {18.0f, 29.0f, 40.0f};
-    return math::radians(kHalf[sizeOf(damage, less)]);
-}
+constexpr float kHalfTurn = 0.5f * kTurn;
+constexpr float kHurtLife = 1.05f, kHurtRadius = 140.0f, kShortArc = 35.0f, kLongArc = 64.0f, kArcGap = 3.0f; // PLACEHOLDER
 constexpr vec4 kDark(0.02f, 0.025f, 0.03f, 0.74f);
 float apart(float a, float b) { return std::remainder(b - a, kTurn); }
 float gone(float age, float life, float last) { return math::saturate((life - age) / std::max(last, 1e-3f)); }
@@ -96,17 +91,17 @@ void HudAim::mark(Mark k) {
 }
 
 void HudAim::hurt(float angle, float damage, VestTook vest) {
-    for (Hurt& h : m_hurts) // one burst from one gun is one mark that grows
-        if (h.vest == vest && std::abs(apart(h.angle, angle)) < 0.20f && h.age < 0.5f) {
-            h.damage += damage, h.angle = angle, h.age = std::min(h.age, 0.10f);
-            damage = 0.0f;
-        }
-    if (damage > 0.0f)
-        for (Hurt& h : m_hurts) // an earlier one from there makes room
-            if (std::abs(apart(h.angle, angle)) < 0.35f) h.age = std::max(h.age, 0.9f * kHurtLife);
     if (damage > 0.0f) {
         Hurt now{angle, damage, 0.0f, vest};
-        if (std::any_of(m_hurts.begin(), m_hurts.end(), [&](const Hurt& h) { return h.age < 0.8f * kHurtLife && std::abs(apart(h.angle, angle)) < halfOf(h.damage, h.room) + halfOf(damage) - 0.09f; })) now.room = 1; // or it would lie on the other
+        // Refresh one direction, even when a round breaks through the vest mid-burst.
+        std::erase_if(m_hurts, [&](const Hurt& h) {
+            const float gap = std::abs(apart(h.angle, angle));
+            if (h.vest == vest && gap < 0.20f && h.age < 0.5f) {
+                now.damage += h.damage;
+                damage = 0.0f; // keep the existing burst flash
+            }
+            return gap * kHurtRadius < kShortArc + kArcGap;
+        });
         m_hurts.push_back(now);
     }
     if (m_hurts.size() > 6) m_hurts.erase(m_hurts.begin());
@@ -405,19 +400,15 @@ void HudAim::did(HudInk& ink, vec2 at) const {
 
 void HudAim::hurts(HudInk& ink, vec2 middle) const {
     for (const Hurt& h : m_hurts) {
-        constexpr const char* kSizes[] = {"small", "medium", "large"};
-        const int size = sizeOf(h.damage, h.room);
-        const float a = gone(h.age, kHurtLife, 0.3f * kHurtLife) * math::saturate(h.age / 0.03f + 0.4f);
-        const float slide = 30.0f * (1.0f - ease(h.age / 0.10f)), scale = size < 2 ? 0.80f : 0.86f, r = 250.0f * scale + slide;
-        const vec2 extent = vec2(420.0f, 120.0f) * scale;
-        // The upper edge of the picture is 290 from the middle of the ring, which is 250 to its outer side.
-        const vec2 at = middle + toward(h.angle) * (r + (290.0f - 250.0f) * scale - 0.5f * extent.y);
-        const std::string file = std::string("hud/aim_hurt_") + kSizes[size];
-        const auto lay = [&](const char* part, vec4 colour) { ink.turned(art(file + part), at, extent, h.angle, colour); };
-        lay("_dark.png", vec4(0.0f, 0.0f, 0.0f, 0.62f * a));
-        // Red and full: your health. Pale and empty: the vest took it. Both: red with a pale rim.
-        if (h.vest != kVestAll) lay("_fill.png", fade(kRed, a));
-        if (h.vest != kVestNone) lay("_rim.png", fade(kWhite, a));
+        float length = math::lerp(kShortArc, kLongArc, math::saturate(h.damage / 35.0f));
+        for (const Hurt& other : m_hurts)
+            if (&other != &h) length = std::min(length, kHurtRadius * std::abs(apart(h.angle, other.angle)) - kArcGap);
+        const float half = 0.5f * length / kHurtRadius; // clockwise from ahead, as in toward()
+        const float a = 0.84f * (1.0f - glm::smoothstep(0.18f, kHurtLife, h.age));
+        // Weight also distinguishes vest hits from wounds. Leave a visible centre even on small screens.
+        const float wound = h.vest == kVestAll ? 0.0f : h.vest == kVestNone ? 1.0f : 0.6f;
+        const float width = std::max(4.0f + wound, 3.2f / ink.k);
+        ink.arc(middle, kHurtRadius, h.angle - half, h.angle + half, fade(glm::mix(kWhite, kRed, wound), a), width, 1.0f, fade(kDark, a));
     }
 }
 

@@ -25,6 +25,8 @@ constexpr float kSeeTheEnd = 2.0f; // seconds
 constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of the sky is missing in the rooms of the sites
 constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the first raids of the real game
 constexpr int kKickShot = 166, kBareKickShot = 167;
+constexpr int kRepairShot = 168, kNoPlateShot = 169, kExitGuideShot = 170;
+constexpr int kBareField = 171, kBareCauseway = 172; // matching views for UI reviews
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
 constexpr int kSiteShot = 99; // as a --raid-shot
@@ -186,6 +188,7 @@ void RaidScene::opened() {
     camera.farPlane = m_sites ? 1800.0f : 600.0f; // the grey ground is 442 m long, the Flats 900
     environment.probePosition = vec3(0.0f, 9.0f, -30.0f);
     buildPack(m_game->loot());
+    m_screen.useRepair([this](bool apply) { return m_game->repairVest(apply); });
     m_screen.useParts({&app().renderer(), m_art.gunArt,
                        [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); },
                        [this]() -> const PartChange& { return m_sim->partChange(); }, [this] { return m_sim->partProgress(); }});
@@ -630,6 +633,16 @@ void RaidScene::update(float dt) {
     PackScene::update(dt);
     if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
     stepChart(dt);
+    if (m_raidShot == kExitGuideShot) {
+        const int frame = m_actionStep++;
+        m_showAll = frame >= 20 && frame < 130;
+    }
+    if (m_raidShot == kRepairShot) {
+        const int frame = m_actionStep++;
+        if (frame == 75 || frame == 140) {
+            if (UiNode* repair = ui().find("pack_repair")) repair->click();
+        }
+    }
     updatePack(dt);
     if (!m_settings.visible()) m_pages.update();
 }
@@ -795,7 +808,7 @@ void RaidScene::draw(float alpha, float dt) {
 }
 
 void RaidScene::updateHud(float dt) {
-    const bool bare = m_motion.film || m_motion.leaving() || m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
+    const bool bare = m_raidShot == kBareField || m_raidShot == kBareCauseway || m_motion.film || m_motion.leaving() || m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
     m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
@@ -1048,7 +1061,7 @@ void RaidScene::stage() {
         m_game->skipAhead(400.0f);
         stand({-2.0f, 5.0f, -46.0f}, 0.0f, -0.08f);
         break;
-    case 25: // the same with the key for all ways out held
+    case 25: // the same with the exit guide held
         m_showAll = true;
         setOut(RaidGame::Kit::Own);
         m_game->skipAhead(400.0f);
@@ -1255,7 +1268,7 @@ void RaidScene::lineShot() {
     m_use = t == 100;
 }
 
-// --flats --raid-shot 150 to 167: you on the real ground, for judging the display there.
+// --flats --raid-shot 150 to 172: you on the real ground, for judging the display there.
 void RaidScene::stageFlats() {
     constexpr float dt = 1.0f / 60.0f;
     const auto* land = dynamic_cast<const FlatsLand*>(m_land.get());
@@ -1309,9 +1322,21 @@ void RaidScene::stageFlats() {
         const vec2 p(at.x, at.z);
         m_sim->arrive({"kick", RobotKind::Picker, {at, yaw + math::kPi}, {p - vec2(6.0f), p + vec2(6.0f)}, {at}});
         look(at + vec3(0, 0.85f, 0));
-    } else if (n < static_cast<int>(std::size(kPlaces))) {
+    } else if (m_raidShot == kExitGuideShot) {
+        // Early at the Causeway, looking across several distant exits that are still closed.
+        m_game->skipAhead(94.0f);
+        m_sim->setLook(math::radians(155.0f), -0.07f);
+        run(0.6f);
+    } else if (m_raidShot == kRepairShot || m_raidShot == kNoPlateShot) {
+        Pack& pack = m_loot->pack;
+        pack.kit.slots[Pack::kVest] = Stack{"vest_75", 1};
+        if (m_raidShot == kRepairShot) pack.bag.add(m_data, "shell_plate", 2);
+        m_game->hurt(40.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
+        run(1.2f);
+        openPack(-1);
+    } else if (n < static_cast<int>(std::size(kPlaces)) || m_raidShot == kBareCauseway) {
         std::string why;
-        const auto pictures = land->pictures(kPlaces[n], &why);
+        const auto pictures = land->pictures(kPlaces[m_raidShot == kBareCauseway ? 0 : n], &why);
         if (pictures.empty()) throw std::runtime_error(why);
         const SiteFile::Shot& s = *pictures.front().shot;
         m_game->skipAhead(s.minute * 60.0f);
@@ -1354,7 +1379,7 @@ void RaidScene::stageFlats() {
         const vec3 at = m_game->raid()->lostPack()->at;
         m_game->skipAhead(240.0f);
         stand(at + vec3(3.0f, 2.0f, 24.0f), at + vec3(0.0f, 0.5f, 0.0f));
-    } else if (n == 15) { // by the wreck and the creek, looking out to the Barrage: the place the first mockup shows
+    } else if (n == 15 || m_raidShot == kBareField) { // by the wreck and the creek, looking out to the Barrage: the place the first mockup shows
         m_game->skipAhead(300.0f);
         stand({-8.0f, 4.0f, 14.0f}, {-1.0f, -4.6f, 110.0f});
     }
@@ -1777,7 +1802,15 @@ void RaidScene::selftestStep() {
             press(SDL_SCANCODE_V, true);
         }
         if (m_sub == 0 && t == 6) {
-            check(m_raidHud.waysShown() == raid->exits(), "holding V, all of them");
+            const RaidHudState& guide = m_raidHud.state();
+            size_t usable = 0;
+            bool upcoming = false;
+            for (const auto& e : guide.exits) {
+                if (e.now || e.open) ++usable;
+                else if (e.opens > 0.0 && e.opens < kNever) upcoming = true;
+            }
+            check(guide.all && guide.exits.size() == raid->exits() && m_raidHud.waysShown() == std::min<size_t>(3, usable + (upcoming ? 1 : 0)),
+                  "holding V shows a short list while keeping every exit on the map");
             press(SDL_SCANCODE_V, false);
         }
         if (m_sub == 0 && t == 10) {

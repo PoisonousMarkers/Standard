@@ -3,6 +3,7 @@
 #include "Fittings.h"
 #include "UiSounds.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -130,6 +131,10 @@ struct PackScreen::Impl {
     std::vector<SlotNode*> caseSlots, kitSlots, packSlots, pouchSlots;
     UiLabel *caseName = nullptr, *caseKg = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
     Parts parts;
+    std::function<VestRepair(bool)> repair;
+    UiNode* vest = nullptr;
+    UiLabel *condition = nullptr, *cost = nullptr;
+    UiButton* mend = nullptr;
     GunSheet sheet;
     bool sheetOnly = false; // the page was opened for it, so they close together
     ItemCard card; // what you look at
@@ -153,6 +158,17 @@ struct PackScreen::Impl {
     void say(const std::string& text) {
         message = text;
         messageLeft = kMessageTime;
+    }
+    void repairVest() {
+        if (!open || !showsKit() || !repair || !mend->shown() || !mend->enabled() || sheet.visible() || held.count || (left && left())) return;
+        const VestRepair result = repair(true);
+        if (result.restored > 0.0f) {
+            uiCue("craft_done");
+            say(number("Vest +%.0f", std::ceil(result.restored)) + "   1 Shell plate used");
+        } else {
+            uiCue("ui_deny");
+            say(result.plates <= 0 ? "Need 1 Shell plate" : "Cannot repair this vest");
+        }
     }
     void pick(const Loot::Slot& s, bool half) {
         const Stack stack = loot->at(s, index);
@@ -321,6 +337,7 @@ struct PackScreen::Impl {
     SlotNode* current() const {
         SlotNode* focus = dynamic_cast<SlotNode*>(ui->focused());
         if (ui->focusVisible()) return focus;
+        if (mend && ui->hovered() == mend) return nullptr;
         SlotNode* mouse = dynamic_cast<SlotNode*>(ui->hovered());
         return mouse ? mouse : focus;
     }
@@ -361,6 +378,16 @@ struct PackScreen::Impl {
         kitPanel->setVisible(showsKit());
         fit(*kitGrid, kitSlots, Where::Kit, 3);
         setText(*kitKg, kilos(loot->pack.kit.weight(loot->data())));
+        if (!vest) return;
+        const VestRepair v = open && showsKit() && repair && !sheet.visible() ? repair(false) : VestRepair{};
+        const bool damaged = v.current < v.maximum;
+        vest->setVisible(v.maximum > 0.0f);
+        mend->setVisible(damaged).setEnabled(damaged && v.restored > 0.0f && !held.count);
+        if (ui->focused() == mend && !mend->enabled() && showsKit() && !sheet.visible()) ui->setFocus(kitSlots[Pack::kVest]);
+        if (v.maximum <= 0.0f) return;
+        setText(*condition, number("Vest  %.0f", std::floor(v.current)) + number(" / %.0f", v.maximum));
+        setText(*cost, !damaged ? "" : v.plates <= 0 ? "Need 1 Shell plate" : "1 Shell plate");
+        setText(*mend, v.restored > 0.0f ? number("Repair +%.0f", std::ceil(v.restored)) : "Repair");
     }
     void show(SlotNode& n) {
         const bool was = std::exchange(n.hidden, loot->hidden(n.slot, index));
@@ -419,6 +446,8 @@ struct PackScreen::Impl {
             if (held.count > 1) first += pad ? "     X  half" : "     F or right click  half";
             if (!sheet.visible()) first += pad ? "     Y  drop" : "     G  drop";
             setText(*hints, first + "\n" + (at ? quickHint(held.from) : "") + (pad ? "B  put back" : "Esc  put back"));
+        } else if (mend && mend->enabled() && (ui->focusVisible() ? ui->focused() : ui->hovered()) == mend) {
+            setText(*hints, pad ? "A  repair vest     B  close" : "Enter or click  repair vest     Tab or Esc  close");
         } else if (at && !s.empty()) {
             std::string first = pad ? "A  take" : "Enter or click  take";
             if (parts.fit && gunAt(at->slot)) first += pad ? "     X  parts" : "     F or right click  parts";
@@ -545,6 +574,22 @@ void PackScreen::useParts(Parts parts) {
                     .takesTime = true});
     m->sheet.panel().layout.absolute = true;
     m->hand->setIndexInParent(m->page->children().size()); // over it
+}
+
+void PackScreen::useRepair(std::function<VestRepair(bool)> repair) {
+    if (!m) return;
+    m->repair = std::move(repair);
+    if (!m->vest) {
+        // Two spare places beside the boots, directly under the vest. The panel stays the same size.
+        m->vest = &m->kitGrid->add<UiNode>();
+        m->vest->setSize(px(2.0f * kSlot.x + kGap), px(kSlot.y)).setGap(3.0f);
+        m->condition = &label(*m->vest, "", 20.0f, kCream, true);
+        m->cost = &label(*m->vest, "", 18.0f, kSoft);
+        m->mend = &button(*m->vest, "Repair", 19.0f);
+        m->mend->setId("pack_repair").setHeight(px(42.0f));
+        m->mend->onClick([self = m.get()] { self->repairVest(); });
+    }
+    m->showKit();
 }
 
 bool PackScreen::hasParts() const { return m && m->parts.fit; }

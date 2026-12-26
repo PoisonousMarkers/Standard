@@ -13,7 +13,7 @@ struct Stack {
     // A gun: the parts fitted to it, and the rounds in it.
     std::vector<std::string> mods;
     int rounds = 0;
-    float worn = 0.0f; // a vest: how much of its points is used up, for the rest of this raid
+    float worn = 0.0f; // points missing from this vest, until repaired or the raid ends
     int level = 1; // and its own level, 1 to 4
 
     bool empty() const { return count <= 0; }
@@ -116,6 +116,12 @@ enum class Keep { // what comes home
     Pouch
 };
 
+// The equipped vest and carried plates before a repair. Zero restored means there is no repair to make.
+struct VestRepair {
+    float current = 0.0f, maximum = 0.0f, restored = 0.0f;
+    int plates = 0;
+};
+
 struct Pack {
     Store bag, pouch, kit;
     // Guns, tool, quick slots, pack, vest, boots: the places of the kit.
@@ -147,7 +153,7 @@ struct Pack {
     void mark(); // everything that isn't the free kit's is your own
 
     // The end of a raid. Takes out what comes home. The free kit goes back to the town, so it is in neither
-    // this nor rest(). A vest in either is whole again: placeholder, nobody has chosen how vests are mended.
+    // this nor rest(). Vests come back whole, even if they were not repaired during the raid.
     Things takeHome(Keep keep);
     Things rest(); // takes out all that is left: lost
     // Going down: hands over the bag and the kit. The pouch stays yours.

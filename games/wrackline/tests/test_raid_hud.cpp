@@ -41,7 +41,9 @@ TEST_CASE("the travel list keeps a second exit when either way out becomes urgen
     };
     CHECK(rows() == 1);
     s.all = true;
-    CHECK(rows() == 3);
+    CHECK(rows() == 2); // the locked hatch never appears
+    s.exits.push_back(way("Boat", 200, false, false, 80.0));
+    CHECK(rows() == 3); // the two open exits and one upcoming boat
     s.all = false;
     CHECK(rows() == 1);
     s.exits[1].closes = 59.0;
@@ -76,6 +78,24 @@ TEST_CASE("two ways out as far as each other do not take turns") {
     CHECK(nearestExits(exits, shown) == List{0, 1});
     exits[1].distance = 30;
     CHECK(nearestExits(exits, shown) == List{1, 0});
+}
+
+TEST_CASE("the held exit preview puts the active ride first and leaves locked or spent exits off") {
+    std::vector<RaidHudState::Exit> exits{
+        way("Hatch", 2, false), way("Gate", 140, true), way("Skip", 45, true), way("Here", 220, false, true),
+        way("Boat", 12, false, false, 60.0), way("Bridge", 78, true), way("Used", 1, false, false, 0.0)};
+    CHECK(exitPreview(exits) == List{3, 2, 5});
+    exits[1].open = exits[5].open = false;
+    CHECK(exitPreview(exits) == List{3, 2, 4});
+    exits[3].now = false;
+    exits.push_back(way("Ferry", 110, false, false, 30.0));
+    CHECK(exitPreview(exits) == List{2, 7});
+    exits[2].open = false;
+    CHECK(exitPreview(exits) == List{7});
+    exits[4].opens = 30.0;
+    CHECK(exitPreview(exits) == List{4}); // the nearer of two that open together
+    exits[4].opens = exits[7].opens = kNever;
+    CHECK(exitPreview(exits).empty());
 }
 
 TEST_CASE("with every way out shut the display shows what opens next") {

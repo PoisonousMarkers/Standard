@@ -6,6 +6,24 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Incoming damage
+
+A short arc indicates where the hit came from. Check the vest with `--shot 26`, turning with `--hud 44`
+and several hits together with `--hud 58`.
+
+## Exit guide
+
+Hold V or LB for up to three exits, prioritising active rides and open routes. At most one upcoming exit
+fills a spare row. Use the map for all locations and times. Review the transition at the Causeway with
+`--flats --raid-shot 170` or the late tide with `161`.
+
+## Field repairs
+
+Carry a Shell plate from salvage, a chain locker or a searched Drover. In the raid pack, **On you** shows
+the equipped vest's condition and a **Repair** button when damaged. One plate restores up to 25 points
+immediately. Repairs follow the vest through drops and saves. They leave health alone. For review use
+`--flats --raid-shot 168` for two repairs on a 35/75 vest and `169` for a missing plate.
+
 ## Fourth Windows review build
 
 **Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left
