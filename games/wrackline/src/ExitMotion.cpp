@@ -18,7 +18,7 @@ vec3 sideOf(vec3 d, vec3 fallback) {
     return glm::dot(d, d) < 0.001f ? fallback : glm::normalize(d);
 }
 vec3 outside(const ExitPlace& e) { return sideOf(e.board - e.at, math::kRight); }
-bool vehicle(const ExitPlace& e) { return e.kind == ExitKind::Boat || e.kind == ExitKind::Skip; }
+bool vehicle(const ExitPlace& e) { return e.kind == ExitKind::Boat || e.kind == ExitKind::Skip || e.kind == ExitKind::Hoist; }
 } // namespace
 
 float ExitMotion::lid() const { return ramp(0.55f, 1.15f, left) * (1.0f - ramp(2.32f, 2.90f, left)); }
@@ -76,7 +76,10 @@ ExitMotion exitFilm(const ExitPlace& e, int index, float water, float seconds) {
     m.until = 4.6f - seconds;
     m.left = seconds - (vehicle(e) ? 5.0f : 0.4f);
     m.call = seconds - 0.25f;
-    if (vehicle(e)) m.start = approachRide(e, water, m.call);
+    if (e.kind == ExitKind::Hoist)
+        m.start = glm::mix(e.at + vec3(-0.28f, 0, 0.59f), e.board + vec3(0, 0, 1.58f), ramp(2.65f, 4.35f, m.call));
+    else if (e.kind == ExitKind::Breach) m.start = e.board;
+    else if (vehicle(e)) m.start = approachRide(e, water, m.call);
     else m.start = e.at + (e.kind == ExitKind::Gate ? outside(e) * 1.25f : yawForward(e.yaw) * 0.88f);
     return m;
 }
@@ -101,6 +104,8 @@ void ExitMotion::pose(const ExitPlace& e, float water, PlayerPose& p) const {
     p.velocity = vec3(0.0f);
     p.feet = start;
     p.pitch = 0.0f;
+    if (e.kind == ExitKind::Breach) return breachPose(e, p);
+    if (e.kind == ExitKind::Hoist) return hoistPose(e, p);
     using Contact = SearchView::Contact;
     const auto reach = [&](vec3 grip, Contact contact = Contact::Press) {
         p.search = {};
@@ -241,6 +246,8 @@ void ExitMotion::pose(const ExitPlace& e, float water, PlayerPose& p) const {
 
 void ExitMotion::view(const ExitPlace& e, float water, vec3& eye, vec3& look) const {
     const vec3 up = math::kUp, side = yawRight(e.yaw), front = yawForward(e.yaw);
+    if (e.kind == ExitKind::Breach) return breachView(e, eye, look);
+    if (e.kind == ExitKind::Hoist) return hoistView(e, eye, look);
     if (vehicle(e)) {
         const float wide = film ? ramp(0.86f, 2.38f, call) : 1.0f;
         const vec3 post = afloat(e.at, water), deck = afloat(e.board, water);

@@ -797,7 +797,7 @@ void RaidScene::fillHud(HudState& s) {
         s.prompt = {};
         return;
     }
-    if (Ahead a = raidAhead(*raid, {m_sim->motor().feet(), m_sim->alive(), false}, useKey(), m_loot->pack.count(kHatchKey) > 0); !a.prompt.empty()) {
+    if (Ahead a = raidAhead(*raid, {m_sim->motor().feet(), m_sim->alive(), false, m_sim->motor().crouched()}, useKey(), m_loot->pack.count(kHatchKey) > 0); !a.prompt.empty()) {
         s.prompt = std::move(a.prompt);
         if (const auto& work = m_game->motion()) {
             s.prompt.verb = "Cancel";
@@ -923,7 +923,7 @@ void RaidScene::updateHud(float dt) {
         if (waits) status = "Opens in " + clockText(opens);
         else if (open && !now && place.kind != ExitKind::Hatch && w.to < kNever) status = "Closes in " + clockText(closes);
         // Once it is here it is where the car or the boat waits that you want.
-        const bool ride = state == Raid::ExitState::Here && (place.kind == ExitKind::Skip || place.kind == ExitKind::Boat);
+        const bool ride = state == Raid::ExitState::Here && (place.kind == ExitKind::Skip || place.kind == ExitKind::Boat || place.kind == ExitKind::Hoist);
         const vec3 at = raid.afloat(ride ? place.board : place.at);
         RaidHudState::Spot where = spot(at + vec3(0.0f, ride ? 3.2f : markOver(place.kind), 0.0f));
         where.metres = metresTo(at);
@@ -1395,6 +1395,14 @@ void RaidScene::stageFlats() {
     if (m_controlFilm || (m_game->map().lockdown && (n == 2 || n == 3))) m_game->plan({.posts = std::vector<Post>{}});
     setOut(RaidGame::Kit::Own);
     if (m_game->map().lockdown) {
+        if (m_raidShot == 182 || m_raidShot == 183) {
+            const auto& exits = m_game->map().exits;
+            const auto kind = m_raidShot == 182 ? ExitKind::Breach : ExitKind::Hoist;
+            const auto exit = std::find_if(exits.begin(), exits.end(), [kind](const ExitPlace& e) { return e.kind == kind; });
+            if (exit == exits.end()) throw std::runtime_error("Missing Uplands extraction site");
+            m_motion = exitFilm(*exit, static_cast<int>(exit - exits.begin()), m_game->raid()->water(), 0.0f);
+            m_sim->motor().teleport(m_motion.start);
+        }
         const auto console = [&](Device d) {
             const auto& s = Raid::station(d);
             stand({s.anchor.x, s.floor + 1.7f, s.anchor.z + 0.78f}, s.anchor);

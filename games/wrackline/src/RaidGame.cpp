@@ -428,7 +428,7 @@ int RaidGame::casesOpened() const {
     return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.supply && !c.sealed; }));
 }
 
-std::string RaidGame::prompt() const { return running() && m_sim.alive() && !m_sim.line().riding() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
+std::string RaidGame::prompt() const { return running() && m_sim.alive() && !m_sim.line().riding() ? m_raid->prompt({m_sim.motor().feet(), true, false, m_sim.motor().crouched()}) : std::string(); }
 
 void RaidGame::takeEvents() {
     for (RaidEvent& e : m_raid->events) {
@@ -532,7 +532,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
             }
         }
     }
-    m_raid->step({motor.feet(), m_sim.alive(), apply}, dt);
+    m_raid->step({motor.feet(), m_sim.alive(), apply, motor.crouched() && motor.state() == MoveState::Ground}, dt);
     if (finished == Device::Optics || finished == Device::Press) {
         // A full pack must never destroy the payout. Loose parts use normal physics and checkpoint storage.
         const auto& site = Raid::station(*finished);

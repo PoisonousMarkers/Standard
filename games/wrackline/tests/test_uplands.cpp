@@ -206,13 +206,16 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(game.raid()->result().exit == west.name);
 }
 
-TEST_CASE("uplands: the early trail needs only the archive, service exits also need the relay") {
+TEST_CASE("uplands: security equipment is optional on the trail and at both service gates") {
     Run r;
     auto& raid = r.raid;
     CHECK(raid.untilFlooded(-100) == kNever);
     CHECK(raid.water() < -100);
-    raid.step({raid.place(r.south).at}, 1);
+    const vec3 spawn = hills()->start().position;
+    CHECK(glm::distance(spawn, raid.place(r.south).at) > 30.0f);
+    raid.step({spawn}, 1);
     REQUIRE_FALSE(raid.ended());
+    for (size_t i = 0; i < raid.exits(); ++i) CHECK(raid.open(i));
     raid.step({Raid::archive}, 1);
     raid.step({Raid::archive + vec3(0, 0, 10), true, true}, 1);
     CHECK_FALSE(raid.archived());
@@ -221,10 +224,8 @@ TEST_CASE("uplands: the early trail needs only the archive, service exits also n
     REQUIRE_FALSE(raid.events.empty());
     CHECK(raid.events.back().noise > 0.0f);
     CHECK(raid.open(r.south));
-    CHECK_FALSE(raid.open(r.east));
-    CHECK_FALSE(raid.open(r.west));
-    raid.step({raid.place(r.east).at}, 1);
-    REQUIRE_FALSE(raid.ended());
+    CHECK(raid.open(r.east));
+    CHECK(raid.open(r.west));
     r.pack.put({"bolts", 2});
     raid.step({raid.place(r.south).at}, 1);
     REQUIRE(raid.ended());
@@ -238,7 +239,7 @@ TEST_CASE("uplands: relay first, resume in the mill and leave before the last ga
     first.use(Raid::relay);
     REQUIRE(first.raid.linked());
     CHECK_FALSE(first.raid.archived());
-    CHECK_FALSE(first.raid.open(first.west));
+    CHECK(first.raid.open(first.west));
     const auto checkpoint = first.raid.save();
     Run r;
     auto& raid = r.raid;
@@ -404,7 +405,7 @@ TEST_CASE("uplands: the drawer follows both specimen counts and a dial can wrap 
     CHECK_FALSE(r.raid.ready(Device::Optics));
     CHECK_FALSE(r.raid.archived());
     CHECK_FALSE(r.raid.linked());
-    CHECK_FALSE(r.raid.open(r.south));
+    CHECK(r.raid.open(r.south));
     for (Device d : {Device::Single, Device::Double, Device::Optics}) CHECK_FALSE(r.raid.deviceAt(approach(d)));
     CHECK(r.raid.deviceAt(approach(Device::Press)) == Device::Press);
 }
@@ -571,4 +572,104 @@ TEST_CASE("uplands: cancelled work gives nothing and each optional reward surviv
     }
     CHECK_FALSE(game.raid()->archived());
     CHECK_FALSE(game.raid()->linked());
+}
+
+TEST_CASE("uplands: the three original gates allow departure immediately without either terminal") {
+    for (const auto* name : {"South Trail", "West Service", "East Service"}) {
+        Run r;
+        const auto i = gate(r.raid, name);
+        REQUIRE(r.raid.open(i));
+        r.raid.step({r.raid.place(i).at}, 0.01f);
+        REQUIRE(r.raid.ended());
+        CHECK(r.raid.result().exit == name);
+        CHECK_FALSE(r.raid.archived());
+        CHECK_FALSE(r.raid.linked());
+    }
+}
+
+TEST_CASE("uplands: the culvert needs a low approach inside the opening before the early seal") {
+    Run r;
+    auto& raid = r.raid;
+    const auto i = gate(raid, "West Culvert");
+    const auto& e = raid.place(i);
+    REQUIRE(e.kind == ExitKind::Breach);
+    REQUIRE(raid.open(i));
+    CHECK(raid.window(i).to == raid.window(r.south).to);
+    raid.step({e.board + vec3(0, 0, 1.1f), true, true, true}, .1f);
+    CHECK_FALSE(raid.ended());
+    raid.step({e.board, true, true}, .1f);
+    REQUIRE_FALSE(raid.ended());
+    CHECK(raid.prompt({e.board}).find("Crouch") != std::string::npos);
+    SUBCASE("low") {
+        raid.step({e.board, true, true, true}, .1f);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+    SUBCASE("sealed") {
+        raid.step({e.board, true, true, true}, static_cast<float>(raid.window(i).to));
+        CHECK_FALSE(raid.ended());
+        CHECK(raid.status(i) == "Sealed");
+    }
+}
+
+TEST_CASE("uplands: a single hoist call survives a checkpoint and requires stepping onto the deck") {
+    Run first;
+    const auto i = gate(first.raid, "North Hoist");
+    const auto& e = first.raid.place(i);
+    REQUIRE(e.kind == ExitKind::Hoist);
+    REQUIRE(first.raid.open(i));
+    SUBCASE("last call") {
+        first.raid.step({e.at, true, true}, static_cast<float>(first.raid.window(i).to));
+        CHECK_FALSE(first.raid.open(i));
+        CHECK(first.raid.exit(i).state == Raid::ExitState::Idle);
+        return;
+    }
+    first.raid.step({e.at, true, true}, 1);
+    REQUIRE(first.raid.exit(i).state == Raid::ExitState::Coming);
+    CHECK(first.raid.exit(i).comes == 1 + Raid::kHoistWait);
+    Run r;
+    auto& raid = r.raid;
+    REQUIRE(raid.load(first.raid.save()));
+    raid.step({e.at}, static_cast<float>(Raid::kHoistWait));
+    REQUIRE(raid.exit(i).state == Raid::ExitState::Here);
+    raid.step({e.board + vec3(1.05f, 0, 0)}, 1);
+    REQUIRE_FALSE(raid.ended());
+    SUBCASE("board") {
+        raid.step({e.board}, 1);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+    SUBCASE("miss") {
+        raid.step({e.at}, static_cast<float>(Raid::kHoistStay));
+        raid.step({e.at, true, true}, 1);
+        CHECK_FALSE(raid.open(i));
+        CHECK(raid.exit(i).state == Raid::ExitState::Used);
+        CHECK_FALSE(raid.ended());
+    }
+}
+
+TEST_CASE("uplands: a three-gate checkpoint restores only the original named gates") {
+    Run r;
+    r.use(Device::Relay);
+    auto old = r.raid.save();
+    auto& exits = old["exits"];
+    REQUIRE(exits.size() == 5);
+    exits.erase(4);
+    Run next;
+    CHECK_FALSE(next.raid.load(old));
+    exits.erase(3);
+    REQUIRE(next.raid.load(old));
+    CHECK(next.raid.linked());
+    CHECK_FALSE(next.raid.archived());
+    CHECK(next.raid.exits() == 5);
+    CHECK(next.raid.open(3));
+    CHECK(next.raid.open(4));
+    const auto before = next.raid.save();
+    exits[1]["name"] = "West Service";
+    CHECK_FALSE(next.raid.load(old));
+    CHECK(next.raid.save() == before);
+    exits[1]["name"] = "East Service";
+    exits[1]["state"] = static_cast<int>(Raid::ExitState::Here);
+    CHECK_FALSE(next.raid.load(old));
+    CHECK(next.raid.save() == before);
 }
