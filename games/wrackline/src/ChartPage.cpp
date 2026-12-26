@@ -1,5 +1,6 @@
 #include "ChartPage.h"
 #include "Fittings.h"
+#include "HudWords.h"
 #include "UiSounds.h"
 #include <Standard.h>
 #include <algorithm>
@@ -27,10 +28,6 @@ const vec4 kPencil = color::hex(0x8c1a63, 1.0f); // your own marks: the magenta 
 const vec4 kWater = color::hex(0x3d7088, 0.52f), kShore = color::hex(0x173c50, 0.92f), kSea = color::hex(0x6d9fb5, 1.0f);
 
 vec4 fade(vec4 c, float a) { return {c.r, c.g, c.b, c.a * a}; }
-const char* wayIcon(ExitKind k) {
-    static constexpr const char* kNames[] = {"exit_gate", "exit_skip", "exit_boat", "exit_hatch"};
-    return kNames[static_cast<size_t>(k)];
-}
 std::string metres(float v) { // with a real minus
     return (v <= -0.05f ? "\u2212" : "") + number("%.1f m", static_cast<double>(std::abs(v)));
 }
@@ -490,7 +487,7 @@ struct ChartPage::Impl::Canvas : UiNode {
             }
             disc(p, r + 2.0f * k, kPaper);
             disc(p, r, open ? kInkBlue : w.used ? fade(kPaperInk, 0.45f) : kPaperInk);
-            icon(wl::sign(wayIcon(w.kind)), p, 1.32f * r, open ? vec4(1.0f) : fade(kPaper, 0.85f));
+            icon(wl::sign(exitSign(w.kind)), p, 1.32f * r, open ? vec4(1.0f) : fade(kPaper, 0.85f));
             if (const size_t n = w.name.size(); !names && !found && n > 2 && w.name[n - 2] == ' ') { // A, B or C, to find it in the list
                 const vec2 at = p + vec2(0.95f, 0.85f) * r;
                 disc(at, 8.5f * k, kPaper);
@@ -560,10 +557,10 @@ struct ChartPage::Impl::Canvas : UiNode {
                 text(place, pos * k, 21.0f, kCream, Left, true);
                 text(done ? after : before, (pos + vec2(w, 0)) * k, 19.0f, done ? kPlayer : kSoft, Right);
             };
-            text("ACCESS", m->graph.pos * k, 17.0f, kSoft, Left, true);
-            row(32, "Field Lab", s.security->archive, "Outstanding", "Secure");
-            row(68, "Rolling Mill", s.security->relay, "Offline", "Online");
-            text("PERIMETER GATES", (m->graph.pos + vec2(0, 152)) * k, 17.0f, kSoft, Left, true);
+            text("OPTIONAL TASKS", m->graph.pos * k, 17.0f, kSoft, Left, true);
+            row(32, "Field Lab archive", s.security->archive, "Outstanding", "Secure");
+            row(68, "Rolling Mill relay", s.security->relay, "Offline", "Online");
+            text("WAYS OUT", (m->graph.pos + vec2(0, 152)) * k, 17.0f, kSoft, Left, true);
         } else if (s.tide) s.times ? tide() : waters();
         ways();
         if (s.raid && s.tide) {
@@ -689,10 +686,17 @@ struct ChartPage::Impl::Canvas : UiNode {
             const bool near = static_cast<int>(i) == nearest;
             if (found || near) l->rect(at - vec2(8.0f, 2.0f) * k, vec2(m->rows.size.x + 16.0f, high - 1.0f) * k, near ? fade(kPlayer, (found ? 0.30f : 0.20f) * alpha) : vec4(1.0f, 1.0f, 1.0f, 0.09f * alpha), 3.0f * k);
             const vec4 ink = open ? kPlayer : w.used ? fade(kSoft, 0.55f) : kSoft;
-            icon(wl::sign(wayIcon(w.kind)), at + vec2(11.0f, 14.0f) * k, 21.0f * k, ink);
+            icon(wl::sign(exitSign(w.kind)), at + vec2(11.0f, 14.0f) * k, 21.0f * k, ink);
             text(w.name, at + vec2(30.0f, 1.0f) * k, 19.0f, open || w.now ? kCream : kSoft, Left, open || w.now);
-            if (!w.used) text(wayText(s.you, w.at), at + vec2(38.0f, 3.0f) * k + vec2(measure(w.name, 19.0f, open || w.now).x, 0.0f), 16.0f, near ? kCream : kSoft);
-            text(m->statusThen(w), at + vec2(m->rows.size.x, 1.0f) * k, 18.0f, open || w.now ? kPlayer : kSoft, Right);
+            const std::string status = m->statusThen(w);
+            if (!w.used) {
+                const std::string bearing = wayText(s.you, w.at);
+                const float offset = 38.0f * k + measure(w.name, 19.0f, open || w.now).x;
+                // A long boarding notice takes priority. Pointing at the row still shows the bearing.
+                if (!s.security || offset + measure(bearing, 16.0f).x + measure(status, 18.0f).x <= (m->rows.size.x - 8.0f) * k)
+                    text(bearing, at + vec2(offset, 3.0f * k), 16.0f, near ? kCream : kSoft);
+            }
+            text(status, at + vec2(m->rows.size.x, 1.0f) * k, 18.0f, open || w.now ? kPlayer : kSoft, Right);
             if (!s.times) continue;
             const float y = at.y + std::min(28.0f, high - 7.0f) * k, h = 5.0f * k;
             l->rect({at.x, y}, {m->rows.size.x * k, h}, {1.0f, 1.0f, 1.0f, 0.10f * alpha}, 2.0f * k);
