@@ -263,7 +263,8 @@ void PlayerMotor::land(MotorEvents& ev) {
         groundY = std::min(groundY, g.point.y);
     const float fell = m_peakY - groundY;
     ev.landed = m_airTime > 0.12f;
-    ev.landSpeed = std::sqrt(std::max(2.0f * kPlayerGravity * fell, 0.0f));
+    // Keep hearing range and camera kick calibrated to drop height across jump tuning.
+    ev.landSpeed = std::sqrt(std::max(2.0f * kGravity * fell, 0.0f));
     if (fell > m_t->fallSafe) {
         ev.fallDamage = (fell - m_t->fallSafe) * m_t->fallDamage;
         if (m_waterDepth >= 1.5f) ev.fallDamage *= 0.5f;
