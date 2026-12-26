@@ -1,5 +1,5 @@
 #pragma once
-// Lower right: the gun in your hands with its magazine, the guns you carry besides, the gadgets and the line gun, the weight of the
+// Lower right: the gun in your hands with its magazine, the guns you carry besides, the gadgets, the weight of the
 // pack, and over them what you just picked up.
 #include "Hud.h"
 #include "HudInk.h"
@@ -29,11 +29,10 @@ private:
         const char* item;
         std::string key, count = "";
         bool none = false, hand = false; // you have none; it is in your hands
-        float next = 0.0f, bump = 0.0f, ready = 1.0f; // it comes next; one just left the hand; how far it is ready again
+        float next = 0.0f, bump = 0.0f; // it comes next; one just left the hand
     };
     void tile(HudInk& ink, vec2 at, const Tool& t) const;
     void tiles(HudInk& ink, vec2 at) const;
-    void line(HudInk& ink, vec2 at) const;
     void load(HudInk& ink, vec2 at) const;
     void list(HudInk& ink, vec2 foot) const;
 

@@ -124,8 +124,7 @@ void HudAim::update(const HudState& s, float dt) {
         if (!now.empty()) w.text = now;
         w.shown = math::saturate(w.shown + (now.empty() ? -dt : dt) / 0.10f);
     };
-    held(m_line, s.atDot), held(m_doing, s.doing);
-    if (!s.atDot.empty()) m_works = math::damp(m_works, s.dotWorks ? 1.0f : 0.0f, 22.0f, dt);
+    held(m_doing, s.doing);
     m_blocked = math::damp(m_blocked, s.blocked ? 1.0f : 0.0f, 20.0f, dt);
     const bool hands = s.bandage < 1.0f || s.stim < 1.0f;
     const bool changing = s.reload < 1.0f || s.swap < 1.0f; // the ring comes and goes softly, and goes full
@@ -163,7 +162,6 @@ void HudAim::draw(HudInk& ink) const {
         ink.box(middle - vec2(2.5f), vec2(5.0f), kWhite, 2.5f);
         ringPiece(ink, middle, 15.0f, 0.0f, kHalfTurn, fade(kWhite, 0.7f), 1.5f);
     }
-    if (m_line.shown > 0.0f || m.linePulls > 0.0f) lineGun(ink, middle);
     did(ink, middle);
     if (m_tended > 0.0f) tending(ink, middle);
     if (m_doing.shown > 0.0f) doing(ink);
@@ -299,39 +297,6 @@ void HudAim::beside(HudInk& ink, vec2 at, float out) const {
         }
         ink.alpha = before;
     }
-}
-
-// The line gun: a hook with three claws in place of a gun's aim, and what it would do there. While the winch pulls, a
-// ring that fills round the machine you hold.
-void HudAim::lineGun(HudInk& ink, vec2 at) const {
-    if (m.linePulls > 0.0f) {
-        const float r = 27.0f, share = math::saturate(m.linePulls);
-        ink.arc(at, r, 0.0f, kTurn, fade(kDark, 0.9f), 8.5f);
-        ink.arc(at, r, 0.0f, kTurn, fade(kWhite, 0.24f), 4.0f);
-        ink.arc(at, r, 0.0f, kTurn * share, kWhite, 4.5f);
-        const vec2 d = toward(kTurn * share);
-        tick(ink, at + d * (r - 7.0f), at + d * (r + 7.0f), kWhite, 2.4f);
-    }
-    if (m_line.shown <= 0.0f) return;
-    const float before = std::exchange(ink.alpha, ink.alpha * m_line.shown);
-    const std::string& says = m_line.text;
-    const bool works = m_works > 0.5f;
-    const vec4 c = glm::mix(fade(kSoft, 0.85f), kWhite, m_works); // it closes on what it can hold
-    const float r = math::lerp(20.0f, 15.0f, m_works), half = 0.62f;
-    for (const bool under : {true, false})
-        for (const float a : {0.0f, 1.0f / 3.0f, 2.0f / 3.0f}) { // each claw lies on a ring and bends in at one end
-            const float mid = a * kTurn, end = mid + half, more = under ? 1.4f : 0.0f;
-            const vec2 tip = toward(end);
-            ink.arc(at, r, mid - half - more / r, end + 0.8f / r, under ? kDark : c, under ? 5.4f : 2.6f);
-            ink.stroke(at + tip * (r + 1.0f), at + toward(end + 0.10f) * (r - 7.5f - more), under ? kDark : c, under ? 5.4f : 2.6f, 1.0f);
-        }
-    ink.box(at - vec2(3.4f), vec2(6.8f), kDark, 3.4f);
-    ink.box(at - vec2(2.2f), vec2(4.4f), c, 2.2f);
-    const float w = ink.measure(says, 21.0f, works ? HudInk::Bold : HudInk::Plain).x;
-    const vec2 p = at + vec2(36.0f, -18.0f);
-    ink.plate(p, {w + 28.0f, 36.0f});
-    ink.line(says, p + vec2(14.0f, 18.0f), 21.0f, works ? kWhite : kSoft, HudInk::Left, works ? HudInk::Bold : HudInk::Plain);
-    ink.alpha = before;
 }
 
 void HudAim::busy(HudInk& ink, vec2 at) const {

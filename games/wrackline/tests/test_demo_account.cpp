@@ -53,11 +53,13 @@ TEST_CASE("demo: a stocked account can craft every recipe and keeps the kit and 
         if (item.kind == ItemKind::Ammo) CHECK(storage.count(item.id) >= 2 * item.stack);
     }
     CHECK(storage.count("ledger_page") == 0);
+    CHECK(storage.count("line_gun") == 0);
     const Pack pack = game.ready();
     CHECK_FALSE(game.home.hasFreeKit());
     CHECK(pack.kit.slots[Pack::kPack].item == "big_pack");
     CHECK(pack.kit.slots[Pack::kVest].item == "vest_75");
-    CHECK(pack.kit.slots[Pack::kTool].item == "line_gun");
+    CHECK(pack.kit.slots[Pack::kTool].empty());
+    CHECK(pack.count("line_gun") == 0);
     CHECK(pack.kit.slots[0].mods.size() == 3);
     CHECK(pack.kit.slots[1].mods.size() == 2);
     for (int i = 0; i < Pack::kTool; ++i) {

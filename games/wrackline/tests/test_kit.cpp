@@ -176,7 +176,7 @@ TEST_CASE("things: a list that can be joined with another, and nonsense is refus
 TEST_CASE("kit: every place takes its own kind and nothing else") {
     const LootData d = shippedLoot();
     const Pack empty = worn(d, "");
-    const std::map<std::string, std::vector<int>> want = {{"halyard", {0, 1}}, {"bodkin", {0, 1}}, {"line_gun", {2}}, {"bandage", {3, 4, 5}}, {"stim", {3, 4, 5}},
+    const std::map<std::string, std::vector<int>> want = {{"halyard", {0, 1}}, {"bodkin", {0, 1}}, {"bandage", {3, 4, 5}}, {"stim", {3, 4, 5}},
                                                           {"fog_pot", {3, 4, 5}}, {"small_pack", {6}}, {"big_pack", {6}}, {"vest_50", {7}}, {"quiet_boots", {8}},
                                                           {"bolts", {}}, {"halyard_round", {}}, {"halyard_sight_open", {}}, {"hatch_key", {}}, {"medicine", {}}};
     for (const auto& [item, places] : want)

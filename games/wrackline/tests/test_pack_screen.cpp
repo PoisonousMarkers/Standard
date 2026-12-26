@@ -691,7 +691,8 @@ TEST_CASE("pack screen: repairing the vest previews the cost and spends once per
     CHECK(b.reads("1 Shell plate"));
     CHECK(repair->text() == "Repair +25");
     CHECK(spent == 0);
-    UiNode* vest = b.slots()[Pack::kVest];
+    REQUIRE(b.slots().size() == Pack::kKitSlots - 1 + b.loot->pack.bag.slots.size() + b.loot->pack.pouch.slots.size());
+    UiNode* vest = b.slots()[Pack::kVest - 1]; // no tool slot
     const vec2 at = repair->clipRect().center();
     REQUIRE(b.ui().hitTest(at) == repair);
 

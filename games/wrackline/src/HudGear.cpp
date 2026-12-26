@@ -14,7 +14,7 @@ namespace {
 
 constexpr float kCardWide = 352.0f, kStrip = 36.0f, kStripGap = 5.0f;
 constexpr vec2 kTile(66.0f, 76.0f);
-constexpr float kTileGap = 7.0f, kToolGap = 14.0f, kTilesWide = 3.0f * kTile.x + 2.0f * kTileGap, kApart = 12.0f;
+constexpr float kTileGap = 7.0f, kTilesWide = 3.0f * kTile.x + 2.0f * kTileGap, kApart = 12.0f;
 constexpr float kRow = 38.0f, kNeeds = 16.0f, kRowGap = 4.0f; // kNeeds: more, for one that says what it is wanted for
 constexpr size_t kMostFinds = 4;
 constexpr float kLoadHigh = 54.0f;
@@ -48,7 +48,7 @@ void HudGear::start(const HudState& s) {
     m_used.fill(100.0f);
     m_swapped = m_chosen = m_loadFor = 100.0f;
     m_load = std::max(s.load, 0.0f);
-    m_loadShown = 0.0f, m_open = s.packOpen ? 1.0f : 0.0f, m_away = s.gadgetAimed || s.lineAimed ? 1.0f : 0.0f;
+    m_loadShown = 0.0f, m_open = s.packOpen ? 1.0f : 0.0f, m_away = s.gadgetAimed ? 1.0f : 0.0f;
 }
 
 void HudGear::update(const HudState& s, float dt) {
@@ -66,7 +66,7 @@ void HudGear::update(const HudState& s, float dt) {
     const bool shows = s.load >= 0.0f && s.loadMost > 0.0f && (m_loadFor < 4.0f || s.loadFactor < 0.90f || s.load > s.loadMost + 0.005f);
     m_loadShown = math::saturate(m_loadShown + (shows ? dt / 0.15f : -dt / 0.40f));
     m_open = math::saturate(m_open + (s.packOpen ? dt / 0.12f : -dt / 0.20f));
-    m_away = math::saturate(m_away + (s.gadgetAimed || s.lineAimed ? dt : -dt) / 0.12f);
+    m_away = math::saturate(m_away + (s.gadgetAimed ? dt : -dt) / 0.12f);
     m = s;
 }
 
@@ -144,10 +144,6 @@ void HudGear::tile(HudInk& ink, vec2 p, const Tool& t) const {
     const vec2 size = t.count.empty() ? vec2(54.0f, 34.0f) : vec2(44.0f, 44.0f);
     ink.picture(own ? own : pictureOf(t.item), p + vec2(6.0f, kTab + 1.0f - 6.0f * t.bump), size, vec4(1.0f, 1.0f, 1.0f, t.none ? 0.28f : 1.0f));
     if (!t.count.empty()) ink.line(t.count, p + vec2(kTile.x - 8.0f, kTile.y - 14.0f), 22.0f, t.none ? fade(kSoft, 0.55f) : kWhite, HudInk::Right, HudInk::Bold);
-    if (t.ready < 1.0f) {
-        ink.crisp(p + vec2(8.0f, kTile.y - 9.0f), {kTile.x - 16.0f, 3.0f}, fade(kSoft, 0.25f));
-        ink.crisp(p + vec2(8.0f, kTile.y - 9.0f), {(kTile.x - 16.0f) * t.ready, 3.0f}, kWhite);
-    }
     if (t.hand) ink.box(p + vec2(8.0f, kTile.y - 5.0f), {kTile.x - 16.0f, 2.0f}, kCeramic);
     else if (t.next > 0.0f) ink.crisp(p + vec2(0.5f * kTile.x - 15.0f * t.next, kTab + 1.0f), {30.0f * t.next, 2.0f}, kWhite);
 }
@@ -160,16 +156,6 @@ void HudGear::tiles(HudInk& ink, vec2 at) const {
         const bool chosen = i == m.gadget;
         tile(ink, at + vec2((kTile.x + kTileGap) * static_cast<float>(i), 0.0f),
              {kItems[i], m.keys.gadgets[n], std::to_string(m.gadgetCounts[n]), m.gadgetCounts[n] <= 0, chosen && m.gadgetAimed, chosen ? ease(m_chosen / 0.14f) : 0.0f, 1.0f - math::saturate(m_used[n] / 0.25f)});
-    }
-}
-
-// The line gun has no number to run out of: how far it is wound in again, and how many lines hang.
-void HudGear::line(HudInk& ink, vec2 at) const {
-    const bool wound = m.lineReady >= 1.0f;
-    tile(ink, at, {.item = "line_gun", .key = m.keys.line, .hand = m.lineAimed, .ready = m.lineReady});
-    for (int i = 0; i < std::min(m.linesUp, 5); ++i) { // a line from post to post each
-        const vec2 p = at + vec2(kTile.x - 11.0f, kTile.y - (wound ? 12.0f : 17.0f) - 7.0f * static_cast<float>(i));
-        ink.stroke(p - vec2(9.0f, -2.0f), p + vec2(2.0f, -2.0f), kWhite, 2.0f);
     }
 }
 
@@ -242,12 +228,10 @@ void HudGear::draw(HudInk& ink) const {
         ink.alpha = before;
     }
     const bool tools = m.gadgets && (m.gadgetAimed || m_chosen < 2.0f);
-    const bool rope = m.lineGun && (m.lineAimed || m.lineReady < 1.0f || m.linePulls > 0.0f);
     const float right = corner.x - kCardWide - kApart;
     const vec2 beside(right - kTilesWide, corner.y - kTile.y);
     if (tools) tiles(ink, beside);
-    if (rope) line(ink, {(tools ? beside.x - kToolGap : right) - kTile.x, beside.y});
-    load(ink, {right, (tools || rope ? beside.y : corner.y) - kLoadHigh});
+    load(ink, {right, (tools ? beside.y : corner.y) - kLoadHigh});
     list(ink, {corner.x, top - 12.0f});
 }
 
