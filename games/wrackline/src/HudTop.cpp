@@ -1,6 +1,7 @@
 #include "HudTop.h"
 #include "HudHazard.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <numeric>
@@ -14,7 +15,7 @@ namespace {
 // What lies where, in units from the upper edge.
 constexpr float kTop = 22.0f, kTape = kTop + 3.0f, kTapeHigh = 44.0f, kRow = kTop + 50.0f;
 constexpr float kStripEnd = 10.0f, kHalf = 394.0f, kBottom = kRow + 72.0f;
-constexpr float kLeftWide = 330.0f, kRightWide = 440.0f, kAllWide = 496.0f; // of the plates: lost pack, ways out, all of them
+constexpr float kLeftWide = 330.0f, kRightWide = 440.0f, kAllWide = 496.0f; // lost pack, ways out, preview
 constexpr float kPageWide = 690.0f;          // from the right edge to the left one of the pack's page (PackScreen.cpp)
 constexpr float kEdge = HudInk::kShell;
 constexpr float kQuiet = 0.80f, kQuietWords = 1.0f; // what is left of a part in a fight: of its plate, and of what is on it. Less glass
@@ -23,6 +24,7 @@ constexpr float kFightStays = 3.0f, kNewStays = 6.0f; // s: after a fight; a par
 constexpr float kNewsHigh = 58.0f, kNewsMost = 470.0f; // a plate of what happens
 const vec4 kCourse = color::hex(0xdc8fbd, 1.0f);     // the magenta of the map's ink, light enough to be read on graphite
 constexpr float kNear = 30.0f;               // m: this close a way out has its mark over it without a key
+constexpr size_t kPreviewRows = 3;
 constexpr double kLastMinutes = 180.0;       // s: nothing steps back any more
 constexpr double kExitSoon = 60.0;           // s: show the alternative when either exit is about to close
 constexpr double kAlarm = 120.0;             // s: the time stands on ceramic
@@ -93,6 +95,23 @@ void compassArrow(HudInk& ink, vec2 middle, float angle, vec4 colour) {
 
 } // namespace
 
+std::vector<size_t> exitPreview(const std::vector<RaidHudState::Exit>& exits) {
+    std::vector<size_t> rows;
+    size_t next = exits.size();
+    for (size_t i = 0; i < exits.size(); ++i) {
+        const auto& e = exits[i];
+        if (usable(e)) rows.push_back(i);
+        else if (e.opens > 0.0 && e.opens < kNever &&
+                 (next == exits.size() || std::pair(e.opens, e.distance) < std::pair(exits[next].opens, exits[next].distance))) next = i;
+    }
+    std::stable_sort(rows.begin(), rows.end(), [&](size_t a, size_t b) {
+        return exits[a].now != exits[b].now ? exits[a].now : exits[a].distance < exits[b].distance;
+    });
+    if (rows.size() > kPreviewRows) rows.resize(kPreviewRows);
+    if (rows.size() < kPreviewRows && next < exits.size()) rows.push_back(next);
+    return rows;
+}
+
 void HudTop::start(const RaidHudState& s) {
     m = s;
     m_age = m_all = m_now = m_hurry = m_soon = m_done = 0.0f;
@@ -158,7 +177,7 @@ void HudTop::update(const RaidHudState& s, const std::vector<size_t>& near, floa
         go(m_loud[i], loud, s.all ? 0.16f : loud ? 0.9f : 0.5f);
     }
     m = s;
-    m_near = near;
+    m_near = s.all ? exitPreview(s.exits) : near;
 }
 
 // The pack occupies the right edge. On narrow displays move the strip only as far
@@ -177,7 +196,7 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     // One strip, kept on the sight line. Narrow screens put the side lists beneath it.
     const float x = stripCentre(ink, m_page);
     const float half = math::lerp(kHalf, std::clamp(ink.size.x * 0.5f - kPageWide - kPageGap, kStripMinimumHalf, kHalf), ease(m_page));
-    const std::string extra = m.hazard && m_all > 0.0f ? m.hazard->more() : "";
+    const std::string extra = m.hazard && m_all > 0.0f && (lowHere() || m.hazard->urgent()) ? m.hazard->more() : "";
     const bool compact = half < 350.0f;
     const float bottom = kBottom + (compact ? 36.0f : extra.empty() ? 0.0f : 32.0f * m_all);
     panel(ink, {x - half, kTop}, {2.0f * half, bottom - kTop});
@@ -230,10 +249,7 @@ void HudTop::compass(HudInk& ink, float half) const {
     if (m.course) pin(*m.course, nullptr, 4, 1.5f);
     for (const RaidHudState::News& n : m.news)
         if (n.distance >= 0.0f) pins.push_back({math::degrees(n.angle) * kDegree, nullptr, 3, n.on ? 0.7f : 1.2f, &n});
-    for (size_t i = 0; i < m.exits.size(); ++i) {
-        const auto at = std::find(m_near.begin(), m_near.end(), i);
-        if (m.all ? usable(m.exits[i]) || at != m_near.end() : at != m_near.end()) pin(m.exits[i].spot, &m.exits[i], 0, m.exits[i].now ? 0.5f : 2.0f + m.exits[i].distance);
-    }
+    for (size_t i : m_near) pin(m.exits[i].spot, &m.exits[i], 0, m.exits[i].now ? 0.5f : 2.0f + m.exits[i].distance);
     std::stable_sort(pins.begin(), pins.end(), [](const Pin& a, const Pin& b) { return a.rank < b.rank; });
     const float edge = half - 30.0f;
     // Those out of its reach wait at its ends, side by side, the one that will come in first on the inside: it only slides
@@ -498,7 +514,7 @@ float HudTop::news(HudInk& ink, float y) const {
 
 // Keep both bearings on the compass. The travel list needs a second row only when choosing a way out matters.
 size_t HudTop::waysShown() const {
-    if (m.all) return m.exits.size();
+    if (m.all) return m_near.size();
     if (m_near.size() < 2 || m.course || m_hurry > 0.0f || m_soon > 0.0f) return m_near.size();
     for (size_t i : m_near) {
         const Exit& e = m.exits[i];
@@ -510,38 +526,52 @@ size_t HudTop::waysShown() const {
 float HudTop::ways(HudInk& ink, float top) const {
     std::vector<size_t> rows = m_near;
     rows.resize(waysShown());
-    if (m.all) {
-        for (size_t i = 0; i < rows.size(); ++i) rows[i] = i;
-        // What can be used, the nearest first; then what opens next; then what only a key opens.
-        const auto rank = [&](size_t i) {
-            const Exit& e = m.exits[i];
-            return std::pair(e.now ? 0 : e.open ? 1 : e.opens < kNever ? 2 : 3, e.open || e.opens >= kNever ? static_cast<double>(e.distance) : e.opens);
-        };
-        std::stable_sort(rows.begin(), rows.end(), [&](size_t a, size_t b) { return rank(a) < rank(b); });
+    if (rows.empty() && m.all) {
+        const std::string text = "No open exits. Check the map.";
+        const float width = ink.measure(text, kSmall).x + 32.0f;
+        const vec2 at(ink.size.x - kSideMargin - width, top);
+        panel(ink, at, {width, 44.0f});
+        ink.line(text, at + vec2(16.0f, 22.0f), kSmall, kWhite);
+        return top + 44.0f;
     }
     // In a fight only the first of them stays, on one line.
     const float loud = m.all ? 1.0f : ease(m_loud[Ways]), before = std::exchange(ink.alpha, ink.alpha * loudness(Ways)), strong = before * loudness(Ways, true);
     // Keep a full line between the exit name and its closing time at the text size floor.
     const float spacing = std::max(23.0f, ink.sized(kSmall) + 3.0f);
-    const float row = m.all ? 36.0f : math::lerp(40.0f, 2.0f * spacing + 5.0f, loud), head = 35.0f * loud, pad = math::lerp(2.0f, 6.0f, loud);
-    size_t opened = 0; // of all of them: those that can be used now. The others have a line of their own over them
-    while (m.all && opened < rows.size() && usable(m.exits[rows[opened]])) ++opened;
-    const float between = m.all && opened > 0 && opened < rows.size() ? 27.0f : 0.0f;
-    const float wide = math::lerp(kRightWide, kAllWide, ease(m_all)), many = rows.empty() ? 0.0f : 1.0f + loud * static_cast<float>(rows.size() - 1);
-    const vec2 at(ink.size.x - kSideMargin - wide, top), extent(wide, head + row * many + 2.0f * pad + between);
+    const float row = math::lerp(40.0f, 2.0f * spacing + 5.0f, loud), head = m.all ? 0.0f : 35.0f * loud, pad = math::lerp(2.0f, 6.0f, loud);
+    const float wide = math::lerp(kRightWide, kAllWide, ease(m_all));
+    const vec2 at(ink.size.x - kSideMargin - wide, top);
+    const float right = at.x + wide - 14.0f, headed = math::saturate(2.0f * loud - 1.0f);
+    const float tx = at.x + 64.0f, far = right - 28.0f;
+    // A short time and distance fit beside most names. Allow a second line for a long
+    // boarding instruction or a wide typeface rather than shrinking the letters.
+    struct Compact {
+        std::string when;
+        float end;
+        bool fits;
+    };
+    std::array<Compact, kPreviewRows> compact{};
+    float height = 2.0f * pad + head;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const Exit& e = m.exits[rows[i]];
+        if (m.all) {
+            Compact& line = compact[i];
+            line.when = e.now ? e.status : !e.open ? "Opens " + hud::clock(e.opens) : e.closes < kNever ? "Closes " + hud::clock(e.closes) : "Open";
+            line.end = far - ink.measure(metres(e.distance), 20.0f, HudInk::Bold).x - 26.0f;
+            line.fits = tx + ink.measure(e.name, 20.0f).x + 16.0f + ink.measure(line.when, kSmall).x <= line.end;
+            height += line.fits ? 36.0f : row;
+        } else height += i == 0 ? row : row * loud;
+    }
+    const vec2 extent(wide, height);
     panel(ink, at, extent);
-    const float right = at.x + extent.x - 14.0f, headed = math::saturate(2.0f * loud - 1.0f), times = right - 28.0f - 86.0f; // the column of times, its right end
-    if (headed > 0.0f) {
+    if (!m.all && headed > 0.0f) {
         ink.alpha = strong * headed;
-        ink.line(m.all ? "ALL EXITS" : rows.size() == 1 ? "EXIT" : "NEAREST EXITS", {at.x + 18.0f, at.y + 20.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Left, HudInk::Narrow);
-        if (!m.all && m.exits.size() > rows.size()) { // "Hold V: all 8"
-            const std::string more = "all " + std::to_string(m.exits.size());
-            const float w = ink.line(more, {right, at.y + 19.0f}, kSmall, kSoft, HudInk::Right).x;
-            const float cap = std::max(ink.measure(m.allKey, 0.66f * 25.0f, HudInk::Bold).x + 0.55f * 25.0f, 25.0f), x = right - w - 8.0f - cap;
+        ink.line(rows.size() == 1 ? "EXIT" : "NEAREST EXITS", {at.x + 18.0f, at.y + 20.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Left, HudInk::Narrow);
+        if (m.exits.size() > rows.size()) {
+            const float cap = std::max(ink.measure(m.allKey, 0.66f * 25.0f, HudInk::Bold).x + 0.55f * 25.0f, 25.0f), x = right - cap;
             ink.key(m.allKey, {x, at.y + 7.0f}, 25.0f);
             ink.line("Hold", {x - 8.0f, at.y + 19.0f}, kSmall, kSoft, HudInk::Right);
         }
-        if (m.all && opened > 0) ink.line("CLOSES IN", {times, at.y + 20.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Right, HudInk::Narrow);
         ink.crisp({at.x + 14.0f, at.y + head - 1.0f}, {right - at.x - 14.0f, 1.0f}, fade(kSoft, 0.22f));
     }
     float y = at.y + head + pad;
@@ -551,37 +581,23 @@ float HudTop::ways(HudInk& ink, float top) const {
         if (ink.alpha <= 0.0f) break;
         const bool on = usable(e);
         const vec4 words = on ? kWhite : fade(kSoft, 0.85f);
-        if (between > 0.0f && i == opened) {
-            // Those that open later come first; late in a raid most are shut for good.
-            const bool waits = e.opens < kNever, shut = std::any_of(m.exits.begin(), m.exits.end(), [](const Exit& o) { return !usable(o) && o.opens >= kNever && o.kind != ExitKind::Hatch; });
-            ink.line(shut ? "NOT OPEN" : "NOT OPEN YET", {at.x + 18.0f, y + 15.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Left, HudInk::Narrow);
-            if (waits) ink.line("OPENS IN", {times, y + 15.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Right, HudInk::Narrow);
-            ink.crisp({at.x + 14.0f, y + between - 1.0f}, {right - at.x - 14.0f, 1.0f}, fade(kSoft, 0.22f));
-            y += between;
-        }
-        const float mid = y + 0.5f * row;
+        const bool single = m.all && compact[i].fits;
+        const float lineHeight = single ? 36.0f : row;
+        const float mid = y + 0.5f * lineHeight;
         if (e.now) {
-            ink.box({at.x + 8.0f, y + 2.0f}, {right - at.x - 2.0f, row - 4.0f}, fade(kPlayer, 0.20f), 3.0f);
-            ink.crisp({at.x + 8.0f, y + 2.0f}, {3.0f, row - 4.0f}, kPlayer);
+            ink.box({at.x + 8.0f, y + 2.0f}, {right - at.x - 2.0f, lineHeight - 4.0f}, fade(kPlayer, 0.20f), 3.0f);
+            ink.crisp({at.x + 8.0f, y + 2.0f}, {3.0f, lineHeight - 4.0f}, kPlayer);
         }
         const float r = m.all ? 13.0f : math::lerp(14.0f, 17.0f, loud);
         badge(ink, {at.x + 35.0f, mid}, r, sign(signOf(e.kind)), on ? kPlayer : kSoft, on, e.now ? 1.0f : 0.0f);
-        const float tx = at.x + 64.0f;
-        // Far or behind doors that are shut: the arrow steps back with the row.
-        const float nameY = m.all ? mid : mid - 0.5f * spacing * loud;
+        const float nameY = single ? mid : mid - 0.5f * spacing * loud;
         const float statusY = mid + 0.5f * spacing;
         compassArrow(ink, {right - 9.0f, nameY}, e.spot.angle, on ? kPlayer : fade(kSoft, 0.55f));
-        const float far = right - 28.0f;
         ink.line(metres(e.distance), {far, nameY}, m.all ? 20.0f : math::lerp(21.0f, 24.0f, loud), words, HudInk::Right, HudInk::Bold);
         const bool soon = on && !e.now && e.closes < kExitSoon;
-        if (m.all) {
-            // Only the time where the line over them says what for; in words what is neither.
-            const bool runs = on && !e.now && e.closes < kNever, waits = !on && e.opens < kNever;
-            std::string when = runs ? hud::clock(e.closes) : waits ? hud::clock(e.opens) : e.status;
-            if (!on && !waits && e.kind == ExitKind::Hatch && tx + ink.measure(e.name, 20.0f).x + 14.0f + ink.measure(when, kSmall).x > times) when = "Needs key"; // on small screens, where letters can't shrink
-            const float w = ink.figures(when, {times, mid}, runs || waits ? 20.0f : kSmall, e.now ? kPlayer : soon ? kWhite : fade(kSoft, on ? 1.0f : 0.85f), HudInk::Right, HudInk::Plain);
-            const float room = times - tx - w - 14.0f, full = ink.measure(e.name, 20.0f).x;
-            ink.line(e.name, {tx, mid}, full > room ? std::max(20.0f * room / full, 15.0f) : 20.0f, words);
+        if (single) {
+            ink.line(e.name, {tx, mid}, 20.0f, words);
+            ink.line(compact[i].when, {compact[i].end, mid}, kSmall, e.now ? kPlayer : soon ? kWhite : kSoft, HudInk::Right);
         } else {
             ink.line(e.name, {tx, nameY}, math::lerp(21.0f, 22.0f, loud), words, HudInk::Left, HudInk::Bold);
             ink.alpha *= headed;
@@ -595,7 +611,7 @@ float HudTop::ways(HudInk& ink, float top) const {
                 ink.line(by, {tx + w + 40.0f, statusY}, kSmall, kSoft);
             }
         }
-        y += row;
+        y += lineHeight;
     }
     ink.alpha = before;
     return at.y + extent.y;
@@ -713,8 +729,58 @@ void HudTop::world(HudInk& ink) const {
         const float strength = e.now ? 1.0f - 0.5f * m.aim : usable(e) ? 0.85f * math::saturate((kNear + 4.0f - e.distance) / 4.0f) * (1.0f - m.aim) : 0.0f;
         if (strength > 0.01f) mark(e.spot, sign(signOf(e.kind)), kPlayer, usable(e), e.now ? 1.0f : 0.0f, "", strength, e.now);
     }
-    if (m.all)
-        for (const Exit& e : m.exits) mark(e.spot, sign(signOf(e.kind)), usable(e) ? kPlayer : kSoft, usable(e), e.now ? 1.0f : 0.0f, e.name, m_all, false);
+    if (m.all && !m_near.empty()) {
+        // Reserve the reticle, figure and interaction cards as well as the task and lost pack.
+        const auto reserve = [&](const RaidHudState::Busy& b) {
+            if (b.to.x > b.from.x && b.to.y > b.from.y) taken.push_back({b.from / ink.k, (b.to - b.from) / ink.k});
+        };
+        reserve(m.figure);
+        for (const auto& b : m.busy) reserve(b);
+        if (m_foot[0] > 0.0f) taken.push_back({vec2(0.0f), {kSideMargin + 520.0f, m_foot[0] + 8.0f}});
+        if (m_foot[1] > 0.0f) taken.push_back({{size.x - kSideMargin - kAllWide, 0.0f}, {kSideMargin + kAllWide, m_foot[1] + 8.0f}});
+        taken.push_back({middle - vec2(74.0f, 32.0f), {148.0f, 110.0f}});
+        const auto clear = [&](const UiRect& box) {
+            return std::none_of(taken.begin(), taken.end(), [&](const UiRect& t) { return !box.intersect(t).empty(); });
+        };
+        // Draw the nearest to the crosshair first. If several exits line up, leave the rest
+        // on the compass rather than moving their icons away from the real locations.
+        struct Marker { const Exit* exit; vec2 at; float distance; };
+        std::vector<Marker> visible;
+        const Exit& first = m.exits[m_near.front()];
+        for (const auto& e : m.exits) {
+            if (!e.spot.at || (!usable(e) && &e != &first)) continue;
+            const vec2 at = *e.spot.at / ink.k;
+            if (at.x < 32.0f || at.x > size.x - 32.0f || at.y < 260.0f || at.y > size.y - 180.0f) continue;
+            visible.push_back({&e, at, glm::length(at - middle)});
+        }
+        std::stable_sort(visible.begin(), visible.end(), [](const Marker& a, const Marker& b) { return a.distance < b.distance; });
+        for (const auto& v : visible) {
+            const bool focus = &v == &visible.front();
+            const Exit& e = *v.exit;
+            const vec2 at = v.at;
+            const UiRect icon{at - vec2(17.0f), vec2(34.0f)};
+            if (clear(icon)) {
+                ink.alpha = before * m_all * (focus || e.now ? 1.0f : 0.72f);
+                badge(ink, at, focus ? 13.0f : 10.0f, sign(signOf(e.kind)), usable(e) ? kPlayer : kSoft, usable(e));
+                taken.push_back(icon);
+            }
+            if (!focus) continue;
+            const std::string text = e.name + "   " + metres(e.distance);
+            const vec2 extent(ink.measure(text, kSmall).x + 20.0f, ink.sized(kSmall) + 11.0f);
+            if (extent.x > size.x - 32.0f) continue;
+            const float x = std::clamp(at.x - 0.5f * extent.x, 16.0f, size.x - extent.x - 16.0f);
+            const float above = std::abs(at.x - middle.x) < 90.0f && std::abs(at.y - middle.y) < 62.0f ? middle.y - 48.0f : at.y - 21.0f;
+            for (float y : {above - extent.y, at.y + 21.0f}) {
+                const UiRect label{{x, y}, extent};
+                if (y < 230.0f || !clear(label)) continue;
+                ink.alpha = before * m_all;
+                panel(ink, label.pos, extent);
+                ink.line(text, label.pos + 0.5f * extent, kSmall, kWhite, HudInk::Middle);
+                taken.push_back(label);
+                break;
+            }
+        }
+    }
     ink.alpha = before;
 }
 
