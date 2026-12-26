@@ -67,7 +67,7 @@ struct Studio : Scene {
             art.loadModels(app().renderer(), false);
         }
         Material floor;
-        floor.color = color::hex(0x475661, 1);
+        floor.color = color::hex(0x161f29, 1);
         floor.roughness = 0.95f;
         // Hatch and boat poses travel below the waterline.
         const float ground = std::string(clipGroup(clip)) == "Exits" || std::string(clipName(clip)) == "Swim" ? -6.0f : -0.05f;
@@ -131,7 +131,10 @@ struct Studio : Scene {
         camera.lookAt(focus);
         environment.sunDirection = glm::normalize(-forward + vec3(-0.55f,-1.1f,0.1f));
     }
-    void render(Renderer& renderer, float) override { Scene::render(renderer,1.0f); }
+    void render(Renderer& renderer, float) override {
+        Scene::render(renderer, 1.0f);
+        drawRobotModels(world(), renderer, 1.0f);
+    }
 };
 
 struct Controls : AppLayer {
