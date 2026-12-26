@@ -3,6 +3,7 @@
 #include "HudTide.h"
 #include "Hud.h"
 #include "HudPrompt.h"
+#include "HudAim.h"
 #include "RaidHud.h"
 #include "Robots.h"
 #include <cmath>
@@ -195,6 +196,42 @@ TEST_CASE("display: the names of the keys follow what is in your hand") {
     CHECK((pad.gadgets[0].empty() && pad.gadgets[1] == "Right" && pad.gadgets[2].empty())); // only the chosen one is under it
     for (const int wrong : {-1, kGadgetCount, 99})
         for (const std::string& k : HudKeys::of(true, wrong).gadgets) CHECK(k.empty());
+}
+
+TEST_CASE("display: a tap reloads beside loose loot but belongs to a case that needs searching") {
+    HudState s;
+    s.keys = HudKeys::of(true);
+    s.ammo = 0, s.magazine = 28, s.reserve = 40;
+    HudAim aim;
+    aim.start(s);
+    using Cue = HudAim::ReloadCue;
+    const auto cue = [&] {
+        aim.update(s, 1.0f / 60.0f);
+        return aim.reloadCue();
+    };
+    CHECK(cue() == Cue::None);
+    for (int i = 0; i < 20; ++i) cue();
+    CHECK(cue() == Cue::Aim);
+    s.prompt = {.key = s.keys.use, .verb = "Take", .thing = "Bolts"};
+    CHECK(cue() == Cue::Prompt);
+    s.prompt = {.key = "X", .verb = "Search", .thing = "Picker wreck", .sign = "machine"};
+    CHECK(cue() == Cue::None);
+    s.prompt.key = s.keys.use;
+    s.prompt.verb = "Look into";
+    CHECK(cue() == Cue::Prompt);
+    s.reserve = 0;
+    CHECK(cue() == Cue::None);
+    s.reserve = -1;
+    CHECK(cue() == Cue::Prompt);
+    s.prompt.key.clear();
+    CHECK(cue() == Cue::Aim);
+    s.keys = HudKeys::of(false);
+    s.prompt.key = s.keys.use;
+    CHECK(cue() == Cue::Aim);
+    s.reload = 0.3f;
+    CHECK(cue() == Cue::None);
+    s.reload = 1.0f, s.ammo = 28;
+    CHECK(cue() == Cue::None);
 }
 
 TEST_CASE("display: turning, and hurt from all sides, over many turns") {

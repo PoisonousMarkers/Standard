@@ -103,8 +103,8 @@ void HudGear::card(HudInk& ink, vec2 at) const {
         state = "Reloading";
         ink.crisp(at + vec2(10.0f, kHead + kBody - 5.0f), {(kCardWide - 20.0f) * math::saturate(m.reload), 2.0f}, kWhite);
     } else if (m.swap >= 1.0f && m.magazine > 0) {
-        if (m.ammo == 0) state = m.reserve == 0 ? "Empty" : m.keys.reload + "  Reload";
-        else if (low()) state = "Low";
+        if (m.ammo == 0 && m.reserve == 0) state = "Empty";
+        else if (m.ammo > 0 && low()) state = "Low";
     }
     if (!state.empty()) {
         const float room = right - x - 8.0f;
