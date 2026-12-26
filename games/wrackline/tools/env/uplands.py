@@ -13,6 +13,7 @@ from scipy.ndimage import map_coordinates
 from scipy.interpolate import CubicSpline
 
 from place import Site
+import uplands_landscape as landscape
 import uplands_wood as wood
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
@@ -198,6 +199,7 @@ def layout():
     s.holds_places, s.chunk = True, 36.
     s.start = dict(at=(0, 4, 175), yaw=0)
     perimeter(s)
+    landscape.populate(s, height)
     wood.populate(s, land(), height, STEP)
     s.shot("trailhead", (0, 5.7, 175), (4, 10, 80))
     s.shot("crown", (9, height(9, 43) + 1.7, 43), (-105, 8, -60))
@@ -237,4 +239,5 @@ def extras(s, m):
                 m.tube([(-1, 15 + j * .6, 0), (1, 15 + j * .6, 0)], .047, 5, "steel")
             m.pop()
         m.pop()
+    landscape.draw(s, m)
     wood.models(ASSETS / "models/env")
