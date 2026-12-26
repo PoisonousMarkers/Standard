@@ -1480,7 +1480,7 @@ struct HomeScreen::Impl {
         description = &label(*vendor, "", 20.0f, kCream);
 
         UiNode& all = *(column = &root->add<UiNode>());
-        all.setGap(16.0f);
+        all.setGap(10.0f);
         tabRow = &all.add<UiNode>();
         tabRow->row().setAlign(UiAlign::Center).setGap(12.0f).setHeight(px(72.0f));
         picture(*tabRow, sign("staithe"), vec2(38.0f), kCream);

@@ -855,9 +855,18 @@ TEST_CASE("home screen: built twice, it has each page once") {
     b.open();
     CHECK(b.screen.page() == "Storage");
     CHECK(filled == 2);
-    int n = 0;
-    b.visit([&](UiNode& x) { n += x.text() == "Contracts" || x.text() == "Storage" ? 1 : 0; });
-    CHECK(n == 2);
+    const auto visibleTabs = [&](const char* name) {
+        int count = 0;
+        b.visit([&](UiNode& x) { count += x.text() == name ? 1 : 0; });
+        return count;
+    };
+    CHECK(visibleTabs("Storage") == 1);
+    CHECK(visibleTabs("Contracts") == 0);
+    b.click("Market");
+    CHECK(visibleTabs("Contracts") == 1);
+    CHECK(visibleTabs("Storage") == 0);
+    b.click("Gear");
+    CHECK(visibleTabs("Storage") == 1);
 }
 
 TEST_CASE("home screen: the trader stays when the file's order changes") {
