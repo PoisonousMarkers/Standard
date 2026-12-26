@@ -759,20 +759,125 @@ def tank_load(m, L, H):
     m.lathe((0, y + r - .03, e * .3), "y", [(0, .3), (.1, .3), (.1, .36), (.15, .36), (.15, 0)], 14, "steel"); m.tube([(r * .7, y + r * .7, -e + .5), (r * .86, y + .2, -e + .3), (r * .8, .3, -e + .2)], .05, 6, "steel")
 
 
+def tug_track(m, side, end):
+    """One endless belt. The shoes follow the same pitch around both drums and across the ground."""
+    x, y, r = side * 1.18, .60, .53
+    axle = end - .61
+    arc = np.linspace(-math.pi / 2, math.pi / 2, 9)
+    links = [(axle, t) for t in arc] + [(-axle, t + math.pi) for t in arc]
+
+    def point(link, radius, dx):
+        z, t = link
+        return (x + dx, y + radius * math.sin(t), z + radius * math.cos(t))
+
+    # A continuous cross-section survives when the individual cleats disappear.
+    for a, b in zip(links, links[1:] + links[:1]):
+        mid = (a[1] + b[1]) / 2 if a != links[-1] else -math.pi / 2
+        for d in (-1, 1):
+            rad = r if d > 0 else r - .09
+            m.face([point(a, rad, -.27), point(b, rad, -.27), point(b, rad, .27), point(a, rad, .27)],
+                   (0, d * math.sin(mid), d * math.cos(mid)), "seal")
+            m.face([point(a, r, d * .27), point(b, r, d * .27), point(b, r - .09, d * .27), point(a, r - .09, d * .27)],
+                   (d, 0, 0), "frame")
+    for d in (-1, 1):
+        for z in np.linspace(-axle, axle, 15)[:-1]:
+            z = z + axle / 14
+            m.box((x - .30, y + d * .52, z - .098), (x + .30, y + d * .57, z + .098), 0, "frame", skip="", near=True)
+            m.box((x - .28, y + d * .57, z - .025), (x + .28, y + d * .60, z + .025), 0, "steel", skip="", near=True)
+        for t in arc[:-1]:
+            angle = t + (math.pi if d < 0 else 0)
+            for inner, outer, half, mat in ((.515, .57, .17, "frame"), (.555, .60, .045, "steel")):
+                profile = [(d * axle + radius * math.cos(angle + math.pi / 16 + a),
+                            y + radius * math.sin(angle + math.pi / 16 + a))
+                           for radius, a in ((inner, -half), (outer, -half), (outer, half), (inner, half))]
+                m.prism(profile, "x", x - .30, x + .30, mat, near=True)
+
+    # Recess the frame so a strip of daylight remains under the return run.
+    m.box((x - .16, .46, -axle), (x + .16, .82, axle), .045, "hull", base=-1.5, skip="")
+    for i, z in enumerate((-axle, -.96, -.32, .32, .96, axle)):
+        drum = i in (0, 5)
+        radius = .435 if drum else .315
+        centre = (x, .60 if drum else .48, z)
+        m.lathe(centre, "x", [(-.21, radius), (.21, radius)], 14, "seal")
+        def hub(shape, mat, near=False):
+            m.lathe(centre, "x", [(side * depth, radius * width) for depth, width in shape[::side]], 14, mat, near)
+        hub([(.21, 1), (.21, .79), (.18, .70), (.18, .32), (.265, .29), (.265, .001)], "steel")
+        hub([(-.21, .001), (-.21, 1)], "seal")
+        hub([(.18, .62), (.195, .60), (.195, .40), (.18, .38)], "frame", True)
+        if drum:
+            for t in np.arange(8) * math.pi / 4:
+                m.lathe((x + side * .2, .6 + .22 * math.cos(t), z + .22 * math.sin(t)), "x",
+                        [(-.01, .027), (.015, .027), (.015, .001)][::side], 6, "steel", True)
+    # Folded mudguard and bolted side lockers.
+    m.box((x - .32, 1.23, -end + .25), (x + .32, 1.34, end - .25), .03, "steel", skip="")
+    for a, b in ((-1.84, -.64), (-.61, .45), (.48, 1.43)):
+        m.box((x - .265, 1.34, a), (x + .265, 1.86, b), .055, "hull", base=-1.3)
+        m.box((x - .275, 1.84, a), (x + .275, 1.91, b), .02, "steel", skip="")
+        for z in (a + .14, b - .14):
+            m.box((x + side * .26, 1.72, z - .04), (x + side * .29, 1.875, z + .04), 0, "frame", near=True)
+
+
+def tug_nose(m, end, height):
+    """In the inclined face's own plane, +y goes up the plate and +z is out."""
+    origin = np.array([0, 1.02, end - .21])
+    rise = np.array([0, height - .10, .88]) - origin
+    up = unit(rise)
+    right = np.array([1., 0., 0.])
+    R, p = m.stack[-1]
+    m.stack.append((R @ np.column_stack((right, up, np.cross(right, up))), R @ origin + p))
+    length = np.linalg.norm(rise)
+    m.box((-.855, .07, -.012), (.855, length - .075, .035), .02, "steel", skip="")
+    # Recessed radiator with a strip of bent louvres and a central keeper.
+    m.box((-.66, .25, .03), (.66, .98, .065), .015, "seal", skip="")
+    for i in range(7):
+        y = .30 + i * .099
+        m.prism([(.06, y), (.116, y - .028), (.116, y + .007), (.06, y + .045)], "x", -.64, .64, "frame" if i == 1 else "steel", near=True)
+    m.box((-.034, .23, .063), (.034, 1, .13), 0, "steel", skip="", near=True)
+    for s in (-1, 1):
+        m.box((s * .79, .05, .025), (s * .86, length - .06, .097), .018, "frame", skip="")
+        # Dark inspection windows under a shared rain hood. No live lights.
+        m.box((s * .04, length - .68, .03), (s * .735, length - .20, .062), .015, "frame", skip="")
+        m.box((s * .085, length - .625, .06), (s * .685, length - .255, .074), 0, "seal", skip="")
+        for y in (.16, .60, 1.04, length - .15):
+            m.lathe((s * .825, y, .092), "z", [(0, .028), (.024, .028), (.024, .001)], 6, "steel", True)
+    m.box((-.89, length - .20, .02), (.89, length - .12, .18), .02, "steel", skip="")
+    m.pop()
+
+
 @D.look("tug")
 def tug(m, lo, hi, q):
-    """What pulled the sleds: two tracks, a sealed wedge between. Dead for years."""
-    al = q["along"]; L, c = (hi[2] - lo[2] if al == "z" else hi[0] - lo[0]), (lo + hi) / 2; m.push(c[0], lo[1], c[2], 0 if al == "z" else 90); H = hi[1] - lo[1]; w, e = 1.5, L / 2
-    for sg in (-1, 1):
-        a, b = sorted((sg * w, sg * (w - .62))); m.prism([(-e + .45, 0), (e - .45, 0), (e, .5), (e, .8), (e - .35, 1.2), (-e + .35, 1.2), (-e, .8), (-e, .5)], "x", a, b, "rubber")
-        for z in np.arange(-e + .5, e - .45, .3): m.box((a - .02, -.0, z - .06), (b + .02, .05, z + .06), .01, "rubber", near=True); m.box((a - .02, 1.17, z - .06), (b + .02, 1.24, z + .06), .01, "rubber", near=True)
-        for z in np.linspace(-e + .7, e - .7, 4): m.lathe((sg * w, .55, z), "x", [(-.06, 0), (-.06, .36), (.03, .36), (.03, .1), (.06, .1), (.06, 0)], 14)
-        m.box((sg * w - .32, 1.28, -e + .3), (sg * w + .02 if sg > 0 else sg * w + .32, 1.42, e - .2), .04, "hull", base=-3) if sg > 0 else m.box((-w - .02, 1.28, -e + .3), (-w + .32, 1.42, e - .2), .04, "hull", base=-3)
-    m.prism([(-e + .1, .5), (e - .5, .5), (e - .05, 1.0), (e - .7, 1.8), (e - 1.5, H), (-e + .9, H), (-e + .1, 1.7)], "x", -.92, .92, "hull", base=-3)
-    m.prism([(-e + .5, 1.35), (e - .9, 1.35), (e - 1.5, 2.05), (-e + .7, 2.05)], "x", -1.35, 1.35, "hull", base=-3)
-    m.box((-.55, H - .02, -.9), (.55, H + .06, .2), .05, "steel"); m.box((-.5, 1.1, -e + .02), (.5, 1.6, -e + .14), .03, "steel", skip="")
-    for k in range(4): m.box((-.8, 1.5 + k * .1, -e + .06), (.8, 1.54 + k * .1, -e + .13), .008, "seal", near=True)
-    m.pop(); D.fringe(m, lo, hi, .4, 2.5); m.heap(c[0], c[2], (hi[0] - lo[0]) * .72, (hi[2] - lo[2]) * .66, .2, 0, "silt")
+    """Abandoned tow tractor. The drawbar faces the sled and the radiator faces the road."""
+    along = q["along"] == "z"
+    c, H = (lo + hi) / 2, hi[1] - lo[1]
+    end = (hi - lo)[2 if along else 0] / 2
+    m.push(c[0], lo[1], c[2], 0 if along else 90)
+    m.prism([(-end + .19, .45), (end - .56, .45), (end - .21, 1.02), (.88, H - .10),
+             (-1.46, H - .10), (-end + .19, 1.86)], "x", -.92, .92, "hull", base=-1.6)
+    tug_nose(m, end, H)
+    m.box((-.66, H - .11, -1.14), (.66, H - .03, .12), .035, "steel", skip="")
+    for z in (-.95, -.07):
+        m.tube([(-.29, H - .03, z), (-.29, H + .025, z), (.29, H + .025, z), (.29, H - .03, z)], .023, 5, "frame", True)
+    for s in (-1, 1):
+        tug_track(m, s, end)
+        # High side seams, handholds and the engine access grille.
+        m.box((s * .915, 1.94, -1.38), (s * .95, 2.35, -.46), .012, "seal", skip="")
+        for z in np.linspace(-1.32, -.52, 8):
+            m.box((s * .95, 1.96, z), (s * .99, 2.33, z + .05), 0, "steel", skip="", near=True)
+        m.box((s * .91, 1.93, -.36), (s * .96, 2.41, .85), .02, "steel", skip="")
+        m.tube([(s * .96, 2.17, .12), (s * 1.05, 2.17, .12),
+                (s * 1.05, 2.17, .56), (s * .96, 2.17, .56)], .025, 6, "frame", True)
+    for d in (-1, 1):
+        z = d * (end - .24)
+        m.box((-.97, .61, z - .105), (.97, .91, z + .105), .045, "frame", skip="")
+        for x in (-.61, .61):
+            m.box((x - .14, .63, z), (x + .14, .89, z + d * .135), .028, "steel", skip="")
+            m.tube([(x - .09, .75, z + d * .1), (x - .08, .64, z + d * .19), (x, .59, z + d * .205),
+                    (x + .08, .64, z + d * .19), (x + .09, .75, z + d * .10)], .032, 6, "steel")
+    m.box((-.39, .65, -end), (.39, 1.09, -end + .22), .045, "steel", skip="")
+    m.lathe((0, 1.08, -end + .10), "y", [(-.23, .07), (.08, .07), (.08, .11), (.14, .11), (.14, .001)], 8, "frame")
+    m.pop()
+    D.fringe(m, lo, hi, .4, 2.5)
+    m.heap(c[0], c[2], (hi[0] - lo[0]) * .72, (hi[2] - lo[2]) * .66, .2, 0, "silt")
 
 
 def gatehouse(m):
