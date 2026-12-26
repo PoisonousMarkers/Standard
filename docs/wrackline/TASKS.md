@@ -6,6 +6,7 @@ Written 25 December 2026. Tick off, change and add here in the pull request that
 **Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
 The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
 Review Sightline on a narrow window and ultrawide, including mixed orders and Walk around. Check F1 mouse capture and the depth-of-field slider.
+Open Graphics on the main menu, then in the yard pause menu. Use F11, change quality and verify the window mode persists.
 Check that the direction of a hit remains readable as the camera turns and the player aims.
 Check the shorter held exit guide with open routes, upcoming rides and no available route.
 Check muddy hills, kerbs and stowed weapons at the seven sites, including the transition to coarser terrain.

@@ -66,6 +66,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
+| Switch between windowed and borderless fullscreen at desktop resolution. Graphics saves the setting for next time. | F11 | |
 | Next UI font; previous; reset to Barlow | L; O; hold L | |
 
 L and O cycle through Barlow, Inter, Jost and Routed Gothic in the HUD and menus. The game keeps the last choice in
