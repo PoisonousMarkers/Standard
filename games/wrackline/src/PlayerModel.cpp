@@ -223,7 +223,9 @@ RunningArm freeArm(float out, float speed, float lead, float follow) {
     const float drive = out * range;
     const float back = 0.18f + 0.14f * jog;
     const float upper = drive * lead - back;
-    const float fore = drive * follow - back + 0.50f + 0.68f * jog + 0.22f * sprint;
+    // Fold the elbow as the hand comes up in front, open it as the hand passes the hip.
+    const float bend = 0.50f + 0.68f * jog + 0.22f * sprint + 0.20f * jog * out * lead;
+    const float fore = drive * follow - back + bend;
     const vec3 elbow = vec3(out * kShoulderWidth, -0.03f, 0.0f) + kUpperArm * glm::normalize(vec3(out * 0.16f, -std::cos(upper), -std::sin(upper)));
     const vec3 way = glm::normalize(vec3(out * (0.04f - 0.12f * jog - 0.16f * std::max(upper, 0.0f)), -std::cos(fore), -std::sin(fore)));
     return {elbow + (kForearm + 0.065f) * way, vec3(out * 0.16f, -std::sin(fore), std::cos(fore)), fore};
