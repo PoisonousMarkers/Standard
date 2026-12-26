@@ -406,7 +406,6 @@ int main(int argc, char** argv) {
         raid = flats = setOut = scripted = true;
         cfg.vsync = false;
         cfg.maxFrames = 1 << 30;
-        cfg.appName = "Wrackline-film";
     }
     if (uplands && flats) {
         std::fprintf(stderr, "--uplands cannot be combined with --flats, --deal, --bench-flats or --fight-film\n");
@@ -437,6 +436,7 @@ int main(int argc, char** argv) {
     if (walk) cfg.appName = firsts ? "Wrackline-first-selftest" : "Wrackline-flats-selftest";
     if (windowReview) cfg.appName = "Wrackline-window-review"; // isolated preferences for interactive F11 checks
     if (flatsBench) cfg.appName = "Wrackline-bench";
+    if (filming) cfg.appName = "Wrackline-film"; // Never remove a player raid when resetting a capture.
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
     opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && hud.situation == 0 && !bench && !flatsBench && !filming));
