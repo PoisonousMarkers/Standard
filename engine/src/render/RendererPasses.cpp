@@ -360,14 +360,17 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
                 SDL_EndGPURenderPass(pass);
                 continue;
             }
-            SDL_BindGPUGraphicsPipeline(pass, m_shadowPipeline);
-            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             vec4 lightPos(slot.position, slot.range);
-            SDL_PushGPUFragmentUniformData(cmd, 0, &lightPos, sizeof(lightPos));
             visible.clear();
             for (const Batch* b : casters)
                 if (boxInFrustum(planes, b->worldBounds)) visible.push_back(b);
-            if (!visible.empty()) drawBatches(pass, cmd, visible, vp, false, 0, {m_shadowPipeline, m_skinnedShadowPipeline});
+            // Lights can arrive before the first mesh has allocated the instance buffer.
+            if (!visible.empty()) {
+                SDL_BindGPUGraphicsPipeline(pass, m_shadowPipeline);
+                SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
+                SDL_PushGPUFragmentUniformData(cmd, 0, &lightPos, sizeof(lightPos));
+                drawBatches(pass, cmd, visible, vp, false, 0, {m_shadowPipeline, m_skinnedShadowPipeline});
+            }
             if (!m_terrain->empty()) {
                 TerrainRenderer::PassInfo ti;
                 ti.pass = TerrainRenderer::Pass::PointShadow;
