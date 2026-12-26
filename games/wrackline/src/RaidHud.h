@@ -143,8 +143,6 @@ struct RaidStartInfo {
 struct RaidOutInfo {
     bool uplands = false;
     int raid = 1; // the number it will have
-    std::array<std::pair<std::string, std::string>, kDifficulties> difficulties;
-    Difficulty chosen = Difficulty::Fair;
     std::vector<PackCarried::Line> take; // what you would go out with
     bool freeKit = false;                // nothing is packed, so it is this one
     std::string load;                    // "14.2 of 30 kg", and what is missing
@@ -192,7 +190,7 @@ struct RaidEndInfo {
     std::vector<Skill> skills; // empty: not told
     std::string error;
 };
-enum class RaidOutFocus { Go, Difficulty, Boat, Destination }; // where the page starts
+enum class RaidOutFocus { Go, Boat, Destination }; // where the page starts
 struct RaidPageActions {
     bool dry = false;
     std::function<void()> goOn;             // the raid from the file
@@ -203,9 +201,8 @@ struct RaidPageActions {
     // The real game: a town to come back to, the main menu in place of the start page, and no keys for trying
     // things out.
     bool real = false;
-    std::function<void()> destination;
+    std::function<void(bool uplands)> destination;
     std::function<void()> goOut, toTown, skipFirst;
-    std::function<void()> chart; // the map, on the page before a raid; none: no button
     std::function<void(const std::string&)> boat;
 };
 
@@ -214,7 +211,7 @@ class RaidPages {
 public:
     void build(Scene& scene, RaidPageActions actions, const std::string& about); // about: the ground
     void start(const RaidStartInfo& info, bool keepFocus = false); // keepFocus: on the difficulty chosen
-    void out(const RaidOutInfo& info, RaidOutFocus focus = RaidOutFocus::Go); // needs choose, goOut, toTown and boat
+    void out(const RaidOutInfo& info, RaidOutFocus focus = RaidOutFocus::Go); // needs destination, goOut, toTown and boat
     void arrive(const std::string& tide, const std::string& goal = {}); // while the ground comes in; arriving(): how much of it is there, 0 to 1. `goal`: of a first raid
     void arriving(float share);
     void pause(const std::string& error, bool graphics = false); // graphics: their page in place of the controls

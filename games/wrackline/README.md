@@ -60,7 +60,6 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
 | Change gun parts | G | D-pad left (without gadgets) |
-| Line gun: aim it, let go to fire (R puts it away) | hold F | hold R3 |
 | Restart the area | F5 | |
 | Pause, jump to an area | Esc | Start |
 | Old or new movement | F4 | |
@@ -72,26 +71,6 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 L and O cycle through Barlow, Inter, Jost and Routed Gothic in the HUD and menus. The game keeps the last choice in
 `ui-font.txt` beside the settings. For a single run use `--ui-font 1` through `--ui-font 4` or `--ui-font-named 2` to
 show the name as well. The old filters are still available with `--picture-look` and `--every-look`.
-
-## The line gun
-
-With `--gadgets` you have it in the yard; in the game only while it is in your Tool slot. Hold F and the dot says what
-it would do there, let go and it does it. It makes less noise than any gun, needs no rounds, and is ready again once the line is
-wound in.
-
-- **A plate of a machine**: the winch pulls for 2.5 s (1.8 s from the Winch room's level 2) and the plate comes off, as if it
-  was shot off. You can walk meanwhile. It lets go when you get further away than the line is long, lose sight of the
-  plate for half a second, roll, or are hit hard. The machine notices, and a heavy one drags you. A plate row of the Bulwark gives one plate a
-  pull; nothing on the Gantry holds a hook.
-- **A wheel of a Drover or a Picker**: it trips and lies for 3 s with its weak points open, then can't be tripped for a while.
-  A Bulwark and a Locker are too heavy.
-- **A wall or an edge**: the line stays, up to 25 m of it (35 m from level 2), one at a time (two from level 3; the oldest comes down).
-  E at either end takes you along, hand over hand, or in a slide where it goes down. On the way E turns you round and
-  Space lets go. Hooks don't hold in what can move, and there must be room for you under the line.
-
-How it is built: `LineGun` is the hand, the hook, the lines and the way along them; `RobotLine.cpp` what a machine makes
-of it; `SimLine.cpp` joins the two; `LineGunView` draws it and its line. The models `line_gun`, `line_hook`,
-`line_anchor` and `line_trolley` come out of `tools/guns/export_line_gun.py`, the picture in the pack out of `render_icons.py`. The numbers are in `gadgets.json` under `Line Gun`; the Winch room's go over them in a raid.
 
 ## The tide, on its own test ground
 
@@ -272,18 +251,17 @@ A build with a file named `wrackline-demo.txt` beside the executable offers **Ne
 a full kit and stocked storage. **Continue demo** keeps what you have done in `wrackline-max-demo-8.save`. Starting a
 new demo asks before replacing that slot. The regular campaign and its backups are separate.
 
-From the town, **Go out** (G) leads to a page with the difficulty, what you take, a pack you lost last time, and what the
-workshops know: the Radio room forecasts the water, the ways out and when each site floods (1) and names the heavy
-machines (2); the Boathouse sends boats in 30 s (2) and lets one wait where you choose (3). With nothing packed you go
-with the free kit. Then the raid (see [below](#a-raid-on-the-grey-ground)), its report, and home with what you carried.
-Pausing a raid saves it.
+In town, **Go out** (G) opens the destination picker. Select the Long Flats or Uplands chart,
+check your pack weight and choose **Deploy**. An empty loadout gets the free kit. The upgraded
+Boathouse still offers pickup locations on Long Flats. Regular departures use the standard rules.
+**Back** returns to town without starting a raid. Pausing a raid saves it.
 
 ### The first raids
 
 The first four raids of a new game teach it, on the same ground as all others: **The Causeway** (moving, cases, the clock,
 the way out; no gun), **Follow the Drover** (being quiet, the first gun, the skip), **The way back** (plates, weak points,
 the bandage, a decoy bell) and **The whole tide** (all 25 minutes, and your first boat). The go-out page says what each is
-about in place of difficulty and forecast, and has "Skip the first raids". In the raid the goal stands under the place at
+about in place of the destination picker, and has "Skip the first raids". In the raid the goal stands under the place at
 the top left, with a mark over it in the world, and hints come one at a time, each once in a game, with the keys of the
 device in use. In the first three the town lends you what you need: your own things stay at home, and going down costs only
 what you had just found. What you find is yours when you get out. The next one comes when the goal is met; till then it is
@@ -326,9 +304,9 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--screenshot FILE` | ends after 40 frames and saves the last one |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--beside DEG` | with `--shot`: the player seen from this many degrees round them, 0 from behind |
-| `--gadgets` | the decoy bell, fog pot, limpet charge and line gun, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 35 (26 a hit on the vest, 27 the settings, 28 to 35 the line gun), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on, with `--flats` 37 a slide down a line and 38 aiming the line gun), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats), 94 to 97 for clips of those exits (30 fps, 102 frames for gate and hatch, 240 for skip and boat, with `--flats --capture-from 0 --frames N --capture exit.png`), 110 to 119 the first raids of a game: hints at their places, 112 a report; `--shot 40` to `46` are those of the yard; with `--flats` 150 to 164 stand you on the real ground, to judge the display there: 150 to 157 at the sites, 158 at a skip's post, 159 at a case, 160 a Drover hunts you, 161 the last water, 162 your lost pack, 163 through a case, 164 a car at the post, 165 the creek, 166 kicking a Picker with an empty gun, 167 the same with empty hands, 168 repairing a vest (frames 75 and 140), 169 without a Shell plate, 170 holding and releasing the exit guide, 171 and 172 clean field and Causeway views for interface comparisons |
+| `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
+| `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats), 94 to 97 for clips of those exits (30 fps, 102 frames for gate and hatch, 240 for skip and boat, with `--flats --capture-from 0 --frames N --capture exit.png`), 110 to 119 the first raids of a game: hints at their places, 112 a report; `--shot 40` to `46` are those of the yard; with `--flats` 150 to 164 stand you on the real ground, to judge the display there: 150 to 157 at the sites, 158 at a skip's post, 159 at a case, 160 a Drover hunts you, 161 the last water, 162 your lost pack, 163 through a case, 164 a car at the post, 165 the creek, 166 kicking a Picker with an empty gun, 167 the same with empty hands, 168 repairing a vest (frames 75 and 140), 169 without a Shell plate, 170 holding and releasing the exit guide, 171 and 172 clean field and Causeway views for interface comparisons |
 | `--hud N` | the display in a raid by itself, in a staged situation, without a raid behind it: 1 to 14 the whole of it, 20 to 28, 40 to 49 and 54 to 58 the middle of the picture, 30 to 39 another map's hazard and none, 50 to 53 what happens in a raid, 60 to 64 hints and prompt cards, 70 to 73 the top. The list is at the top of `HudStage.cpp` (with `--size`, `--frames`, `--capture`) |
 | `--hud-back FILE` | with `--hud`: this picture behind the display, in place of plain grey |
 | `--hud-bare` | with `--hud`: without the raid's part, the top of the screen |
@@ -360,7 +338,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
 | `--skills M,T,C` | with `--raid` or `--flats`: these steps of Mobility, Tech and Combat |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step; 200 and on each of the people of the town from 2 m, 230 and on from behind, 260 and on you in front of them and what they say; who comes in a later act is there too; 300 to 303 the pages of the first four raids |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 the stocked Long Flats and Uplands departure screens, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step; 200 and on each of the people of the town from 2 m, 230 and on from behind, 260 and on you in front of them and what they say; who comes in a later act is there too; 300 to 303 the pages of the first four raids |
 | `--home-shot 305` to `318` | 305 opens Build in a fresh town. 306 to 313 visit each category with the demo supplies, 314 makes rounds, 315 to 318 open Storage, Upgrades, Skills and Workshops. Use `--frames 96` to let the key presses finish. These pictures use a temporary campaign and never save it. |
 | `--home-shot 321` and `322` | Clean views of the Gunsmith and Breaker's yard for comparing interfaces. |
 | `--home-shot 319` and `320` | 319 opens the demo town on Trade. 320 chooses Walk around at frame 40 and presses Tab to return at 130. Use `--frames 200 --capture-from 0` for the sequence. Neither picture uses your save. |
@@ -495,11 +473,11 @@ How the machines behave on a raid's ground (the numbers are placeholders, in the
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, loose pieces
-of wrecks, and a line gun's hook that flies, pulls or is wound in. Lines that hang are in it, and so are you if you hang from one.
+of wrecks and other debris.
 
 ## A raid in the Uplands
 
-At the High Staithe ramp, select **Long Flats** to switch to **Uplands**. Select the destination again to switch back.
+At the High Staithe ramp, select **Uplands** and choose **Deploy to Uplands**.
 **M** opens the survey sheet. Each ground keeps its own marks. The free kit, your own kit, search, wounds and returns to town work as on the Flats.
 
 You start at the south trailhead facing north. The direct climb exposes you on the ridge. The woodland paths
@@ -552,7 +530,7 @@ saves until a file changes. A saved raid goes on where it is, whichever ground y
 
 ## The map
 
-**M** in a raid, or **Study the map** (M) on the page before one, unfolds a printed chart of the ground. The paper is a
+**M** during a raid unfolds a printed chart of the ground. The paper is a
 picture; on it is drawn what is so now: the sea, with the ground that is under water within five minutes hatched, you and
 where you look, where you walked in this raid, the ways out (blue: open, black: shut; a second ring round the nearest open
 one), your lost pack, and your own marks, in the magenta that is written over the print of sea charts. The Radio room
