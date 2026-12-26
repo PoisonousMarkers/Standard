@@ -28,7 +28,6 @@ constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kRepairShot = 168, kNoPlateShot = 169, kExitGuideShot = 170;
 constexpr int kRifleShot = 173; // demo rifle, from rest to running and aiming
 constexpr int kBareField = 171, kBareCauseway = 172; // matching views for UI reviews
-constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
 constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203, kBankWalk = 204, kBankRun = 205;
 bool pondsShot(int shot) { return shot == kPondsEbb || shot == kPondsHigh; }
@@ -643,7 +642,6 @@ void RaidScene::fixedUpdate(float dt) {
             SD_INFO("Ground shot {} tick {} feet ({:.3f}, {:.3f}, {:.3f}) ground {:.3f}", m_raidShot, tick, p.x, p.y, p.z, m_land->height(p.x, p.z));
         }
     }
-    if (m_raidShot == kLineShot || m_raidShot == kLineAims) lineShot();
     if (m_raidShot == kRifleShot) {
         const int t = m_actionStep++ % 540;
         m_input.move = vec2(0.0f, t >= 36 && t < 132 ? 1.0f : 0.0f);
@@ -1302,14 +1300,6 @@ void RaidScene::stage() {
         if (m_raidShot == 30) stand(on(-4.0f, -262.5f), math::kPi + 0.15f, 0.02f);
         else stand(on(-10.0f, -236.0f), -0.2f, -0.03f);
         break;
-    case kLineShot:
-    case kLineAims:
-        m_profile.home = RaidGame::withGuns(m_data, m_profile.home, "scupper");
-        setOut(RaidGame::Kit::Own);
-        m_loot->pack.kit.slots[Pack::kTool] = {"line_gun", 1};
-        m_game->skipAhead(400.0f);
-        stand({-224.70f, 7.05f, -153.70f}, 0.0f, 0.0f);
-        break;
     case kFirstShots: case kFirstShots + 1: case kFirstShots + 2: case kFirstShots + 3: case kFirstShots + 4:
     case kFirstShots + 5: case kFirstShots + 6: case kFirstShots + 7: case kFirstShots + 8: case kFirstShots + 9:
         return stageFirst(run, stand);
@@ -1325,18 +1315,6 @@ void RaidScene::stage() {
     }
     placeProps(true);
     m_shown.clear(); // what happened before the picture was taken
-}
-
-// Over the yard of Pumphouse Nine on a line: 37 shoots it and slides down it, 38 keeps aiming. In steps, so that it can be filmed.
-void RaidScene::lineShot() {
-    const int t = m_actionStep++;
-    m_sim->setHealth(100.0f);
-    if (t < 20 || m_raidShot == kLineAims) {
-        const vec3 d = glm::normalize(vec3(-234.05f, 3.82f, -169.90f) - m_sim->camera(1.0f).eye);
-        m_sim->setLook(std::atan2(-d.x, -d.z), std::asin(d.y));
-    }
-    m_sim->lineInput.held = t > 10 && (t < 50 || m_raidShot == kLineAims);
-    m_use = t == 100;
 }
 
 // --flats --raid-shot 150 to 172: you on the real ground, for judging the display there.

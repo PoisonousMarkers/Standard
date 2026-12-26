@@ -75,7 +75,6 @@ public:
         GunRack::Carried guns;
         int bandages = 0, stims = 0;
         std::array<int, kGadgetCount> gadgets{};
-        bool lineGun = false; // in the Tool slot
         float vest = 0.0f, vestMost = 0.0f; // points left of the vest you wear, and of a whole one; 0: none
         friend bool operator==(const Supplies&, const Supplies&) = default;
     };
@@ -192,7 +191,7 @@ public:
     Hearing& hearing() { return m_hearing; } // for winches, supply cases and whatever else makes noise
     const Hearing& hearing() const { return m_hearing; }
     Hands hands() const;
-    // The line gun (SimLine.cpp): with the gadgets, in the yard always, on a field when supply() says so.
+    // Legacy simulation fixtures only. No loadout enables this tool.
     LineInput lineInput;       // for the next step, which clears the press
     const LineGun& line() const { return m_line; }
     LineAim lineAim() const;   // what a shot would do now
@@ -282,7 +281,6 @@ private:
     void struck(Robot& r, Entity shape, int part, float damage, const vec3& at, const vec3& way); // all of it on that one plate or part
     LineGun m_line;
     float m_lineUp = 0.0f, m_lineUpBefore = 0.0f;
-    bool m_lineAsked = false; // the key was down in the last step
     LineOn lineOn(const HitShape& shape) const;
     void stepLineHands(PlayerInput& in, float dt); // takes away what busy hands can't do, and moves you along a line
     void stepLine(float dt);
