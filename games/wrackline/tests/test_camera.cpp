@@ -1,5 +1,6 @@
 // The camera over the shoulder, measured without a window: what each drawn frame shows, at 60 and at 144 a second.
 #include "Sim.h"
+#include "PlayerGravity.h"
 #include <cstdio>
 #include <doctest/doctest.h>
 #include <functional>
@@ -136,7 +137,7 @@ TEST_CASE("camera: version 3 is still there, to the millimetre") {
     Film f;
     f.tuning.motion.fluid = false;
     // Replay the recorded motor path too. Cancel the faster player gravity and its half-tick takeoff correction.
-    constexpr float scale = 1.25f * 1.25f;
+    constexpr float scale = kPlayerGravityScale;
     f.physics.setGravity({0.0f, -9.81f / scale, 0.0f});
     f.tuning.move.jumpSpeed = 5.0f + 0.5f * 9.81f * (1.0f - scale) / 60.0f;
     const auto& s = f.run(kOpen, kEast, 60.0f, 4.5f, [&](float t) { medley(f, t); });
