@@ -27,7 +27,7 @@ constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the 
 constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
-constexpr int kPondsEbb = 201, kPondsHigh = 202;
+constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203;
 bool pondsShot(int shot) { return shot == kPondsEbb || shot == kPondsHigh; }
 
 constexpr int kSiteShot = 99; // as a --raid-shot
@@ -614,6 +614,16 @@ void RaidScene::fixedUpdate(float dt) {
             const vec3 feet = m_sim->motor().feet(), eye = m_sim->camera(1.0f).eye;
             SD_INFO("Ponds shot {} tick {} sea {:.3f} feet ({:.2f}, {:.2f}, {:.2f}) eye ({:.2f}, {:.2f}, {:.2f})",
                     m_raidShot, tick, m_game->raid()->water(), feet.x, feet.y, feet.z, eye.x, eye.y, eye.z);
+        }
+    }
+    if (m_raidShot == kPumpWalk) {
+        const int tick = m_actionStep++;
+        m_input = {};
+        m_input.walkOnly = true;
+        if (tick >= 15 && tick < 345) m_input.move.y = 1.0f;
+        if (tick % 10 == 0) {
+            const vec3 p = m_sim->motor().feet();
+            SD_INFO("Ground shot {} tick {} feet ({:.3f}, {:.3f}, {:.3f}) ground {:.3f}", m_raidShot, tick, p.x, p.y, p.z, m_land->height(p.x, p.z));
         }
     }
     if (m_raidShot == kLineShot || m_raidShot == kLineAims) lineShot();
@@ -1313,7 +1323,10 @@ void RaidScene::stageFlats() {
         m_profile.pack = LostPack{m_game->map().wrack(fell, m_rules.times.wrackLine), toJson(lost), 2};
     }
     setOut(RaidGame::Kit::Own);
-    if (pondsShot(m_raidShot)) {
+    if (m_raidShot == kPumpWalk) {
+        m_game->skipAhead(540.0f);
+        stand({-228.5f, 1.7f, -115.0f}, {-228.5f, -1.7f, -120.0f});
+    } else if (pondsShot(m_raidShot)) {
         const SiteFile* ponds = land->site("ponds");
         if (!ponds) throw std::runtime_error("Ponds swim shots need the Settling Ponds site");
         // The raid ends at high water. Leave twelve seconds for the approach and recovery.
