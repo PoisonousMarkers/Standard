@@ -6,6 +6,13 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Field repairs
+
+Carry a Shell plate from salvage, a chain locker or a searched Drover. In the raid pack, **On you** shows
+the equipped vest's condition and a **Repair** button when damaged. One plate restores up to 25 points
+immediately. Repairs follow the vest through drops and saves. They leave health alone. For review use
+`--flats --raid-shot 168` for two repairs on a 35/75 vest and `169` for a missing plate.
+
 ## Fourth Windows review build
 
 **Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left

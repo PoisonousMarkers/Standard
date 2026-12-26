@@ -21,6 +21,7 @@ Only the rows marked Mark-Ryan were chosen by a person. The rest are proposals b
 | 22 December 2026 | PvE only, with no rivals | Mark-Ryan | Every robot stays. The computer-run rivals are gone, and board 05 lists the gaps they leave |
 | 23 December 2026 | The tide is only the first map | Mark-Ryan | The game has several maps. What the other maps are is still open |
 | 23 December 2026 | The story runs across several maps | Mark-Ryan | The first draft was set on the Long Flats only. The number of maps is still open |
+| 25 December 2026 | Spend one looted Shell plate in a raid to repair up to 25 points on the equipped vest | Mark-Ryan | Spare plates give you a reason to search wrecks when your armour is low |
 | 23 December 2026 | The player wears future armour | Mark-Ryan | The present suit looks out of place beside the guns and machines. Mark-Ryan picks one of five designs |
 | 22 December 2026 | An original world, name and robots | Proposed | Keeps the game ours while staying in the genre |
 | 22 December 2026 | Working title WRACKLINE | Proposed | A quick web search found no game with this name. There is one called Wrack. A proper trademark check is still needed |

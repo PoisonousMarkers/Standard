@@ -325,7 +325,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--beside DEG` | with `--shot`: the player seen from this many degrees round them, 0 from behind |
 | `--gadgets` | the decoy bell, fog pot, limpet charge and line gun, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 35 (26 a hit on the vest, 27 the settings, 28 to 35 the line gun), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on, with `--flats` 37 a slide down a line and 38 aiming the line gun), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats), 94 to 97 for clips of those exits (30 fps, 102 frames for gate and hatch, 240 for skip and boat, with `--flats --capture-from 0 --frames N --capture exit.png`), 110 to 119 the first raids of a game: hints at their places, 112 a report; `--shot 40` to `46` are those of the yard; with `--flats` 150 to 164 stand you on the real ground, to judge the display there: 150 to 157 at the sites, 158 at a skip's post, 159 at a case, 160 a Drover hunts you, 161 the last water, 162 your lost pack, 163 through a case, 164 a car at the post, 165 the creek, 166 kicking a Picker with an empty gun, 167 the same with empty hands |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on, with `--flats` 37 a slide down a line and 38 aiming the line gun), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats), 94 to 97 for clips of those exits (30 fps, 102 frames for gate and hatch, 240 for skip and boat, with `--flats --capture-from 0 --frames N --capture exit.png`), 110 to 119 the first raids of a game: hints at their places, 112 a report; `--shot 40` to `46` are those of the yard; with `--flats` 150 to 164 stand you on the real ground, to judge the display there: 150 to 157 at the sites, 158 at a skip's post, 159 at a case, 160 a Drover hunts you, 161 the last water, 162 your lost pack, 163 through a case, 164 a car at the post, 165 the creek, 166 kicking a Picker with an empty gun, 167 the same with empty hands, 168 repairing a vest (frames 75 and 140), 169 without a Shell plate |
 | `--hud N` | the display in a raid by itself, in a staged situation, without a raid behind it: 1 to 14 the whole of it, 20 to 28, 40 to 49 and 54 to 58 the middle of the picture, 30 to 39 another map's hazard and none, 50 to 53 what happens in a raid, 60 to 64 hints and prompt cards, 70 to 73 the top. The list is at the top of `HudStage.cpp` (with `--size`, `--frames`, `--capture`) |
 | `--hud-back FILE` | with `--hud`: this picture behind the display, in place of plain grey |
 | `--hud-bare` | with `--hud`: without the raid's part, the top of the screen |
@@ -445,8 +445,10 @@ going down.
 What you wear counts:
 
 - A **vest** takes damage before your health does, 50 or 75 points (`points` in `items.json`). A fall goes past it.
-  It does not mend itself in a raid, and its wear stays with it: taken off, dropped or saved. Placeholder: it is whole
-  again once the raid is over.
+  During a raid, open your pack away from a container and choose **Repair** under **On you**.
+  From the vest, press Down then Enter or A. One **Shell plate** restores up to 25 missing points.
+  Look in salvage, chain lockers or a searched Drover wreck. Damage and repairs follow the vest if you drop
+  it or resume a raid. Vests you bring home are whole again.
 - A **stim** fills up your stamina after 1.5 s (`Stim Time`, placeholder) of walking. Whatever stops a bandage stops
   it too: then it is used up and gives nothing.
 - **Quiet boots**: jogging, sprinting, aimed walking, crouching, landing and sliding are heard from 60% of the distance
