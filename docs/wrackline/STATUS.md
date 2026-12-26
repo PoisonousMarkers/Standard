@@ -14,7 +14,9 @@ the distance fades towards the colour of the horizon. Robot models and smoke are
 The shared Windows candidate at `e575607` built with these changes. It includes other teams' work too.
 In the matched shelter approach the distant sea wall lost its pale outline, and in the dock view
 the hull gained uneven streaks without moving its tide marks. Nearby changes were slight.
-The shared Linux shader refresh from `3b8d40e` matches these shader sources. Full unit and timing results are pending.
+The shared Linux shader refresh from `3b8d40e` matches these shader sources. All six new tests passed in the shared run. Of 1,932 total, two other tests failed (unarmed stride and climbing).
+Four of 18 render checks exceeded tolerance on the same scenes previously flagged (UI, terrain, fluid and storybook).
+These results describe the shared snapshot, before any later corrections. Frame timing still needs checking.
 See [the model notes](../../games/wrackline/ENVIRONMENTS.md) for the cutoffs.
 
 ## Windows build on `codex/next` on 25 December 2026
