@@ -11,7 +11,7 @@ using namespace hud;
 
 namespace {
 
-constexpr float kCardWide = 352.0f, kHead = 32.0f, kBody = 106.0f, kStrip = 32.0f, kStripGap = 5.0f; // units
+constexpr float kCardWide = 352.0f, kHead = 32.0f, kBody = 95.0f, kStrip = 32.0f, kStripGap = 5.0f; // units
 constexpr vec2 kTile(66.0f, 76.0f);
 constexpr float kTileGap = 7.0f, kToolGap = 14.0f, kTilesWide = 3.0f * kTile.x + 2.0f * kTileGap, kApart = 12.0f;
 constexpr float kRow = 38.0f, kNeeds = 16.0f, kRowGap = 4.0f; // kNeeds: more, for one that says what it is wanted for
@@ -108,55 +108,58 @@ void HudGear::took(const HudFind& find) {
 
 void HudGear::card(HudInk& ink, vec2 at) const {
     const float in = ease(m_swapped / kSwapTime), before = ink.alpha;
-    // Plate and shell stay: only what is on them changes, or the corner would blink. With something else in your hands the
-    // shell goes dark, as that of the guns on your back.
+    // Keep the pale key on the active gun, leaving the rest of the header dark.
     const float hand = 1.0f - ease(m_away);
-    ink.plate(at, {kCardWide - 8.0f, kHead + kBody});
     const vec2 slide((1.0f - in) * 22.0f, 0.0f);
-    const vec4 shell = glm::mix(kDarkShell, vec4(1.0f), hand), print = glm::mix(kWhite, kInk, hand), quiet = glm::mix(kSoft, kInkSoft, hand);
-    if (const TextureRef t = art("hud/gear_card.png")) {
-        ink.stretched(t, at, {kCardWide, kHead + kBody}, shell);
-        tiled(*ink.l, art("wear.png"), {(at + vec2(40.0f, 3.0f)) * ink.k, vec2(180.0f, kHead - 6.0f) * ink.k}, 0.45f * ink.k, vec4(1.0f, 1.0f, 1.0f, 0.5f * hand * ink.alpha), {0.11f * static_cast<float>(m.weapon), 0.37f});
-    } else ink.ceramic(at, {kCardWide, kHead}, shell);
+    ink.box(at, {kCardWide, kHead + kBody}, fade(kGraphite, 0.84f), 5.0f);
+    ink.box(at + vec2(9.0f, 4.0f), {29.0f, kHead - 8.0f}, glm::mix(kDarkShell, kCeramic, hand), 3.0f);
+    ink.crisp(at + vec2(10.0f, kHead), {kCardWide - 20.0f, 1.0f}, kFaint);
     const float fresh = before * (0.40f + 0.60f * in); // what is new comes in; the numbers change at once and stay plain
     ink.alpha = fresh;
-    ink.line(std::to_string(m.gunKey), at + vec2(23.5f, 0.5f * kHead), 18.0f, kWhite, HudInk::Middle, HudInk::Bold);
+    ink.line(std::to_string(m.gunKey), at + vec2(23.5f, 0.5f * kHead), 18.0f, glm::mix(kWhite, kInk, hand), HudInk::Middle, HudInk::Bold);
     const std::string name = std::string(weaponName(m.weapon)) + (m.level > 1 ? std::string(" ") + levelName(m.level) : "");
-    const float named = ink.line(name, at + slide + vec2(46.0f, 0.5f * kHead), 22.0f, print, HudInk::Left, HudInk::Bold).x;
-    if (named + ink.measure(boreOf(m.weapon), 17.0f, HudInk::Narrow).x < 172.0f) // clear of the vents
-        ink.line(boreOf(m.weapon), at + slide + vec2(56.0f + named, 0.5f * kHead + 1.0f), 17.0f, quiet, HudInk::Left, HudInk::Narrow);
-    // In the recess: what one pull of the trigger gives, one round or a row of them.
+    const float named = ink.line(name, at + slide + vec2(46.0f, 0.5f * kHead), 22.0f, kWhite, HudInk::Left, HudInk::Bold).x;
+    if (named + ink.measure(boreOf(m.weapon), 17.0f, HudInk::Narrow).x + slide.x < 210.0f) // clear of the fire mode
+        ink.line(boreOf(m.weapon), at + slide + vec2(56.0f + named, 0.5f * kHead + 1.0f), 17.0f, kSoft, HudInk::Left, HudInk::Narrow);
+    // What one pull of the trigger gives, one round or a row of them.
     const RoundLook& look = roundOf(m.weapon);
     const vec2 small = look.size * (15.0f / look.size.y);
     for (int i = 0; i < 3; ++i)
-        if (const TextureRef t = art(look.full)) ink.stretched(t, at + vec2(300.0f + 13.0f * static_cast<float>(i - 1) - 0.5f * small.x, 0.5f * kHead - 7.5f), small, m.automatic || i == 1 ? kWhite : fade(kSoft, 0.16f));
+        if (const TextureRef t = art(look.full)) ink.stretched(t, at + vec2(320.0f + 13.0f * static_cast<float>(i - 1) - 0.5f * small.x, 0.5f * kHead - 7.5f), small, m.automatic || i == 1 ? kWhite : fade(kSoft, 0.16f));
 
     ink.alpha = before;
     const float body = at.y + kHead;
     const bool reloading = m.reload < 1.0f, empty = m.ammo == 0 && !reloading;
     const std::string left = padded(reloading ? inRow() : m.ammo, m.magazine); // while it fills, what the row of rounds says
-    const float wide = ink.figuresWidth(left, 70.0f);
-    const vec2 middle(at.x + 17.0f, body + 39.0f);
+    const float measured = ink.figuresWidth(left, 62.0f);
+    const float points = measured > 133.0f ? 62.0f * 133.0f / measured : 62.0f;
+    const float wide = ink.figuresWidth(left, points);
+    const vec2 middle(at.x + 17.0f, body + 34.0f);
     // Few left: turned over, dark on pale, as the chip at the aim. Health's alarm is red and beats; this one only is there.
     const float warns = low() && !reloading && m.magazine > 0 ? ease(m_lowFor / 0.15f) : 0.0f;
     if (warns > 0.0f) {
         const float pulse = empty ? HudInk::pulses(m_emptyFor) : 1.0f;
-        ink.ceramic({middle.x - 7.0f, body + 11.0f}, {wide + 13.0f, 55.0f}, vec4(1.0f, 1.0f, 1.0f, warns * (0.45f + 0.55f * pulse)));
+        ink.ceramic({middle.x - 7.0f, body + 8.0f}, {wide + 13.0f, 52.0f}, vec4(1.0f, 1.0f, 1.0f, warns * (0.45f + 0.55f * pulse)));
     }
-    ink.figures(left, middle, 70.0f, reloading ? fade(kWhite, 0.40f) : glm::mix(kWhite, kInk, warns), HudInk::Left, HudInk::Bold, !empty);
+    ink.figures(left, middle, points, reloading ? fade(kWhite, 0.40f) : glm::mix(kWhite, kInk, warns), HudInk::Left, HudInk::Bold, !empty);
     // What you have besides.
     const float x = middle.x + wide + 13.0f;
-    ink.crisp({x - 5.0f, body + 16.0f}, {1.0f, 46.0f}, kFaint);
+    float gun = x;
     if (m.reserve >= 0) {
-        ink.figures(std::to_string(m.reserve), {x + 5.0f, body + 27.0f}, 27.0f, m.reserve == 0 ? fade(kSoft, 0.45f) : kWhite);
-        ink.line("spare", {x + 5.0f, body + 50.0f}, kSmall, m.reserve == 0 ? fade(kSoft, 0.45f) : kSoft);
+        ink.crisp({x - 5.0f, body + 13.0f}, {1.0f, 42.0f}, kFaint);
+        const float count = ink.figures(std::to_string(m.reserve), {x + 5.0f, body + 23.0f}, 27.0f, m.reserve == 0 ? fade(kSoft, 0.55f) : kWhite);
+        const float label = ink.line("spare", {x + 5.0f, body + 46.0f}, kSmall, m.reserve == 0 ? fade(kSoft, 0.55f) : kSoft).x;
+        gun += 17.0f + std::max(count, label);
     }
 
     ink.alpha = fresh;
-    // The gun, flat from its side, muzzle to the middle of the screen.
-    ink.picture(gunSide(m.weapon), at + slide + vec2(182.0f, kHead + 13.0f), {146.0f, 50.0f}, vec4(1.0f, 1.0f, 1.0f, 0.55f + 0.45f * hand));
+    // Longer figures and wider faces take room from the picture, never the reverse.
+    gun = std::max(gun, at.x + 182.0f) + slide.x;
+    const float room = at.x + kCardWide - 14.0f - gun;
+    if (room > 20.0f) ink.picture(gunSide(m.weapon), {gun, body + 12.0f}, {room, 44.0f}, fade(kWhite, 0.42f + 0.42f * hand));
 
-    rounds(ink, {at.x + 17.0f, body + kBody - 32.0f}, {kCardWide - 17.0f - 27.0f, 22.0f});
+    if (!reloading && !low()) ink.alpha *= 0.68f;
+    rounds(ink, {at.x + 17.0f, body + kBody - 30.0f}, {kCardWide - 34.0f, 22.0f});
     ink.alpha = before;
 }
 
@@ -223,18 +226,20 @@ void HudGear::rounds(HudInk& ink, vec2 at, vec2 extent) const {
 
 // Another gun you carry: its key, its name, what is in it.
 void HudGear::strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const {
-    ink.plate(at, {kCardWide, kStrip}, 0.94f);
+    ink.box(at, {kCardWide, kStrip}, fade(kGraphite, 0.76f), 4.0f);
     const float y = at.y + 0.5f * kStrip;
-    ink.ceramic(at, {36.0f, kStrip}, kDarkShell);
-    ink.line(std::to_string(gun.key), {at.x + 18.0f, y}, 18.0f, kWhite, HudInk::Middle, HudInk::Bold);
-    ink.line(std::string(weaponName(gun.weapon)) + (gun.level > 1 ? std::string(" ") + levelName(gun.level) : ""), {at.x + 46.0f, y}, 19.0f, kSoft, HudInk::Left, HudInk::Bold);
-    ink.picture(gunSide(gun.weapon), at + vec2(160.0f, 3.0f), {80.0f, kStrip - 6.0f}, vec4(1.0f, 1.0f, 1.0f, 0.85f));
+    ink.box(at + vec2(9.0f, 4.0f), {29.0f, kStrip - 8.0f}, fade(kWhite, 0.12f), 3.0f);
+    ink.line(std::to_string(gun.key), {at.x + 23.5f, y}, 18.0f, kWhite, HudInk::Middle, HudInk::Bold);
+    const float name = ink.line(std::string(weaponName(gun.weapon)) + (gun.level > 1 ? std::string(" ") + levelName(gun.level) : ""), {at.x + 46.0f, y}, 19.0f, kSoft, HudInk::Left, HudInk::Bold).x;
     float right = at.x + kCardWide - 16.0f;
     if (gun.reserve >= 0) {
         right -= ink.figures(std::to_string(gun.reserve), {right, y}, 18.0f, fade(kSoft, 0.75f), HudInk::Right, HudInk::Plain) + 5.0f;
         right -= ink.line("/", {right, y}, 18.0f, fade(kSoft, 0.40f), HudInk::Right).x + 5.0f;
     }
-    ink.figures(padded(gun.ammo, gun.magazine), {right, y}, 20.0f, gun.ammo == 0 ? fade(kSoft, 0.5f) : kWhite, HudInk::Right, HudInk::Bold, true);
+    right -= ink.figures(padded(gun.ammo, gun.magazine), {right, y}, 20.0f, gun.ammo == 0 ? fade(kSoft, 0.5f) : kWhite, HudInk::Right, HudInk::Bold, true);
+    const float from = at.x + 56.0f + name;
+    const float room = right - 10.0f - from;
+    if (room >= 36.0f) ink.picture(gunSide(gun.weapon), {from, at.y + 3.0f}, {room, kStrip - 6.0f}, fade(kWhite, 0.62f));
 }
 
 // --- Beside it ----------------------------------------------------------------------------------
@@ -242,8 +247,8 @@ void HudGear::strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const {
 // One thing for your hands. Only the one that is in them has the shell's white; the one that comes next, a white line.
 void HudGear::tile(HudInk& ink, vec2 p, const Tool& t) const {
     constexpr float kTab = 22.0f;
-    ink.plate(p, kTile);
-    ink.ceramic(p, {kTile.x, kTab}, t.hand ? vec4(1.0f) : kDarkShell);
+    ink.box(p, kTile, fade(kGraphite, t.none ? 0.52f : 0.80f), 5.0f);
+    if (t.hand) ink.box(p, {kTile.x, kTab}, kCeramic, 3.0f);
     ink.line(t.key, p + vec2(0.5f * kTile.x, 0.5f * kTab + 0.5f), 17.0f, t.hand ? kInk : t.none ? fade(kSoft, 0.45f) : t.next > 0.0f ? kWhite : kSoft, HudInk::Middle, HudInk::Bold);
     const TextureRef own = art(std::string("hud/gear_tool_") + t.item + ".png");
     const vec2 size = t.count.empty() ? vec2(54.0f, 34.0f) : vec2(44.0f, 44.0f);
