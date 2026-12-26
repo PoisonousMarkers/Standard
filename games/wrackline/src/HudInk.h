@@ -47,6 +47,8 @@ struct HudInk {
     float sized(float points) const { return std::max(points, hud::kLeastPixels / k); }
 
     enum Side { Left, Middle, Right };
+    // Tilt a whole side readout, returning the bottom of its projected bounds in HUD units.
+    float anglePanel(size_t first, Side side);
     enum Face { Plain, Bold, Engraved, Narrow }; // Barlow, Barlow, Routed Gothic twice
     // `at`: the top of the line; with a side, its left end, middle or right end. All return the size, units.
     // A line that stands where one of its face and size stood the frame before is put with its baseline and its left end

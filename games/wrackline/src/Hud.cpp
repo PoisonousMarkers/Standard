@@ -52,8 +52,15 @@ struct Hud::Impl::Canvas : UiNode {
             labels();
             h->prompt.draw(ink, h->aim.reloadCue() == HudAim::ReloadCue::Prompt);
         }
+        const bool raid = h->s.area == Area::Raid;
+        const size_t body = list.vertices().size();
         h->body.draw(ink);
-        if (!h->s.packOpen) h->gear.draw(ink); // the page has the weight and all you carry
+        if (raid) ink.anglePanel(body, HudInk::Left);
+        if (!h->s.packOpen) { // the page has the weight and all you carry
+            const size_t gear = list.vertices().size();
+            h->gear.draw(ink);
+            if (raid) ink.anglePanel(gear, HudInk::Right);
+        }
         place();
         if (h->s.showBoard) board();
         corner();

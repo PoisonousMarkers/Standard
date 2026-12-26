@@ -210,7 +210,9 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     if (!m.packOpen) left = news(ink, left);
     m_foot[0] = left, m_foot[1] = 0.0f;
     if (!m.packOpen) {
+        const size_t exits = ink.l->vertices().size();
         m_foot[1] = ways(ink, side);
+        m_foot[1] = std::max(m_foot[1], ink.anglePanel(exits, HudInk::Right));
         m_foot[0] = task(ink, left);
     }
     ink.alpha = before;
