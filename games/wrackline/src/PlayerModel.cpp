@@ -1680,7 +1680,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     for (int g = 0; g < kWeaponCount; ++g) {
         float& o = b.out[static_cast<size_t>(g)];
         const bool wanted = g == held && !hidden;
-        if (!wanted) o = std::min(o + dt / (swapping ? 0.62f * swapTime : 0.32f), 1.0f);
+        // Allow the extra turn around the hip when bandaging interrupts a reload.
+        const float stowTime = p.bandage < 1.0f ? 0.34f : 0.32f;
+        if (!wanted) o = std::min(o + dt / (swapping ? 0.62f * swapTime : stowTime), 1.0f);
         else if (othersOut > 0.42f && b.toolAway > (b.slot[static_cast<size_t>(g)] == 0 && !isPistol(g) ? 0.50f : 0.25f)) o = std::max(o - dt / (swapping ? 0.66f * swapTime : 0.32f), 0.0f);
         float& h = b.hold[static_cast<size_t>(g)];
         const float share = dt / (0.5f * swapTime);
