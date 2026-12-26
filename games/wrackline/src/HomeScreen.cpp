@@ -417,7 +417,7 @@ struct HomeScreen::Impl {
     Town* town = nullptr;
     Actions actions;
     std::vector<Tab> tabs;
-    enum Section { Gear, Market, Workshop, Progress, SectionCount };
+    enum Section { GearSection, MarketSection, WorkshopSection, ProgressSection, SectionCount };
     struct Group {
         const char* name;
         const char* icon;
@@ -426,10 +426,10 @@ struct HomeScreen::Impl {
     };
     Group groups[SectionCount] = {{"Gear", "storage"}, {"Market", "trade"}, {"Workshop", "workshops"}, {"Progress", "skills"}};
     static Section sectionOf(const std::string& page) {
-        if (page == "Storage" || page == "Looks") return Gear;
-        if (page == "Trade" || page == "Contracts") return Market;
-        if (page == "Workshops" || page == "Build" || page == "Upgrades") return Workshop;
-        return Progress;
+        if (page == "Storage" || page == "Looks") return GearSection;
+        if (page == "Trade" || page == "Contracts") return MarketSection;
+        if (page == "Workshops" || page == "Build" || page == "Upgrades") return WorkshopSection;
+        return ProgressSection;
     }
     size_t added = 0; // pages from outside
     size_t current = 0;
@@ -1490,7 +1490,7 @@ struct HomeScreen::Impl {
             const auto first = std::find_if(tabs.begin(), tabs.end(), [k](const Tab& t) { return sectionOf(t.page.name) == k; });
             if (first == tabs.end()) continue;
             group.last = static_cast<size_t>(first - tabs.begin());
-            if (k == Workshop) {
+            if (k == WorkshopSection) {
                 for (size_t i = 0; i < tabs.size(); ++i)
                     if (tabs[i].page.name == "Workshops") group.last = i;
             }
