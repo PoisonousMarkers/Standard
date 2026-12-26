@@ -4,7 +4,6 @@
 // leads to a page about the raid ahead and then to that raid. On its own (--home), to try things, it has a file of
 // its own and a raid that nobody plays (PretendRaid.h).
 #include "Campaign.h"
-#include "ChartPage.h"
 #include "Fittings.h"
 #include "FlatsLand.h"
 #include "HomeScreen.h"
@@ -47,7 +46,6 @@ public:
     bool walking() const { return m_staithe.walking() && !m_screen.visible() && !m_out.visible() && !m_report->visible(); }
     const HomeScreen& screen() const { return m_screen; }
     bool goingOut() const { return m_out.visible(); } // the page before a raid is open
-    ChartPage& chart() { return m_chart; }
     float steps() { return m_staithe.there() ? glm::length(m_staithe.body().motor().feet() - m_staithe.file().start) : 0.0f; } // m from where you began
     void standAt(const std::string& place); // in front of it
     std::string offered() const { return m_staithe.near() ? m_staithe.near()->key : std::string(); } // what E would open
@@ -60,8 +58,6 @@ private:
     void leave();
     void goOut();      // the raid nobody plays
     void openOut(RaidOutFocus from = RaidOutFocus::Go); // the page before a real one
-    void openChart(bool atOnce = false); // the map of where the next raid goes
-    ChartState chartState() const;
     void showReport(const std::string& title, const std::string& text, const std::vector<Stack>& things);
     void sampleThings(int money);
     void walk();         // no page is open any more
@@ -109,10 +105,7 @@ private:
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;
-    ChartPage m_chart;
-    ChartNotes m_notes; // what is drawn on it
-    std::unique_ptr<RaidTide> m_tide; // of the difficulty chosen
-    LandRef m_written, m_land; // where the next raid goes; read when it is first asked about. The second is as it is in that raid
+    LandRef m_flats, m_uplands; // Load each once when first selected in town.
     StorageScreen m_storage;
     UpgradeScreen m_upgrades;
     LookScreen m_looks;
