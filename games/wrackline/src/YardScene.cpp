@@ -547,7 +547,7 @@ void YardScene::update(float dt) {
     if (!m_options.selftest && m_options.shot < 0) {
         if (const auto enabled = fullscreenShortcut(app())) {
             m_graphics.fullscreen = m_ownGraphics.fullscreen = *enabled;
-            if (auto* row = ui().find<UiToggle>(std::string("graphics/") + kFullscreenRow)) row->setOn(*enabled);
+            syncFullscreenRows(ui().root(), *enabled);
         }
     }
     const float real = math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);

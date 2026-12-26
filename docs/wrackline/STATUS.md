@@ -9,6 +9,8 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 ## Sightline
 
+F11 switches between windowed and borderless fullscreen. It updates both the main and pause menu switches when one page is hidden.
+
 The section buttons and page tabs have a shared scale across the four sections. In Trade the depth
 of field starts beyond the counter's subject. Compare `--home-shot 319 --dof-percent 100` and 0.
 A 490-frame capture of `--home-shot 320` includes walking, section changes and packing ammunition.

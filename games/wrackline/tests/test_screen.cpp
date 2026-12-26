@@ -448,8 +448,19 @@ TEST_CASE("graphics: the page shows what is set, and sets it") {
     CHECK(now.fullscreen);
     page.find("graphics/High")->click();
     CHECK(now.fullscreen);
-    fullscreen->setOn(false); // the shortcut updates the open page without calling actions.set
-    page.find("graphics/Low")->click();
+    page.setVisible(false);
+    UiNode& pause = ui.root().add<UiPanel>();
+    graphicsPage(pause, a);
+    auto* other = pause.find<UiToggle>("graphics/Fullscreen (F11)");
+    REQUIRE(other);
+    REQUIRE(other->on());
+    const int before = sets;
+    now.fullscreen = false; // F11 while the original page is hidden
+    syncFullscreenRows(ui.root(), now.fullscreen);
+    CHECK_FALSE(fullscreen->on());
+    CHECK_FALSE(other->on());
+    CHECK(sets == before);
+    pause.find("graphics/Low")->click();
     CHECK_FALSE(now.fullscreen);
     // Built again, with a card that can do more.
     a.support = [] { return GraphicsSupport{true, true}; };

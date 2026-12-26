@@ -6,7 +6,7 @@
 
 namespace wl {
 
-inline constexpr char kFullscreenRow[] = "Fullscreen (F11)";
+void syncFullscreenRows(UiNode& root, bool enabled);
 
 struct GraphicsActions {
     std::function<GraphicsSettings()> now;

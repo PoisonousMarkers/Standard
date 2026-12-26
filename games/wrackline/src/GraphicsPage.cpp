@@ -6,6 +6,7 @@ namespace wl {
 
 namespace {
 
+constexpr char kFullscreenRow[] = "Fullscreen (F11)";
 constexpr float kText = 19.0f, kNameWide = 172.0f;
 
 struct Page {
@@ -34,6 +35,15 @@ struct Page {
 };
 
 } // namespace
+
+// The main menu can retain its rows while the pause menu has its own copy.
+void syncFullscreenRows(UiNode& root, bool enabled) {
+    static const std::string id = std::string("graphics/") + kFullscreenRow;
+    if (root.removed()) return;
+    if (root.id() == id)
+        if (auto* row = dynamic_cast<UiToggle*>(&root)) row->setOn(enabled);
+    for (const auto& child : root.children()) syncFullscreenRows(*child, enabled);
+}
 
 UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
     parent.clearChildren();
