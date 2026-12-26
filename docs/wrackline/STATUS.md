@@ -6,7 +6,7 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
-## Windows build on `codex/next` � 25 December 2026
+## Windows build on `codex/next` on 25 December 2026
 
 The local demo was built from `65e57a3`. It joins 1a, 1b, 4a, selected parts of 4b, 2 and 3. Main still has the earlier version.
 The two model generators rebuilt 22 loose props and their distance meshes, and all eight site meshes. Their collision data and the navigation files did not change.
@@ -22,7 +22,7 @@ Use `--loot-shot 8` for the search and `--flats --raid-shot 94` through `97` for
 
 ### Windows checks
 
-On an RTX 4060, Direct3D 12, 1920 � 1080 High, the ten stops of `--bench-flats --bench-frames 120` averaged 92.5 FPS on `727c580`, 99.5 on the packaged game and
+On an RTX 4060, Direct3D 12, 1920 x 1080 High, the ten stops of `--bench-flats --bench-frames 120` averaged 92.5 FPS on `727c580`, 99.5 on the packaged game and
 94.8 with both blur options on. Each stop contributes equally by frame count. Outfall went from 71 to 90 FPS, the fight from 110 to 98. Repeat runs vary.
 Inspected matching site cameras, scripted combat sequences, a wreck search and all four staged exits. Scripted runs do not replace a manual raid.
 
