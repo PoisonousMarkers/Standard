@@ -105,6 +105,38 @@ TEST_CASE("feet come along when the player is put somewhere else") {
     }
 }
 
+TEST_CASE("with empty hands the arms swing opposite the boots and the pack stays level") {
+    Feel f;
+    for (const float speed : {2.6f, 4.4f, 6.6f, -3.6f}) {
+        CAPTURE(speed);
+        f.tuning.move.jogSpeed = speed > 0.0f ? std::min(speed, 4.4f) : 4.4f;
+        const auto& frames = f.run({-30, 0, 8}, kEast, 60.0f, 2.0f, [&](float t) {
+            if (t == 0.0f) {
+                Sim::Supplies supplies = f.sim->supplies();
+                supplies.guns.guns.fill(false);
+                f.sim->supply(supplies);
+            }
+            f.in.move = {0, speed > 0.0f ? 1.0f : -1.0f};
+            f.in.sprint = speed > 5.0f;
+        });
+        REQUIRE(f.sim->guns().bare());
+        float together = 0.0f, hands = 0.0f, boots = 0.0f, tip = 0.0f;
+        for (const FeelFrame& x : frames) {
+            if (x.time < 0.7f) continue;
+            const float arm = x.joints.at("hand_R").z - x.joints.at("hand_L").z;
+            const float leg = x.joints.at("foot_L").z - x.joints.at("foot_R").z;
+            together += arm * leg;
+            hands += arm * arm;
+            boots += leg * leg;
+            tip = std::max(tip, std::abs(x.lean.x));
+        }
+        CHECK(hands > 0.5f);
+        CHECK(boots > 0.5f);
+        CHECK(together > 0.35f * std::sqrt(hands * boots));
+        CHECK(tip < 0.10f);
+    }
+}
+
 TEST_CASE("the hips ease up a step the body takes at once") {
     Feel f;
     float body = 0.0f, hips = 0.0f; // most in a picture, metres
