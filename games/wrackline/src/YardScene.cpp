@@ -166,7 +166,9 @@ void YardScene::buildMenus() {
         return base && SDL_GetPathInfo((std::string(base) + "wrackline-demo.txt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
     }();
     MenuActions a;
-    a.demo = packaged && !Campaign::teaches && !m_options.selftest;
+    // The whole-game tests send input to ordinary scenes with selftest off,
+    // but use their own save directory and expect the ordinary starting kit.
+    a.demo = packaged && app().config().appName == "Wrackline";
     a.resume = [this] { closeMenus(); };
     a.restart = [this] { play(m_sim->area()); };
     a.quit = [this] {
