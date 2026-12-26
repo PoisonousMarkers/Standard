@@ -1,6 +1,7 @@
 // What is different from raid to raid (RaidDeal.h, Happenings.h): the same seed gives the same raid, every raid is fair,
 // two in a row are not alike, and whatever happens in one survives a quit in the middle of it.
 #include "FlatsLand.h"
+#include "HappeningView.h"
 #include "LootFiles.h"
 #include "RaidDeal.h"
 #include "RaidGame.h"
@@ -408,6 +409,42 @@ TEST_CASE("happenings: quit in the middle of a convoy, it drives on; its load fa
     REQUIRE_MESSAGE(r.game.resume(r.profile, &error), error);
     r.run(3.0f);
     CHECK(r.loads() == 1); // not another one
+}
+
+TEST_CASE("happenings: hidden cargo lights leave room for the Causeway lamps") {
+    Play p;
+    p.out(only(HapKind::Load));
+    World scenery;
+    Art art;
+    art.cube = MeshRef(std::make_shared<int>(), reinterpret_cast<Mesh*>(&art)); // never drawn
+    HappeningView view;
+    view.build(scenery, art, p.data);
+    const auto lit = [&] {
+        int count = 0;
+        for (auto [e, light] : scenery.view<PointLightComponent>().each()) {
+            if (light.enabled) {
+                CHECK(light.intensity > 0.0f);
+                ++count;
+            }
+        }
+        return count;
+    };
+    CHECK(lit() == 0);
+    view.place(p.game, true);
+    CHECK(lit() == 0);
+    p.run(13.0f);
+    REQUIRE(p.loads() == 1);
+    bool flashed = false, dark = false;
+    for (int i = 0; i < 100; ++i) {
+        p.step();
+        view.place(p.game, false);
+        const int count = lit();
+        CHECK(count <= 1);
+        if (count == 1) flashed = true;
+        else dark = true;
+    }
+    CHECK(flashed);
+    CHECK(dark);
 }
 
 TEST_CASE("happenings: a load falls where it was said, once, with something in it, and is heard") {
