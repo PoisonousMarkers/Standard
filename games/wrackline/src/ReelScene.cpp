@@ -53,7 +53,12 @@ const Part kParts[] = {
     {"Foot of the ramp", 0.3f, {}, kNothing, 0.0f, true},
     {"Up the ramp", 2.0f, {0, 1}},
     {"Stop on the ramp", 1.0f},
+    // --reel <folder> --part 30 reproduces the Keelson knee-contact run from test_contact.cpp.
+    // These five seconds have their own camera and are left out of the normal reel.
+    {"Keelson, jog to sprint", 5.0f, {0, 1}},
 };
+constexpr int kKeelsonRun = 30;
+static_assert(std::size(kParts) == kKeelsonRun + 1);
 
 // The reloads. Each part starts afresh, with the gun in the hands and so many rounds left in it.
 struct ReloadPart {
@@ -84,7 +89,8 @@ void ReelScene::onEnter() {
     app().setDebugOverlayVisible(false);
     Renderer& r = app().renderer();
     yardLook(*this);
-    loadTuning(m_tuning); // as shipped: nobody's own settings
+    const bool contactRun = !m_reloads && m_only == kKeelsonRun;
+    if (!contactRun) loadTuning(m_tuning); // the contact test uses the defaults in Tuning.h
     if (!m_reloads) m_tuning.motion.fluid = !m_old;
     else if (m_old) {
         m_tuning.reload.fresh = false;
@@ -92,7 +98,7 @@ void ReelScene::onEnter() {
         s.magazine = 5, s.reload = s.reloadEmpty = 0.55f, s.shellByShell = true;
     }
     yardArt(r, m_art, false);
-    m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, 1u);
+    m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, contactRun ? 7u : 1u);
     GunModCatalog catalog;
     if (parseGunMods(catalog, assets::readText("data/gun_mods.json").value_or(std::string()))) m_sim->setGunMods(std::move(catalog));
     for (size_t at = 0; at < m_mods.size();) {
@@ -150,7 +156,7 @@ void ReelScene::playReload(float dt) {
 }
 
 void ReelScene::begin(size_t part) {
-    if (part >= (m_reloads ? std::size(kReloads) : std::size(kParts))) {
+    if (part >= (m_reloads ? std::size(kReloads) : std::size(kParts)) || (part == kKeelsonRun && m_only < 0)) {
         m_done = true;
         SD_INFO("reel: {} pictures, {:.2f} s", m_pictures, static_cast<double>(m_pictures * m_every) / 60.0);
         app().quit();
@@ -161,15 +167,15 @@ void ReelScene::begin(size_t part) {
     if (m_reloads) return beginReload(part);
     const Part& p = kParts[part];
     SD_INFO("reel: {:6.2f} s  {}", static_cast<double>(m_pictures) / 60.0, p.name);
-    if (part > 0 && !p.ramp) return;
+    if (part > 0 && !p.ramp && part != kKeelsonRun) return;
     m_sim->start(Area::Course);
     // All of it lies in the course's area, where no robot is awake.
-    const vec3 at = p.ramp ? vec3(17.6f, 0, 29) : vec3(-50, 0, 9);
+    const vec3 at = p.ramp ? vec3(17.6f, 0, 29) : vec3(-50, 0, part == kKeelsonRun ? 8 : 9);
     m_sim->motor().teleport(at);
     m_sim->setLook(p.ramp ? 0.5f * math::kPi : -0.5f * math::kPi, 0.0f);
     m_watched = {at.y, at.z};
     m_effects.clear();
-    m_settle = kSettle;
+    m_settle = part == kKeelsonRun ? 90 + 1 : kSettle; // the step reaching zero is the first recorded one
 }
 
 void ReelScene::fixedUpdate(float dt) {
@@ -186,6 +192,16 @@ void ReelScene::fixedUpdate(float dt) {
         const bool first = m_step == 0;
         m_input.move = glm::length(p.move) > 1.0f ? glm::normalize(p.move) : p.move;
         m_input.sprint = p.keys & kSprint;
+        if (m_part == kKeelsonRun) {
+            if (first) {
+                Sim::Supplies supplies = m_sim->supplies();
+                supplies.guns.guns.fill(false);
+                for (const int gun : {kKeelson, kScupper, kBodkin}) supplies.guns.guns[static_cast<size_t>(gun)] = true;
+                m_sim->supply(supplies);
+                m_input.selectWeapon = kKeelson;
+            }
+            m_input.sprint = m_step > 30;
+        }
         m_input.aim = p.keys & kAim;
         m_input.jumpHeld = p.keys & kJump;
         m_input.jumpPressed = first && p.keys & kJump;
@@ -217,7 +233,13 @@ void ReelScene::render(Renderer& renderer, float alpha) {
     constexpr float dt = 1.0f / 60.0f;
     const CameraPose c = m_sim->camera(alpha);
     PlayerPose p = playerPose(*m_sim, alpha);
-    if (!m_side) {
+    if (m_part == kKeelsonRun) {
+        // From just ahead of the right shoulder the knee and magazine stay in view together.
+        camera.position = p.feet + vec3(1.9f, 1.15f, 2.3f);
+        camera.lookAt(p.feet + vec3(0.30f, 0.94f, 0.0f));
+        camera.fovY = math::radians(43.0f);
+        p.cameraDistance = glm::length(c.eye - c.pivot);
+    } else if (!m_side) {
         camera.position = c.eye;
         camera.rotation = c.rotation();
         camera.fovY = math::radians(c.fov);
