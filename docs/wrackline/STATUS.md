@@ -6,6 +6,15 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Industrial models on `codex/realism`
+
+The second pass at `ea89192` adds a continuous belt and running gear to both Causeway tugs, drainage and footings to the refuge,
+and chamfered sleeves to the Cable Halls stacks. Regenerated both site meshes without changing the site JSON. Causeway has
+233,079 triangles and Cable Halls 296,741, up 15,552 and 8,670 respectively. Both retain 21 materials.
+Run `python games/wrackline/tools/env/test_coastal_detail.py` and `python games/wrackline/tools/env/test_causeway.py`.
+All five checks passed. With the Demo 3 Windows executable and the replacement meshes, inspected the tug in raid shot 150
+and at close range. The second tug's camera was obstructed. No isolated timing result for these meshes.
+
 ## Third Windows review build
 
 The HUD work is isolated on `codex/hud-review-pass`. The health bar shows health, damage, armor and stamina, with a small

@@ -76,7 +76,7 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths
 and the Causeway refuge. Check the same views and ten benchmark stops on the same machine. Keep the original smoke and robot models.
-The first pass is independent of the two model generators. Those edits need separate regeneration and checks of site data.
+Both sites were regenerated with unchanged site data. Inspect the second tug from outside the sled, the new refuge drains and the cast duct mouths.
 
 ## Working side by side
 
