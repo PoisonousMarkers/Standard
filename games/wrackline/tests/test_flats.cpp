@@ -126,7 +126,6 @@ Whole& flats() {
 }
 } // namespace
 
-<<<<<<< HEAD
 TEST_CASE("site detail: all the parts of a prop change together even when its distant model is shorter") {
     SiteDetail detail;
     const AABB farBox{{-1.98f, -0.2f, -0.7f}, {1.98f, 1.2f, 0.7f}};
@@ -218,7 +217,8 @@ TEST_CASE("site detail: backdrop materials stay on their authored side of the fa
     CHECK(both.shown == 0.0f);
     both.select(outside, 1.0f);
     CHECK(both.shown >= 0.0f);
-=======
+}
+
 TEST_CASE("flats: weathering leaves the tide line and seams at their painted heights") {
     for (const char* name : {"cast", "cast_low", "barge", "hull", "lightship", "wreck"}) {
         CAPTURE(name);
@@ -238,7 +238,6 @@ TEST_CASE("flats: weathering leaves the tide line and seams at their painted hei
         CHECK(other.macroVariation == 0.0f);
         CHECK(other.detailScale == 0.0f);
     }
->>>>>>> c06457f
 }
 
 TEST_CASE("site file: places become the world's and degrees radians") {
