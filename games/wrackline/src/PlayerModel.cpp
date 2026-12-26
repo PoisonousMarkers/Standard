@@ -307,6 +307,7 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.climbsLedge = p.state == MoveState::Climb, p.ledge = motor.climbEdge(), p.ledgeWay = motor.climbDirection();
     p.roll = motor.rollProgress(alpha);
     p.rollDirection = motor.rollDirection();
+    p.melee = sim.melee(alpha);
     p.bandage = sim.bandageProgress();
     p.stim = sim.stimProgress();
     p.vest = sim.vest();
@@ -1247,6 +1248,15 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         pelvis.at += yawRight(p.yaw) * (-p.side * works.hips.x * share) + yawForward(p.yaw) * (works.hips.y * share) + math::kUp * (works.hips.z * share);
         pelvis.turn = ry(-0.30f * p.side * works.chest.y * handling) * pelvis.turn;
     }
+    // The left foot keeps its hold on the ground. Put the weight over it before the
+    // right knee comes up, then drive that hip forward as the sole meets the target.
+    const float brace = p.alive && st == MoveState::Ground ? bump(p.melee, 0.0f, 0.19f, 0.64f, 1.0f) : 0.0f;
+    const float bootLift = bump(p.melee, 0.07f, 0.29f, 0.58f, 0.94f) * brace;
+    const float kickDrive = bump(p.melee, 0.21f, 0.40f, 0.44f, 0.73f) * brace;
+    if (brace > 0.0f) {
+        const vec3 shiftToLeft = p.feet - lookR * 0.102f + lookF * (0.025f + 0.10f * kickDrive) + math::kUp * (0.916f + 0.025f * kickDrive);
+        pelvis = Frame::mix(pelvis, {shiftToLeft, lookTurn * ry(0.10f + 0.23f * kickDrive) * rz(0.09f) * rx(0.07f)}, brace);
+    }
     const float slideLean = fluid ? b.lean.at : 0.0f;
     if (fluid && b.slide > 0.0f) pelvis.at = p.feet + slideFloor * (pelvis.at - p.feet);
     pelvis.turn = glm::slerp(pelvis.turn, fluid ? b.floor * hipsTurn * rx(lie.seat + 0.02f * shaken + 0.03f * rocks) * rz(toFolded * (lie.seatOver + 0.025f * rocks) - slideLean) * ry(toFolded * lie.open) : hipsTurn * rx(0.75f), b.slide);
@@ -1292,6 +1302,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     chestTurn = glm::slerp(chestTurn, lookTurn * rx(-0.25f - bends), b.climb);
     chestTurn = glm::slerp(chestTurn, ry(hipsYaw) * rx(1.5f), b.down);
     chestTurn = glm::slerp(chestTurn, fluid ? rolled(over.curl) : ry(hipsYaw) * rx(-0.95f), tuck); // curled over the knees
+    // A little counter-rotation keeps the head behind the rising knee.
+    const quat braceTurn = lookTurn * ry(-0.16f - 0.13f * kickDrive) * rx(0.045f + 0.25f * kickDrive) * rz(0.13f);
+    if (brace > 0.0f) chestTurn = glm::slerp(chestTurn, braceTurn, brace);
     Frame& chest = j[kChestJ];
     chest.at = pelvis.at + pelvis.turn * vec3(0, 0.16f, 0) + chestTurn * vec3(0, kToShoulder - 0.16f, 0);
     if (fluid) chest.at += yawRight(b.chest.at) * body.give.x + math::kUp * body.give.y - yawForward(b.chest.at) * body.give.z;
@@ -1329,6 +1342,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     rz(body.chest.z - 0.09f * p.side * b.reachBack.at + tip);
     if (fluid) upperFree = glm::slerp(upperFree, leansAway * ry(twist - p.side * (0.16f + 0.18f * shouldered)) * rx(pitchShare), b.slide);
     chest.turn = glm::slerp(upperFree, chestTurn, std::max({fluid ? 0.0f : b.slide * 0.55f, b.swim, b.climb, b.down, tuck}));
+
+    if (brace > 0.0f) chest.turn = glm::slerp(chest.turn, braceTurn, brace);
 
     Frame& head = j[kHeadJ];
     head.at = chest.point({0, 0.095f, -0.015f});
@@ -1530,6 +1545,14 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         toe = math::lerp(toe, 1.7f, b.swim);
         foot = math::lerp(foot, p.feet + hipsF * (0.75f + 0.05f * out) + hipsR * (out * 0.22f) + vec3(0, 0.10f, 0), b.down);
 
+        if (s && bootLift > 0.0f) {
+            // Fold at the knee on both sides of the strike, clearing the floor on the way back.
+            const vec3 chamber = p.feet + lookR * 0.105f + lookF * 0.245f + math::kUp * 0.49f;
+            const vec3 extended = p.feet + lookF * 0.975f + math::kUp * 0.60f;
+            foot = math::lerp(foot, math::lerp(chamber, extended, kickDrive), bootLift);
+            knee = math::lerp(knee, lookF + math::kUp * 0.68f + lookR * 0.075f, bootLift);
+            toe *= 1.0f - bootLift;
+        }
         if (fluid) { // a climb takes them over from wherever they are
             vec3 &was = b.footWas[static_cast<size_t>(s)], &late = b.footLate[static_cast<size_t>(s)];
             const vec3 seen = foot - p.feet;
@@ -1578,6 +1601,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const float loosened = std::max({b.air, b.swim, b.slide, b.climb, fluid ? 0.0f : tuck});
         if (fluid) f.turn = glm::slerp(glm::slerp(sole * ry(hold.heading), ry(hipsYaw), loosened) * rx(-toe), j[s ? kShinR : kShinL].turn * rx(-folded.z), rolledLegs);
         else f.turn = ry(hipsYaw - out * 0.12f * (1.0f - walk)) * rx(-toe);
+        if (s && bootLift > 0.0f) f.turn = glm::slerp(f.turn, lookTurn * rx(-0.20f + 1.29f * kickDrive), bootLift);
         if (fluid && !first && b.slide * lie.lies > 0.0f) { // the folded one lies on its side, the way the shin goes
             const vec3 shin = safeNormal(leg.end - leg.middle, vec3(0, -1, 0)), bend = leg.middle - (hip + leg.end) * 0.5f, front = safeNormal(bend - shin * glm::dot(bend, shin), hipsF);
             f.turn = glm::slerp(f.turn, facing(front * 0.55f + shin * 0.83f, front * 0.83f - shin * 0.55f), b.slide * lie.lies);
@@ -1772,6 +1796,11 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const Frame run = swung(quick);
         f = Frame::mix(f, run, smooth(std::max(b.sprint, fluid ? b.climb * (1.0f - p.aim) : 0.0f)) * (1.0f - reloadTilt)); // held close on the way over something, too
         f = close > 0.0f ? Frame::mix(f, Frame::mix(swung(past), tucked, close), close) : f;
+        if (brace > 0.0f) { // lift the muzzle clear of the knee without letting go of either grip
+            const vec3 pivot = f.point(b.shapes[i].grip);
+            f.turn = glm::angleAxis(0.22f * brace, lookR) * f.turn;
+            f.at = pivot + math::kUp * (0.09f * brace) - f.turn * b.shapes[i].grip;
+        }
         // The shot pushes it back into the shoulder; it turns about the hand that holds it there.
         const vec3 about = b.shapes[i].grip;
         const vec3 grip = f.point(about) + f.turn * vec3(0.0f, 0.0f, b.kickBack.at);
@@ -2703,6 +2732,11 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     instead({chest.point(math::lerp(vec3(-0.25f, -0.44f, -0.20f), vec3(0.055f - 0.10f * pulls, -0.315f - 0.05f * pulls, -0.37f), at)), inChest({0.75f, 0.1f, -0.65f}), inChest({0.35f, 0.75f, 0.1f}), 0.8f},
                             {0.35f + 0.3f * at, 0.35f + 0.3f * at, 0.35f + 0.35f * at}, w);
                 }
+            }
+            if (p.bare && brace > 0.0f) { // left hand guards, right arm sweeps back for balance
+                const vec3 guard = s ? vec3(0.39f, -0.35f, -0.12f + 0.26f * kickDrive) : vec3(-0.25f, -0.10f, -0.35f);
+                instead({chest.point(guard), inChest({0.0f, s ? -0.70f : 0.60f, -0.75f}), inChest({-out, 0.0f, 0.0f}), 1.0f},
+                        {0.72f, 0.75f, 0.65f}, brace);
             }
             // At a container: the hand that shoots takes the gun round to its place, then both are at work.
             if (b.search.brings(b.out[hand0]) && trigger > 0.0f) {
