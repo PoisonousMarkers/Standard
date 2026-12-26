@@ -41,8 +41,8 @@ class CoastalDetailTest(unittest.TestCase):
                 causeway.tug(mesh, np.zeros(3), np.array(size), {"along": along})
             self.assertEqual(len(mesh.stack), 1)
             vertices = np.vstack([np.vstack(pos) for pos, _, _, _ in mesh.parts.values()])
-            self.assertTrue(np.all(vertices >= -.001))
-            self.assertTrue(np.all(vertices <= np.array(size) + .001))
+            self.assertTrue(np.all(vertices >= -.001), vertices.min(axis=0))
+            self.assertTrue(np.all(vertices <= np.array(size) + .001), vertices.max(axis=0))
             self.assertAlmostEqual(vertices[:, 1].min(), 0)
             self.assertGreater(vertices[:, 1].max(), 2.55)
 
