@@ -1,4 +1,5 @@
 #include "Campaign.h"
+#include "DemoAccount.h"
 #include "save/SaveSystem.h"
 #include <algorithm>
 #include <cmath>
@@ -91,6 +92,10 @@ bool Campaign::startNew(std::string* error) {
         }
     }
     if (!startEmpty(error)) return false;
+    if (m_slot == kDemoSlot) {
+        first.skip();
+        stockDemoAccount(*this);
+    }
     m_state = File::Read;
     return save(error);
 }
@@ -105,6 +110,7 @@ bool Campaign::save(std::string* error, JobSystem* later) {
 }
 
 std::string Campaign::where() const {
+    if (!profile.inRaid() && m_slot == kDemoSlot) return "High Staithe, " + town.coins(town.money());
     if (!profile.inRaid()) return "High Staithe, " + (town.raids() == 0 ? std::string("before the first raid") : "after " + std::to_string(town.raids()) + (town.raids() == 1 ? " raid" : " raids")) + ", " + town.coins(town.money());
     std::string text = "In raid " + std::to_string(profile.raids);
     int d = 0;

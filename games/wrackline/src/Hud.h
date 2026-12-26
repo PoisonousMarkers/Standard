@@ -147,6 +147,7 @@ struct MenuActions {
     GraphicsActions graphics;
     bool panel = false;            // list the key of the slider panel
     bool gadgets = false;          // and those of the gadgets
+    bool demo = false;             // separate stocked campaign in a review build
 };
 class Menu {
 public:
