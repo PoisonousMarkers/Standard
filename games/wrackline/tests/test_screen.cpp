@@ -182,93 +182,68 @@ TEST_CASE("screen: coming up leaves water on the glass that runs off") {
     CHECK(a.p.lensWater == 0.0f);
 }
 
-TEST_CASE("screen: down the sight only what is nearer than the gun goes soft, and only when asked for") {
-    GraphicsSettings g;
-    Picture_ off;
-    off.s.aim = 1.0f;
-    off.run(0.1f);
-    CHECK(off.p.focusBlur == 0.0f);
-    g.focusBlur = true;
-    Picture_ on(g);
-    on.s.aim = 1.0f;
-    for (const float target : {0.8f, 2.0f, 45.0f}) {
-        on.s.aimDistance = target;
-        on.run(0.1f);
-        CHECK(on.p.focusBlur == 1.0f);
-        CHECK(on.p.focusNearOnly);
-        CHECK(on.p.focusDistance < target);
-        CHECK(on.p.focusDistance <= 2.0f);
-    }
-    on.s.aim = 0.0f;
-    on.run(0.1f);
-    CHECK(on.p.focusBlur == 0.0f);
-}
-
-TEST_CASE("screen: shoulder focus follows the sight without softening the target") {
+TEST_CASE("screen: field focus softens only the distance and only from the shoulder when enabled") {
     GraphicsSettings g;
     g.focusBlur = true;
     Picture_ on(g), off;
-    on.s.shoulder = off.s.shoulder = true;
-    off.run(0.1f);
-    CHECK(off.p.focusBlur == 0.0f);
-    on.run(0.1f);
-    CHECK(on.p.focusBlur > 0.0f);
-    CHECK(on.p.focusNearOnly);
-    CHECK_FALSE(on.p.autoFocus);
-    const float field = on.p.focusDistance;
-    CHECK(field > 2.6f); // shoulder at the hip
-    CHECK(field < 5.0f);
-    on.s.aim = 0.5f;
-    on.run(0.1f);
-    const float halfway = on.p.focusDistance;
-    CHECK(halfway < field);
-    on.s.aim = 1.0f;
-    on.run(0.1f);
-    CHECK(on.p.focusDistance < halfway);
-    CHECK(on.p.focusDistance <= 2.0f);
-    for (const float aim : {0.0f, 0.5f, 1.0f}) {
-        on.s.aim = aim;
-        on.s.aimDistance = 0.8f;
+    off.s.shoulder = true;
+    for (const float aim : {0.0f, 1.0f}) {
+        off.s.aim = on.s.aim = aim;
+        off.run(0.1f);
         on.run(0.1f);
-        CHECK(on.p.focusNearOnly);
-        CHECK(on.p.focusDistance < on.s.aimDistance);
+        CHECK(off.p.focusBlur == 0.0f);
+        CHECK(on.p.focusBlur == 0.0f); // detached view
     }
-    on.s.playing = false;
-    on.fx.apply(on.p, kAhead, on.s, 0.0f);
-    CHECK_FALSE(on.p.focusNearOnly);
-    on.s.playing = true;
+    on.s.shoulder = true;
     on.s.aim = 0.0f;
-    on.s.aimDistance = 30.0f;
-    on.fx.apply(on.p, kAhead, on.s, 0.0f);
-    CHECK(on.p.focusNearOnly);
-    CHECK(on.p.focusDistance == field);
+    for (const float target : {0.8f, 2.0f, 45.0f, 3.0f, 200.0f}) {
+        on.s.aimDistance = target;
+        on.run(0.1f);
+        CHECK(on.p.focusBlur == 1.0f);
+        CHECK(on.p.focusRange == sd::FocusRange::Far);
+        CHECK_FALSE(on.p.autoFocus);
+        CHECK(on.p.focusDistance == 9.0f); // no hunting across cover at the hip
+    }
     on.s.alive = false;
     on.run(0.1f);
     CHECK(on.p.focusBlur == 0.0f);
 }
 
-TEST_CASE("screen: clearing cover eases focus back out, but close targets are sharp at once") {
+TEST_CASE("screen: aiming reaches the target without blurring the player or snapping back at cover") {
     GraphicsSettings g;
     g.focusBlur = true;
     for (const float dt : {1.0f / 30.0f, 1.0f / 120.0f}) {
         Picture_ on(g);
         on.s.shoulder = true;
+        on.s.aimDistance = 45.0f;
+        on.s.aim = 0.5f;
+        on.run(dt, dt);
+        CHECK(on.p.focusDistance > 9.0f);
+        CHECK(on.p.focusDistance < on.s.aimDistance);
+        on.s.aim = 1.0f;
         on.run(dt, dt);
         const float farFocus = on.p.focusDistance;
-        on.s.aimDistance = 3.0f;
+        CHECK(farFocus > on.s.aimDistance);
+        on.s.aimDistance = 2.0f;
         on.run(dt, dt);
-        const float nearFocus = on.p.focusDistance;
-        CHECK(nearFocus < on.s.aimDistance);
-        on.s.aimDistance = 30.0f;
-        on.run(dt, dt);
-        CHECK(on.p.focusDistance > nearFocus);
+        CHECK(on.p.focusDistance > 9.0f);
         CHECK(on.p.focusDistance < farFocus);
         on.run(1.0f, dt);
-        CHECK(on.p.focusDistance == farFocus);
+        CHECK(on.p.focusDistance == 9.0f);
+        for (const float target : {0.8f, 2.0f, 45.0f, 120.0f}) {
+            on.s.aimDistance = target;
+            on.run(dt, dt);
+            CHECK(on.p.focusBlur == 1.0f);
+            CHECK(on.p.focusRange == sd::FocusRange::Far);
+            CHECK(on.p.focusDistance > target);
+        }
+        on.s.aim = 0.0f;
+        on.run(1.0f, dt);
+        CHECK(on.p.focusDistance == 9.0f);
     }
 }
 
-TEST_CASE("screen: depth of field behind a menu needs no simulation time and clears on closing") {
+TEST_CASE("screen: menu blur covers both ranges and clears immediately on closing") {
     GraphicsSettings g;
     g.focusBlur = true;
     Picture_ on(g), off;
@@ -276,12 +251,17 @@ TEST_CASE("screen: depth of field behind a menu needs no simulation time and cle
     on.fx.apply(on.p, kAhead, on.s, 0.0f);
     off.fx.apply(off.p, kAhead, off.s, 0.0f);
     CHECK(on.p.focusBlur == 1.0f);
-    CHECK_FALSE(on.p.focusNearOnly);
+    CHECK(on.p.focusRange == sd::FocusRange::Both);
+    CHECK(on.p.focusDistance == 0.7f);
     CHECK(off.p.focusBlur == 0.0f);
     on.s.playing = true;
     on.fx.apply(on.p, kAhead, on.s, 0.0f);
     CHECK(on.p.focusBlur == 0.0f);
-    CHECK(on.p.focusNearOnly);
+    on.s.shoulder = true;
+    on.fx.apply(on.p, kAhead, on.s, 0.0f);
+    CHECK(on.p.focusBlur == 1.0f);
+    CHECK(on.p.focusRange == sd::FocusRange::Far);
+    CHECK(on.p.focusDistance == 9.0f);
 }
 
 TEST_CASE("screen: camera turns smear less than moving objects") {
