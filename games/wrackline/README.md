@@ -505,9 +505,9 @@ while still at a control. Move or press **E** again to let go. Completed setting
 checkpoint. Leaving in the middle of a stroke restores the last complete setting. Released parts lie
 beside the machine until collected. A new raid starts with fresh settings.
 
-For motion review capture 810 frames at 30 fps with `--uplands --raid-shot 180` at normal gameplay distance
+For motion review capture 1404 frames at 30 fps with `--uplands --raid-shot 180` at normal gameplay distance
 or `--uplands --raid-shot 181` for the close camera. These review shots omit patrols and exercise actual
-use input. They visit the archive, relay, dial, slider twice, drawer, intake, return and press. The shot
+use input. They cancel under load before a full stroke. They visit the archive, relay, dial, slider twice, drawer, intake, return and press. The shot
 aborts if any grip fails to start or the control fails to reach the intended state.
 
 Rebuild from the repository root with NumPy, Pillow and SciPy. Use the newly built executable with refreshed assets for the last step.

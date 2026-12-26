@@ -32,7 +32,7 @@ float travel(Device d, float u) {
     case Device::Double: return 0.09f * ease(0, 0.26f) + 0.91f * ease(0.31f, 1);
     case Device::Optics: return 0.17f * ease(0, 0.34f) + 0.83f * ease(0.30f, 1);
     case Device::Intake: return 0.32f * ease(0, 0.48f) + 0.68f * ease(0.42f, 1);
-    case Device::Return: return 0.72f * ease(0, 0.69f) + 0.28f * ease(0.65f, 1);
+    case Device::Return: return 0.76f * ease(0.22f, 0.61f) + 0.24f * ease(0.63f, 0.82f);
     case Device::Press: return 0.60f * ease(0, 0.43f) + 0.24f * ease(0.39f, 0.82f) + 0.16f * ease(0.8f, 1);
     default: return ease(0, 1);
     }
@@ -60,7 +60,13 @@ Transform WorkMotion::control() const {
     case Device::Double: out.position.x += 0.16f * (at - 2.0f); break;
     case Device::Optics: out.position.z += 0.24f * at; break;
     case Device::Intake:
-    case Device::Return: out.rotation = glm::angleAxis((device == Device::Intake ? -0.5f : 0.5f) * math::kPi * at, kZ); break;
+        out.rotation = glm::angleAxis(-0.5f * math::kPi * at, kZ);
+        break;
+    case Device::Return:
+        // Pull the spring-loaded hub off its dogs before turning. Seat it again at either stop.
+        if (before != after) out.position.z += 0.126f * (glm::smoothstep(0.0f, 0.22f, u) - glm::smoothstep(0.82f, 1.0f, u));
+        out.rotation = glm::angleAxis(0.5f * math::kPi * at, kZ);
+        break;
     case Device::Press: out.rotation = glm::angleAxis(math::radians(20.0f + 105.0f * at), math::kRight); break;
     case Device::Count: break;
     }

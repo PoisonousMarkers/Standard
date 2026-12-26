@@ -3,6 +3,7 @@
 #include "Gantry.h"
 #include <algorithm>
 #include <sstream>
+#include <utility>
 
 namespace wl {
 
@@ -150,6 +151,7 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
 
 void RaidGame::plan(RaidPlan p) {
     m_control.reset();
+    m_settle.reset();
     m_raid.reset(); // it refers to the map
     m_plan = std::move(p);
     lay();
@@ -168,6 +170,7 @@ void RaidGame::lay(const std::vector<Post>& more) {
 
 void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more) {
     m_control.reset();
+    m_settle.reset();
     m_raid.reset(); // it refers to the tide
     if (deal || m_deal) { // else it is as it was
         m_deal = std::move(deal);
@@ -261,6 +264,7 @@ Json RaidGame::checkpoint() const {
 
 bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     m_control.reset();
+    m_settle.reset();
     m_raid.reset();
     int d = -1;
     const Json& j = p.raid;
@@ -291,6 +295,7 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), m_tide ? static_cast<const RaidTide&>(*m_tide) : kDry, m_map, m_carried, p.raids);
     if (loadCheckpoint(j, *m_raid, m_carried, parts(), error)) return true;
     m_control.reset();
+    m_settle.reset();
     m_raid.reset();
     m_loot.pack.clear();
     prepare(static_cast<Difficulty>(d), {});
@@ -423,6 +428,8 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
 
     // One key for everything: first the raid's own, then what lies here, then a crate or a cable.
     PlayerMotor& motor = m_sim.motor();
+    // Let go immediately on interruption. The hardware settles without owning the player's movement.
+    if (m_settle && (m_settle->t -= 3.4f * dt) <= 0) m_settle.reset();
     const bool raids = m_control || !prompt().empty();
     const auto station = m_raid->deviceAt(motor.feet());
     const float health = m_sim.health();
@@ -476,10 +483,12 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
             !in.melee && !in.reloadPressed && !in.aim && in.selectWeapon < 0 && !in.cycleWeapon &&
             health <= m_sim.health() && station && station == now;
         if (m_control) {
-            if (!free || apply || station != m_control->device || m_sim.health() < m_startHealth) m_control.reset();
+            if (!free || apply || station != m_control->device || m_sim.health() < m_startHealth)
+                m_settle = std::exchange(m_control, std::nullopt);
             apply = false;
         } else if (apply && (!free || m_raid->ready(*station))) {
             if (free) {
+                m_settle.reset();
                 m_control = m_raid->control(*station, true);
                 m_startHealth = health;
                 m_approach = 0;

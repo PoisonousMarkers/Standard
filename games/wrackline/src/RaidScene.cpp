@@ -158,7 +158,7 @@ void RaidScene::buildProps() {
 
 void RaidScene::placeProps(bool jump) {
     m_props.place(m_game->raid(), jump, m_motion);
-    if (m_game->map().lockdown) m_props.controls(m_game->raid(), m_game->motion(), jump);
+    if (m_game->map().lockdown) m_props.controls(m_game->raid(), m_game->mechanism(), jump);
     m_happeningView.place(*m_game, jump);
 }
 

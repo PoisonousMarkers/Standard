@@ -47,10 +47,20 @@ void wheel(Parts& frame, Parts& moving, bool intake) {
     frame.shaft(Black, {0, 0, -0.014f}, 0.154f, 0.046f);
     moving.shaft(Bronze, {0, 0, 0.035f}, 0.104f, 0.112f);
     moving.shaft(Steel, {0, 0, 0.101f}, 0.062f, 0.024f, kFace, 6);
+    if (!intake) {
+        // Sliding bronze sleeve over a keyed spindle, exposed only when pulled out.
+        frame.shaft(Steel, {0, 0, 0.066f}, 0.065f, 0.15f, kFace, 8);
+        moving.shaft(Bronze, {0, 0, -0.026f}, 0.085f, 0.106f, kFace, 12);
+        for (int i = 0; i < 4; ++i) {
+            const quat tooth = glm::angleAxis(static_cast<float>(i) * 0.5f * math::kPi, kFront);
+            moving.box(Ivory, tooth * vec3(0, 0.068f, 0.038f), {0.024f, 0.046f, 0.065f}, tooth);
+        }
+    }
     moving.hoop(intake ? Bronze : Steel, 0.055f, 0.235f, 0.024f);
     moving.hoop(Black, 0.046f, 0.235f, 0.019f);
-    for (int i = 0; i < 6; ++i) {
-        const quat q = glm::angleAxis(static_cast<float>(i) * math::kTau / 6.0f, kFront);
+    const int spokes = intake ? 6 : 4;
+    for (int i = 0; i < spokes; ++i) {
+        const quat q = glm::angleAxis(static_cast<float>(i) * math::kTau / static_cast<float>(spokes), kFront);
         moving.shaft(Enamel, q * vec3(0, 0.134f, 0.055f), 0.026f, 0.19f, q, 12);
         moving.shaft(Steel, q * vec3(0, 0.197f, 0.055f), 0.041f, 0.043f, q, 12);
         frame.shaft(Bronze, q * vec3(0, 0.096f, -0.002f), 0.027f, 0.024f, kFace, 6);

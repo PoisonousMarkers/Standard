@@ -54,7 +54,10 @@ TEST_CASE("work: turning wheels carry the palms around opposite points of the ri
             PlayerPose p;
             m.pose(p);
             REQUIRE(p.search.handles.has_value());
-            CHECK(closeTo(p.search.at, kAnchor + vec3(0, 0, 0.055f)));
+            CHECK(closeTo(p.search.at, m.control().position + vec3(0, 0, 0.055f)));
+            if (d == Device::Intake) CHECK(closeTo(m.control().position, kAnchor));
+            if (d == Device::Return && m.t >= 0.85f && m.t < 1.36f)
+                CHECK(closeTo(m.control().position, kAnchor + vec3(0, 0, 0.126f)));
             CHECK(closeTo(p.search.handles->span, m.control().rotation * right));
             CHECK(p.search.handles->span.x > 0.16f);
             CHECK(closeTo(p.feet, kAnchor + vec3(0, -1.22f, 0.75f)));
