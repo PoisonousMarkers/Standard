@@ -58,6 +58,44 @@ void HudPromptCard::draw(HudInk& ink) const {
     const bool can = !m.key.empty();
     const float in = ease(m_shown), before = std::exchange(ink.alpha, ink.alpha * in);
 
+    if (m.sign == "machine") {
+        // Keep the body visible, including when two wrecks lie together.
+        const std::string label = m.verb + " " + m.thing;
+        const float high = ink.sized(kSmall) + 13.0f;
+        const float key = can ? std::max(high - 8.0f, ink.measure(m.key, kSmall, HudInk::Bold).x + 12.0f) : 0.0f;
+        const float extra = m.more.empty() ? 0.0f : ink.measure(m.more, kSmall).x + 12.0f;
+        const vec2 extent(key + ink.measure(label, kSmall).x + extra + 22.0f, high);
+        const vec2 middle = ink.size * 0.5f;
+        vec2 at(middle.x - 0.5f * extent.x, 0.735f * ink.size.y);
+        if (m.at) {
+            const vec2 anchor = m_at / ink.k, edge(kSideMargin, kTopMargin + 60.0f);
+            const float gap = 20.0f, clear = 64.0f, slack = m_placed ? 24.0f : 0.0f;
+            const bool nearAim = std::abs(anchor.y - middle.y) < clear + 0.5f * high;
+            m_left = anchor.x + gap + extent.x > ink.size.x - edge.x + (m_left ? -slack : slack)
+                     || (nearAim && anchor.x < middle.x + (m_left ? slack : -slack));
+            m_placed = true;
+            at = anchor + vec2(m_left ? -gap - extent.x : gap, -0.5f * high);
+            if (nearAim) at.x = m_left ? std::min(at.x, middle.x - clear - extent.x) : std::max(at.x, middle.x + clear);
+            at = glm::clamp(at, edge, glm::max(ink.size - edge - extent, edge));
+            const vec2 to = glm::clamp(anchor, at, at + extent);
+            ink.stroke(anchor, to, fade(kGraphite, 0.58f), 2.5f);
+            ink.stroke(anchor, to, fade(kWhite, 0.72f), 1.0f);
+            ink.box(anchor - vec2(4.0f), vec2(8.0f), fade(kGraphite, 0.76f), 4.0f);
+            ink.box(anchor - vec2(2.4f), vec2(4.8f), kWhite, 2.4f);
+        }
+        ink.box(at, extent, fade(kGraphite, 0.70f), 4.0f);
+        const float mid = at.y + 0.5f * high;
+        if (can) {
+            ink.box(at + vec2(4.0f), {key, high - 8.0f}, fade(kWhite, 0.12f), 3.0f, 1.0f, fade(kWhite, 0.48f));
+            ink.line(m.key, {at.x + 4.0f + 0.5f * key, mid}, kSmall, kWhite, HudInk::Middle, HudInk::Bold);
+        }
+        ink.line(label, {at.x + key + 12.0f, mid}, kSmall, kWhite);
+        if (!m.more.empty()) ink.line(m.more, {at.x + extent.x - 10.0f, mid}, kSmall, kSoft, HudInk::Right);
+        if (m_held > 0.004f) ink.crisp(at + vec2(4.0f, high - 2.0f), {(extent.x - 8.0f) * math::saturate(m_held), 2.0f}, kWhite);
+        ink.alpha = before;
+        return;
+    }
+
     // How wide it is.
     const bool hold = m.key.rfind("Hold ", 0) == 0;
     const std::string cap = hold ? m.key.substr(5) : m.key;
