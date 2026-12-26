@@ -257,6 +257,23 @@ struct PackScreen::Impl {
         const Stack stack = loot->at(s, index);
         return showsKit() && loot->pack.kit.room(loot->data(), stack.item, 1) > 0 ? Where::Kit : Where::Pouch;
     }
+    const char* destination(Where to) const {
+        if (to == Where::Pack) return "to pack";
+        if (to == Where::Kit) return "to kit";
+        if (to == Where::Pouch) return "to dry pouch";
+        if (to != Where::Case || index < 0) return "";
+        const Loot::Case& c = loot->cases()[static_cast<size_t>(index)];
+        return c.bag ? "to lost bag" : c.machine.empty() ? "to case" : "to wreck";
+    }
+    std::string quickHint(const Loot::Slot& from) const {
+        const Where to = opposite(from);
+        if (to == Where::Case && loot->searching(loot->cases()[static_cast<size_t>(index)])) return {};
+        const Store* target = loot->store(to, index);
+        if (!target) return {};
+        const Stack stack = loot->at(from, index);
+        if (stack.plain() && target->room(loot->data(), stack.item, 1) == 0) return {};
+        return std::string(pad ? "RB  " : "E  ") + destination(to) + "     ";
+    }
     void send() {
         act([&] { return loot->moveAny(held.from, opposite(held.from), held.count, index); }, held.item);
         held = {};
@@ -348,7 +365,8 @@ struct PackScreen::Impl {
     void show(SlotNode& n) {
         const bool was = std::exchange(n.hidden, loot->hidden(n.slot, index));
         const ItemDef* part = held.count > 0 && parts.fit ? loot->data().find(held.item) : nullptr;
-        n.lit = part && part->kind == ItemKind::Mod && gunPlace(n.slot) && part->isFor(loot->at(n.slot, index).item) && loot->at(n.slot, index).free == 0;
+        const bool source = held.count > 0 && held.from == n.slot;
+        n.lit = source || (part && part->kind == ItemKind::Mod && gunPlace(n.slot) && part->isFor(loot->at(n.slot, index).item) && loot->at(n.slot, index).free == 0);
         if (n.slot.where == Where::Case) {
             const Loot::Case* c = index >= 0 ? &loot->cases()[static_cast<size_t>(index)] : nullptr;
             n.looking = c && n.hidden && n.slot.index == c->searched ? std::max(loot->searchProgress(*c), 0.02f) : 0.0f;
@@ -358,7 +376,7 @@ struct PackScreen::Impl {
                 n.age = 0.0f;
             }
         }
-        n.show(loot->data(), loot->at(n.slot, index), held.count > 0 && held.from == n.slot ? held.count : 0,
+        n.show(loot->data(), loot->at(n.slot, index), source ? held.count : 0,
                n.slot.where == Where::Kit ? takesName(loot->pack.kit.use(n.slot.index)) : "");
     }
     void refresh(const Load& load) {
@@ -392,17 +410,25 @@ struct PackScreen::Impl {
         card.box().opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
-        const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "into it or out of it" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
-        const bool gun = at && parts.fit && gunAt(at->slot);
-        const std::string half = pad ? (gun ? "X  its parts" : "X  take half") : gun ? "F or right click  its parts" : "F or right click  half";
-        if (sheet.visible() && held.count == 0 && (!at || sheet.owns(ui->focused()) || sheet.owns(ui->hovered())))
+        if (sheet.visible() && held.count == 0 && (!at || sheet.owns(ui->focused()) || sheet.owns(ui->hovered()))) {
             setText(*hints, pad ? "A  put on     X  take off\nB  close" : "Enter or click  put on     F or right click  take off\nG or Esc  close the parts     Tab  close all");
-        else if (held.count > 0)
-            setText(*hints, pad ? "A  put here     X  half     Y  drop\nB  put back"
-                                : "Enter or click  put here     F or right click  half     G  drop\nEsc  put back");
-        else
-            setText(*hints, pad ? std::string("A  take     ") + half + (sheet.visible() ? "" : "     Y  drop") + "\nRB  " + to + "     B  close"
-                                : std::string("Enter or click  take     ") + half + (sheet.visible() ? "     G  close the parts" : "     G  drop") + "\nE  " + to + "     Tab or Esc  close");
+        } else if (held.count > 0) {
+            const char* placeAt = !at ? "put here" : at->slot == held.from ? "put back"
+                : parts.fit && isPart(held.item) && gunPlace(at->slot) && gunAt(at->slot) ? "fit part" : destination(at->slot.where);
+            std::string first = std::string(pad ? "A  " : "Enter or click  ") + placeAt;
+            if (held.count > 1) first += pad ? "     X  half" : "     F or right click  half";
+            if (!sheet.visible()) first += pad ? "     Y  drop" : "     G  drop";
+            setText(*hints, first + "\n" + (at ? quickHint(held.from) : "") + (pad ? "B  put back" : "Esc  put back"));
+        } else if (at && !s.empty()) {
+            std::string first = pad ? "A  take" : "Enter or click  take";
+            if (parts.fit && gunAt(at->slot)) first += pad ? "     X  parts" : "     F or right click  parts";
+            else if (s.count > 1) first += pad ? "     X  take half" : "     F or right click  half";
+            if (!sheet.visible()) first += pad ? "     Y  drop" : "     G  drop";
+            else if (!pad) first += "     G  close the parts";
+            setText(*hints, first + "\n" + quickHint(at->slot) + (pad ? "B  close" : "Tab or Esc  close"));
+        } else {
+            setText(*hints, pad ? "B  close" : "Tab or Esc  close");
+        }
     }
     void showHand(vec2 mouse) {
         hand->setVisible(held.count > 0);

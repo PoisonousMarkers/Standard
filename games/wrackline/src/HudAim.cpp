@@ -134,6 +134,13 @@ void HudAim::update(const HudState& s, float dt) {
     m_blocked = math::damp(m_blocked, s.blocked ? 1.0f : 0.0f, 20.0f, dt);
     const bool hands = s.bandage < 1.0f || s.stim < 1.0f;
     const bool changing = s.reload < 1.0f || s.swap < 1.0f; // the ring comes and goes softly, and goes full
+    // The scene gives a sealed or unsearched case the tap. Else a hold can share the button with reload.
+    m_reloadCue = ReloadCue::None;
+    if (m_empty > 0.25f && s.magazine > 0 && s.reserve != 0 && !changing && s.showAim && !hands && !s.bare && !s.packOpen) {
+        const bool use = s.keys.pad && !s.prompt.empty() && !s.prompt.key.empty();
+        if (use && s.prompt.key == "Hold " + s.keys.reload) m_reloadCue = ReloadCue::Prompt;
+        else if (!use || s.prompt.key != s.keys.reload) m_reloadCue = ReloadCue::Aim;
+    }
     m_busy = math::saturate(m_busy + (changing ? dt : -dt) / 0.10f);
     m_busyShare = changing ? math::saturate(s.reload < 1.0f ? s.reload : s.swap) : 1.0f;
     m_there = math::damp(m_there, s.showAim && !hands ? 1.0f : 0.0f, 18.0f, dt);
@@ -279,7 +286,7 @@ void HudAim::beside(HudInk& ink, vec2 at, float out) const {
         const float before = std::exchange(ink.alpha, ink.alpha * in);
         ink.ceramic(c, {w, 26.0f}, vec4(1.0f, 1.0f, 1.0f, 0.45f + 0.55f * pulse));
         ink.figures(n, c + vec2(0.5f * w, 13.0f), 21.0f, kInk, HudInk::Middle);
-        if (m.ammo == 0 && m_empty > 0.25f) {
+        if (m.ammo == 0 && m_empty > 0.25f && (m.reserve == 0 || m_reloadCue == ReloadCue::Aim)) {
             const float now = ease((m_empty - 0.25f) / 0.15f);
             ink.alpha *= now;
             const vec2 under = at + vec2(0.0f, std::max(out + 40.0f, 74.0f) );

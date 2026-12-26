@@ -8,6 +8,8 @@ namespace wl {
 
 class HudAim {
 public:
+    enum class ReloadCue { None, Aim, Prompt };
+    ReloadCue reloadCue() const { return m_reloadCue; }
     void start(const HudState& s);
     void update(const HudState& s, float dt);
     void mark(Mark k);
@@ -36,6 +38,7 @@ private:
     void edges(HudInk& ink) const;
 
     HudState m;
+    ReloadCue m_reloadCue = ReloadCue::None;
     float m_busy = 0.0f, m_busyShare = 1.0f;   // the ring of a reload or a change of guns: opacity, how far
     struct Words {
         std::string text;
