@@ -2347,6 +2347,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     Frame& h = j[inHolster[i] == 2 ? kHolsterL : kHolsterR];
                     h = Frame::mix(h, {vec3(on[3]), glm::normalize(glm::quat_cast(mat3(on)))}, putAway(i));
                 }
+                // Alternative grip trials move the collision shape, even for rejected poses.
+                // Arms and armour must see the rifle in the pose actually being drawn.
+                if (inHandsNow) s.moveAll(b.ofGun(g, f));
                 gunsNow.push_back({&s, magazineOff ? withoutMagazine(g) : std::vector<uint8_t>{}, 0.003f});
             }
         std::vector<Obstacle> inHand(gunsNow.empty() ? gunsNow.end() : gunsNow.end() - 1, gunsNow.end()); // none without a gun
@@ -2451,9 +2454,15 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             const mat4 trunk = matrixOf(chest);
             for (const size_t s : {size_t(0), size_t(1)}) {
                 Yield& gives = b.shoulderYields[s];
-                gives.ease(9.0f, dt);
-                yield(b.flesh, b.shoulderBones[s], trunk, vec3(0.0f), inHand, {vec3(1.0f), vec3(0.0f), 0.065f, 0.0f}, gives, 2);
+                // stand() starts from last frame's arms, including their offsets. Ask
+                // for the change towards rest, then apply the collision correction once.
+                Yield delta;
+                delta.move = gives.move * std::expm1(-9.0f * dt);
+                yield(b.flesh, b.shoulderBones[s], trunk, vec3(0.0f), inHand, {vec3(1.0f), vec3(0.0f), 0.065f, 0.0f}, delta, 2);
+                gives.move = shoulderOffset(gives.move, delta.move, s ? 1.0f : -1.0f, dt);
             }
+        } else {
+            for (Yield& gives : b.shoulderYields) gives.ease(9.0f, dt);
         }
         // The arms go round all of it.
         gunsNow.push_back({&b.flesh, b.bonesOfLimbs({Impl::Torso, Impl::Skull}), -0.010f});

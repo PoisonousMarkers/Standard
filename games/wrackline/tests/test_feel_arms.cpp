@@ -214,3 +214,19 @@ TEST_CASE("arms table" * doctest::skip()) {
             }
 }
 
+
+TEST_CASE("arm: rifle contact stays outside the chest and cannot snap a shoulder across a stride") {
+    for (const float out : {-1.0f, 1.0f}) {
+        for (const float hz : {30.0f, 60.0f, 144.0f}) {
+            vec3 at(0.0f);
+            for (int step = 0; step < 90; ++step) {
+                const vec3 before = at;
+                at = shoulderOffset(at, {step < 35 ? out * 0.06f : -out * 0.06f, 0.02f, 0.0f}, out, 1.0f / hz);
+                CHECK(glm::length(at - before) <= 0.651f / hz);
+                CHECK(out * at.x >= -0.00801f);
+                CHECK(glm::length(at) < 0.06501f);
+            }
+            CHECK(glm::length(shoulderOffset(at, vec3(0.0f), out, 1.0f / hz) - at) < 1e-6f);
+        }
+    }
+}
