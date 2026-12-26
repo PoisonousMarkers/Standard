@@ -85,6 +85,14 @@ def land():
     soil = .92 * wind + .48 * gullies + rough * (.16 * clumps + .035 * noise(21, 2.5))
     horizon = smooth((edge - 5) / 58) * (7 + 3.2 * noise(27, 53))
     h = 4 + (hills - drainage + soil + horizon) * smooth((away - 1) / 23)
+    # Cut the road through short rises and fill hollows. Footpaths keep more
+    # of the grade. Taper the earthwork to zero at each level foundation.
+    from scipy.ndimage import gaussian_filter
+    earthwork = smooth((away - 1) / 12)
+    cart = 1 - smooth((road - 3) / 9)
+    foot = 1 - smooth((trail - 1.2) / 5)
+    h += earthwork * (cart * (gaussian_filter(h, 6 / STEP) - h)
+                      + (1 - cart) * foot * (gaussian_filter(h, 2.7 / STEP) - h))
     h = np.clip(h, .35, 15.9)
     # Stand edges follow moisture and aspect rather than a circle around the summit.
     wood = smooth(.69 + .51 * wind - .37 * gullies + .21 * clumps + .11 * drainage)
