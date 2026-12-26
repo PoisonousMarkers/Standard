@@ -345,7 +345,12 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
         const bool visible = here || (coming && until <= ExitMotion::approach) || gone;
         put(m_rides[i], at, visible, jump || !rideThere(i), place.yaw);
         for (const auto& [name, e] : m_rides[i].named)
-            if (name == "lamp") m_world->get<PointLightComponent>(e).intensity = visible ? 3.0f : 0.0f;
+            if (name == "lamp") {
+                // An absent ride should not take a slot from a visible light.
+                auto& light = m_world->get<PointLightComponent>(e);
+                light.enabled = visible;
+                light.intensity = visible ? 3.0f : 0.0f;
+            }
         if (place.kind == ExitKind::Skip) {
             const float cable = m_flats ? place.board.y + kCableOver : kCable;
             if (!m_rides[i].named.empty()) { // up to the cable, whatever the height; its eye goes with the end of it
