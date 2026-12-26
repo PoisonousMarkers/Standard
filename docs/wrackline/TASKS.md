@@ -5,6 +5,7 @@ Written 25 December 2026. Tick off, change and add here in the pull request that
 
 **Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
 The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
+Check that the direction of a hit remains readable as the camera turns and the player aims.
 Check the shorter held exit guide with open routes, upcoming rides and no available route.
 The field repair change uses an existing Shell plate and the vest wear already stored in saves.
 Check both vest capacities, the last partial repair, and the disabled action without plates.

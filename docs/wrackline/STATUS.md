@@ -6,6 +6,11 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Incoming damage
+
+A short arc indicates where the hit came from. Check the vest with `--shot 26`, turning with `--hud 44`
+and several hits together with `--hud 58`.
+
 ## Exit guide
 
 Hold V or LB for up to three exits, prioritising active rides and open routes. At most one upcoming exit
