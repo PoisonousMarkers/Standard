@@ -436,7 +436,8 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || tending() || m_gadgets.busy() || m_line.busy() || m_change.active() || m_guns->bare() || !alive();
+    // The rack can still have a shot or reload queued after the trigger is up.
+    s.gunLowered = m_melee < 1.0f || m_motor->gunLowered() || m_motor->state() == MoveState::Roll || tending() || m_gadgets.busy() || m_line.busy() || m_change.active() || m_guns->bare() || !alive();
     s.sinceSprint = std::min({m_motor->sinceSprint(), m_sinceTending, m_sinceChange});
     return s;
 }
