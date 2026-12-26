@@ -86,6 +86,16 @@ TEST_CASE("sim: a kick needs no rounds and strikes once at the reach of the boot
         CHECK(g.sim.guns().ammo() == 0);
         CHECK(g.sim.bullets().empty());
     }
+    SUBCASE("an empty magazine waits for the foot to come back before reloading") {
+        s.guns.supply(g.sim.guns().current()) = 8;
+        g.sim.supply(s);
+        g.in.melee = true;
+        g.step(20);
+        CHECK(g.sim.melee(1.0f) < 1.0f);
+        CHECK_FALSE(g.sim.guns().reloading());
+        g.step(20);
+        CHECK(g.sim.guns().reloading());
+    }
     SUBCASE("empty hands can finish a target") {
         g.sim.supply({});
         REQUIRE(g.sim.guns().bare());
