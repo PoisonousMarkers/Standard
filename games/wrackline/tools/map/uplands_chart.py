@@ -86,7 +86,7 @@ def relief(h, trees):
 def curve(path):
     t = np.r_[0, np.cumsum(np.hypot(*np.diff(path, axis=0).T))]
     q = CubicSpline(t, path, bc_type="natural")(np.arange(0, t[-1], .4))
-    return [point(*p) for p in q]
+    return [point(x, z) for x, z in q if abs(z) <= SPAN / 2]
 
 
 def fir(d, x, y, color):
