@@ -1809,9 +1809,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const vec3 closer(0.0f, 0.0f, longReach(g)); // a gun with its front hand far out hangs further back
         low.at += low.turn * closer;
         aimed.at += aimed.turn * (0.20f * closer);
-        // The rear magazine must travel directly between low carry and sprint.
+        // With the bulky Vest75 the rear magazine must travel directly between low carry and sprint.
         // A second sprint fade here would steer it through the aiming pose on braking.
-        Frame f = Frame::mix(aimed, low, loose * math::saturate(1.0f - std::max({b.climb, b.swim, b.down})) * (g == kHalyard ? 1.0f : 1.0f - b.sprint));
+        Frame f = Frame::mix(aimed, low, loose * math::saturate(1.0f - std::max({b.climb, b.swim, b.down})) * (g == kHalyard && p.vestMost >= 60.0f ? 1.0f : 1.0f - b.sprint));
         // Sliding: low against the front, along the leg that is ahead.
         if (b.slide > 0.0f) f = Frame::mix(f, {chest.point(vec3(0.20f, -0.14f, -0.15f) * mirror), lookTurn * turned({0.16f, -0.02f + 0.025f * shaken, -0.15f})}, loose * b.slide);
         if (fresh) {
@@ -2840,7 +2840,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             lift = math::clamp(lift, -0.17f, 0.43f), ahead = math::clamp(ahead, -0.26f, 0.43f);
             // Keep the trigger shoulder ahead of the Halyard's rear magazine in low carry.
             // Blend across shoulders instead of switching both elbows on at the midpoint.
-            const float rearGrip = held == kHalyard ? loose * (1.0f - offGun) * smooth(0.5f + 0.5f * out * p.side) : 0.0f;
+            const float rearGrip = held == kHalyard && p.vestMost >= 60.0f ? loose * (1.0f - offGun) * smooth(0.5f + 0.5f * out * p.side) : 0.0f;
             ahead += 0.18f * rearGrip;
             if (adjust.shoulderLift != 0.0f) lift += math::radians(adjust.shoulderLift);
             if (adjust.shoulderForward != 0.0f) ahead += math::radians(adjust.shoulderForward);
