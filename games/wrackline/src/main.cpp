@@ -34,6 +34,7 @@
 //   --view "X Y Z X Y Z FOV MINUTE"  such a picture from anywhere on the Flats: the eye, what it looks at, degrees, and the minute
 //                               of the raid; several with commas between. --drawn N draws the last N frames of each (2), for smooth edges
 //   --view-speed MPS           with --view: move horizontally along the view at this many metres per second (60 frames/s)
+//   --view-bob METRES          with --view: rock forward and back twice per second, added to --view-speed (default speed 0)
 //   --fx-at "shell, splash"     with either of those: plays these moments where the picture looks, with pictures 1, 3, 6 ... 240 frames
 //                               later, called view_1_shell_003.png: shell, rocket, shots, splash, fall, steps, fog, land
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
@@ -107,6 +108,7 @@
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_messagebox.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -152,7 +154,7 @@ int main(int argc, char** argv) {
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
-    float viewSpeed = 0.0f;
+    float viewSpeed = 0.0f, viewBob = 0.0f;
     int look = 0;
     bool lookNamed = false;
     std::string everyLook;
@@ -209,6 +211,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--site-shot") && more) raid = true, raidShot = 1, siteShot = argv[++i];
         else if (!std::strcmp(a, "--view") && more) raid = true, raidShot = 1, views = argv[++i];
         else if (!std::strcmp(a, "--view-speed") && more) viewSpeed = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--view-bob") && more) viewBob = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--fx-at") && more) fxAt = argv[++i];
         else if ((!std::strcmp(a, "--picture-look") || !std::strcmp(a, "--picture-look-named")) && more) {
             lookNamed = a[14] != '\0';
@@ -424,12 +427,14 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid) {
-            const bool movingView = viewSpeed != 0.0f && !views.empty();
+            const bool movingView = !views.empty() && siteShot.empty() && (viewSpeed != 0.0f || viewBob != 0.0f);
             auto scene = std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming || movingView ? 1u : 0u});
-            if (movingView) scene->watch = [&app, viewSpeed](sd::Camera& camera) {
+            if (movingView) scene->watch = [&app, viewSpeed, viewBob](sd::Camera& camera) {
                 auto ahead = camera.forward();
                 ahead.y = 0.0f;
-                if (glm::length(ahead) > 1.0e-4f) camera.position += glm::normalize(ahead) * (viewSpeed * static_cast<float>(app.timing().frameIndex) / 60.0f);
+                const float frame = static_cast<float>(app.timing().frameIndex);
+                const float travel = viewSpeed * frame / 60.0f + viewBob * std::sin(sd::math::kTau * frame / 30.0f);
+                if (glm::length(ahead) > 1.0e-4f) camera.position += glm::normalize(ahead) * travel;
             };
             app.setScene(std::move(scene));
         } else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
