@@ -1,5 +1,13 @@
 # WRACKLINE: where it stands
 
+## Demo 9 integration check, 26 December 2026
+
+At `1bbfea7`, the integration tree matches `fb07687` on the staging branch.
+It includes 410 commits beyond `727c580`. The whitespace check passed.
+Since `7f12da5`, the only code changes blend the Halyard correction across shoulder
+swaps and restrict it to the heavy vest. Windows validation is pending.
+The max campaign uses `wrackline-max-demo-9`. Keep Demo 8 separate.
+
 ## Windows integration for Demo 9
 
 Character Studio is a separate target, `wrackline_viewer`, beside the game. It shares models and

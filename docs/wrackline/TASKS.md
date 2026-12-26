@@ -1,5 +1,20 @@
 # WRACKLINE: open work, cut into tasks
 
+## Demo 9 release checks
+
+- Rebuild the game, tests and Character Studio together. Recheck ramp slide joint
+  speed and head recoil at the original limits, then run the full WRACKLINE unit
+  and gameplay suites and the Studio sweep.
+- Inspect rifle carry, market idle, Halyard sprint and braking on both sides with
+  heavy gear, Uplands shots 182 and 183, and near and distant firs in motion.
+  Review HUD framing at 1280×720, 1920×1080 and 3440×1440.
+- Measure woodland performance at 1080p High with ray tracing and DLSS off.
+  Verify package hashes, current navigation files and the wrackline-demo.txt
+  marker beside the executable so the game selects the separate demo profile.
+
+The numbered briefs below are historical. Check the integrated code before
+assigning work from them.
+
 For a coordinator that hands each task to a thread of its own. [`STATUS.md`](STATUS.md) says what is done and what each branch holds.
 Written 25 December 2026. Tick off, change and add here in the pull request that changes it.
 
@@ -141,9 +156,7 @@ Both sites were regenerated with unchanged site data. Inspect the second tug fro
 
 ## Line gun removal checks
 
-When integrating `codex/no-line`, remove the line gun control in RaidHud.cpp and update the game
-README, including yard shots 28–35, Flats shots 37–38, staged HUD examples and saved rides.
-After Demo 8 closes, run the WRACKLINE unit suite and yard and raid self-tests. Check F and R3
+The HUD and game README now reflect the line gun removal. Check F and R3
 with a gun drawn, F for splitting stacks, and the equipment layout with a controller. Open a Demo 8
 save with an equipped line gun and verify the rest of the kit and Winch room levels survive a restart.
 
