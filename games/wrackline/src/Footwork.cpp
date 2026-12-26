@@ -42,12 +42,18 @@ Footwork::Floor Footwork::floorAt(const Gait& g, const vec3& p) const {
 Footwork::Floor Footwork::floorUnder(const Gait& g, const vec3& p, float heading) const {
     Floor f = floorAt(g, p);
     if (!g.world) return f;
-    for (const float along : {kBallAhead, -kHeelBehind}) {
-        const vec3 off = ahead(heading) * along;
+    // Follow a continuous slope. At a lip, support the whole boot on the highest
+    // contact, including a kerb that catches only the toe or one edge.
+    const vec3 front = ahead(heading), edge = aside(heading) * 0.045f;
+    float top = f.y;
+    bool stepped = false;
+    for (const vec3& off : {front * kBallAhead, front * kTipAhead, -front * kHeelBehind, edge, -edge}) {
         const Floor other = floorAt(g, p + off);
-        if (other.y > f.y - (f.up.x * off.x + f.up.z * off.z) / f.up.y + 0.03f) f = {other.y, math::kUp};
+        top = std::max(top, other.y);
+        const float plane = f.y - glm::dot(f.up, off) / f.up.y;
+        if (other.y > plane + 0.012f) stepped = true;
     }
-    return f;
+    return stepped ? Floor{top, math::kUp} : f;
 }
 
 vec3 Footwork::restAt(const Gait& g, int side, float yaw) const {
@@ -410,8 +416,21 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
                 f.swinging = false;
                 f.now.standing = true;
                 f.now.heading = wrap(f.now.heading);
-                f.now.at.y = f.ground = to.y;
+                // A last turn or a long stride can put the foot short of its goal.
+                // Keep the contact where it actually landed for the entire stance.
+                const Floor here = floorUnder(g, f.now.at, f.now.heading);
+                f.now.up = here.up;
+                f.now.at.y = f.ground = here.y;
                 if (brakes && m_going && place > 0.5f && place < 0.97f) early = 1.0f - place;
+            } else if (g.world) {
+                // The boot may cross a higher step on its way down to a lower one.
+                const Floor here = floorUnder(g, f.now.at, f.now.heading);
+                if (here.y > f.now.at.y) {
+                    f.floor += here.y - f.now.at.y; // continue the swing from the raised position
+                    f.rise = std::max(0.0f, f.rise);
+                    f.now.at.y = here.y;
+                    f.now.up = here.up;
+                }
             }
         }
         // Forward: down on the heel, or nearly flat when fast; over the ball at the end of a stand, and the boot
