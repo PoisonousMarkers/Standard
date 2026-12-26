@@ -27,7 +27,7 @@ constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the 
 constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
-constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203, kBankWalk = 204;
+constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203, kBankWalk = 204, kBankRun = 205;
 bool pondsShot(int shot) { return shot == kPondsEbb || shot == kPondsHigh; }
 
 constexpr int kSiteShot = 99; // as a --raid-shot
@@ -616,11 +616,15 @@ void RaidScene::fixedUpdate(float dt) {
                     m_raidShot, tick, m_game->raid()->water(), feet.x, feet.y, feet.z, eye.x, eye.y, eye.z);
         }
     }
-    if (m_raidShot == kPumpWalk || m_raidShot == kBankWalk) {
+    if (m_raidShot == kPumpWalk || m_raidShot == kBankWalk || m_raidShot == kBankRun) {
         const int tick = m_actionStep++;
         m_input = {};
-        m_input.walkOnly = true;
-        if (tick >= 15 && tick < 345) m_input.move.y = 1.0f;
+        const bool jog = m_raidShot == kBankRun;
+        m_input.walkOnly = !jog;
+        // Orbit the runner without steering off the line of the walk.
+        const float yaw = jog ? 2.4f * math::clamp(static_cast<float>(tick) / 195.0f, 0.0f, 1.0f) : 0.0f;
+        if (jog) m_sim->setLook(yaw, -0.32f);
+        if (tick >= 15 && tick < 345) m_input.move = vec2(std::sin(yaw), std::cos(yaw));
         if (tick % 10 == 0) {
             const vec3 p = m_sim->motor().feet();
             SD_INFO("Ground shot {} tick {} feet ({:.3f}, {:.3f}, {:.3f}) ground {:.3f}", m_raidShot, tick, p.x, p.y, p.z, m_land->height(p.x, p.z));
@@ -1326,7 +1330,7 @@ void RaidScene::stageFlats() {
     if (m_raidShot == kPumpWalk) {
         m_game->skipAhead(540.0f);
         stand({-228.5f, 1.7f, -115.0f}, {-228.5f, -1.7f, -120.0f});
-    } else if (m_raidShot == kBankWalk) {
+    } else if (m_raidShot == kBankWalk || m_raidShot == kBankRun) {
         // Cross the twisted sand cell on the eastern bank at (361.67, -389.79).
         m_game->skipAhead(540.0f);
         stand({361.67f, 8.0f, -384.0f}, {361.67f, 2.0f, -390.0f});
