@@ -73,7 +73,8 @@ struct Controls {
         const float duration = move.duration();
         REQUIRE(duration > 0);
         int frames = 0;
-        while (game.motion() && frames * dt < duration + 2 * dt) {
+        // Allow the motor time to step up to the machine before the hand motion begins.
+        while (game.motion() && frames * dt < duration + 1.1f) {
             tick();
             ++frames;
         }
