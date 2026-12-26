@@ -514,6 +514,7 @@ TEST_CASE("looks: mirror and model have the same fitted pieces even without dyes
         REQUIRE(loaded->parts.size() == first + 4);
         REQUIRE(mirror.parts.size() == loaded->parts.size());
         size_t total = 0;
+        std::set<std::string> mounts;
         for (size_t i = first; i < mirror.parts.size(); ++i) {
             const MeshData& m = mirror.parts[i].mesh;
             REQUIRE(m.skinned());
@@ -522,11 +523,22 @@ TEST_CASE("looks: mirror and model have the same fitted pieces even without dyes
             bool valid = true;
             for (u32 v : m.indices) valid &= v < m.vertices.size();
             for (size_t v = 0; v < m.vertices.size(); ++v) {
-                valid &= m.skin[v].joints[0] < loaded->skeleton.joints.size() && m.skin[v].weights[0] == 1;
+                const auto joint = m.skin[v].joints[0];
+                REQUIRE(joint < loaded->skeleton.joints.size());
+                const std::string& name = loaded->skeleton.joints[joint].name;
+                mounts.insert(name);
+                valid &= m.skin[v].weights[0] == 1;
+                if (name.ends_with("_R")) valid &= m.vertices[v].position.x > 0;
+                if (name.ends_with("_L")) valid &= m.vertices[v].position.x < 0;
                 valid &= std::abs(glm::length(m.vertices[v].normal) - 1.0f) < .001f;
             }
             CHECK(valid);
         }
+        std::set<std::string> expected;
+        if (c.slot == LookSlot::Helmet) expected = {"head"};
+        if (c.slot == LookSlot::Arms) expected = {"plate_shoulder_R", "plate_shoulder_L", "fore_R", "fore_L"};
+        if (c.slot == LookSlot::Legs) expected = {"thigh_R", "thigh_L", "knee_R", "knee_L", "shin_R", "shin_L"};
+        CHECK(mounts == expected);
         CHECK(total > 100);
         CHECK(total < 10000);
     }
@@ -576,4 +588,16 @@ TEST_CASE("looks page: returning to sets restores the first preview and a pad ca
     b.frame();
     CHECK(b.put() == "Preview");
     CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern"));
+}
+
+TEST_CASE("looks page: a gamepad can enter and leave sets from the first row") {
+    LookBench b;
+    for (const char* id : {"look_set_caisson", "look_helmet_regular"}) {
+        b.button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        REQUIRE(b.scene.ui().focused() == b.at("look_collections"));
+        b.button(kA);
+        b.frame();
+        CHECK(b.scene.ui().focused() == b.at(id));
+    }
+    CHECK(b.changed == 0);
 }

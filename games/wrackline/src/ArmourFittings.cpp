@@ -171,12 +171,34 @@ struct Bench {
         }
     }
 
+    // A bent guard or cable. Keep the seam on the same side through the bend.
+    void bend(Finish f, vec3 a, vec3 b, vec3 c, vec3 d, float radius, vec3 axis) {
+        MeshData& m = parts[f].mesh;
+        constexpr u32 around = 10, steps = 18;
+        for (u32 i = 0; i <= steps; ++i) {
+            const float t = static_cast<float>(i)/steps, u = 1-t;
+            const vec3 centre = u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*d;
+            const vec3 tangent = glm::normalize(u*u*(b-a) + 2*u*t*(c-b) + t*t*(d-c));
+            const vec3 x = glm::normalize(glm::cross(axis,tangent)), y = glm::cross(tangent,x);
+            const auto start = static_cast<u32>(m.vertices.size());
+            for (u32 j = 0; j < around; ++j) {
+                const float angle = 2*math::kPi*static_cast<float>(j)/around;
+                const vec3 n = std::cos(angle)*x + std::sin(angle)*y;
+                m.vertices.push_back({(centre + radius*n)*.001f,n,vec2(0)});
+                m.skin.push_back(skin);
+                if (i == 0) continue;
+                const u32 p = start+j, q = start+(j+1)%around;
+                m.indices.insert(m.indices.end(), {p-around,q-around,q,p-around,q,p});
+            }
+        }
+    }
+
     void head(Trim style) {
         const vec3 vertical(0,1,0), rear(0,0,1);
-        if (!mount("head",{0,1700,106},rear,vertical)) return;
+        if (!mount("head",{0,1700,115},rear,vertical)) return;
         if (style == Trim::Tern) {
             for (float s : {-1.f,1.f}) {
-                mount("head",{s*43,1736,102},{s*.35f,.12f,1},vertical,1.06f);
+                mount("head",{s*43,1736,113},{s*.35f,.12f,1},vertical,1.06f);
                 vane(s);
             }
         } else {
@@ -185,10 +207,14 @@ struct Bench {
 
         for (float s : {-1.f,1.f}) {
             // Keep the stock side clear below the ear.
-            mount("head",{s*105,1710,-18},{s,0,0},vertical,.78f);
+            const float ear = style == Trim::Caisson ? 129.f : style == Trim::Sounder ? 119.f : 111.f;
+            mount("head",{s*ear,1710,-18},{s,0,0},vertical,.78f);
             if (style == Trim::Caisson) {
                 valve();
+                bend(Alloy,{s*28,1748,116},{s*34,1877,86},{s*59,1831,-156},{s*62,1758,-154},7,{1,0,0});
             } else if (style == Trim::Bobbin) {
+                bend(Seal,{s*44,1702,119},{s*118,1700,121},{s*134,1650,40},{s*117,1693,10},10,vertical);
+                bend(Inlay,{s*40,1714,119},{s*111,1724,120},{s*131,1675,55},{s*119,1701,9},4,vertical);
                 bar(Seal,0,0,106,78,-33,9);
                 for (float y : {-30.f,30.f}) bar(Alloy,0,y,116,16,7,19);
                 for (int i = -3; i <= 3; ++i)
@@ -197,7 +223,7 @@ struct Bench {
                 disc(Seal,0,0,43,-36,19);
                 disc(Alloy,0,0,36,18,24);
                 disc(Enamel,0,0,28,23,29);
-                const float h = s < 0 ? 156.f : 74.f;
+                const float h = s < 0 ? 198.f : 96.f;
                 bar(Seal,-12,h/2,14,h,-1,18);
                 bar(Alloy,-12,h-12,17,32,4,22);
                 bar(Inlay,-12,h-4,18,8,20,24);
@@ -248,15 +274,15 @@ struct Bench {
             const std::string side = s > 0 ? "_R" : "_L";
             if (arms) {
                 const vec3 upArm(.65f*s,.76f,0);
-                const vec3 shoulder = heavy ? vec3(307*s,1449,76) : vec3(276*s,1453,64);
+                const vec3 shoulder = heavy ? vec3(314*s,1456,90) : vec3(282*s,1459,75);
                 if (mount("plate_shoulder"+side,shoulder,{.55f*s,.56f,1},{-.36f*s,1,0},heavy ? 1.04f : .78f))
                     motif(style,s);
                 const vec3 centre(575*s,1137,heavy ? 42.f : 33.f);
                 if (mount("fore"+side,centre,upArm+vec3(0,0,1),{-.76f*s,.65f,0},.85f)) cuff(style);
             } else {
-                if (mount("thigh"+side,{185*s,707,-39},{s,0,.12f},{0,1,0},.82f)) motif(style,s);
-                if (mount("shin"+side,{(heavy ? 183.f : 173.f)*s,327,10},{s,0,.18f},{0,1,0},.87f)) cuff(style);
-                if (mount("knee"+side,{103*s,506,heavy ? -115.f : -98.f},{0,0,-1},{0,1,0},.78f)) {
+                if (mount("thigh"+side,{196*s,707,-39},{s,0,.12f},{0,1,0},.82f)) motif(style,s);
+                if (mount("shin"+side,{(heavy ? 196.f : 185.f)*s,327,10},{s,0,.18f},{0,1,0},.87f)) cuff(style);
+                if (mount("knee"+side,{103*s,506,heavy ? -124.f : -107.f},{0,0,-1},{0,1,0},.78f)) {
                     bar(Seal,0,0,98,38,-28,4);
                     bar(Alloy,0,0,93,30,3,9);
                     bar(Enamel,0,0,85,24,8,12);

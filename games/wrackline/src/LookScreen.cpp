@@ -20,11 +20,22 @@ struct Looking : Picture { // turned by pulling at it
     void pointerDrag(UiContext&, vec2 pixel) override { pulled += (pixel.x - last.x) / std::max(screenScale(), 0.01f), last = pixel; }
 };
 
-struct SetButton : UiButton {
+// The toggle sits below the mirror, far from the first row in spatial navigation.
+struct LookButton : UiButton {
+    using UiButton::UiButton;
+    UiButton* toPage = nullptr;
+    bool navigate(UiContext& ctx, int dx, int) override {
+        if (dx >= 0 || !toPage) return false;
+        ctx.setFocus(toPage);
+        return true;
+    }
+};
+
+struct SetButton : LookButton {
     const LookChoice& helmet;
     std::array<vec3, kLookColours> palette{};
     bool selected = false;
-    SetButton(const LookChoice& c, const LookData& data) : UiButton(c.name), helmet(c) {
+    SetButton(const LookChoice& c, const LookData& data) : LookButton(c.name), helmet(c) {
         for (size_t i = 0; i < palette.size(); ++i) {
             const auto slot = static_cast<LookSlot>(i + kLookParts);
             if (const LookChoice* dye = data.find(slot, c.id)) palette[i] = dye->shown;
@@ -45,10 +56,10 @@ struct SetButton : UiButton {
 };
 
 // One part or colour. A ring round what you look at, a bar under what you have on.
-struct ChoiceButton : UiButton {
+struct ChoiceButton : LookButton {
     const LookChoice* choice = nullptr;
     bool chosen = false, on = false, yours = true;
-    explicit ChoiceButton(const LookChoice& c) : UiButton(static_cast<size_t>(c.slot) < kLookParts ? c.name : ""), choice(&c) {}
+    explicit ChoiceButton(const LookChoice& c) : LookButton(static_cast<size_t>(c.slot) < kLookParts ? c.name : ""), choice(&c) {}
     const char* typeName() const override { return "look"; }
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
         const float s = p.scale;
@@ -214,6 +225,7 @@ struct LookScreen::Impl {
                     b.setId("look_set_" + c->id);
                     b.onFocus([this, c](bool on) { if (on) preview(*c); });
                     b.onClick([this, c] { preview(*c); ui->setFocus(act); });
+                    if (sets.empty()) b.toPage = toggle;
                     sets.push_back(&b);
                 }
             }
@@ -236,6 +248,7 @@ struct LookScreen::Impl {
                         if (wardrobe->owns(*c)) put();
                         else ui->setFocus(act);
                     });
+                    if (buttons.empty()) b.toPage = toggle;
                     buttons.push_back(&b);
                 }
             }
