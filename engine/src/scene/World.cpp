@@ -1,5 +1,6 @@
 #include "scene/World.h"
 #include "core/Profile.h"
+#include "scene/SurfaceMotion.h"
 #include "animation/Animator.h"
 #include "fluid/FluidSystem.h"
 #include "particles/Particles.h"
@@ -14,13 +15,6 @@
 namespace sd {
 
 namespace {
-// Where an entity was first drawn, and whether it has moved since (World::render).
-struct PaintRest {
-    mat4 at{1.0f};
-    bool moved = false;
-};
-
-
 vec3 colliderCenter(const Transform& t, const Collider& c) { return t.position + c.offset; }
 
 AABB colliderBox(const Transform& t, const Collider& c) {
@@ -373,23 +367,14 @@ void World::render(Renderer& renderer, float alpha) {
         return nullptr;
     };
 
-    // Brush strokes are laid out on the world, but on the mesh itself for whatever has moved
-    // since it was first drawn (and from then on, so its paint doesn't jump when it stops).
-    // Water lies in pools on what stands still, and the tide wets it, but not what has walked in since.
-    const bool painted = renderer.painterly(), wet = renderer.soaks();
-    auto carriesPaint = [&](Entity e, const mat4& now) {
-        if (!painted && !wet) return false;
-        PaintRest& rest = m_registry.get_or_emplace<PaintRest>(e, now, false);
-        for (int c = 0; c < 4 && !rest.moved; ++c) rest.moved = glm::any(glm::greaterThan(glm::abs(now[c] - rest.at[c]), vec4(1e-3f)));
-        return rest.moved;
-    };
+    SurfaceMotion surfaces(m_registry, renderer.painterly() || renderer.soaks());
 
     for (auto [e, t, mr] : m_registry.view<Transform, MeshRenderer>().each()) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
         const mat4 world = at(e);
         const PaintLayer* paint = paintOf(e);
         if (paint && paint->loss <= 0.0f) paint = nullptr;
-        const bool moves = carriesPaint(e, world);
+        const bool moves = surfaces.moves(e, world);
         if (paint || moves) {
             Material m = mr.material;
             if (paint) paint->apply(m);
@@ -414,7 +399,7 @@ void World::render(Renderer& renderer, float alpha) {
         }
         const PaintLayer* paint = paintOf(e);
         if (paint && paint->loss <= 0.0f) paint = nullptr;
-        const bool moves = carriesPaint(e, world);
+        const bool moves = surfaces.moves(e, world);
         for (const ModelPart& part : mr.model->parts) {
             Material m = part.material;
             m.color *= mr.tint;
