@@ -110,6 +110,7 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
     const RaidLand::Sea wide = land.sea();
     m_low = map.lockdown ? -1.0e9f : rules.tide.start;
     m_models = art.props;
+    if (map.lockdown && art.make) buildControls(art);
     const MeshRef cube = art.cube, ball = art.sphere, tube = art.cylinder;
     constexpr float w = RaidGround::kHalfWidth, shore = RaidGround::kShore, barrage = RaidGround::kBarrage;
 
