@@ -563,6 +563,7 @@ struct StorageScreen::Impl {
         UiNode& sorting = *grid(*leftPanel);
         orderButton = press(sorting, "", "storage_order", [this] { nextOrder(); });
         press(sorting, "Tidy up", "storage_tidy", [this] { all([this] { home->tidyStorage(order); }); });
+        press(sorting, "Pack ammo", "storage_pack_ammo", [this] { all([this] { home->packAmmo(); }); });
         list = &leftPanel->add<List>(*this);
         flat(*list, vec4(0.0f), 0.0f);
         list->style.normal.accent = vec4(vec3(kCream), 0.5f);

@@ -8,6 +8,8 @@ The experimental edge and terrain shaders are still on hold. See [STATUS.md](STA
 Review Sightline on a narrow window and ultrawide, including mixed orders and Walk around. Check F1 mouse capture and the depth-of-field slider.
 Check that the direction of a hit remains readable as the camera turns and the player aims.
 Check the shorter held exit guide with open routes, upcoming rides and no available route.
+Check Pack ammo on a continued demo, with two guns sharing rounds and with full pockets.
+Compare remaining rounds and loot space after two sites with the free kit and the stocked kit.
 The field repair change uses an existing Shell plate and the vest wear already stored in saves.
 Check both vest capacities, the last partial repair, and the disabled action without plates.
 The fourth review build groups recipes and offers a separate maxed campaign in the local package.

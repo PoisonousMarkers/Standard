@@ -48,6 +48,7 @@ public:
     void putAway();                // everything you have ready goes back
     void freeKit();                // and the free kit in its place
     void packUp(const std::string& item, int count); // out of the storage, to what you take already
+    void packAmmo(); // one stack per type used by the equipped guns, from storage
     bool hasFreeKit() const;
     // The things you took on the last raid, as far as there are any. Gives how many kinds are missing or short.
     int sameAgain();
