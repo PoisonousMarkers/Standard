@@ -1,0 +1,71 @@
+"""Original dry ground, deeply fissured bark, paired needles and broadleaf litter."""
+import numpy as np
+from PIL import Image
+
+from textures import OUT, Canvas, save, sat, smooth
+
+
+def material(name, c, rgb, height, rough, terrain=False):
+    normal = c.normal(height)
+    if terrain:
+        low, high = np.percentile(height, (1, 99))
+        depth = sat((height - low) / (high - low))
+        normal[..., 2] = 1
+        for suffix, picture, alpha in (("_t", rgb, depth), ("_tn", normal, rough)):
+            layer = np.rint(sat(np.dstack([picture, alpha])) * 255).astype("u1")
+            Image.fromarray(layer).save(OUT / f"uplands_{name}{suffix}.png")
+    else:
+        save("uplands_" + name, rgb, normal, sat(rough))
+
+
+def ground():
+    for i, (name, base) in enumerate([("meadow", (112, 126, 71)), ("litter", (110, 88, 60)),
+                                      ("shale", (118, 116, 104))]):
+        c = Canvas(42 + i, 1024, 1024, 6, 6)
+        patch, clod, grain = c.noise(1.7), c.noise(.27), c.noise(.045)
+        rough = .87 - .036 * grain
+        value = 1 + .09 * patch + .086 * clod + .10 * grain
+        rgb = value[..., None] * np.array(base, "f4") / 255
+        height = .0025 * clod + .0007 * grain
+        if name == "shale":
+            seams = smooth(abs(c.noise(.8, 2) + .09 * grain), 0, .3)
+            height += seams * .005
+            rgb *= (.61 + .39 * seams)[..., None]
+            rough -= .1 * seams
+        else:
+            blades = name == "meadow"
+            count = 41000 if blades else 10500
+            x, z = c.rng.uniform(0, 6, (2, count))
+            angle = c.rng.uniform(0, 6.28, count)
+            rise, who, tip = c.strands(x, z, angle, c.rng.uniform(.04, .17, count),
+                                       .013 if blades else .045, bend=.29)
+            hue = np.array([.62, .63, .32] if blades else [.54, .39, .20], "f4")
+            leaf = hue * (.43 + .64 * who + .17 * tip + .08 * grain)[..., None]
+            rgb += (leaf - rgb) * rise[..., None]
+            height += rise * (.002 + .003 * who)
+            rough -= .064 * rise
+        material(name, c, rgb, height, rough, terrain=True)
+
+
+def vegetation():
+    c = Canvas(85, 512, 1024, 1.8, 3.6)
+    split, knot, fibre = c.noise(.18, .125), c.noise(.45, .42), c.noise(.046, .28)
+    ridges = smooth(split + .45 * knot + .2 * fibre, -.98, .29)
+    height = .013 * ridges + .003 * knot + .0018 * fibre
+    shade = .54 + .55 * ridges + .11 * knot + .081 * fibre
+    rgb = shade[..., None] * np.array([.34, .275, .221])
+    lichen = smooth(c.noise(.47) + .3 * fibre, 1, 1.7)
+    rgb += (np.array([.50, .52, .38]) - rgb) * lichen[..., None]
+    material("bark", c, rgb, height + .001 * lichen, .87 + .04 * fibre)
+    for i, (name, tone) in enumerate([("pine", (.206, .307, .205)),
+                                      ("hazel", (.32, .417, .194))]):
+        c = Canvas(97 + i, 512, 512, 1.4, 1.4)
+        patch, shadow, grain = c.noise(.54), c.noise(.18), c.noise(.04)
+        n = 1000 if i else 2900
+        x, z = c.rng.uniform(0, 1.4, (2, n))
+        direction = c.rng.normal(0, .81, n)
+        relief, tint, tip = c.strands(x, z, direction, c.rng.uniform(.047, .16, n),
+                                      .055 if i else .013, bend=.24)
+        light = .74 + .13 * patch + .155 * shadow + .082 * grain + relief * (.63 * tint + .25 * tip)
+        height = .002 * shadow + .0035 * relief * (.5 + tint) + .0004 * grain
+        material(name, c, light[..., None] * np.array(tone), height, .82 - .13 * relief)

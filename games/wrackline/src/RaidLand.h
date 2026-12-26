@@ -32,6 +32,7 @@ public:
 using LandRef = std::shared_ptr<const RaidLand>;
 
 inline constexpr const char* kGreyLand = "grey";
+inline constexpr const char* kUplands = "uplands";
 inline constexpr const char* kFlatsLand = "flats";
 LandRef greyLand();
 

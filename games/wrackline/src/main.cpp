@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     bool tide = false, raid = false, storage = false, game = false, firsts = false;
     std::string guns, robots, skills;
     wl::TideOptions tideOptions;
-    bool flats = false, setOut = false;
+    bool previewProfile = false, uplands = false, flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
     int font = -1;
     bool fontNamed = false;
@@ -253,6 +253,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--robots") && more) robots = argv[++i];
         else if (!std::strcmp(a, "--skills") && more) skills = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
+        else if (!std::strcmp(a, "--preview-profile")) previewProfile = true;
+        else if (!std::strcmp(a, "--uplands")) raid = uplands = true;
         else if (!std::strcmp(a, "--flats")) raid = flats = true;
         else if (!std::strcmp(a, "--set-out")) setOut = true;
         else if (!std::strcmp(a, "--deal") && more) raid = flats = setOut = true, deal = std::max(std::atoi(argv[++i]), 1);
@@ -408,7 +410,7 @@ int main(int argc, char** argv) {
     }
     if (!bakeWays.empty()) {
         sd::assets::setRoot(sd::assets::baseDir() + "wrackline_assets/");
-        const bool ok = wl::FlatsLand::bakeWays(bakeWays);
+        const bool ok = wl::FlatsLand::bakeWays(bakeWays, uplands);
         std::printf("%s %s\n", ok ? "the ways are in" : "the ways could not be written to", bakeWays.c_str());
         return ok ? 0 : 1;
     }
@@ -425,6 +427,7 @@ int main(int argc, char** argv) {
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
+    if (previewProfile || uplands) cfg.appName = "Wrackline-Uplands-preview";
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
     if (walk) cfg.appName = firsts ? "Wrackline-first-selftest" : "Wrackline-flats-selftest";
@@ -487,7 +490,7 @@ int main(int argc, char** argv) {
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid) {
             const bool movingView = !views.empty() && siteShot.empty() && (viewSpeed != 0.0f || viewBob != 0.0f);
-            auto scene = std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming || movingView ? 1u : 0u});
+            auto scene = std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .uplands = uplands, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming || movingView ? 1u : 0u});
             if (movingView) scene->watch = [&app, viewSpeed, viewBob](sd::Camera& camera) {
                 auto ahead = camera.forward();
                 ahead.y = 0.0f;

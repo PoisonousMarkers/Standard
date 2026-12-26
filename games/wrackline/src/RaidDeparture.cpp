@@ -35,8 +35,48 @@ void RaidScene::frameExit() {
     m_props.place(&raid, true, m_motion);
 }
 
+// --uplands --raid-shot 180/181. Two physics steps per output frame isolate motion from capture cost.
+// The same use path as play must actually latch each mechanism, including both index advances.
+Device RaidScene::frameControl() {
+    constexpr Device route[] = {Device::Archive, Device::Relay, Device::Single, Device::Double, Device::Double,
+                                Device::Optics, Device::Intake, Device::Return, Device::Press};
+    // Cancel once under load, allow the spring return and hands to settle, then do the full stroke.
+    constexpr int restart = 66, frames = restart + 90;
+    constexpr int count = static_cast<int>(std::size(route));
+    const int frame = std::min(m_actionStep++, count * frames - 1);
+    const Device d = route[frame / frames];
+    const auto& s = Raid::station(d);
+    const int local = frame % frames;
+    if (local == 0) {
+        m_sim->motor().teleport({s.anchor.x, s.floor + 0.03f, s.anchor.z + 0.78f});
+        m_sim->setLook(0, d == Device::Archive ? -0.38f : -0.18f);
+    }
+    const int interrupt = 9 + static_cast<int>(15.0f * m_game->raid()->control(d).duration());
+    const bool press = local == 9 || local == interrupt || local == restart + 9;
+    for (int i = 0; i < 2; ++i) {
+        constexpr float dt = 1.0f / 60;
+        m_game->step({.pitch = m_sim->pitch()}, {.pressed = press && i == 0}, dt);
+        physics().step(dt);
+        stepped();
+    }
+    if ((local == 12 || local == restart + 12) && (!m_game->motion() || m_game->motion()->device != d))
+        throw std::runtime_error(std::string("Unable to grip ") + s.name);
+    const bool secondSlide = d == Device::Double && frame / frames == 4;
+    const int before = secondSlide ? 2 : d == Device::Double || d == Device::Single ? 1 : 0;
+    if (local == restart && (m_game->mechanism() || m_game->raid()->control(d).before != before))
+        throw std::runtime_error(std::string("Failed to reset ") + s.name);
+    if (local == frames - 1 && m_game->raid()->control(d).before != before + 1)
+        throw std::runtime_error(std::string("Failed to latch ") + s.name);
+    lootEvents();
+    takeEvents();
+    placeProps(local == 0);
+    return d;
+}
+
 void RaidScene::dressPose(PlayerPose& p, float alpha) {
     PackScene::dressPose(p, alpha);
+    if (m_game && m_game->motion()) m_game->motion()->pose(p);
+    if (m_controlFilm && m_raidShot == 181) p.fadeDistance = 0;
     if (m_motion.index < 0) return;
     const Raid& raid = *m_game->raid();
     m_motion.pose(raid.place(static_cast<size_t>(m_motion.index)), raid.water(), p);

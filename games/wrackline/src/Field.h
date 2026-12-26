@@ -21,6 +21,7 @@ struct Post {
 struct ThinCover {};
 
 struct Field {
+    bool dry = false;
     std::function<void(World&, const Art&)> build;
     // For the Drover, Picker and Locker, and the wide one for the Bulwark: both with bandHeight, for the tide.
     NavMeshSettings nav, wideNav;

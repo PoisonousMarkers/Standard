@@ -77,6 +77,17 @@ range in metres. With depth of field on, aiming keeps a band around the target s
 nearby suit and weapon. The tracked vehicles at the Causeway are cargo tugs. Check their running gear and
 tow fittings with `--flats --raid-shot 150`.
 
+## Uplands on `codex/uplands`
+
+A second destination at the ramp with a dry security raid, a lab archive and an optional factory relay.
+The open ridge has wooded flanks, three smaller sites and three staggered exits. The game README gives the routes
+and rebuild commands. Campaign version 2 reads version 1. Standalone raid version 3 reads version 2.
+The review launchers use an isolated profile. Keep this branch separate for review.
+The new instrument gallery and mill service level each have an optional circuit. `WorkMotion` supplies
+the moving pivots and the corresponding grip targets. The last completed settings live in the security
+section of a checkpoint. Older Uplands checkpoints start with both circuits idle.
+[Design and review notes](uplands.md) include spoilers.
+
 ## Third Windows review build
 
 The HUD work is isolated on `codex/hud-review-pass`. The health bar shows health, damage, armor and stamina, with a small

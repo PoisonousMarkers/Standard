@@ -6,6 +6,8 @@
 namespace wl {
 
 namespace {
+// PLACEHOLDER. The mill contactor carries farther than the archive reader.
+constexpr float kReaderNoise = 20.0f, kContactorNoise = 36.0f;
 constexpr float kUpDown = 2.5f; // metres above or below a thing you can still use it from: a swimmer's feet hang low
 std::string secondsText(double s) { return std::to_string(static_cast<int>(std::ceil(std::max(s, 0.0) - 1.0e-6))) + " s"; }
 } // namespace
@@ -62,6 +64,7 @@ Phase Raid::phaseAt(double s) const {
 }
 
 double Raid::untilFlooded(float ground) const {
+    if (lockdown()) return kNever;
     if (water() > ground) return 0.0;
     const double at = m_tide.reaches(ground, m_seconds);
     return at >= kNever ? kNever : std::max(at - m_seconds, 0.0);
@@ -74,6 +77,12 @@ Raid::Window Raid::window(size_t i) const {
     const double length = static_cast<double>(m_t.length);
     Window w;
     if (p.shut) return w;
+    if (lockdown()) {
+        const bool south = p.name == "South Trail";
+        const double closes = length * (south ? kSouth : p.name == "East Service" ? kEast : 1.0);
+        if (!m_archive || (!south && !m_relay) || m_seconds >= closes) return {};
+        return {0.0, closes};
+    }
     switch (p.kind) {
     case ExitKind::Gate: w = {0.0, std::min(m_tide.reaches(p.at.y, m_seconds), length)}; break;
     case ExitKind::Skip:
@@ -103,6 +112,12 @@ std::string Raid::status(size_t i) const {
     if (e.state == ExitState::Used) return "Used";
     if (m_map.exits[i].shut) return "Out of order";
     const Window w = window(i);
+    if (lockdown()) {
+        if ((place(i).name == "South Trail" && m_seconds >= kSouth * m_t.length) ||
+            (place(i).name == "East Service" && m_seconds >= kEast * m_t.length)) return "Sealed";
+        if (!m_archive) return "Archive outstanding";
+        if (!m_relay && place(i).name != "South Trail") return "Service power offline";
+    }
     if (w.from >= kNever) return "Closed";
     if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
     if (m_map.exits[i].kind == ExitKind::Hatch) return m_carried.count(kHatchKey) > 0 ? "Open with your key" : "Needs a hatch key";
@@ -130,8 +145,60 @@ Raid::Reach Raid::reach(const RaidPlayer& player) const {
     return {false, static_cast<size_t>(at)};
 }
 
+std::string Raid::objective() const {
+    if (!m_archive) return m_relay ? "Mill online  /  Archive outstanding" : "Recover the lab archive";
+    return m_relay ? "Archive secure  /  Mill online" : "Archive secure  /  Mill offline";
+}
+
+const Raid::Station& Raid::station(Device d) {
+    static constexpr Station stations[] = {
+        {{105, 4.73f, -64.56f}, 4.08f, "Retrieve", "Lab archive"},
+        {{-105, 5.4f, -69.75f}, 4.06f, "Throw", "Mill relay"},
+        {{89, 10.67f, -63.45f}, 9.45f, "Turn", "Specimen dial"},
+        {{121, 5.3f, -63.45f}, 4.08f, "Slide", "Specimen index"},
+        {{100.5f, 5.3f, -52.45f}, 4.08f, "Pull", "Optics drawer"},
+        {{-129, 5.28f, -70}, 4.06f, "Turn", "Intake"},
+        {{-129, 10.02f, -59}, 8.8f, "Turn", "Return"},
+        {{-117, 5.28f, -56.7f}, 4.06f, "Stroke", "Swage press"},
+    };
+    static_assert(std::size(stations) == static_cast<size_t>(Device::Count));
+    return stations[static_cast<size_t>(d)];
+}
+
+WorkMotion Raid::control(Device d, bool moving) const {
+    const int states[] = {m_archive, m_relay, m_single, m_double, m_optics, m_intake, m_return, m_pressed};
+    const int value = states[static_cast<size_t>(d)];
+    const int next = d == Device::Single || d == Device::Double ? value % 3 + 1 : 1 - value;
+    return {d, station(d).anchor, 0, value, moving ? next : value};
+}
+
+bool Raid::ready(Device d) const {
+    if (d == Device::Optics) return !m_optics && m_single == 2 && m_double == 3;
+    if (d == Device::Press) return !m_pressed && m_charged;
+    return true;
+}
+
+std::optional<Device> Raid::deviceAt(const vec3& feet) const {
+    if (!lockdown() || ended()) return {};
+    for (int i = 0; i < static_cast<int>(Device::Count); ++i) {
+        const Device d = static_cast<Device>(i);
+        if ((d == Device::Archive && m_archive) || (d == Device::Relay && m_relay) ||
+            (d >= Device::Single && d <= Device::Optics && m_optics) || (d >= Device::Intake && m_pressed)) continue;
+        const auto& site = station(d);
+        const vec3 delta = feet - site.anchor;
+        if (std::abs(feet.y - site.floor) < 0.55f && std::abs(delta.x) < 0.92f && delta.z > 0 && delta.z <= 1.95f) return d;
+    }
+    return {};
+}
+
+std::optional<vec3> Raid::terminal(const vec3& feet) const {
+    if (auto d = deviceAt(feet)) return station(*d).anchor;
+    return {};
+}
+
 std::string Raid::prompt(const RaidPlayer& player) const {
     if (!player.alive || ended()) return {};
+    if (const auto d = deviceAt(player.feet)) return std::string(station(*d).verb) + " " + station(*d).name;
     const int at = usable(player.feet);
     if (at == -2) return "Take your lost pack";
     if (at < 0) return {};
@@ -147,6 +214,39 @@ std::string Raid::prompt(const RaidPlayer& player) const {
 }
 
 void Raid::use(const vec3& feet) {
+    if (const auto d = deviceAt(feet)) {
+        const vec3 at = station(*d).anchor;
+        if (!ready(*d)) {
+            refuse(at, *d == Device::Press ? "No pressure" : "Drawer interlocked");
+            return;
+        }
+        const auto motion = control(*d, true);
+        float noise = 9;
+        std::string line;
+        switch (*d) {
+        case Device::Archive: m_archive = true, noise = kReaderNoise, line = "Archive secured"; break;
+        case Device::Relay: m_relay = true, noise = kContactorNoise, line = "Mill relay online"; break;
+        case Device::Single: m_single = motion.after; break;
+        case Device::Double: m_double = motion.after; break;
+        case Device::Optics: m_optics = true, line = "Optics released"; break;
+        case Device::Intake:
+            m_intake = !m_intake;
+            m_charged = false;
+            noise = 24;
+            if (m_return) line = "Pressure venting";
+            break;
+        case Device::Return:
+            m_return = !m_return;
+            m_charged = m_intake && m_return;
+            noise = 28;
+            line = m_charged ? "Accumulator charged" : "Pressure venting";
+            break;
+        case Device::Press: m_pressed = true, noise = 56, line = "Die released"; break;
+        case Device::Count: return;
+        }
+        events.push_back({RaidFx::News, at, noise, line, *d});
+        return;
+    }
     const int at = usable(feet);
     if (at == -2) {
         Json left = m_carried.add(m_pack->things);
@@ -221,6 +321,17 @@ void Raid::stepExit(size_t i, const vec3& feet) {
 // --- The clock --------------------------------------------------------------------------------
 
 void Raid::clock(double before) {
+    if (lockdown()) {
+        const auto warn = [&](double at, const char* text) {
+            if (before < at && m_seconds >= at) events.push_back({RaidFx::News, {}, 0.0f, text});
+        };
+        warn(kSouth * m_t.length - 60.0, "South Trail seals in one minute");
+        warn(kSouth * m_t.length, "Security sealed South Trail");
+        warn(kEast * m_t.length - 60.0, "East Service seals in one minute");
+        warn(kEast * m_t.length, "East Service sealed. West Service is the last way out");
+        warn(m_t.length - 60.0, "Perimeter lockdown in one minute");
+        return;
+    }
     const Phase was = phaseAt(before), now = phase();
     if (now != was && now != Phase::Over) events.push_back({RaidFx::PhaseBegins, vec3(0.0f), 0.0f, phaseName(now)});
     for (const float horn : {m_t.floodFrom, m_t.lastWaterFrom, m_t.lastHorn})
@@ -238,7 +349,7 @@ void Raid::step(const RaidPlayer& player, float dt) {
     }
     if (player.use) use(player.feet);
     for (size_t i = 0; i < m_exits.size() && !ended(); ++i) stepExit(i, player.feet);
-    if (!ended() && m_seconds >= static_cast<double>(m_t.length)) finish(RaidEnd::Sea, player.feet);
+    if (!ended() && m_seconds >= static_cast<double>(m_t.length)) finish(lockdown() ? RaidEnd::Locked : RaidEnd::Sea, player.feet);
 }
 
 void Raid::finish(RaidEnd how, const vec3& feet, const std::string& exit) {
@@ -255,7 +366,7 @@ void Raid::finish(RaidEnd how, const vec3& feet, const std::string& exit) {
     r.lost = m_carried.rest();
     const bool found = rule == WhenDown::OneRaidToFetch && (how != RaidEnd::Sea || m_t.seaLeavesPack);
     if (how != RaidEnd::Left && found && !r.lost.empty()) r.pack = LostPack{m_map.wrack ? m_map.wrack(feet, m_t.wrackLine) : feet, r.lost, m_number};
-    events.push_back({how == RaidEnd::Left ? RaidFx::Left : how == RaidEnd::Down ? RaidFx::Down : RaidFx::SeaTook, feet, 0.0f, {}});
+    events.push_back({how == RaidEnd::Left ? RaidFx::Left : how != RaidEnd::Sea ? RaidFx::Down : RaidFx::SeaTook, feet, 0.0f, {}});
     m_result = std::move(r);
 }
 
@@ -268,13 +379,17 @@ Json Raid::save() const {
         exits.push_back({{"name", m_map.exits[i].name}, {"state", static_cast<int>(e.state)}, {"comes", e.comes}, {"goes", e.goes}, {"winch", e.winch}});
         if (e.test) exits.back()["test"] = true;
     }
-    return {{"seconds", m_seconds},
+    Json saved = {{"seconds", m_seconds},
             {"difficulty", static_cast<int>(m_difficulty)},
             {"number", m_number},
             {"length", static_cast<double>(m_t.length)},
             {"exits", std::move(exits)},
             {"boat", m_sent >= 0 ? m_map.exits[static_cast<size_t>(m_sent)].name : std::string()},
             {"pack", m_pack ? toSave(*m_pack) : Json()}};
+    if (lockdown()) saved["security"] = {{"archive", m_archive}, {"relay", m_relay},
+        {"bench", {{"single", m_single}, {"double", m_double}, {"optics", m_optics}, {"intake", m_intake},
+                   {"return", m_return}, {"charged", m_charged}, {"press", m_pressed}}}};
+    return saved;
 }
 
 bool Raid::load(const Json& j) {
@@ -304,8 +419,23 @@ bool Raid::load(const Json& j) {
     if (seconds * k >= static_cast<double>(m_t.length)) return false;
     std::string boat; // not in the files of before
     if (j.contains("boat") && !fromSave(j, "boat", boat)) return false;
+    bool copied = false, linked = false;
+    if (lockdown() && (!j.contains("security") || !fromSave(j["security"], "archive", copied) || !fromSave(j["security"], "relay", linked))) return false;
     m_sent = -1;
     if (!boat.empty() && !sendBoat(boat)) return false;
+    int single = 1, dual = 1;
+    bool optics = false, intake = false, outlet = false, charged = false, press = false;
+    if (lockdown() && j["security"].contains("bench")) {
+        const auto& b = j["security"]["bench"];
+        if (!fromSave(b, "single", single) || single < 1 || single > 3 || !fromSave(b, "double", dual) || dual < 1 || dual > 3 ||
+            !fromSave(b, "optics", optics) || !fromSave(b, "intake", intake) || !fromSave(b, "return", outlet) ||
+            !fromSave(b, "charged", charged) || !fromSave(b, "press", press) || (charged && !(intake && outlet)) ||
+            (press && !charged) || (optics && (single != 2 || dual != 3))) return false;
+    }
+    m_single = single, m_double = dual, m_optics = optics;
+    m_intake = intake, m_return = outlet, m_charged = charged, m_pressed = press;
+    m_archive = copied;
+    m_relay = linked;
     m_seconds = seconds * k;
     m_number = number;
     m_exits = std::move(next);

@@ -108,9 +108,9 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
     if (m_field) {
         m_context.ground = m_field->ground;
-        m_context.tide = &m_tide;
+        m_context.tide = m_field->dry ? nullptr : &m_tide;
         m_tide.set(0.0);
-        m_water = m_tide.water();
+        if (!m_field->dry) m_water = m_tide.water();
         tryGadgets();
         return;
     }

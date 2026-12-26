@@ -15,6 +15,8 @@ public:
     // Where everything is now; no raid: as before one. jump: no smooth way from where it was.
     void place(const Raid* raid, bool jump, const ExitMotion& motion = {});
 
+    void controls(const Raid* raid, const std::optional<WorkMotion>& motion, bool jump);
+
     // For the self-test
     bool rideThere(size_t exit) const; // the car or the boat can be seen
     bool packThere() const;
@@ -43,13 +45,20 @@ private:
     bool m_flats = false;
     Entity m_water = kNullEntity;
     std::shared_ptr<Props> m_models;
-    Prop m_shutter, m_plate;
+    struct Gate { Prop body, lamp, shutter, plate; };
+    std::vector<Gate> m_gates;
     std::vector<double> m_goes; // departure of a ride missed by the player
-    Prop m_gate, m_gateLamp; // the lamp of the boxes; the model has its own
     std::vector<Prop> m_winches;   // by exit
     std::vector<Prop> m_exitProps; // by exit: buoy, call post or hatch
     std::vector<Prop> m_rides;     // by exit: the car or the boat
     Prop m_packProp;
+
+    struct Hardware {
+        Prop moving;
+        std::vector<Entity> lamps;
+    };
+    std::array<Hardware, static_cast<size_t>(Device::Count)> m_controls;
+    void buildControls(const Art& art);
 };
 
 } // namespace wl

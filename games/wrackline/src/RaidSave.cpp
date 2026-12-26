@@ -88,7 +88,7 @@ bool loadCheckpoint(const Json& j, Raid& raid, Carried& carried, const std::vect
 }
 
 bool RaidStore::write(const RaidProfile& p, std::string* error, JobSystem* later) {
-    const SaveVersion ours(m_saves, kVersion, kVersion);
+    const SaveVersion ours(m_saves, kVersion, 2);
     SaveData d;
     d.meta.gameVersion = kVersion;
     d.meta.dataOnly = true;
@@ -105,7 +105,7 @@ bool RaidStore::write(const RaidProfile& p, std::string* error, JobSystem* later
 
 bool RaidStore::read(RaidProfile& p, std::string* error) const {
     if (!m_saves.exists(kSlot)) return true;
-    const SaveVersion ours(m_saves, kVersion, kVersion);
+    const SaveVersion ours(m_saves, kVersion, 2);
     SaveData d;
     const SaveResult r = m_saves.read(kSlot, d);
     if (r && RaidProfile::fromJson(d.game, p)) return true;
