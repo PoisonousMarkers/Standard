@@ -8,6 +8,7 @@
 #include "PlayerMotor.h"
 #include "RaidGame.h"
 #include "Roster.h"
+#include "SiteView.h"
 #include "TideGround.h"
 #include "assets/Assets.h"
 #include <chrono>
@@ -124,6 +125,27 @@ Whole& flats() {
     return w;
 }
 } // namespace
+
+TEST_CASE("flats: weathering leaves the tide line and seams at their painted heights") {
+    for (const char* name : {"cast", "cast_low", "barge", "hull", "lightship", "wreck"}) {
+        CAPTURE(name);
+        sd::Material wall;
+        SiteView::soak(wall, name);
+        CHECK(wall.macroVariation > 0.0f);
+        CHECK(wall.antiTiling == 0.0f);
+        CHECK(wall.detailScale == 0.0f);
+    }
+    sd::Material steel;
+    SiteView::soak(steel, "steel");
+    CHECK(steel.detailScale > 1.0f);
+    for (const char* name : {"lamp", "blue", "glass", "floor", "weed", "shadow"}) {
+        CAPTURE(name);
+        sd::Material other;
+        SiteView::soak(other, name);
+        CHECK(other.macroVariation == 0.0f);
+        CHECK(other.detailScale == 0.0f);
+    }
+}
 
 TEST_CASE("site file: places become the world's and degrees radians") {
     const SiteFile s = small();

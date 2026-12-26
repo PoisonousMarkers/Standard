@@ -269,10 +269,26 @@ Surface readSurface(PSInput input) {
     // Macro variation: large world-space blotches (damp patches, wear, fading).
     if (input.variation.y > 0.0) {
         float3 q = input.worldPos * 0.35;
-        float m = valueNoise(q) * 0.6 + valueNoise(q * 2.7 + 11.3) * 0.4;  // 0..1
+        float broad = valueNoise(q);
         float k = input.variation.y;
-        s.albedo *= lerp(1.0, 0.72 + 0.56 * m, k);
-        s.roughness = saturate(s.roughness * lerp(1.0, 1.15 - 0.3 * m, k));
+#if !defined(FOLIAGE)
+        // On fixed structures, damp follows gravity. Keep the wide patches when the
+        // narrow runs fall below a pixel, including at a grazing angle along a wall.
+        if (input.seam.w < 0.0 && input.flags.x > 0.5) {
+            float wall = 1.0 - smoothstep(0.35, 0.85, abs(normalize(input.normal).y));
+            float3 runs = input.worldPos * float3(6.5, 0.55, 6.5);
+            float keep = 1.0 - smoothstep(0.35, 1.0, length(fwidth(runs)));
+            float streak = (valueNoise(runs + 11.3) - 0.5) * wall * keep;
+            float damp = smoothstep(0.28, 0.79, broad + 0.50 * streak) - 0.5;
+            s.albedo *= 1.0 - 0.46 * k * damp * (1.0 - s.metallic);
+            s.roughness = saturate(s.roughness * (1.0 - 0.32 * k * damp));
+        } else
+#endif
+        {
+            float m = broad * 0.6 + valueNoise(q * 2.7 + 11.3) * 0.4;
+            s.albedo *= lerp(1.0, 0.72 + 0.56 * m, k);
+            s.roughness = saturate(s.roughness * lerp(1.0, 1.15 - 0.3 * m, k));
+        }
     }
 
     // Wetness (after Lagarde, "Water drop 2b"): water fills the pores, so porous albedo
