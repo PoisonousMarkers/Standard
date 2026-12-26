@@ -6,17 +6,39 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Windows build on `codex/next` � 25 December 2026
+
+The local demo was built from `65e57a3`. It joins 1a, 1b, 4a, selected parts of 4b, 2 and 3. Main still has the earlier version.
+The two model generators rebuilt 22 loose props and their distance meshes, and all eight site meshes. Their collision data and the navigation files did not change.
+The new geometry adds pipe flanges, casting scars, exposed rods, freight doors, machinery, wall fittings and shelter details.
+
+The speed changes come through `29fd971`. The unfinished tip of `wip/graphics-effects` was not merged. The new branch uses hull shading with ambient occlusion,
+per-object motion when blur is on, and depth of field at the sight and behind menus. Both blur options keep saved choices and default to off.
+The additional worn-edge and terrain shaders remain outside this build.
+
+A wreck shows its core, light and skill marker only after the search reveals the core. The pack reports pickups when it closes.
+All four exits have control and departure animation. Saving still happens as soon as the raid ends. The three-second departure is provisional.
+Use `--loot-shot 8` for the search and `--flats --raid-shot 94` through `97` for gate, skip, boat and hatch, with `--capture-from 0`.
+
+### Windows checks
+
+On an RTX 4060, Direct3D 12, 1920 � 1080 High, the ten stops of `--bench-flats --bench-frames 120` averaged 92.5 FPS on `727c580`, 99.5 on the packaged game and
+94.8 with both blur options on. Each stop contributes equally by frame count. Outfall went from 71 to 90 FPS, the fight from 110 to 98. Repeat runs vary.
+Inspected matching site cameras, scripted combat sequences, a wreck search and all four staged exits. Scripted runs do not replace a manual raid.
+
+- 1,914 of 1,915 engine and game unit tests passed. The Keelson sprint exceeds the gun motion limit in the baseline and the demo at the same peak of 42.25 mm against 25 mm.
+- All nine native rendering checks passed. Five of nine Direct3D 12 image comparisons passed. UI, terrain, fluid and storybook exceeded tolerance. The reference images and limits are unchanged.
+- All seven WRACKLINE gameplay tests passed, including the complete campaign loop, the Flats, loot and the raid exits.
+
 ## What to do next
 
-[`TASKS.md`](TASKS.md) has all open work, cut into tasks with their order, what depends on what, and Mark-Ryan's own words. In short: the world's models up to the robots' standard, the loot of dead robots, the
-exits' animations, a faster and better picture, then bugs, containers, loot and balance.
+See [TASKS.md](TASKS.md) for remaining work. Review the ship hulls and dead robot models, inspect the fight and the sprint test, and compare the four sandbox images across drivers.
 
-**Done on 25 December, not yet played:** robots have no health bars, aim lines, landing marks or marks on the compass, and nothing on them lights
+**On main since 25 December:** robots have no health bars, aim lines, landing marks or marks on the compass, and nothing on them lights
 up before a shot (*"no indicators when in combat with them"*, *"remove the indicators that show here the robots are aiming or where the attacks are
 going to land"*). What warns you is their movement and sound; the times and damage are as before. If fights feel unfair now, change those numbers, not the display.
 
-**On an RTX 4060** at 1080p, High, version 8 runs at 62 to 98 frames a second, version 7 ran at 76 to 138. Shadows grew most, then light. The build on the PC is version 8, without the map fixes and
-with the robots' old marks: a new one from `main` is wanted.
+**On an RTX 4060** at 1080p, High, version 8 runs at 62 to 98 frames a second, version 7 ran at 76 to 138. Shadows grew most, then light. The separate Windows demo on `codex/next` includes the map fixes and the newer robot display.
 
 ## Branches
 
@@ -56,7 +78,7 @@ changed for balance yet), bugs in [`notes/bug-hunt`](notes/bug-hunt/where-we-are
 ## Not checked, or known to be weak
 
 - Nobody has played a whole raid by hand on the newest state. The scripted runs pass.
-- The newest map fixes (after version 8) were never run on Windows or a real graphics card. The ray-traced path was not looked at.
+- The map fixes have run on Windows. The sandbox RT checks ran, but a full raid with ray tracing still needs a visual review.
 - Frame rate at the start page, in town and on slower cards than an RTX 4060 is unknown.
 - The small `cloud` build was set up once from a fresh clone and compiled. Its tests, pictures and self-tests have not been run: the first thread that uses it should.
 - Keys can't be changed by the player.

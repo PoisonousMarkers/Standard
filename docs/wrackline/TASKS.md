@@ -3,15 +3,19 @@
 For a coordinator that hands each task to a thread of its own. [`STATUS.md`](STATUS.md) says what is done and what each branch holds.
 Written 25 December 2026. Tick off, change and add here in the pull request that changes it.
 
+**Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
+The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
+The original briefs below explain the intended behaviour. Main has not changed.
+
 The order inside the table is the order of worth. "Waits for" means: start only when that task is in `main` (or in the branch you join on).
 
 | Task | What | Waits for | Mainly touches |
 |---|---|---|---|
-| **1 Models** | The world's models up to the robots' standard, cut into 1a to 1e below | | |
-| **2 Loot** | A dead robot's loot only shows after searching it | | `Loot`, `ItemUi`, `Search`, `Searching` |
-| **3 Exits** | Animations for all four ways out | | `Raid`, `RaidProps`, `RaidPropsFlats`, `PlayerModel`, a few lines of `RaidScene` |
-| **4a Speed** | Finish the faster fog, clouds and light | | `shaders/`, `engine/src/render` |
-| **4b Effects** | Shading under robots, worn edges, motion blur, depth of field | 4a | the same, `ScreenFx`, `RobotModel`, `Graphics` |
+| **1 Models** | 1a and 1b joined locally. Continue with 1c to 1e below | | |
+| **2 Loot** | Joined locally. A dead robot's loot only shows after searching it | | `Loot`, `ItemUi`, `Search`, `Searching` |
+| **3 Exits** | Joined locally. Animations for all four ways out | | `Raid`, `RaidProps`, `RaidPropsFlats`, `PlayerModel`, a few lines of `RaidScene` |
+| **4a Speed** | Joined locally. Faster fog, clouds and light | | `shaders/`, `engine/src/render` |
+| **4b Effects** | Joined locally. Shading under robots, motion blur and depth of field. Worn-edge shader deferred | 4a | the same, `ScreenFx`, `RobotModel`, `Graphics` |
 | **5 Map check** | Do stones and plants stay put while you walk, and does nothing float | | nothing, or `SiteView`, `RaidLand` |
 | **6a Bugs: ground** | A swimmer can't get out of a flooded room | | `PlayerMotor` |
 | **6b Bugs: input** | Short presses, a lost window, double clicks, a failed save | | the engine's `Input`, `UiContext`, `Application`; `Campaign`, `HomeScene` |
@@ -21,7 +25,7 @@ The order inside the table is the order of worth. "Waits for" means: start only 
 | **9 Balance** | Loot, prices and fights | 2, 8 | `assets/data`, `tools/` |
 | **10 CI** | Much faster checks | | `.github/`, `cmake/` |
 
-**Good to start side by side:** 1a, 2, 3, 4a, 6a, 10. Next 1b, 4b, 5, 6b, 6c, 7. Then 1c, 8, 9.
+**Available after the local demo:** 1c, 1d, 1e, 5, 6a, 6b, 6c, 7 and 10. Then 8 and 9.
 
 ## The tasks
 
@@ -35,14 +39,14 @@ How places and models are made is in [`ENVIRONMENTS.md`](../../games/wrackline/E
   rebuilds every site, so do it in one thread.
 - **1c Ships:** hull pieces at Marigold and Keelyard (2), `hulks.py`, `keel_parts.py`. After 1b, or in the same thread: both write `site_keelyard.glb`.
 - **1d Old robots:** `old_*.glb` (8), made from the real robots' models with rust and holes. Alone in its files.
-- **1e The rest of the list:** Pumphouse, Ponds and Causeway have not been looked at beside robots. Only pictures and a longer list. Before 1b ends.
+- **1e The rest of the list:** Pumphouse, Ponds and Causeway have not been looked at beside robots. Only pictures and a longer list. Still open after 1b.
 
 **2 Loot.** *"when a bot dies seeing the loot there is weird"*, *"have it not show you have to loot the actual bot then you get it"*. A robot's core lies on top of its wreck with
-a violet light (`Loot.cpp`, `kCoreShine`, `kGlows`). Take both away until the wreck is searched. What drops stays the same. Every wreck must be reachable, the flying robots' too. Nothing is written yet.
+a violet light (`Loot.cpp`, `kCoreShine`, `kGlows`). Take both away until the wreck is searched. What drops stays the same. Every wreck must be reachable, the flying robots' too. Implemented on `codex/next`.
 
 **3 Exits.** *"add animations to activating the things that trigger the exits, animations for the exits happening leading up to it and of the chracter entering and the
 thing leaving"*. For gate, skip, boat and hatch: the hand on the trigger, what happens while you wait, getting in, and the thing leaving. The rules are in `Raid`
-(`ExitKind`, `ExitState`), the picture in `RaidProps`. `--flats --raid-shot 90` to `93` show the four. Nothing is written yet.
+(`ExitKind`, `ExitState`), the picture in `RaidProps`. `--flats --raid-shot 90` to `93` show the four. Implemented on `codex/next`.
 
 **4a Speed.** The first three commits of `wip/graphics-effects` (up to `29fd9713`). Build, all tests, the 18 reference pictures (`ctest --preset cloud -R "render: |render native"`, build `sandbox` too). What
 it gains on a real graphics card only the PC can tell.
