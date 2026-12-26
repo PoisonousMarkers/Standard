@@ -363,7 +363,19 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
     Aim a;
     a.at = hand, a.shape = shape, a.time = m_active ? 0.18f : 0.23f;
     if (m_active && m_v.kind == SearchView::Kind::Control) {
-        if (!trigger) {
+        if (m_v.handles) {
+            const auto& grip = *m_v.handles;
+            const bool paired = glm::dot(grip.span, grip.span) > 0.0f;
+            if (!trigger || (paired && m_gunOut > 0.44f)) {
+                const float side = s ? 1.0f : -1.0f;
+                a.at = {m_v.at + side * grip.span, {0, 0, -1}, grip.opposed ? side * grip.palm : grip.palm, 0.32f};
+                a.task = 19;
+                a.shape = mix(kHook, kHeld, grip.effort);
+                a.grabs = true;
+                a.time = 0.25f;
+                a.round = {0.05f * side, 0.09f, 0.0f};
+            }
+        } else if (!trigger) {
             const vec3 forward = yawForward(m_facing);
             const bool low = m_v.at.y < shoulder.y - 0.35f;
             a.at = {m_v.at, low ? forward : math::kUp, low ? -math::kUp : forward, 0.25f};
@@ -527,6 +539,17 @@ void Searching::bodyFor(const PlayerPose& p, float dt) {
         bend += more, ahead1 += math::clamp(lacks - 0.35f * more, 0.0f, 0.20f);
     } else ahead1 += math::clamp(0.5f * lacks, -0.06f, 0.10f);
     low += sink, bend += lean;
+    if (m_v.handles) {
+        const auto& grip = *m_v.handles;
+        const float side = glm::dot(work - m_feet, right);
+        across += 0.46f * side;
+        roll += grip.span.y * grip.effort;
+        low += 0.085f * grip.effort;
+        // Make room for bent elbows as a drawer or a lever comes in towards the chest.
+        const float back = smooth((0.56f - far) / 0.22f);
+        ahead1 -= 0.08f * back;
+        bend -= 0.27f * back;
+    }
     // What is still out of reach the whole body goes after, that shoulder first.
     float lack = 0.0f, side1 = 0.0f;
     for (size_t s = 0; s < 2; ++s)
