@@ -56,7 +56,9 @@ struct Studio : Scene {
         environment.ambient = vec3(0.54f,0.59f,0.66f);
         environment.shadowDistance = 15;
         environment.post.tonemapper = Tonemapper::AgX;
-        environment.post.exposure = 1.1f;
+        environment.post.autoExposure = false;
+        environment.post.exposure = 0.0f;
+        environment.post.bloomIntensity = 0.0f;
         environment.post.vignette = environment.post.filmGrain = 0;
         update(0);
     }
@@ -145,6 +147,7 @@ struct Controls : AppLayer {
     std::string notice;
     char filter[64]{};
     bool hidden = false;
+    bool loadReview = false;
     void onAttach(Application& app) override {
         m_app = &app;
         IMGUI_CHECKVERSION();
@@ -197,6 +200,8 @@ struct Controls : AppLayer {
         Profile j;
         for (auto& d : kPoseDials) j["offsets"][d.label] = s.offsets.*d.value;
         for (int i=0;i<s.kit.count();++i) j["kit"].push_back(s.kit.selected(i));
+        j["frame"] = s.target;
+        j["camera"] = {s.yaw,s.tilt,s.distance,s.height,s.pan};
         j["clip"] = s.clip;
         j["left"] = s.left;
         j["pitch"] = s.pitch;
@@ -220,6 +225,13 @@ struct Controls : AppLayer {
             s.left = left;
             s.pitch = pitch;
             s.show(clip);
+            if (j.contains("camera")) {
+                const auto v=j.at("camera").get<std::array<float,5>>();
+                s.yaw=v[0]; s.tilt=std::clamp(v[1],-1.45f,1.45f);
+                s.distance=std::clamp(v[2],0.24f,10.0f);
+                s.height=v[3]; s.pan=v[4];
+            }
+            s.seek(j.value("frame",0));
             notice = "Loaded pose.json";
         } catch (...) { notice = "No valid saved pose"; }
     }
@@ -233,6 +245,11 @@ struct Controls : AppLayer {
         ui::NewFrame();
         auto& io = ui::GetIO();
         if (!io.WantTextInput) {
+            if (ui::IsKeyPressed(ImGuiKey_F2,false)) { s.show(1); s.playing=true; }
+            if (ui::IsKeyPressed(ImGuiKey_F3,false)) { s.kit.select(0,1); s.show(0); s.playing=true; }
+            if (ui::IsKeyPressed(ImGuiKey_F4,false)) { s.distance=1.25f; s.height=1.45f; s.tilt=0.08f; s.pan=0; }
+            if (ui::IsKeyPressed(ImGuiKey_F5,false)) { s.distance=3.65f; s.height=1; s.tilt=0.08f; s.pan=0; }
+            if (ui::IsKeyPressed(ImGuiKey_F6,false)) loadReview=true;
             if (ui::IsKeyPressed(ImGuiKey_Space,false)) s.playing = !s.playing;
             if (ui::IsKeyPressed(ImGuiKey_LeftArrow)) s.seek(s.target-1);
             if (ui::IsKeyPressed(ImGuiKey_RightArrow)) s.seek(s.target+1);
@@ -326,7 +343,8 @@ struct Controls : AppLayer {
                 }
                 ui::EndTabItem();
             }
-            if(ui::BeginTabItem("Pose")) {
+            if(ui::BeginTabItem("Pose",nullptr,loadReview ? ImGuiTabItemFlags_SetSelected : 0)) {
+                loadReview=false;
                 if(ui::Checkbox("Compare original",&s.original)) s.rebuild=true;
                 if(ui::Button("Reset offsets")) { s.offsets={}; s.original=false; s.rebuild=true; }
                 int i=0;
@@ -356,7 +374,7 @@ struct Controls : AppLayer {
                 if(ui::Button("Shoulders")) { s.distance=1.25f; s.height=1.45f; s.tilt=0.08f; s.pan=0; }
                 if(ui::Button("Feet")) { s.distance=1.2f; s.height=0.25f; s.tilt=0.18f; s.pan=0; }
                 ui::SeparatorText("Shortcuts");
-                ui::TextWrapped("Drag to orbit, right drag to pan, wheel to zoom. Space toggles playback. Arrow keys step frames. H hides or shows controls.");
+                ui::TextWrapped("Drag to orbit, right drag to pan, wheel to zoom. Space toggles playback. Arrow keys step frames. H hides or shows controls. F2 market, F3 max rifle, F4 shoulders, F5 full body, F6 pose.");
                 ui::EndTabItem();
             }
             ui::EndTabBar();
