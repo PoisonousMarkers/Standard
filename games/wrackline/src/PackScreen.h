@@ -22,6 +22,8 @@ public:
         std::function<float()> share; // of that time, 0 to 1
     };
     void useParts(Parts parts); // after build
+    // In a raid, preview the equipped vest with false or spend one Shell plate with true.
+    void useRepair(std::function<VestRepair(bool)> repair);
     bool hasParts() const;
     void openParts(int gun);    // the page with the parts of that gun, which has to be in one of the two places. What closes one closes both
     GunSheet* parts();          // null without useParts
