@@ -104,6 +104,12 @@ public:
     const std::vector<UiVertex>& vertices() const { return m_vertices; }
     const std::vector<UiDrawCmd>& commands() const { return m_commands; }
 
+    /// Reposition a group recorded since vertices().size() was saved. Clip rectangles stay in screen space.
+    template<class Project>
+    void projectSince(size_t first, Project project) {
+        for (size_t i = first; i < m_vertices.size(); ++i) m_vertices[i].position = project(m_vertices[i].position);
+    }
+
     // Colours are given in sRGB; the renderer sets this so they are converted to linear.
     void setLinearOutput(bool linear) { m_linear = linear; }
 
