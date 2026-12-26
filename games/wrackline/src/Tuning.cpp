@@ -445,7 +445,6 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     out.push_back({"robots", "Conger", &congerInfo(), &t.conger});
     out.push_back({"gadgets", "Hearing", &hearingInfo(), &t.hearing});
     out.push_back({"gadgets", "Gadgets", &gadgetsInfo(), &t.gadgets});
-    out.push_back({"gadgets", "Line Gun", &lineGunInfo(), &t.lineGun});
     return out;
 }
 

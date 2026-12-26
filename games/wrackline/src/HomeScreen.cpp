@@ -527,7 +527,7 @@ struct HomeScreen::Impl {
         for (const Recipe& r : town->data().recipes) {
             const int n = town->knows(r) ? in(r.cost, item) : 0;
             if (n == 0) continue;
-            if (familyOf(r).empty()) builds += (builds.empty() ? "" : "; ") + itemName(r.makes.item) + " " + std::to_string(n);
+            if (familyOf(r).empty()) builds += (builds.empty() ? "" : "; ") + times(itemName(r.makes.item), r.makes.count) + " " + std::to_string(n);
             else fewest = fewest == 0 ? n : std::min(fewest, n), most = std::max(most, n);
         }
         if (most > 0) builds += (builds.empty() ? "Gun parts " : "; gun parts ") + std::to_string(fewest) + (most > fewest ? " to " + std::to_string(most) : "");
@@ -1193,7 +1193,7 @@ struct HomeScreen::Impl {
                     break;
                 }
             }
-            row.show(thing(r.makes.item), itemName(r.makes.item), state, "", !ready, key == b.key);
+            row.show(thing(r.makes.item), times(itemName(r.makes.item), r.makes.count), state, "", !ready, key == b.key);
             if (ready && !(row.chosen && row.well)) row.a->color = kReady;
         }
 

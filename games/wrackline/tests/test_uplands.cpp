@@ -516,8 +516,9 @@ TEST_CASE("uplands: cancelled work gives nothing and each optional reward surviv
         game.sim().gadgetInput.held = !line;
         game.sim().lineInput.held = line;
         controls.tick();
-        CHECK_FALSE(game.motion());
+        CHECK(static_cast<bool>(game.motion()) == line); // only the gadget interrupts work
         CHECK(game.raid()->control(Device::Single).before == 1);
+        if (line) controls.tick(true); // stop the work before the next control
         game.sim().gadgetInput = {.cancel = true};
         game.sim().lineInput = {.cancel = true};
         controls.tick();

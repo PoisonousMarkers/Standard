@@ -7,6 +7,13 @@ the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels 
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
 
+## Line gun removal on `codex/no-line`
+
+Raids and the yard no longer equip the line gun. Legacy inventory slot 2 stays reserved so the
+other slots keep their numbers. Old raids resume at the last standing position and discard saved
+lines. The Winch room retains its levels and offers decoy bells in batches of one, two and three.
+The larger batches and their cable costs are placeholders pending balance review.
+
 ## Windows review · Demo 8
 
 Select the destination at the High Staithe ramp to switch between Long Flats and Uplands. A fresh max
