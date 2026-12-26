@@ -161,13 +161,22 @@ void HudTop::update(const RaidHudState& s, const std::vector<size_t>& near, floa
     m_near = near;
 }
 
+// The pack occupies the right edge. On narrow displays move the strip only as far
+// as necessary to retain a legible compass, clock and local flood warning.
+static constexpr float kStripMinimumHalf = 186.0f, kPageGap = 8.0f;
+static float stripCentre(const HudInk& ink, float page) {
+    const float middle = ink.size.x * 0.5f;
+    const float clearance = middle - kPageWide - kPageGap;
+    return middle - ease(page) * std::max(0.0f, kStripMinimumHalf - clearance);
+}
+
 void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     const float before = ink.alpha;
     ink.alpha = before * ease(m_age / 0.5f);
     if (!m.packOpen) world(ink);
     // One strip, kept on the sight line. Narrow screens put the side lists beneath it.
-    const float x = ink.size.x * 0.5f;
-    const float half = math::lerp(kHalf, std::clamp(x - kPageWide - 8.0f, 186.0f, kHalf), ease(m_page));
+    const float x = stripCentre(ink, m_page);
+    const float half = math::lerp(kHalf, std::clamp(ink.size.x * 0.5f - kPageWide - kPageGap, kStripMinimumHalf, kHalf), ease(m_page));
     const std::string extra = m.hazard && m_all > 0.0f ? m.hazard->more() : "";
     const bool compact = half < 350.0f;
     const float bottom = kBottom + (compact ? 36.0f : extra.empty() ? 0.0f : 32.0f * m_all);
@@ -201,7 +210,7 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
 
 // A card that turns behind a fixed line: the tab under it says the bearing in figures.
 void HudTop::compass(HudInk& ink, float half) const {
-    const float x = 0.5f * ink.size.x;
+    const float x = stripCentre(ink, m_page);
     const float open = ease((m_age - 0.1f) / 0.7f);
     const float bearing = math::degrees(m.heading), foot = kTape + kTapeHigh;
     const auto seen = [&](float d) { return math::saturate((half * open - std::abs(d)) / (0.26f * half)); };
@@ -311,7 +320,7 @@ void HudTop::compass(HudInk& ink, float half) const {
 // How this raid runs, from left to right, you on it, and the time that is left. What runs there is the map's hazard; without
 // one it is a straight track.
 void HudTop::clock(HudInk& ink, float half) const {
-    const float x = 0.5f * ink.size.x;
+    const float x = stripCentre(ink, m_page);
     const float before = ink.alpha;
     {
         ink.wedge({x, kRow - 8.0f}, 0.0f, 7.0f, 5.0f, kWhite);
@@ -394,7 +403,7 @@ void HudTop::clock(HudInk& ink, float half) const {
 void HudTop::place(HudInk& ink, float half) const {
     const HudHazard::Here here = m.hazard ? m.hazard->here() : HudHazard::Here{};
     const bool compact = half < 350.0f;
-    const float x = 0.5f * ink.size.x - half + 20.0f, room = half - 110.0f;
+    const float x = stripCentre(ink, m_page) - half + 20.0f, room = half - 110.0f;
     // Fit the full name first. At the minimum type size trim only at a word boundary.
     std::string name = m.place;
     const float full = ink.measure(name, 24.0f, HudInk::Bold).x;
@@ -425,7 +434,7 @@ void HudTop::place(HudInk& ink, float half) const {
     const float row = compact ? kBottom + 15.0f : kRow + 50.0f;
     const float time = here.time.empty() ? 0.0f : 9.0f + ink.figuresWidth(here.time, 22.0f);
     const float words = ink.measure(here.words, kSmall).x;
-    const float start = compact ? 0.5f * (ink.size.x - words - time) : x;
+    const float start = compact ? stripCentre(ink, m_page) - 0.5f * (words + time) : x;
     if (pale) ink.low({start - 8.0f, row - 16.0f}, {words + time + 16.0f, 32.0f}, (0.7f + 0.3f * HudInk::pulses(m_soon)) * soft(ink));
     ink.line(here.words, {start, row}, kSmall, pale ? kInk : here.soon ? kWhite : kSoft);
     if (!here.time.empty()) ink.figures(here.time, {start + words + 9.0f, row}, 22.0f, pale ? kInk : kWhite);
@@ -628,7 +637,7 @@ float HudTop::task(HudInk& ink, float y) const {
 void HudTop::said(HudInk& ink, const RaidSays& says, float top) const {
     const std::string& line = says.line();
     if (line.empty()) return;
-    const float x = 0.5f * ink.size.x, shown = says.shown(), before = std::exchange(ink.alpha, ink.alpha * shown);
+    const float x = stripCentre(ink, m_page), shown = says.shown(), before = std::exchange(ink.alpha, ink.alpha * shown);
     const float w = ink.measure(line, 21.0f, HudInk::Bold).x + 36.0f;
     const float open = 0.7f + 0.3f * ease(shown); // it opens to both sides
     panel(ink, {x - 0.5f * w * open, top}, {w * open, 32.0f});

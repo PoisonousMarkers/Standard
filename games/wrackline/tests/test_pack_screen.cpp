@@ -886,7 +886,13 @@ TEST_CASE("pack screen: nothing of the display lies under its panels, and they n
                 // A compact compass has fewer ticks. Check both occupied HUD regions at every aspect ratio.
                 headingVisible |= from.x < size.x * 0.55f && to.x > size.x * 0.45f && to.y < size.y * 0.25f;
                 healthVisible |= to.x < size.x * 0.30f && from.y > size.y * 0.75f;
-                for (const UiRect& p : panels) under += !p.intersect({from + vec2(2.0f), glm::max(to - from - vec2(4.0f), vec2(0.0f))}).empty();
+                for (const UiRect& p : panels) {
+                    const UiRect overlap = p.intersect({from + vec2(2.0f), glm::max(to - from - vec2(4.0f), vec2(0.0f))});
+                    if (!overlap.empty()) {
+                        MESSAGE("HUD quad ", i, " from ", from.x, ",", from.y, " to ", to.x, ",", to.y, " behind panel starting at ", p.pos.x, ",", p.pos.y);
+                        ++under;
+                    }
+                }
             }
             CHECK(headingVisible);
             CHECK(healthVisible);
