@@ -877,14 +877,19 @@ TEST_CASE("pack screen: nothing of the display lies under its panels, and they n
             over.ui().draw(list, size);
             const auto& v = list.vertices();
             size_t under = 0;
+            bool headingVisible = false, healthVisible = false;
             REQUIRE(v.size() % 6 == 0);
             for (size_t i = 0; i < v.size(); i += 6) {
                 if (v[i].params.z > 2.0f || v[i].color.a < 0.1f) continue; // a soft shadow
                 vec2 from = v[i].position, to = from;
                 for (size_t c = 1; c < 6; ++c) from = glm::min(from, v[i + c].position), to = glm::max(to, v[i + c].position);
+                // A compact compass has fewer ticks. Check both occupied HUD regions at every aspect ratio.
+                headingVisible |= from.x < size.x * 0.55f && to.x > size.x * 0.45f && to.y < size.y * 0.25f;
+                healthVisible |= to.x < size.x * 0.30f && from.y > size.y * 0.75f;
                 for (const UiRect& p : panels) under += !p.intersect({from + vec2(2.0f), glm::max(to - from - vec2(4.0f), vec2(0.0f))}).empty();
             }
-            CHECK(v.size() > 600);
+            CHECK(headingVisible);
+            CHECK(healthVisible);
             CHECK(under == 0);
         }
 }

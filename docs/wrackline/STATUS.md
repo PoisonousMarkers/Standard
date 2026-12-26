@@ -19,6 +19,12 @@ separate `wrackline-max-demo` save with the workshops, training, looks, recipes,
 no marker uses its ordinary save and progression. Staged screenshots use in-memory accounts, see `--home-shot`
 305 to 318 in the game README.
 
+High Staithe opens on Trade on arrival, or Storage after the raid report. Use **Walk around** to leave
+the counter and Tab to return. See `--home-shot 319` and `320`. In a raid the sight no longer gives a
+range in metres. With depth of field on, aiming keeps a band around the target sharp and protects the
+nearby suit and weapon. The tracked vehicles at the Causeway are cargo tugs. Check their running gear and
+tow fittings with `--flats --raid-shot 150`.
+
 ## Third Windows review build
 
 The HUD work is isolated on `codex/hud-review-pass`. The health bar shows health, damage, armor and stamina, with a small
