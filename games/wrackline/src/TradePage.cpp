@@ -786,8 +786,8 @@ struct TradePage::Impl {
             modes[i]->setPadding(UiEdges(0, 8));
             underline(*modes[i]);
         }
-        filters = &strip(left, 42);
-        filters->setGap(5);
+        filters = &left.add<UiNode>();
+        filters->row().setWrap().setGap(5.0f).setPadding(UiEdges(0.0f, 3.0f));
         for (size_t i = 0; i < kGroups; ++i) {
             auto& b = small(*filters, groupNames[i], [this, i] { selectGroup(i); }, std::string("trade_filter_") + groupNames[i]);
             b.setPadding(UiEdges(7, 5));

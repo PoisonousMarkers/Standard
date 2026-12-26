@@ -314,9 +314,15 @@ TEST_CASE("home screen: opens on a page, goes round the tabs and closes") {
         b.button(kB);
     }
     SUBCASE("mouse") {
-        b.click("Workshops");
+        CHECK_FALSE(b.node("Workshops"));
+        b.click("Workshop");
         CHECK(b.screen.page() == "Workshops");
+        CHECK_FALSE(b.node("Trade"));
         b.click("Build");
+        CHECK(b.screen.page() == "Build");
+        b.click("Market");
+        CHECK(b.screen.page() == "Trade");
+        b.click("Workshop");
         CHECK(b.screen.page() == "Build");
         b.click("Close");
     }

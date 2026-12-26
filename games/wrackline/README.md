@@ -605,7 +605,12 @@ and two in three come home. Then the traders restock and new contracts come up.
 | To the main menu | M, or click | Menu |
 | Only in the test town: start over; some of everything and 500 chits | F8; F9 | |
 
-Choose a trader and select Buy or Sell. The right side shows the item, quantity, price and remaining balance.
+Use the four town buttons to return to the last page you visited in each section.
+Gear holds Storage and Looks. Market has Trade and Contracts. Workshop contains Workshops, Build
+and Upgrades. Progress has Skills and Ledger. Q and W still step through every page.
+
+Choose a trader and select Buy or Sell. Click an item category or press C or the left stick to cycle filters.
+The two lists keep separate filters and switching categories keeps the order intact. The right side shows the item, quantity, price and remaining balance.
 With an empty order, E or RB trades one selected item. Stage items from either list to make a mixed order.
 The sale offsets the purchase, and chits cover the difference. The whole exchange succeeds or fails together.
 
