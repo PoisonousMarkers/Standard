@@ -2,15 +2,21 @@
 
 ## Demo 9 release checks
 
-- Rebuild the game, tests and Character Studio together. Recheck ramp slide joint
-  speed and head recoil at the original limits, then run the full WRACKLINE unit
-  and gameplay suites and the Studio sweep.
+- All Windows WRACKLINE unit and gameplay checks and the Studio sweep passed at `c52ab77`.
 - Inspect rifle carry, market idle, Halyard sprint and braking on both sides with
   heavy gear, Uplands shots 182 and 183, and near and distant firs in motion.
   Review HUD framing at 1280×720, 1920×1080 and 3440×1440.
 - Measure woodland performance at 1080p High with ray tracing and DLSS off.
   Verify package hashes, current navigation files and the wrackline-demo.txt
   marker beside the executable so the game selects the separate demo profile.
+
+### Before general release
+
+An old Uplands lost pack can remain more than 2.5 m above or below pickup range
+after the terrain changed. Gear expires after the recovery raid. Check deployment
+from home and three-exit checkpoint recovery. Keep valid raised floors and pack
+contents intact. Test partial pickup and make sure recovery cannot duplicate gear.
+Use separate fixtures and leave existing campaigns untouched.
 
 The numbered briefs below are historical. Check the integrated code before
 assigning work from them.

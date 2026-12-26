@@ -2,10 +2,16 @@
 
 ## Demo 9 integration check, 26 December 2026
 
-At `1bbfea7`, the integration tree matches `fb07687` on the staging branch.
-It includes 410 commits beyond `727c580`. The whitespace check passed.
-Since `7f12da5`, the only code changes blend the Halyard correction across shoulder
-swaps and restrict it to the heavy vest. Windows validation is pending.
+The Windows candidate `c52ab77` passed all 1,388 WRACKLINE unit tests in
+RelWithDebInfo, all seven gameplay runs and the Character Studio sweep of 67 clips
+and 13 primary equipment choices. The 121 focused checks include both slide rates, head recoil,
+sprint and braking clearance, and knee jitter. The original limits are intact.
+When a wall stops the body, the swinging foot now loses the excess forward speed.
+The Halyard sheds its sprint offset as it returns to low carry.
+
+Three-exit Uplands checkpoints now check the floor and headroom at the saved
+position. If the hills moved, the player can resume on safe ground. The regression
+uses a reconstructed checkpoint. It does not cover lost packs on changed terrain.
 The max campaign uses `wrackline-max-demo-9`. Keep Demo 8 separate.
 
 ## Windows integration for Demo 9
