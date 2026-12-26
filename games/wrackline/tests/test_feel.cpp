@@ -333,3 +333,40 @@ TEST_CASE("feel table" * doctest::skip()) {
         edge("land from a jump", f.run(kOpen, kEast, hz, 2.0f, [&](float t) { f.in.jumpPressed |= t == 0.0f; }), 0.0f, 2.0f);
     }
 }
+
+TEST_CASE("the Halyard and Vest75 stay smooth through a ramp slide") {
+    for (const float hz : {60.0f, 144.0f}) {
+        CAPTURE(hz);
+        Feel f;
+        bool pressed = false;
+        const auto& frames = f.run({-5.5f, 3, 29}, -kEast, hz, 3.0f, [&](float t) {
+            if (t == 0.0f) f.sim->wearVest(75.0f, 75.0f);
+            f.in.move = {0, 1};
+            f.in.sprint = true;
+            // At 144 Hz no frame lands exactly on 0.6 seconds.
+            if (!pressed && t >= 0.6f) {
+                f.in.crouchPressed = true;
+                pressed = true;
+            }
+        });
+        REQUIRE(f.sim->vestMost() == 75.0f);
+        REQUIRE(std::any_of(frames.begin(), frames.end(), [](const FeelFrame& x) { return x.state == MoveState::Slide; }));
+        REQUIRE(std::all_of(frames.begin(), frames.end(), [](const FeelFrame& x) { return x.weapon == kHalyard; }));
+
+        float fastest = 0.0f, time = 0.0f;
+        std::string joint;
+        for (size_t i = 1; i < frames.size(); ++i) {
+            for (const auto& [name, at] : frames[i].joints) {
+                const float speed = glm::length(at - frames[i - 1].joints.at(name)) * hz;
+                if (speed > fastest) {
+                    fastest = speed;
+                    joint = name;
+                    time = frames[i].time;
+                }
+            }
+        }
+        CAPTURE(joint);
+        CAPTURE(time);
+        CHECK(fastest < 15.5f);
+    }
+}
