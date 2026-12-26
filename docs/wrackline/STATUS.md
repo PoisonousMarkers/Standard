@@ -6,11 +6,12 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
-## Long Flats audit in progress
+## Long Flats inspection
 
-On `codex/flats-audit` only, the [inspection log](notes/flats-audit.md) records source changes
-to shoreline scatter, flooded doorway escape and five site generators. The models still need to be
-regenerated and the Windows checks await the shared build queue. No demo includes these changes yet.
+The [inspection log](notes/flats-audit.md) covers the seven sites, terrain contact, six trench
+approaches, shoreline scatter, site fittings and the flooded Ponds store. The audit branch includes
+the rebuilt scenery, chart and navigation. Windows checks passed on 21 routes and 42 selected
+game cases. The final underwater camera pass also passed six focused tests.
 
 ## Fourth Windows review build
 
