@@ -1129,9 +1129,9 @@ void YardScene::selftestStep() {
         if (t == 36) check(m_tuning.motion.fluid, "and back to the new one");
         if (t == 4 || t == 10 || t == 56) press(SDL_SCANCODE_L, true);
         if (t == 7 || t == 13 || t == 58) press(SDL_SCANCODE_L, false);
-        if (t == 16) check(fontShown() == 2 && ui().font() && ui().font()->name() == "fonts/Jost-SemiBold.ttf", "L twice shows the third font, also while you run");
+        if (t == 16) check(fontShown() == 3 && ui().font() && ui().font()->name() == "fonts/RoutedGothic.ttf", "L twice from Inter shows Routed Gothic while running");
         if (t == 38) press(SDL_SCANCODE_O, true);
-        if (t == 41) press(SDL_SCANCODE_O, false), check(fontShown() == 1 && ui().font() && ui().font()->name() == "fonts/Inter-Regular.ttf", "O goes back one font");
+        if (t == 41) press(SDL_SCANCODE_O, false), check(fontShown() == 2 && ui().font() && ui().font()->name() == "fonts/Jost-SemiBold.ttf", "O goes back to Jost");
         if (t > 50) m_seen |= 1u << static_cast<u32>(m_sim->motor().state());
         if (t == 60) press(SDL_SCANCODE_SPACE, false); // over the first one
         if (t == 110) press(SDL_SCANCODE_SPACE, true);  // and up the second
