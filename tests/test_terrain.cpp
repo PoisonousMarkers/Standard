@@ -552,6 +552,14 @@ TEST_CASE("terrain: patch index buffers are crack free") {
             if (!onBorder(edge.first, edge.second)) REQUIRE(edges.count({edge.second, edge.first}) == 1);
             else REQUIRE(edges.count({edge.second, edge.first}) == 0);
         }
+        if (!stitch) {
+            // Both triangles must share the height field's diagonal, even on odd cells.
+            for (int z = 0; z < kQuads; ++z)
+                for (int x = 0; x < kQuads; ++x) {
+                    const int a = z * kVerts + x;
+                    REQUIRE(edges.count({a, a + kVerts + 1}) == 1);
+                }
+        }
         // A stitched edge uses only even vertices (those the coarser neighbour has); the others use all.
         auto edgeVertex = [&](int side, int i) {
             switch (side) {

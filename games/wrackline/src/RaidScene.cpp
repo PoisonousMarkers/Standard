@@ -26,6 +26,7 @@ constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of 
 constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the first raids of the real game
 constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kRepairShot = 168, kNoPlateShot = 169, kExitGuideShot = 170;
+constexpr int kRifleShot = 173; // demo rifle, from rest to running and aiming
 constexpr int kBareField = 171, kBareCauseway = 172; // matching views for UI reviews
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
@@ -604,6 +605,12 @@ void RaidScene::fixedUpdate(float dt) {
     if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
     busyHands();
     if (m_raidShot == kLineShot || m_raidShot == kLineAims) lineShot();
+    if (m_raidShot == kRifleShot) {
+        const int t = m_actionStep++ % 240;
+        m_input.move = vec2(0.0f, t >= 36 && t < 132 ? 1.0f : 0.0f);
+        m_input.sprint = t >= 78 && t < 132;
+        m_input.aim = t >= 155 && t < 214;
+    }
     if (m_raidShot == kKickShot || m_raidShot == kBareKickShot) m_input.melee = (m_actionStep++ % 48 == 16);
     m_game->step(m_input, {std::exchange(m_use, false), !covered(), m_screen.openCase()}, dt);
     m_input.walkOnly = false;
@@ -1299,6 +1306,17 @@ void RaidScene::stageFlats() {
     };
     m_profile.home = RaidGame::firstHome(m_data);
     if (!m_how.guns.empty()) m_profile.home = RaidGame::withGuns(m_data, m_profile.home, m_how.guns);
+    if (m_raidShot == kRifleShot) {
+        Things kit = {
+            {{Where::Storage, 0}, {.item = "halyard", .count = 1, .mods = {"halyard_barrel_brake_3", "halyard_magazine_long_3", "halyard_sight_magnified_3"}, .level = kMostLevel}},
+            {{Where::Storage, 1}, {"big_pack", 1}},
+            {{Where::Storage, 2}, {"vest_75", 1}},
+            {{Where::Storage, 3}, {.item = "kedge", .count = 1, .mods = {"kedge_barrel_far", "bodkin_magazine_long_3"}, .level = kMostLevel}},
+        };
+        for (int i = 0; i < 5; ++i) kit.push_back({{Where::Storage, 4 + i}, {"halyard_round", 60}});
+        for (int i = 0; i < 2; ++i) kit.push_back({{Where::Storage, 9 + i}, {"bodkin_round", 60}});
+        m_profile.home = toJson(kit);
+    }
     m_profile.raids = 2;
     m_profile.difficulty = Difficulty::Fair;
     // 150 to 157 stand where the sites have themselves painted from, and at that minute.
@@ -1322,7 +1340,7 @@ void RaidScene::stageFlats() {
         const vec2 p(at.x, at.z);
         m_sim->arrive({"kick", RobotKind::Picker, {at, yaw + math::kPi}, {p - vec2(6.0f), p + vec2(6.0f)}, {at}});
         look(at + vec3(0, 0.85f, 0));
-    } else if (m_raidShot == kExitGuideShot) {
+    } else if (m_raidShot == kExitGuideShot || m_raidShot == kRifleShot) {
         // Early at the Causeway, looking across several distant exits that are still closed.
         m_game->skipAhead(94.0f);
         m_sim->setLook(math::radians(155.0f), -0.07f);

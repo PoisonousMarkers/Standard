@@ -8,6 +8,15 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 ## Sightline
 
+The section buttons and page tabs have a shared scale across the four sections. In Trade the depth
+of field starts beyond the counter's subject. Compare `--home-shot 319 --dof-percent 100` and 0.
+A 490-frame capture of `--home-shot 320` includes walking, section changes and packing ammunition.
+
+The regular terrain grid now uses the same diagonal as the physics height field. Coarse edges still
+use transition fans. Boots sample ground under the toes and edges and during the swing.
+`--flats --raid-shot 173` exercises the sleeve under the upper-arm shell with a fully fitted Halyard IV.
+Run `tools/elbow_pads.py` on a fresh wracker.glb after export.
+
 The raid uses slim health and armour bars, numeric ammo and a shared compass and tide readout.
 In Trade the two lists share a single column. Left and Right switch sides. D or right stick click opens
 details. E or RB submits the staged order or trades one selected item when the order is empty.
@@ -16,6 +25,14 @@ Test with `--home-shot 319`, `--home-shot 320` for walking, and `--hud 74` for a
 Graphics saves depth of field as a fraction. Older switches map to zero or full strength. Compare
 `--shot 2 --dof-percent 45` against 0 and 100. F1 in editor-enabled Windows builds offers a session-only
 picture preview in town and on raids. Practice tuning and campaign difficulty stay separate.
+
+## Ammunition
+
+In Gear, open Storage and choose **Pack ammo**. Each press takes up to one stack of each calibre
+your equipped guns use from storage, within pack limits. Existing saves keep their current packs.
+A new max demo carries 300 rifle and 120 pistol rounds, with 20 spare stacks per calibre at home.
+The free kit carries 120 rifle and 60 pistol rounds. Gunsmith restocks and ammunition caches are larger.
+These are trial quantities. Magazine capacities, fire rates, prices and crafting costs stay the same.
 
 ## Incoming damage
 

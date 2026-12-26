@@ -8,7 +8,7 @@ namespace {
 // PLACEHOLDER: a choice of every attachment and spares of things consumed in raids and at the benches.
 int stacksOf(ItemKind kind) {
     switch (kind) {
-    case ItemKind::Ammo: return 8;
+    case ItemKind::Ammo: return 20;
     case ItemKind::Scrap:
     case ItemKind::Part:
     case ItemKind::Core:
@@ -52,7 +52,7 @@ void stockDemoAccount(Campaign& game) {
     for (const char* id : {"halyard", "kedge"}) home.giveBack({.item = id, .count = 1, .level = kMostLevel});
     for (const auto& [id, n] : Bill{{"big_pack", 1}, {"vest_75", 1}, {"quiet_boots", 1}, {"line_gun", 1},
                                     {"decoy_bell", 3}, {"fog_pot", 3}, {"limpet_charge", 3}, {"bandage", 5}, {"stim", 5},
-                                    {"hatch_key", 2}, {"halyard_round", 180}, {"bodkin_round", 60}}) {
+                                    {"hatch_key", 2}, {"halyard_round", 300}, {"bodkin_round", 120}}) {
         home.add(id, n);
         home.packUp(id, n);
     }

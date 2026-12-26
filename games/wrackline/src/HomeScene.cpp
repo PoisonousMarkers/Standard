@@ -504,6 +504,13 @@ void HomeScene::update(float dt) {
             if (UiNode* button = ui().find("home_walk")) button->click();
         }
         if (t == 130 || t == 133) press(SDL_SCANCODE_TAB, t == 130);
+        // Longer captures continue around the four sections after returning to the counter.
+        constexpr const char* buttons[] = {"home_section_storage", "storage_pack_ammo", "home_section_workshops", "home_section_skills", "home_section_trade"};
+        if (t >= 210 && (t - 210) % 55 == 0) {
+            const size_t step = static_cast<size_t>((t - 210) / 55);
+            if (step < std::size(buttons))
+                if (UiNode* button = ui().find(buttons[step])) button->click();
+        }
     }
     if (!m_keys.empty() && m_homeOptions.shot > 0) {
         const int t = m_frame++;
