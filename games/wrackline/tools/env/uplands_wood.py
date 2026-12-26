@@ -1,0 +1,153 @@
+"""Baked placements and reusable near/far meshes. Every tree has a solid stem.
+The smaller, pliable hazels are concealment and can be walked through.
+"""
+import math
+
+import numpy as np
+
+from kit import MATERIALS, Mesh
+import uplands_surfaces as surfaces
+
+# Height, root radius, lowest branch and outer reach of the lowest live bough.
+FIRS = [(16.1, .39, 3.6, 3.5), (12.6, .31, 2.3, 2.83), (9.2, .22, 1.3, 2.38),
+        (18.3, .43, 6.4, 3.88), (14.7, .34, 4.8, 2.61)]
+BARK, PINE, HAZEL = "uplands_bark", "uplands_pine", "uplands_hazel"
+
+
+def populate(s, l, height, step):
+    rng = np.random.default_rng(7232)
+    # Jittered cells leave room to pass between every pair of trunks.
+    for shrub, space in ((False, 6.6), (True, 7.5)):
+        xz = np.mgrid[-194:196:space, -209:211:space].reshape(2, -1)
+        x, z = xz + rng.uniform(-.32 * space, .32 * space, xz.shape)
+        i, j = np.rint((np.array([x, z]) + 450) / step).astype(int)
+        wood, road, trail, away, slope = (l[k][j, i] for k in ("wood", "road", "trail", "away", "slope"))
+        if shrub:
+            verge = np.maximum(np.exp(-((road - 5) / 2) ** 2), np.exp(-((trail - 3) / 2) ** 2))
+            chance = np.minimum(.9, .46 * wood + .75 * verge)
+            clear = (road > 4.6) & (trail > 2.6) & (away > 2.3)
+        else:
+            chance = .88 * wood
+            clear = (road > 5.3) & (trail > 3.1) & (away > 4.1)
+        keep = clear & (slope < .29) & (rng.random(x.size) < chance)
+        for a, b, y in zip(x[keep], z[keep], height(x[keep], z[keep])):
+            angle = round(float(rng.uniform(-180, 180)), 2)
+            if shrub:
+                name = f"hazel_{rng.integers(3)}"
+            else:
+                index = rng.integers(len(FIRS))
+                name = f"fir_{index}"
+                h, r, _, _ = FIRS[index]
+                s.at("trunk", "concrete", a, b, 1.48 * r, 1.48 * r, h * .78, y - .4, draw=False)
+            s.props.append(dict(model=f"models/env/uplands_{name}.glb",
+                                at=[round(float(v), 3) for v in (a, y, b)], yaw=angle))
+
+
+def axis(angle):
+    return np.array([math.cos(angle), 0., math.sin(angle)])
+
+
+UP = np.array([0., 1., 0.])
+
+
+def spray(m, center, outward, length, width, rise, rng, mat, far, pine):
+    """A ragged, folded mass of foliage. The two shells meet at a scalloped hem."""
+    n = (6 if far else 16) if pine else (7 if far else 18)
+    side = np.cross(outward, UP)
+    top = center + rise * UP - .25 * length * outward
+    foot = center - .42 * rise * UP
+    p = [top, foot]
+    normals = [UP, -UP]
+    uv = [(.45, .9), (.45, -.3)]
+    indices = []
+    for i in range(n):
+        a = i * math.tau / n
+        dx, dz = math.cos(a), math.sin(a)
+        r = (.76 if i % 2 else 1.13) * rng.uniform(.85, 1.12)
+        drop = (max(0., dx) ** 2 * .37 if pine else -.19) + rng.uniform(-.19, .13)
+        hem = center + r * (length * dx * outward + width * dz * side) - rise * drop * UP
+        radial = dx * outward + dz * side
+        p.append(hem)
+        normals.append(.8 * radial + .6 * UP)
+        uv.append((.5 + dx * length / 1.4, .35 + dz * width / 1.4))
+        j, k = 2 + i, 2 + (i + 1) % n
+        indices.extend((0, k, j, 1, j, k))
+    if not far:
+        # Break the outline with small drooping leaf fans on the exposed branch ends.
+        for i in range(0, n, 2):
+            start = p[2 + i]
+            ray = normals[2 + i] - .6 * UP
+            across = np.cross(ray, UP)
+            for sign in (-1, 1):
+                reach = (.37 if pine else .23) * width
+                tip = start + reach * (ray + sign * .68 * across - rng.uniform(.26, 1.1) * UP)
+                root = start - .37 * reach * ray
+                stem = root + .45 * reach * UP
+                j = len(p)
+                p.extend((root - .52 * reach * across, stem, root + .52 * reach * across, tip))
+                normals.extend((ray - .6 * across, UP, ray + .6 * across, ray + .6 * UP))
+                uv.extend(((.23, .4), (.33, .58), (.43, .4), (.29, .21)))
+                indices.extend((j, j + 1, j + 3, j + 1, j + 2, j + 3,
+                                j + 3, j + 1, j, j + 3, j + 2, j + 1))
+    m.raw(p, normals, uv, indices, mat)
+
+
+def fir(index, far):
+    m = Mesh()
+    h, r, skirt, reach = FIRS[index]
+    m.lathe((0, 0, 0), "y", [(-.58, r * 1.45), (.32, r * 1.08), (h * .35, r * .8),
+                              (h * .77, r * .38), (h, .015)], 6 if far else 12, BARK)
+    if not far:
+        rng = np.random.default_rng(27 + index)
+        for i in range(7):
+            d = axis(i * 2.4)
+            m.tube([UP * r * rng.uniform(1, 2), r * d, 2.4 * r * d - UP * .55], r * .39, 7, BARK)
+        for i in range(int(skirt * 1.55)):
+            y = rng.uniform(.9, skirt)
+            d = axis(i * 2.4)
+            m.tube([UP * y, UP * (y - .15) + .58 * d, UP * (y - .08) + rng.uniform(.66, 1.2) * d],
+                   .042, 5, BARK)
+    # The same whorls and missing branches are retained across the detail switch.
+    layout = np.random.default_rng(67 + index)
+    rng = np.random.default_rng(301 + index)
+    tiers = int((h - skirt) / 1.35)
+    for i in range(tiers):
+        t = i / tiers
+        y = skirt + (h - skirt) * t
+        for j in range(5):
+            if layout.random() < .14:
+                continue
+            out = axis(i * 2.4 + math.tau * j / 5 + layout.uniform(-.3, .3))
+            length = reach * (1 - .83 * t) ** .77 * layout.uniform(.78, 1.06)
+            foot = UP * (y + layout.uniform(-.3, .3))
+            end = foot + length * out + (.52 * t - .18) * UP
+            if not far:
+                m.tube([foot, .5 * (foot + end) - .2 * UP, end], .046 + length * .009, 5, BARK)
+            spray(m, .47 * foot + .53 * end, out, .62 * length, .40 * length,
+                  .94 + .16 * length, rng, PINE, far, True)
+    spray(m, UP * (h - 1.25), axis(0), .61, .58, 1.5, rng, PINE, far, True)
+    return m
+
+
+def hazel(index, far):
+    m = Mesh()
+    rng = np.random.default_rng(941 + index)
+    h = (.89, 1.42, 1.93)[index]
+    for i in range(9):
+        out = axis(i * 2.4)
+        mid = h * (.89 - .05 * i) * UP + (.18 + i * .118) * out
+        if not far:
+            m.tube([-.4 * UP, .48 * mid, mid], .031, 4, BARK)
+        spray(m, mid, out, .68, .53, h * .41, rng, HAZEL, far, False)
+    return m
+
+
+def models(folder):
+    surfaces.ground()
+    surfaces.vegetation()
+    MATERIALS[BARK] = (1.8, 3.6)
+    for key, maker, count in (("fir", fir, len(FIRS)), ("hazel", hazel, 3)):
+        for index in range(count):
+            for far in (False, True):
+                suffix = "_far" if far else ""
+                maker(index, far).write(folder / f"uplands_{key}_{index}{suffix}.glb")
