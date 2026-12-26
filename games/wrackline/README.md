@@ -504,10 +504,13 @@ At the High Staithe ramp, select **Long Flats** to switch to **Uplands**. Select
 
 You start at the south trailhead facing north. The direct climb exposes you on the ridge. The woodland paths
 lead past the Sawmill to the west and the Nursery to the east. Lookout overlooks the rear service track.
-Use **E** at the reader inside Field Lab to remove its archive. South Trail accepts the archive until 65% of the raid
-has passed. Use **E** at Rolling Mill's switchboard to enable both service gates once you have the archive.
-You can visit the mill first. Operating either terminal can attract nearby patrols. East Service seals at 85% and West Service stays live until zero.
-Walk into an open gate to leave. The times and loot tables are provisional.
+All five exits are available at deployment. The Field Lab archive and Rolling Mill relay are optional.
+Use **E** at either terminal in any order. Both can attract patrols.
+Walk through South Trail or crouch and press **E** to lift the West Culvert grille before 65% of the raid has passed.
+East Service seals at 85%. West Service stays open until lockdown.
+At North Hoist, press **E** at the post and stand clear for 12 seconds. Step aboard within 20 seconds or before lockdown,
+whichever comes first. The hoist runs once and stops taking calls 12 seconds before lockdown.
+Use `--uplands --raid-shot 182` for the culvert departure and `183` for the hoist.
 
 For a standalone run use `--uplands --set-out`. The standalone Uplands shortcut and `--preview-profile` use
 a separate local profile so a Windows review build can coexist with earlier demos.

@@ -116,6 +116,7 @@ bool Raid::open(size_t i) const {
 
 std::string Raid::status(size_t i) const {
     const Exit& e = m_exits[i];
+    if (e.obstructed) return "Clear the landing";
     if (e.state == ExitState::Coming) return "Comes in " + secondsText(e.comes - m_seconds);
     if (e.state == ExitState::Here) return "Here, leaves in " + secondsText(e.goes - m_seconds);
     if (e.state == ExitState::Used) return "Used";
@@ -142,9 +143,9 @@ int Raid::usable(const vec3& feet) const {
         if (!rests || p.kind == ExitKind::Gate || !near(feet, p.at, m_t.reach)) continue;
         if (p.kind == ExitKind::Breach) {
             const vec3 delta = glm::angleAxis(-p.yaw, math::kUp) * (feet - p.at);
-            if (std::abs(delta.x) > 0.83f || delta.z < -1.70f || delta.z > 0.05f || std::abs(delta.y) > 0.4f) continue;
+            if (std::abs(delta.x) > 0.50f || delta.z < -1.50f || delta.z > 0.05f || std::abs(delta.y) > 0.4f) continue;
         }
-        if (p.kind == ExitKind::Hoist && !near(feet, p.at, 1.20f)) continue;
+        if (p.kind == ExitKind::Hoist && (!near(feet, p.at, 0.91f) || std::abs(feet.y - p.at.y) > 0.48f)) continue;
         return static_cast<int>(i);
     }
     return pack ? -2 : -1;
@@ -328,6 +329,22 @@ void Raid::stepExit(size_t i, const vec3& feet) {
         events.push_back({RaidFx::BoatHere, afloat(p.board), 0.0f, "Your boat waits for you: " + p.name});
     }
     if (e.state == ExitState::Coming) {
+        // Hold the cab above head height until the landing is clear. The raid clock keeps running.
+        if (hoist && e.comes - m_seconds < 1.75 && std::abs(feet.x - p.board.x) < 1.26f &&
+            std::abs(feet.z - p.board.z) < 1.23f && std::abs(feet.y - p.board.y) < 2.5f) {
+            if (!e.obstructed) events.push_back({RaidFx::News, p.board, 0, "Stand clear of the hoist"});
+            e.obstructed = true;
+            e.winch = m_seconds + m_t.winchEvery;
+            e.comes = m_seconds + 1.75;
+            e.goes = std::min(e.comes + kHoistStay, static_cast<double>(m_t.length));
+            if (e.comes >= e.goes) {
+                e = {};
+                e.state = ExitState::Used;
+                events.push_back({RaidFx::CarGone, p.board, 0, "Hoist stopped for lockdown"});
+            }
+            return;
+        }
+        e.obstructed = false;
         while (skip && e.winch < std::min(m_seconds, e.comes)) {
             events.push_back({RaidFx::Winch, afloat(p.at), m_t.skipNoise, {}});
             e.winch += static_cast<double>(m_t.winchEvery);
@@ -340,7 +357,7 @@ void Raid::stepExit(size_t i, const vec3& feet) {
     if (m_seconds < e.goes) {
         // A caller beside the post or outside a mast has not stepped into the cab.
         const vec3 d = feet - p.board;
-        const bool aboard = hoist ? std::abs(d.x) <= 0.77f && d.z >= -0.90f && d.z <= 1.22f && std::abs(d.y) < 0.48f
+        const bool aboard = hoist ? std::abs(d.x) <= 0.48f && d.z >= 0.60f && d.z <= 1.60f && std::abs(d.y) < 0.48f
                                   : near(feet, p.board, m_t.boards);
         if (aboard) finish(RaidEnd::Left, feet, p.name);
         return;
@@ -453,7 +470,7 @@ bool Raid::load(const Json& j) {
             const auto& saved = next[i];
             if (saved.test || (place(i).kind != ExitKind::Hoist && saved.state != ExitState::Idle)) return false;
             if ((saved.state == ExitState::Coming || saved.state == ExitState::Here) &&
-                (!(saved.comes < saved.goes && seconds < saved.goes) || (saved.state == ExitState::Coming) != (seconds < saved.comes))) return false;
+                (!(saved.comes >= 0 && saved.winch >= 0 && saved.comes < saved.goes && seconds < saved.goes) || (saved.state == ExitState::Coming) != (seconds < saved.comes))) return false;
         }
         if (k != 1.0)
             for (double* at : {&next[i].comes, &next[i].goes, &next[i].winch}) *at = seconds * k + (*at - seconds);

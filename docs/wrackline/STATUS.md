@@ -149,7 +149,7 @@ tow fittings with `--flats --raid-shot 150`.
 ## Uplands on `codex/uplands`
 
 A second destination at the ramp with a dry security raid, a lab archive and an optional factory relay.
-The open ridge has wooded flanks, three smaller sites and three staggered exits. The game README gives the routes
+The open ridge has wooded flanks, three smaller sites and five exits available from deployment, including West Culvert and North Hoist. The game README gives the routes
 and rebuild commands. Campaign version 2 reads version 1. Standalone raid version 3 reads version 2.
 The review launchers use an isolated profile. Keep this branch separate for review.
 The new instrument gallery and mill service level each have an optional circuit. `WorkMotion` supplies

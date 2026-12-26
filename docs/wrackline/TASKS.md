@@ -45,7 +45,7 @@ The order inside the table is the order of worth. "Waits for" means: start only 
 Retain the stationary slope test, 60 and 144 Hz camera and reload checks, and the 540-frame Halyard IV
 run with a vest. Check E over both inventories while search is incomplete, including a full bag.
 Use a fresh player to assess Uplands clue readability without a walkthrough. Include the return wheel
-upstairs, archive interruptions, checkpoint recovery and all three gates.
+upstairs, archive interruptions, checkpoint recovery, all three gates, West Culvert and North Hoist.
 
 ## Uplands review
 

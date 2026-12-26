@@ -78,3 +78,17 @@ TEST_CASE("West Culvert: pass under a fully raised screen then close behind the 
     CHECK(m.grille() == 0.0f);
     for (const auto& boot : p.boots) CHECK(boot.at.x < e.at.x - 1.4f);
 }
+
+TEST_CASE("West Culvert: keep the live crouch through the camera cut") {
+    const auto e = culvert();
+    ExitMotion m;
+    m.index = 3;
+    m.start = e.at + vec3(1.25f, 0.0f, 0.48f);
+    PlayerPose p;
+    for (int frame = 0; frame <= 30; ++frame) {
+        m.left = static_cast<float>(frame) / 60.0f;
+        m.pose(e, 0.0f, p);
+        CHECK(p.crouch > 0.95f);
+        CHECK(glm::distance(m.start, p.feet) < 0.75f);
+    }
+}
