@@ -517,7 +517,8 @@ struct TradePage::Impl {
             b.children().front()->setVisible(active);
         }
         setText(*name, t ? t->name : "");
-        setText(*about, t ? t->about : "");
+        const bool showAbout = !host.showsTrader || !host.showsTrader();
+        setText(*about, showAbout && t ? t->about : "");
         setText(*balance, town->coins(town->money()));
 
         std::vector<std::string> sells, buys, take, give;

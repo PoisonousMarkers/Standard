@@ -62,6 +62,7 @@
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                focus down the sight and behind menus
+//   --dof-percent N             depth of field strength, 0 to 100
 //   --motion-blur               use motion vectors to blur moving objects
 //   --no-robot-shade            omit robot undersides from ambient occlusion
 //   --screen NAME               a screen effect held for a picture: hit, low, down, under, wet or blast (with --shot or --raid-shot)
@@ -220,7 +221,8 @@ int main(int argc, char** argv) {
     int benchStops = 0;
     std::string benchAt;
     float scale = 0.0f;
-    bool focusBlur = false, motionBlur = false, robotShade = true;
+    float focusBlur = -1.0f;
+    bool motionBlur = false, robotShade = true;
     bool openings = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
@@ -340,7 +342,8 @@ int main(int argc, char** argv) {
             opt.graphics = wl::withQuality({}, *q);
             benchHow.qualities = {*q};
         } else if (!std::strcmp(a, "--scale") && more) scale = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.5f, 1.0f);
-        else if (!std::strcmp(a, "--focus-blur")) focusBlur = true;
+        else if (!std::strcmp(a, "--focus-blur")) focusBlur = 1.0f;
+        else if (!std::strcmp(a, "--dof-percent") && more) focusBlur = std::clamp(std::atoi(argv[++i]), 0, 100) / 100.0f;
         else if (!std::strcmp(a, "--motion-blur")) motionBlur = true;
         else if (!std::strcmp(a, "--no-robot-shade")) robotShade = false;
         else if (!std::strcmp(a, "--screen") && more) opt.screen = argv[++i];
@@ -367,10 +370,10 @@ int main(int argc, char** argv) {
             cfg.window.height = std::atoi(argv[++i]);
         }
     }
-    if (scale > 0.0f || focusBlur || motionBlur) {
+    if (scale > 0.0f || focusBlur >= 0.0f || motionBlur) {
         if (!opt.graphics) opt.graphics.emplace();
         if (scale > 0.0f) opt.graphics->renderScale = scale;
-        opt.graphics->focusBlur = focusBlur;
+        if (focusBlur >= 0.0f) opt.graphics->focusBlur = focusBlur;
         opt.graphics->motionBlur = motionBlur;
     }
     if (bench) {

@@ -333,7 +333,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--hud-bare` | with `--hud`: without the raid's part, the top of the screen |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--motion-blur` | blur moving objects and soften camera turns. Off by default. Also available under Motion blur in Graphics. |
-| `--focus-blur` | soften distant scenery and the scene behind menus. Aiming keeps your suit, gun and a band around the target sharp. The ground in between and the background soften. With no target the usual field view returns. Off by default. Also available under Depth of field in Graphics. |
+| `--focus-blur` | soften distant scenery and the scene behind menus. Aiming keeps your suit, gun and a band around the target sharp. The ground in between and the background soften. With no target the usual field view returns. Use Graphics > Depth of field to adjust strength in 5% steps. Zero disables it. The setting is saved. For captures use `--dof-percent 45` for 45% strength. |
 | `--no-robot-shade` | compare the same scene without the extra shade under robot hulls |
 | `--quality Q [--scale N]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -592,6 +592,8 @@ and two in three come home. Then the traders restock and new contracts come up.
 | Choose | arrows, Enter, or click | stick or D-pad, A |
 | Build: from the left column to categories, choose one, open it | Left, Up Down, Enter | D-pad, A |
 | Build: one more or less, ten; the most | Left Right, Up Down; F | the same; Y |
+| Trade between Buy and Sell | Left and Right | D-pad |
+| Trade item details | D | Right stick click |
 | Trade: one onto the table, or off it | Enter, or click it | A |
 | Trade: all of it onto the table, or off it | F, right click, or drag it | Y |
 | Trade: one back | R | LB |
@@ -603,9 +605,9 @@ and two in three come home. Then the traders restock and new contracts come up.
 | To the main menu | M, or click | Menu |
 | Only in the test town: start over; some of everything and 500 chits | F8; F9 | |
 
-Trading goes over a table: the trader's goods stand on the left, yours on the right, each with its price on a tag, and what
-you take and what you give are put between them. What you give pays for what you take, and chits make up the rest. Either
-all of it changes hands or none (`Town::exchange`).
+Choose a trader and select Buy or Sell. The right side shows the item, quantity, price and remaining balance.
+With an empty order, E or RB trades one selected item. Stage items from either list to make a mixed order.
+The sale offsets the purchase, and chits cover the difference. The whole exchange succeeds or fails together.
 
 It is saved after every change; the test town in `home-test.save` in the player's folder. Prices, stock and contracts are in
 `assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`, the levels of guns in

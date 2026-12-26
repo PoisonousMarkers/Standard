@@ -432,7 +432,7 @@ struct HomeScreen::Impl {
         const float inset = shop ? 66.0f : kMargin;
         column->setPadding(UiEdges(inset, 20.0f));
         pages->setPadding(UiEdges(std::max(x / s - inset, 0.0f), shop ? 20.0f : 0.0f, 0, 0));
-        facts->setVisible(!shop);
+        facts->setVisible(!shop || !actions.back);
         if (!dim) return;
         const float start = shop ? std::max(0.0f, x - 12.0f) : x;
         const float soft = shop ? std::min(start, wide * 0.255f) : 150.0f;
@@ -453,7 +453,7 @@ struct HomeScreen::Impl {
     UiNode *moraleBox = nullptr;
     UiLabel *money = nullptr, *morale = nullptr, *raids = nullptr, *messageLine = nullptr;
     UiNode* hints = nullptr;
-    KeyHints *turnLeft = nullptr, *turnRight = nullptr;
+    KeyHints *turnLeft = nullptr, *turnRight = nullptr, *menuKey = nullptr;
     Button* out = nullptr;
 
     // --- Names and lines ---
@@ -1365,6 +1365,7 @@ struct HomeScreen::Impl {
                         {.say = [this](const std::string& text) { say(text); },
                          .acted = [this] { acted(); },
                          .wantedFor = [this](const std::string& item) { return wantedFor(item); },
+                         .showsTrader = [this] { return beside() > 350.0f; },
                          .focus = [this](UiNode* n) { want = n; }});
         };
         t.page.show = [this](bool shown) { trade.show(shown); };
@@ -1477,6 +1478,7 @@ struct HomeScreen::Impl {
             Button& walk = mouseButton(foot, "Walk around", [this] { walkAround(); }, 21.0f);
             walk.be(Button::Kind::Nav);
             walk.setId("home_walk");
+            menuKey = &foot.add<KeyHints>();
         }
         Button& close = mouseButton(foot, actions.leave, [this] { leave(); }, 19.0f);
         close.be(Button::Kind::Nav);
@@ -1496,6 +1498,7 @@ struct HomeScreen::Impl {
         setText(*morale, town->moraleName().empty() ? "" : "Town morale: " + town->moraleName());
         moraleBox->setVisible(!town->moraleName().empty());
         setText(*raids, town->raids() == 0 ? "No raids yet" : std::to_string(town->raids()) + (town->raids() == 1 ? " raid" : " raids") + " behind you");
+        if (menuKey) setText(*menuKey, pad ? "Menu" : "M");
         setText(*turnLeft, pad ? "LT" : "Q");
         setText(*turnRight, pad ? "RT" : "W");
         setText(*messageLine, messageLeft > 0.0f ? message : "");
@@ -1512,10 +1515,9 @@ struct HomeScreen::Impl {
         if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");
         if (actions.back && !dialog->visible()) {
             if (line.ends_with("  close")) line.replace(line.size() - 5, 5, "walk around");
-            line += pad ? "     Menu  " : "     M  "; // the button beside it
         }
         if (trading() && actions.back && !dialog->visible() && ui->focused() != out)
-            line = pad ? "View" : "G";
+            line = pad ? "RB  Trade     X  Trader     RS  Details     View" : "E  Trade     X  Trader     D  Details     G";
         setText(*hints, line);
     }
 

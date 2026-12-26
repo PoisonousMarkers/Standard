@@ -389,7 +389,7 @@ TEST_CASE("graphics: what each quality means") {
 
 TEST_CASE("graphics: the switches, and what the card has not") {
     GraphicsSettings g;
-    g.bloom = g.lightShafts = false, g.motionBlur = g.focusBlur = g.grain = g.dlss = g.rayTracing = true, g.renderScale = 0.67f;
+    g.bloom = g.lightShafts = false, g.focusBlur = 1.0f, g.motionBlur = g.grain = g.dlss = g.rayTracing = true, g.renderScale = 0.67f;
     RenderSettings s = renderSettings(g, {});
     CHECK_FALSE(s.bloom);
     CHECK_FALSE(s.volumetricFog);

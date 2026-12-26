@@ -156,8 +156,8 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
     p.lensHalo = kHalo;
     p.sharpen = i.sharpen;
     p.filmGrain = i.grain ? kGrain : 0.0f;
-    const bool field = i.focus && s.playing && s.alive && s.shoulder;
-    const bool behindMenu = i.focus && !s.playing;
+    const bool field = i.focus > 0.0f && s.playing && s.alive && s.shoulder;
+    const bool behindMenu = i.focus > 0.0f && !s.playing;
     // Only a real hit gets a band. A ray into the sky should leave the usual field lens alone.
     const bool target = field && s.aimDistance > 0.0f;
     const float aim = target ? glm::smoothstep(0.0f, 1.0f, s.aim) : 0.0f;
