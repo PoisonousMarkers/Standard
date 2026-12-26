@@ -56,40 +56,37 @@ class Part:
             curve = 4 * t * (1 - t)
             return root + t * (length * out + rise * UP) + curve * (bend * side - sag * UP)
 
-        base = len(self.points)
-        for f in (0., .49, 1.):
-            self.vertex(spine(f), UP + f * out, length * f / 1.4, 0.)
-        for sign in (-1, 1):
+        # Each shoot overlaps its neighbours at the stem, separating into
+        # curved fingers at the end. Vary the cant so no two tiers form a skirt.
+        def frond(a, b, lateral, radius, slope):
+            i = len(self.points)
+            n = unit(.84 * UP + .36 * out + slope * lateral)
+            # One complete feathered shoot, mirrored on the underside.
+            r = radius * 1.53 * lateral
+            self.vertex(a - r, n - .36*lateral, 0, 0)
+            self.vertex(b - .76*r, n + .43*out - .36*lateral, 1, 0)
+            self.vertex(b + .76*r, n + .43*out + .36*lateral, 1, 1)
+            self.vertex(a + r, n + .36*lateral, 0, 1)
+            self.tris.extend((i,i+1,i+2,i,i+2,i+3, i+2,i+1,i,i+3,i+2,i))
+
+        frond(root, spine(.73), side, width*.31, .15)
+        frond(spine(.38), spine(1.05) + .07*UP, side, width*.22, -.12)
+        for k in range(8):
+            sign = 1 if k % 2 else -1
+            t = .06 + .092*k + rng.uniform(-.055,.055)
             wing = side * sign
-            spread = width * rng.uniform(.74, 1.21)
-            hang = rng.uniform(.42, 1.05)
-            edge = []
-            # The underside of the branch curls down at the sides. Offset opposing
-            # ends so they don't form regular whorls when looking up through a tree.
-            for i, t in enumerate((.15, .36, .56, .74)):
-                f = t + rng.uniform(-.042, .042)
-                w = spread * rng.uniform(.82, 1.12) * (1.18 - .19*i)
-                drop = min(.93, hang * w * rng.uniform(.62, 1.39))
-                sweep = rng.uniform(.11, .18)
-                edge.append((f, w, drop, sweep))
-            if far:
-                edge = [edge[0], edge[2]]
-            previous = base
-            for i, (f, w, drop, sweep) in enumerate(edge):
-                first = len(self.points)
-                p = spine(f) + w*wing + sweep*length*out - drop*UP
-                p[1] = max(p[1], min(1.02, root[1] - .18))
-                uv = np.array([(f + sweep)*length / 1.4, sign*w / 1.4])
-                if i and not far:
-                    # Cut back toward the spine, keeping each notch between its tips.
-                    notch = .54 * spine(.49) + .23 * (self.points[previous] + p)
-                    uv_mid = .54 * np.array(self.uv[base+1]) + .23 * (np.array(self.uv[previous]) + uv)
-                    self.vertex(notch + .07*UP, UP + .35*wing, *uv_mid)
-                self.vertex(p, .72*UP + .59*out + (w / spread)*wing, *uv)
-                for k in range(first, len(self.points)):
-                    self.tris.extend((previous, k, base+1, base+1, k, previous))
-                    previous = k
-            self.tris.extend((previous, base+2, base+1, base+1, base+2, previous))
+            sweep = rng.uniform(.24,.43)
+            across = width * (1.16 - t*.83) * rng.uniform(.68,1.19)
+            sag_tip = width * rng.uniform(.14,.72)
+            cant = rng.uniform(-1.15,.84)
+            spread = rng.uniform(.19,.33)
+            if far and k in (2,5):
+                continue
+            a = spine(t)
+            b = spine(min(.96,t+sweep)) + across*wing - sag_tip*UP
+            b[1] = max(b[1], min(.98, root[1] - .22))
+            lateral = unit(np.cross(b-a, UP) + cant * width * UP)
+            frond(a, b, lateral, width*spread*(1.18 if far else 1), -.55*cant)
 
 
 def tree(index, far, size, bark, pine):
@@ -141,7 +138,7 @@ def tree(index, far, size, bark, pine):
             if not far:
                 wood.limb([(foot, .043 + .012 * length), (root + .13 * out, .029)], 3)
         offset = (root - foot) @ out
-        leaves.bough(foot if far else root, out, side, length if far else length - offset,
+        leaves.bough(root, out, side, length - offset,
                      rise, bend, sag, width, far, layout)
 
     for j in range(5):

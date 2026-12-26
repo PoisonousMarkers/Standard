@@ -5,12 +5,26 @@ import numpy as np
 from scipy.ndimage import map_coordinates
 
 import uplands
+import uplands_surfaces
+import uplands_wood
 import uplands_landscape as landscape
 from kit import Mesh
 from place import Site
 
 
 class LandscapeTest(unittest.TestCase):
+    def test_fir_coverage(self):
+        material = Mesh().look(uplands_wood.PINE, lambda uri: uri)
+        self.assertEqual(material["alphaMode"], "MASK")
+        self.assertEqual(material["pbrMetallicRoughness"]["baseColorTexture"], "uplands_pine_cutout.png")
+        coverage = uplands_surfaces.fir_spray() / 255
+        # At the last mip the whole shoot becomes one sample. Keep that
+        # sample alive, but leave negative space between the side shoots.
+        self.assertGreater(coverage.mean(), material["alphaCutoff"])
+        self.assertLess(coverage.mean(), .8)
+        self.assertTrue(coverage[256, :500].all())
+        self.assertFalse(coverage[:, -1].any())
+
     def test_lanes_and_approaches_remain_clear(self):
         land = uplands.land()
         for b in landscape.blocks():

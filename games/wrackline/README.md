@@ -502,7 +502,8 @@ of wrecks, and a line gun's hook that flies, pulls or is wound in. Lines that ha
 At the High Staithe ramp, select **Long Flats** to switch to **Uplands**. Select the destination again to switch back.
 **M** opens the survey sheet. Each ground keeps its own marks. The free kit, your own kit, search, wounds and returns to town work as on the Flats.
 
-You start at the south trailhead facing north. The direct climb exposes you on the ridge. The woodland paths
+You start at the south trailhead facing north. The exposed shoulders offer a view over the lower saddles.
+Follow the cuts and broken stone walls to stay below the skyline. The woodland paths
 lead past the Sawmill to the west and the Nursery to the east. Lookout overlooks the rear service track.
 Use **E** at the reader inside Field Lab to remove its archive. South Trail accepts the archive until 65% of the raid
 has passed. Use **E** at Rolling Mill's switchboard to enable both service gates once you have the archive.

@@ -773,6 +773,12 @@ class Mesh:
 
     def look(s, m, tex):
         """The glTF material called `m`; tex("name.jpg") adds a picture."""
+        if m == "uplands_pine":
+            return dict(name=m, alphaMode="MASK", alphaCutoff=.36,
+                        pbrMetallicRoughness=dict(baseColorTexture=tex(m + "_cutout.png"),
+                                                  metallicRoughnessTexture=tex(m + "_mr.jpg"),
+                                                  metallicFactor=0, roughnessFactor=1),
+                        normalTexture=tex(m + "_n.jpg"))
         if m == "rim": return dict(name=m, alphaMode="BLEND", pbrMetallicRoughness=dict(baseColorFactor=[1, 1, 1, .995], baseColorTexture=tex("rim.png"), metallicRoughnessTexture=tex("rim_mr.jpg"), metallicFactor=0, roughnessFactor=1), normalTexture=tex("rim_n.jpg"))
         if m in PLAIN:
             q = PLAIN[m]; d = dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*q["color"], 1], metallicFactor=0, roughnessFactor=q["rough"]))
