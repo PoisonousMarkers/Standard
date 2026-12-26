@@ -7,6 +7,7 @@
 #include "save/SaveSystem.h"
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <initializer_list>
 
 using namespace wl;
 
@@ -130,6 +131,23 @@ TEST_CASE("uplands: a dry field with a separate chart, sites, loot and ways") {
     CHECK_FALSE(flats->site("rolling-mill"));
 }
 
+TEST_CASE("uplands: a low crossing between separate wooded shoulders and dry hollows") {
+    const auto land = hills();
+    const float crossing = land->height(9, 43);
+    const float base = land->start().position.y;
+    CHECK(crossing < base + 4);
+    CHECK(land->height(-58, 52) > crossing + 1);
+    CHECK(land->height(52, 83) > crossing + 1);
+    CHECK(land->height(40, -35) > crossing + 1);
+    CHECK(land->height(1, -75) < base);
+    CHECK(land->height(-90, 43) < base);
+    const auto map = land->map();
+    for (const auto& e : map.exits) {
+        CAPTURE(e.name);
+        CHECK(land->height(e.board.x, e.board.z) == doctest::Approx(e.board.y).epsilon(.001));
+    }
+}
+
 TEST_CASE("uplands: a working route to both consoles and every gate on the shipped ground") {
     const auto land = hills();
     World world;
@@ -155,6 +173,9 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(nav.isReachable(start, lab));
     CHECK(nav.isReachable(start, mill));
     CHECK(nav.isReachable(lab, mill));
+    CHECK(nav.isReachable(lab, start));
+    CHECK(nav.isReachable(mill, start));
+    CHECK(nav.isReachable(mill, lab));
     for (Device d : {Device::Archive, Device::Relay, Device::Single, Device::Double,
                      Device::Optics, Device::Intake, Device::Return, Device::Press}) {
         CAPTURE(std::string(Raid::station(d).name));
@@ -164,11 +185,46 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
         CHECK(nav.isReachable(local, spot));
         CHECK(nav.isReachable(spot, local));
     }
+    // A blocked trail could still return a path via the other side of the map.
+    // Check each leg in both directions and allow room for local detours.
+    const auto ground = [&](float x, float z) { return walk({x, land->height(x, z), z}); };
+    const auto leg = [&](const vec3& a, const vec3& b) {
+        INFO("trail leg ", a.x, ", ", a.z, " to ", b.x, ", ", b.z);
+        const auto path = nav.findPath(a, b);
+        REQUIRE_FALSE(path.empty());
+        float length = 0;
+        for (size_t i = 1; i < path.size(); ++i) length += glm::distance(path[i - 1], path[i]);
+        CHECK(length < 1.6f * glm::distance(a, b) + 5);
+    };
+    const auto route = [&](std::initializer_list<vec3> stops) {
+        auto previous = *stops.begin();
+        for (auto it = stops.begin() + 1; it != stops.end(); ++it) {
+            leg(previous, *it);
+            leg(*it, previous);
+            previous = *it;
+        }
+    };
+    const auto westGate = walk(game.raid()->place(gate(*game.raid(), "West Service")).board);
+    const auto eastGate = walk(game.raid()->place(gate(*game.raid(), "East Service")).board);
+    const auto trail = walk(game.raid()->place(gate(*game.raid(), "South Trail")).board);
+    route({trail, start, ground(3, 130), ground(24, 97), ground(9, 43), ground(-11, 15),
+           ground(8, -30), ground(1, -75), ground(-11, -116)});
+    route({start, ground(-12, 143), ground(-69, 121), ground(-165, 68), ground(-152, 16),
+           ground(-177, -27), ground(-181, -95), westGate});
+    route({start, ground(35, 146), ground(103, 115), ground(175, 54), ground(161, 15),
+           ground(179, -34), ground(180, -95), eastGate});
+    route({westGate, ground(-159, -152), ground(-85, -175),
+           ground(79, -180), ground(143, -160), eastGate});
+    route({ground(-112, 25), ground(-72, 73), ground(-31, 45), ground(9, 43), ground(53, 70),
+           ground(99, 68), ground(118, 54), ground(89, 11)});
     REQUIRE(game.map().exits.size() == 3);
     for (const auto& e : game.map().exits) {
         CAPTURE(e.name);
         CHECK(e.kind == ExitKind::Gate);
-        CHECK(nav.isReachable(e.name == "South Trail" ? lab : mill, walk(e.board)));
+        const auto board = walk(e.board);
+        const auto from = e.name == "South Trail" ? lab : mill;
+        CHECK(nav.isReachable(from, board));
+        CHECK(nav.isReachable(board, from));
     }
     Controls controls{game, physics};
     // This route starts with the guards alive. Clear each work area before committing both hands.
