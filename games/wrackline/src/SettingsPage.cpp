@@ -68,6 +68,28 @@ std::string writeSettings(Tuning& t, const std::string& before) {
     return out.dump(2) + "\n";
 }
 
+void applyFullscreen(Application& app, bool enabled) {
+    if (!app.config().window.hidden && app.config().maxFrames <= 0 && app.window().fullscreen() != enabled)
+        app.window().setFullscreen(enabled);
+}
+
+std::optional<bool> fullscreenShortcut(Application& app) {
+    if (!app.input().pressed(SDL_SCANCODE_F11) || app.config().window.hidden || app.config().maxFrames > 0) return std::nullopt;
+    const bool enabled = !app.window().fullscreen();
+    applyFullscreen(app, enabled);
+    // Keep the player's other choices, even when --quality overrides them for this run.
+    const std::string path = settingsPath(app);
+    if (!path.empty()) {
+        Json out = Json::parse(readFile(path), nullptr, false, true);
+        if (!out.is_object()) out = Json::object();
+        if (!out["Graphics"].is_object()) out["Graphics"] = Json::object();
+        out["Graphics"]["Fullscreen"] = enabled;
+        const std::string text = out.dump(2) + "\n";
+        if (!SDL_SaveFile(path.c_str(), text.data(), text.size())) SD_WARN("settings not saved: {}", SDL_GetError());
+    }
+    return enabled;
+}
+
 void loadSettings(Application& app, Tuning& t) {
     const std::string text = readFile(settingsPath(app));
     std::string error;

@@ -7,10 +7,13 @@
 // The scene has to call useArt and applyUiLook before, as for its other pages.
 #include "Tuning.h"
 #include <memory>
+#include <optional>
 
 namespace wl {
 
 // --- settings.json ----------------------------------------------------------------------------
+void applyFullscreen(Application& app, bool enabled);
+std::optional<bool> fullscreenShortcut(Application& app); // new mode on F11, empty otherwise
 void loadSettings(Application& app, Tuning& t);
 void saveSettings(Application& app, Tuning& t);
 std::string settingsPath(Application& app); // empty: there is no such folder
