@@ -26,6 +26,7 @@ constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of 
 constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the first raids of the real game
 constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kRepairShot = 168, kNoPlateShot = 169, kExitGuideShot = 170;
+constexpr int kBareField = 171, kBareCauseway = 172; // matching views for UI reviews
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
 constexpr int kSiteShot = 99; // as a --raid-shot
@@ -807,7 +808,7 @@ void RaidScene::draw(float alpha, float dt) {
 }
 
 void RaidScene::updateHud(float dt) {
-    const bool bare = m_motion.film || m_motion.leaving() || m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
+    const bool bare = m_raidShot == kBareField || m_raidShot == kBareCauseway || m_motion.film || m_motion.leaving() || m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
     m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
@@ -1267,7 +1268,7 @@ void RaidScene::lineShot() {
     m_use = t == 100;
 }
 
-// --flats --raid-shot 150 to 170: you on the real ground, for judging the display there.
+// --flats --raid-shot 150 to 172: you on the real ground, for judging the display there.
 void RaidScene::stageFlats() {
     constexpr float dt = 1.0f / 60.0f;
     const auto* land = dynamic_cast<const FlatsLand*>(m_land.get());
@@ -1333,9 +1334,9 @@ void RaidScene::stageFlats() {
         m_game->hurt(40.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
         run(1.2f);
         openPack(-1);
-    } else if (n < static_cast<int>(std::size(kPlaces))) {
+    } else if (n < static_cast<int>(std::size(kPlaces)) || m_raidShot == kBareCauseway) {
         std::string why;
-        const auto pictures = land->pictures(kPlaces[n], &why);
+        const auto pictures = land->pictures(kPlaces[m_raidShot == kBareCauseway ? 0 : n], &why);
         if (pictures.empty()) throw std::runtime_error(why);
         const SiteFile::Shot& s = *pictures.front().shot;
         m_game->skipAhead(s.minute * 60.0f);
@@ -1378,7 +1379,7 @@ void RaidScene::stageFlats() {
         const vec3 at = m_game->raid()->lostPack()->at;
         m_game->skipAhead(240.0f);
         stand(at + vec3(3.0f, 2.0f, 24.0f), at + vec3(0.0f, 0.5f, 0.0f));
-    } else if (n == 15) { // by the wreck and the creek, looking out to the Barrage: the place the first mockup shows
+    } else if (n == 15 || m_raidShot == kBareField) { // by the wreck and the creek, looking out to the Barrage: the place the first mockup shows
         m_game->skipAhead(300.0f);
         stand({-8.0f, 4.0f, 14.0f}, {-1.0f, -4.6f, 110.0f});
     }
