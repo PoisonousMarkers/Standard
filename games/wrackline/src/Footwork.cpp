@@ -183,6 +183,14 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
     // Where the feet go is up to the body. Whatever slows down by itself has the same pace as its legs.
     const float before = m_fresh || !m_wasOnFeet || !g.onFeet ? 0.0f : glm::length(m_velocity);
     const float pace = std::max(speed, before - kLegsStop * dt);
+    // A foot in the air goes along with the body. What the body loses faster than legs slow down, the foot loses too:
+    // with all of its speed it would shoot through under hips that stand, and throw the knee up. It is never pushed back.
+    if (const float lost = m_speed - speed - kLegsStop * dt; before > 0.0f && lost > 0.0f) {
+        const vec3 on = m_velocity / before;
+        for (Foot& f : m_feet)
+            if (f.swinging && !f.aimed) f.speed -= on * math::clamp(glm::dot(f.speed, on), 0.0f, lost);
+    }
+    m_speed = speed;
 
     // Into a new direction it is pushed from the side: the feet come down further out on the other one.
     {
