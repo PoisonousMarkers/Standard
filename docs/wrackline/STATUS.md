@@ -6,6 +6,12 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Armour collections
+
+Local source on `codex/cosmetics`. **Looks → Explore sets** previews Caisson, Tern, Sounder, Shale and Bobbin.
+The five free outfits share the existing six save slots. The mirror and player build the extra fittings on the same joints.
+Windows checks are pending the end of the Sightline demo hold. See [the design notes](armour-collections.md).
+
 ## Incoming damage
 
 A short arc indicates where the hit came from. Check the vest with `--shot 26`, turning with `--hud 44`

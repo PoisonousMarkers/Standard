@@ -17,6 +17,7 @@ public:
     std::function<void(const std::string&)> say; // a line for the player
 
     void show(bool shown);
+    void previewSet(std::string_view id); // for staged pictures
     void update(Input& input, float dt); // every frame while it is shown
     const LookChoice* tried() const;     // null: only what you have on
 

@@ -22,6 +22,7 @@ struct LookChoice {
     std::optional<vec3> colour; // linear; none: as the files are painted
     vec3 shown{0.0f};           // of a colour, for the screen: sRGB
     int price = 0;
+    Trim collection = Trim::None;
 };
 
 struct LookData {
@@ -49,6 +50,8 @@ public:
     Dress dress() const;
     Dress dress(const LookChoice& tried) const; // with that one instead, to look at
 
+    Dress previewSet(Trim set) const;
+    void putSet(Trim set);
     void startNew();
     Json save() const;
     bool load(const Json& j, std::string* error = nullptr); // what the data no longer has is left out

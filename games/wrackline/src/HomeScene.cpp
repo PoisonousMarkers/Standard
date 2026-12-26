@@ -827,7 +827,10 @@ void HomeScene::stage() {
         if (n == 17) m_chart.preview(13.0 * 60.0);
         break;
     }
-    case 18: m_screen.open("Looks"); break; // as everybody starts
+    case 18:
+        m_screen.open("Looks");
+        if (m_options.looks.starts_with("set=")) m_looks.previewSet(m_options.looks.substr(4));
+        break;
     case 19: // with something on, bought and tried
         for (const auto& [slot, id] : {std::pair(LookSlot::Arms, "heavy"), std::pair(LookSlot::Legs, "heavy"), std::pair(LookSlot::Plates, "rust"), std::pair(LookSlot::Marks, "sea")})
             if (const LookChoice* c = m_wardrobe->data().find(slot, id)) m_town->earn(c->price), m_wardrobe->put(*c, *m_town);

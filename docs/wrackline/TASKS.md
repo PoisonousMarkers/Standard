@@ -77,6 +77,11 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 **On hold, by Mark-Ryan's word:** new sounds, and the Bulwark's new version (`archive/bulwark-v03`).
 
+## Armour collection review
+
+On `codex/cosmetics`, compare all five sets from the back in motion and from the front with a gun raised.
+Check the mirror, pack clearance, saved mixes and performance against the issued suit on Windows after the demo hold.
+
 ## Industrial coast review
 
 On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths
