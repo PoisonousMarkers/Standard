@@ -60,6 +60,10 @@ void LootScene::fixedUpdate(float dt) {
     in.feet = motor.feet();
     in.eye = c.eye;
     in.forward = c.forward();
+    if (m_lootOptions.shot == 8) {
+        if (++m_shotStep == 30) m_use = true;
+        if (m_screen.visible() && !m_loot->searching(m_loot->cases().back())) closePack();
+    }
     in.use = std::exchange(m_use, false);
     in.looking = m_screen.openCase();
     in.afloat = motor.state() == MoveState::Swim;
@@ -193,7 +197,7 @@ void LootScene::stageLoot() {
     if (n == 4) give({{"wheel_motor", 2}, {"weapon_drawing", 1}, {"books", 2}, {"camera_glass", 3}, {"pump_valve", 3}});
     if (n == 2 || n == 3) m_stagedUse = true; // 2: caught in the middle, 3: until it is searched
     if (n == 4) openPack(-1);
-    if (n == 5 || n == 6) {
+    if (n == 5 || n == 6 || n == 8) {
         if (n == 5) m_sim->motor().teleport({-34, 0, -35}); // the empty lane
         const float yaw = n == 5 ? 0.5f * math::kPi : m_sim->yaw() + math::kPi;
         const vec3 feet = m_sim->motor().feet(), ahead = yawForward(yaw), right = yawRight(yaw);
@@ -201,6 +205,7 @@ void LootScene::stageLoot() {
         m_wrecks = n == 5 ? 14 : 4; // a Drover, a Bulwark; with the usual seed both have their core
         if (n == 5) fakeWreck(feet + ahead * 3.6f + right * 0.9f, yaw + math::kPi + 0.5f), m_notice.clear();
         else fakeWreck(feet + ahead * 2.6f + right * 0.5f, yaw + math::kPi + 0.4f);
+        if (n == 8) m_notice.clear();
         m_stagedUse = n == 6; // until it is searched
     }
 }
@@ -380,6 +385,7 @@ void LootScene::selftestStep() {
         }
         if (t == 165) {
             check(!wreck.sealed && m_screen.visible() && m_screen.openCase() == last, "the pack opens beside what is in it");
+            check((wreck.core != kNullEntity) == m_loot->foundCore(wreck) && (wreck.glow != kNullEntity) == m_loot->foundCore(wreck), "only a discovered core and its light can show");
             m_count = filled(wreck.holds);
             check(m_count > 0, "and it is not empty");
         }
@@ -389,6 +395,8 @@ void LootScene::selftestStep() {
         for (int i = 0; i < 5; ++i) tap(200 + 10 * i, SDL_SCANCODE_F9);
         if (t == 260) {
             check(!m_screen.visible() && wrecks() == 6, "and so for each kind of machine");
+            for (const Loot::Case& c : m_loot->cases())
+                if (c.sealed && m_loot->holdsCore(c)) check(c.core == kNullEntity && c.glow == kNullEntity, "an unsearched wreck gives no hint of its core");
             m_count = -1;
             next();
         }

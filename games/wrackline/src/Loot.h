@@ -116,7 +116,8 @@ public:
     bool searching(const Case& c) const { return !c.sealed && c.searched < static_cast<int>(c.holds.slots.size()); }
     bool hidden(const Slot& s, int openCase) const; // there is something, and nobody has seen it yet
     float searchProgress(const Case& c) const;      // 0..1 of the next thing
-    bool holdsCore(const Case& c) const;             // a wreck with one glows until it is taken out
+    bool holdsCore(const Case& c) const;
+    bool foundCore(const Case& c) const;             // a core already seen and still in the wreck
     int opening() const { return m_opening; }         // which case is being opened, or -1
     float openProgress() const;                       // 0..1
 

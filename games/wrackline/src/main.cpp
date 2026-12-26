@@ -47,7 +47,7 @@
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --seed N                    of a new game: its stock, contracts and raids
 //   --loot [--seed N]           the yard with containers to open, things to pick up and the pack (LootScene.h)
-//   --loot-shot N               a staged moment of that for screenshots, 1..7; 20 all kinds of containers in a row, 21 half open,
+//   --loot-shot N               a staged moment of that for screenshots, 1..8; 20 all kinds of containers in a row, 21 half open,
 //                               22 open; 30 + k: kind k of containers.json by itself, which opens after half a second (ContainerShots.cpp)
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4

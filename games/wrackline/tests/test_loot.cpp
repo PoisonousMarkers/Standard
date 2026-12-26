@@ -1094,6 +1094,51 @@ TEST_CASE("wrecks: one that came apart in the air lies on the floor below") {
     search(r, 0);
 }
 
+TEST_CASE("wrecks: the core stays hidden until its slot is searched, even after leaving or loading") {
+    Outing r, loaded;
+    r.loot->start(8, {});
+    REQUIRE(r.loot->machineBroke(broken("bulwark", 1)) > 0);
+    const Loot::Case& wreck = r.loot->cases().front();
+    REQUIRE(r.loot->holdsCore(wreck));
+    CHECK_FALSE(r.loot->foundCore(wreck));
+    standBy(r, 0, 2, 0.6f);
+    r.use();
+    REQUIRE(r.loot->opening() == 0);
+    CHECK_FALSE(r.loot->foundCore(wreck));
+    for (int i = 0; i < 600 && wreck.sealed; ++i) r.step();
+    REQUIRE_FALSE(wreck.sealed);
+    r.in.looking = 0;
+    r.step();
+    r.in.looking = -1;
+    r.step();
+    CHECK(r.loot->at({Loot::Where::Case, 0}, 0).empty());
+    CHECK_FALSE(r.loot->foundCore(wreck));
+    REQUIRE(loaded.loot->load(r.loot->save()));
+    CHECK_FALSE(loaded.loot->foundCore(loaded.loot->cases().front()));
+    r.in.looking = 0;
+    for (int i = 0; i < 120 && !wreck.searched; ++i) r.step();
+    REQUIRE(wreck.searched > 0);
+    CHECK(r.loot->foundCore(wreck));
+    CHECK(r.loot->at({Loot::Where::Case, 0}, 0).item == "bulwark_core");
+    REQUIRE(loaded.loot->load(r.loot->save()));
+    CHECK(loaded.loot->foundCore(loaded.loot->cases().front()));
+    REQUIRE(r.loot->moveAny({Loot::Where::Case, 0}, Loot::Where::Pack, 1, 0) == 1);
+    CHECK_FALSE(r.loot->foundCore(wreck));
+}
+
+TEST_CASE("wrecks: flying machines leave searchable bodies on the ground") {
+    // Larks and the two salvage tables shared by the other fliers.
+    for (const char* kind : {"lark", "drover", "locker"}) {
+        Outing r;
+        REQUIRE(r.loot->machineBroke({kind, "flier", kField + vec3(0, 12, 0), 0.7f, true}) > 0);
+        const Loot::Case& wreck = r.loot->cases().front();
+        CHECK(wreck.body);
+        CHECK(wreck.spot.position.y == doctest::Approx(0.0f).epsilon(0.01));
+        search(r, 0);
+        CHECK_FALSE(r.loot->at({Loot::Where::Case, 0}, 0).empty());
+    }
+}
+
 TEST_CASE("wrecks: the core is gone from it once you take it, and back when you put it back") {
     Outing r;
     r.loot->start(8, {});

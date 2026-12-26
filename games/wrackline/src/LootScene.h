@@ -16,7 +16,7 @@ struct Trip {
 struct LootOptions {
     bool on = false;
     u64 seed = 1;  // decides what stands where
-    int shot = 0;  // a staged moment for screenshots, 1..7; from 20 on the containers (ContainerShots.cpp)
+    int shot = 0;  // a staged moment for screenshots, 1..8; from 20 on the containers (ContainerShots.cpp)
     std::shared_ptr<Trip> trip; // null: just the yard, with an empty pack
     int storageShot = 0; // the same for the storage, 1..4
     // The storage's self-test goes through several scenes: how far it is, a number to compare, and what went wrong.
