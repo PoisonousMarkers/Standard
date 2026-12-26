@@ -336,6 +336,7 @@ TEST_CASE("screen: camera turns smear less than moving objects") {
 
 TEST_CASE("graphics: the settings come back from the file as they were") {
     GraphicsSettings g;
+    g.fullscreen = true;
     g.quality = Quality::Ultra, g.renderScale = 0.85f, g.effects = 0.3f;
     g.bloom = false, g.focusBlur = 0.45f, g.motionBlur = g.grain = true, g.lightShafts = g.weather = g.screenEffects = false, g.dlss = g.rayTracing = true;
     Json file;
@@ -441,6 +442,26 @@ TEST_CASE("graphics: the page shows what is set, and sets it") {
     CHECK(now.focusBlur == doctest::Approx(0.05f));
     move(SDL_SCANCODE_LEFT);
     CHECK_FALSE(renderSettings(now, {}).depthOfField);
+    auto* fullscreen = page.find<UiToggle>("graphics/Fullscreen (F11)");
+    REQUIRE(fullscreen);
+    fullscreen->setOn(true, true);
+    CHECK(now.fullscreen);
+    page.find("graphics/High")->click();
+    CHECK(now.fullscreen);
+    page.setVisible(false);
+    UiNode& pause = ui.root().add<UiPanel>();
+    graphicsPage(pause, a);
+    auto* other = pause.find<UiToggle>("graphics/Fullscreen (F11)");
+    REQUIRE(other);
+    REQUIRE(other->on());
+    const int before = sets;
+    now.fullscreen = false; // F11 while the original page is hidden
+    syncFullscreenRows(ui.root(), now.fullscreen);
+    CHECK_FALSE(fullscreen->on());
+    CHECK_FALSE(other->on());
+    CHECK(sets == before);
+    pause.find("graphics/Low")->click();
+    CHECK_FALSE(now.fullscreen);
     // Built again, with a card that can do more.
     a.support = [] { return GraphicsSupport{true, true}; };
     CHECK(&graphicsPage(page, a) != nullptr);

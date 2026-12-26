@@ -363,12 +363,25 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
     Aim a;
     a.at = hand, a.shape = shape, a.time = m_active ? 0.18f : 0.23f;
     if (m_active && m_v.kind == SearchView::Kind::Control) {
-        if (!trigger) {
+        if (m_v.handles) {
+            const auto& grip = *m_v.handles;
+            const bool paired = glm::dot(grip.span, grip.span) > 0.0f;
+            if (!trigger || (paired && m_gunOut > 0.44f)) {
+                const float side = s ? 1.0f : -1.0f;
+                a.at = {m_v.at + side * grip.span, {0, 0, -1}, grip.opposed ? side * grip.palm : grip.palm, 0.32f};
+                a.task = 19;
+                a.shape = mix(kHook, kHeld, grip.effort);
+                a.grabs = true;
+                a.time = 0.25f;
+                a.round = {0.05f * side, 0.09f, 0.0f};
+            }
+        } else if (!trigger) {
             const vec3 forward = yawForward(m_facing);
-            const bool low = m_v.at.y < shoulder.y - 0.35f;
+            const bool low = m_v.contact == SearchView::Contact::PushDown || m_v.contact == SearchView::Contact::Rail;
             a.at = {m_v.at, low ? forward : math::kUp, low ? -math::kUp : forward, 0.25f};
             a.task = 18;
-            a.shape = kOpen;
+            a.grabs = m_v.contact == SearchView::Contact::Handle || m_v.contact == SearchView::Contact::Rail;
+            a.shape = a.grabs ? kHeld : kOpen;
             a.time = 0.26f;
             a.round = math::kUp * 0.08f;
         }
@@ -527,6 +540,17 @@ void Searching::bodyFor(const PlayerPose& p, float dt) {
         bend += more, ahead1 += math::clamp(lacks - 0.35f * more, 0.0f, 0.20f);
     } else ahead1 += math::clamp(0.5f * lacks, -0.06f, 0.10f);
     low += sink, bend += lean;
+    if (m_v.handles) {
+        const auto& grip = *m_v.handles;
+        const float side = glm::dot(work - m_feet, right);
+        across += 0.46f * side;
+        roll += grip.span.y * grip.effort;
+        low += 0.085f * grip.effort;
+        // Make room for bent elbows as a drawer or a lever comes in towards the chest.
+        const float back = smooth((0.56f - far) / 0.22f);
+        ahead1 -= 0.08f * back;
+        bend -= 0.27f * back;
+    }
     // What is still out of reach the whole body goes after, that shoulder first.
     float lack = 0.0f, side1 = 0.0f;
     for (size_t s = 0; s < 2; ++s)
@@ -594,6 +618,12 @@ void Searching::bodyFor(const PlayerPose& p, float dt) {
         m_near = math::damp(m_near, near, 30.0f, dt);
         low *= m_near, bend = math::lerp(0.22f, bend, m_near), ahead1 *= m_near, twist *= m_near;
     }
+    if (m_v.kind == SearchView::Kind::Control && m_v.contact == SearchView::Contact::Press) {
+        // The last step closes the distance. Reaching with the whole trunk puts the helmet through the shutter.
+        bend = std::min(bend, 0.14f);
+        ahead1 = std::min(ahead1, 0.035f);
+        twist = math::clamp(twist, -0.12f, 0.12f);
+    }
     m_lowNow = math::clamp(low, 0.02f, 1.0f), m_bendNow = math::clamp(bend, -0.05f, 1.15f), m_aheadNow = math::clamp(ahead1, -0.14f, 0.24f);
     m_acrossNow = math::clamp(across, -0.12f, 0.12f), m_twistNow = math::clamp(twist, -0.5f, 0.5f), m_rollNow = math::clamp(roll, -0.25f, 0.25f);
 
@@ -619,12 +649,12 @@ PlayerPose Searching::begin(const PlayerPose& p, float dt) {
     m_dt = dt;
     m_clock += dt;
     m_feet = p.feet, m_velocity = {p.velocity.x, 0.0f, p.velocity.z};
-    const bool can = p.motion.fluid && p.alive && p.state == MoveState::Ground && p.search.id >= 0;
+    const bool can = (p.motion.fluid || p.search.handles.has_value()) && p.alive && p.state == MoveState::Ground && p.search.id >= 0;
     const float speed = glm::length(m_velocity);
     m_stepped = p.stepsUp ? 0.0f : m_stepped + dt;
     m_still = speed > 0.6f && m_stepped > 0.12f ? 0.0f : m_still + dt; // the last of its own steps still carries it
     const bool was = m_active;
-    m_active = can && (m_still > 0.02f || p.stepsUp);
+    m_active = can && (p.search.kind == SearchView::Kind::Control || m_still > 0.02f || p.stepsUp);
     if (m_active) {
         const bool other = !was || m_v.id != p.search.id, steps = m_v.phase() != p.search.phase();
         m_v = p.search;

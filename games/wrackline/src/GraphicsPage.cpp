@@ -6,6 +6,7 @@ namespace wl {
 
 namespace {
 
+constexpr char kFullscreenRow[] = "Fullscreen (F11)";
 constexpr float kText = 19.0f, kNameWide = 172.0f;
 
 struct Page {
@@ -14,7 +15,11 @@ struct Page {
     std::array<UiButton*, kQualities> qualities{};
     UiSlider *scale = nullptr, *effects = nullptr;
 
+    UiToggle* fullscreen = nullptr;
+
     void set() {
+        // F11 also updates the switch while the page is open.
+        g.fullscreen = fullscreen->on();
         if (actions.set) actions.set(g);
     }
     void markQuality() const {
@@ -30,6 +35,15 @@ struct Page {
 };
 
 } // namespace
+
+// The main menu can retain its rows while the pause menu has its own copy.
+void syncFullscreenRows(UiNode& root, bool enabled) {
+    static const std::string id = std::string("graphics/") + kFullscreenRow;
+    if (root.removed()) return;
+    if (root.id() == id)
+        if (auto* row = dynamic_cast<UiToggle*>(&root)) row->setOn(enabled);
+    for (const auto& child : root.children()) syncFullscreenRows(*child, enabled);
+}
 
 UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
     parent.clearChildren();
@@ -82,7 +96,7 @@ UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
     page->scale = &slider("Picture size", "graphics/size", 0.5f, &GraphicsSettings::renderScale);
     page->effects = &slider("Amount of effects", "graphics/effects", 0.25f, &GraphicsSettings::effects);
 
-    const auto toggle = [&](const char* name, const char* about, bool GraphicsSettings::*field) {
+    const auto toggle = [&](const char* name, const char* about, bool GraphicsSettings::*field) -> UiToggle& {
         UiToggle& t = parent.add<UiToggle>(name, page->g.*field);
         t.setId(std::string("graphics/") + name);
         t.setWidth(percent(100)).setPadding(UiEdges(0.0f, 2.0f, 10.0f, 2.0f)); // in line with the names above
@@ -94,7 +108,9 @@ UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
             page->g.*field = v > 0.5f;
             page->set();
         });
+        return t;
     };
+    page->fullscreen = &toggle(kFullscreenRow, "Borderless at desktop resolution", &GraphicsSettings::fullscreen);
     toggle("Bloom", "The glow round very bright things", &GraphicsSettings::bloom);
     toggle("Light shafts", "Light that shows in the haze", &GraphicsSettings::lightShafts);
     toggle("Rain and wet ground", "The sky changes either way", &GraphicsSettings::weather);

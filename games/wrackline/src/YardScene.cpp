@@ -321,6 +321,8 @@ void YardScene::loadGraphics() {
         if (!problem.empty()) SD_WARN("settings.json, graphics: {}. The defaults are used for that.", problem);
     }
     if (m_options.graphics) m_graphics = *m_options.graphics;
+    m_graphics.fullscreen = m_ownGraphics.fullscreen;
+    if (!m_options.selftest && m_options.shot < 0) applyFullscreen(app(), m_graphics.fullscreen);
 }
 
 void YardScene::useGraphics() {
@@ -340,6 +342,7 @@ GraphicsActions YardScene::graphicsActions() {
     GraphicsActions a;
     a.now = [this] { return m_graphics; };
     a.set = [this](const GraphicsSettings& g) {
+        if (!m_options.selftest && m_options.shot < 0) applyFullscreen(app(), g.fullscreen);
         setGraphics(g);
         m_options.graphics.reset(); // chosen here: from now on it is the player's own
         m_ownGraphics = g;
@@ -541,6 +544,12 @@ void YardScene::update(float dt) {
     (void)dt;
     gather();
     Input& in = app().input();
+    if (!m_options.selftest && m_options.shot < 0) {
+        if (const auto enabled = fullscreenShortcut(app())) {
+            m_graphics.fullscreen = m_ownGraphics.fullscreen = *enabled;
+            syncFullscreenRows(ui().root(), *enabled);
+        }
+    }
     const float real = math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     // Pause when you leave the window (Alt+Tab, minimise).
     const bool focus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
@@ -1120,9 +1129,9 @@ void YardScene::selftestStep() {
         if (t == 36) check(m_tuning.motion.fluid, "and back to the new one");
         if (t == 4 || t == 10 || t == 56) press(SDL_SCANCODE_L, true);
         if (t == 7 || t == 13 || t == 58) press(SDL_SCANCODE_L, false);
-        if (t == 16) check(fontShown() == 2 && ui().font() && ui().font()->name() == "fonts/Jost-SemiBold.ttf", "L twice shows the third font, also while you run");
+        if (t == 16) check(fontShown() == 3 && ui().font() && ui().font()->name() == "fonts/RoutedGothic.ttf", "L twice from Inter shows Routed Gothic while running");
         if (t == 38) press(SDL_SCANCODE_O, true);
-        if (t == 41) press(SDL_SCANCODE_O, false), check(fontShown() == 1 && ui().font() && ui().font()->name() == "fonts/Inter-Regular.ttf", "O goes back one font");
+        if (t == 41) press(SDL_SCANCODE_O, false), check(fontShown() == 2 && ui().font() && ui().font()->name() == "fonts/Jost-SemiBold.ttf", "O goes back to Jost");
         if (t > 50) m_seen |= 1u << static_cast<u32>(m_sim->motor().state());
         if (t == 60) press(SDL_SCANCODE_SPACE, false); // over the first one
         if (t == 110) press(SDL_SCANCODE_SPACE, true);  // and up the second

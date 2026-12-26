@@ -127,7 +127,7 @@ private:
     std::shared_ptr<Impl> m;
 };
 
-std::string difficultyText(const DifficultyRules& d); // what a setting changes, from its numbers
+std::string difficultyText(const DifficultyRules& d, bool dry = false);
 
 struct RaidStartInfo {
     int goOn = 0;           // number of the raid you are in, 0 = at home
@@ -141,6 +141,7 @@ struct RaidStartInfo {
 };
 // The page before a raid of the real game, in High Staithe.
 struct RaidOutInfo {
+    bool uplands = false;
     int raid = 1; // the number it will have
     std::array<std::pair<std::string, std::string>, kDifficulties> difficulties;
     Difficulty chosen = Difficulty::Fair;
@@ -191,8 +192,9 @@ struct RaidEndInfo {
     std::vector<Skill> skills; // empty: not told
     std::string error;
 };
-enum class RaidOutFocus { Go, Difficulty, Boat }; // where the page starts
+enum class RaidOutFocus { Go, Difficulty, Boat, Destination }; // where the page starts
 struct RaidPageActions {
+    bool dry = false;
     std::function<void()> goOn;             // the raid from the file
     std::function<void(Difficulty)> choose;
     std::function<void(bool own)> setOut;
@@ -201,6 +203,7 @@ struct RaidPageActions {
     // The real game: a town to come back to, the main menu in place of the start page, and no keys for trying
     // things out.
     bool real = false;
+    std::function<void()> destination;
     std::function<void()> goOut, toTown, skipFirst;
     std::function<void()> chart; // the map, on the page before a raid; none: no button
     std::function<void(const std::string&)> boat;

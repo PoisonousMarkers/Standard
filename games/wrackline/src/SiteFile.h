@@ -18,7 +18,7 @@ struct SitePlan {
     const char* loot; // its table in loot.json
     vec3 at;          // world: its middle, on its own ground
 };
-const std::vector<SitePlan>& sitePlans();
+const std::vector<SitePlan>& sitePlans(bool uplands = false);
 
 struct SiteFile {
     enum class Solid { Ground, Concrete, Roof, Walk, Hull, Small, Ramp, Thin };
@@ -77,6 +77,7 @@ struct SiteFile {
     std::string key, name;
     vec3 at{0.0f}; // where its zero is in the world
     Zone bounds;
+    Zone groundBounds; // includes the aprons beyond the site's named area
     bool ownGround = false;
     bool holdsPlaces = false; // the terrain has the ground of all other sites in it already, and runs through them
     std::vector<Box> solids;
@@ -93,8 +94,8 @@ struct SiteFile {
     std::vector<Shot> shots;
     std::optional<Spot> start;
 
-    bool land() const { return key == "flats"; } // not a site, but what is between them
-    // Height of the ground it brings, the highest there; none where it brings none.
+    bool land() const { return key == "flats" || key == "uplands"; } // not a site, but what is between them
+    // Highest floor or trench ramp, including the apron beyond a ramp.
     std::optional<float> ground(float x, float z) const;
     const Room* roomAt(const vec3& p) const;
 };
@@ -103,6 +104,6 @@ struct SiteFile {
 // `kinds`: those of containers.json, which its loot is made of.
 std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, const std::vector<Container>& kinds, std::string* error = nullptr, std::vector<std::string>* complaints = nullptr);
 // Those of assets/sites that are there, in the order of sitePlans(). What is wrong with them goes to the log.
-std::vector<SiteFile> loadSites();
+std::vector<SiteFile> loadSites(bool uplands = false);
 
 } // namespace wl

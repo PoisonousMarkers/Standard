@@ -92,6 +92,8 @@ public:
     std::optional<vec3> gantryAt() const;
     // What the use key does here, when it is the raid's: an exit or your lost pack. It goes before everything else.
     std::string prompt() const;
+    const std::optional<WorkMotion>& motion() const { return m_control; }
+    const std::optional<WorkMotion>& mechanism() const { return m_control ? m_control : m_settle; }
     // For the report: how many machines you broke, and how many supply containers you opened.
     int machinesBroken() const;
     int casesOpened() const;
@@ -139,6 +141,8 @@ private:
     PackCarried m_carried;
     std::unique_ptr<RealTide> m_tide;
     std::unique_ptr<Raid> m_raid;
+    std::optional<WorkMotion> m_control, m_settle;
+    float m_startHealth = 0, m_approach = 0;
     SkillWork m_work;
     Sim::Supplies m_given;
 };

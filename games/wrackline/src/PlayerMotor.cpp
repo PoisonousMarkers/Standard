@@ -1,4 +1,5 @@
 #include "PlayerMotor.h"
+#include "PlayerGravity.h"
 #include "Steps.h"
 #include <algorithm>
 
@@ -25,6 +26,7 @@ CharacterSettings bodySettings(const MovementTuning& t, Entity e) {
     s.acceleration = t.acceleration;
     s.airControl = t.airControl;
     s.jumpSpeed = t.jumpSpeed;
+    s.gravityScale = kPlayerGravityScale;
     s.layer = kLayerPlayer;
     s.collidesWith = kLayerWorld | kLayerRobotHull;
     s.entity = e;
@@ -102,7 +104,7 @@ float PlayerMotor::loadFactor() const {
 
 void PlayerMotor::applyTuning(float gravityScale) {
     CharacterSettings s = bodySettings(*m_t, m_entity);
-    s.gravityScale = gravityScale;
+    s.gravityScale *= gravityScale;
     m_body.setMovement(s);
 }
 
@@ -239,7 +241,7 @@ vec3 PlayerMotor::steer(const vec3& target, float dt) {
 void PlayerMotor::jump(MotorEvents& ev) {
     // Half a step of gravity on top, so the height is the design's v*v / 2g at 60 steps a second.
     vec3 v = m_velocity;
-    v.y = m_t->jumpSpeed + 0.5f * kGravity / 60.0f;
+    v.y = m_t->jumpSpeed + 0.5f * kPlayerGravity / 60.0f;
     m_body.setVelocity(v);
     m_velocity = v;
     m_state = MoveState::Air;
@@ -259,6 +261,7 @@ void PlayerMotor::land(MotorEvents& ev) {
         groundY = std::min(groundY, g.point.y);
     const float fell = m_peakY - groundY;
     ev.landed = m_airTime > 0.12f;
+    // Keep hearing range and camera kick calibrated to drop height across jump tuning.
     ev.landSpeed = std::sqrt(std::max(2.0f * kGravity * fell, 0.0f));
     if (fell > m_t->fallSafe) {
         ev.fallDamage = (fell - m_t->fallSafe) * m_t->fallDamage;
@@ -305,7 +308,30 @@ void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, M
     }
 }
 
-void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev) {
+// A rising tide can pin the swimmer above a doorway. Only look below after pushing
+// against it, and leave reachable ledges for the normal climb.
+void PlayerMotor::swimUnder(const vec3& dir) {
+    const vec3 feet = m_body.feet();
+    const float half = 0.5f * m_body.settings().height;
+    // In open water a high quay is no reason to dive.
+    if (!m_physics->raycast(Ray{feet + math::kUp * half, math::kUp}, 30.0f, kLayerWorld)) return;
+    const float reach = 2.0f * kRadius;
+    const auto blocked = [&](float y) {
+        return m_physics->capsuleCast({feet.x, y + half, feet.z}, kRadius, half - kRadius, quat(1, 0, 0, 0), dir, reach, kLayerWorld);
+    };
+    if (!blocked(feet.y) || findLedge(dir).found) return;
+    const RayHit floor = m_physics->raycast(Ray{feet + math::kUp * kRadius, -math::kUp}, 30.0f, kLayerWorld);
+    if (!floor) return;
+    for (float y = feet.y - kRadius * 0.5f; y > floor.point.y; y -= kRadius * 0.5f) {
+        if (blocked(y)) continue;
+        m_swimUnder = feet + dir * reach;
+        m_swimUnder.y = std::max(y - 0.1f, floor.point.y + 0.03f);
+        m_diving = true;
+        return;
+    }
+}
+
+void PlayerMotor::stepSwim(const PlayerInput& in, const vec3& wish, const Footing& footing, float dt, MotorEvents& ev) {
     applyTuning(0.0f);
     const float over = std::max(carried() - 15.0f, 0.0f);
     const float speed = std::max(m_t->swimSpeed - 0.2f * over / 10.0f, 0.4f);
@@ -313,12 +339,18 @@ void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, M
     // Hang at the surface, higher where the floor comes up so the feet find it.
     const vec3 feet = m_body.feet();
     float depth = kFloatDepth;
-    const vec3 ahead = glm::length(wish) > 0.1f ? glm::normalize(wish) * 0.45f : vec3(0.0f);
-    for (const vec3& p : {feet, feet + ahead}) {
+    const bool moving = glm::length(wish) > 0.1f;
+    const bool up = in.jumpHeld || in.jumpPressed;
+    const vec3 dir = moving ? glm::normalize(wish) : vec3(0.0f);
+    for (const vec3& p : {feet, feet + dir * 0.45f}) {
         const vec3 from(p.x, footing.waterSurface + 0.1f, p.z);
-        if (const RayHit floor = m_physics->raycast(Ray{from, vec3(0, -1, 0)}, 2.0f, kLayerWorld))
-            depth = std::min(depth, std::max(floor.distance - 0.1f - 0.03f, 0.2f));
+        if (const RayHit floor = m_physics->raycast(Ray{from, vec3(0, -1, 0)}, 2.0f, kLayerWorld)) {
+            // A ray starting inside a wall sees no floor. Only lift for a climb there.
+            if (floor.distance > 0.0f || up) depth = std::min(depth, std::max(floor.distance - 0.1f - 0.03f, 0.2f));
+        }
     }
+    if (up || glm::dot(m_swimUnder - feet, dir) <= 0.0f) m_diving = false;
+    if (m_diving) depth = std::max(depth, footing.waterSurface - m_swimUnder.y);
     const float rise = math::clamp((footing.waterSurface - depth - feet.y) * 5.0f, -2.0f, 2.0f);
     vec3 v = m_body.velocity();
     v.y = math::damp(v.y, rise, 8.0f, dt);
@@ -326,7 +358,15 @@ void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, M
     m_body.setVelocity({h.x, v.y, h.z});
     m_body.fixedUpdate(h, false, dt);
     m_velocity = m_body.velocity();
-    if (glm::length(wish) > 0.1f) ev.noise = std::max(ev.noise, m_t->noiseSwim);
+    const float advance = glm::dot(m_body.feet() - feet, dir);
+    if (moving && !up && !m_diving && advance < 0.1f * glm::length(target) * dt) {
+        m_swimBlocked += dt;
+        if (m_swimBlocked >= 0.4f) { // PLACEHOLDER: delay before trying to pass under a lintel
+            swimUnder(dir);
+            m_swimBlocked = 0.0f;
+        }
+    } else m_swimBlocked = 0.0f;
+    if (moving) ev.noise = std::max(ev.noise, m_t->noiseSwim);
     m_strideDistance += horizontalSpeed() * dt;
     if (m_strideDistance > 1.4f) {
         m_strideDistance = 0.0f;
@@ -387,7 +427,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         } else {
             if ((in.jumpHeld || in.jumpPressed) && wishLength > 0.3f)
                 if (const Ledge ledge = findLedge(wishDir); ledge.found) startClimb(ledge, ev);
-            if (m_state == MoveState::Swim) stepSwim(wish, footing, dt, ev);
+            if (m_state == MoveState::Swim) stepSwim(in, wish, footing, dt, ev);
         }
     }
 
@@ -396,11 +436,13 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     if (walking && m_waterDepth > kSwimDepth + 0.02f) {
         if (m_state == MoveState::Air) land(ev);
         m_state = MoveState::Swim;
+        m_swimBlocked = 0.0f;
+        m_diving = false;
         m_sprinting = false;
         m_wantCrouch = false;
         stand();
         ev.landed = ev.landed || feetBefore.y < m_supportY - 0.3f;
-        stepSwim(wish, footing, dt, ev);
+        stepSwim(in, wish, footing, dt, ev);
     } else if (walking) {
         // --- Sprint ---
         const float facing = wishLength > 0.1f ? glm::degrees(std::acos(math::clamp(move.y / std::max(glm::length(move), 1e-4f), -1.0f, 1.0f))) : 180.0f;

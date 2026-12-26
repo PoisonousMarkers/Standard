@@ -38,13 +38,14 @@ void buildAllButLast(Navigation& nav, const NavMeshSettings& s) {
 
 // --- Reading --------------------------------------------------------------------------------
 
-std::shared_ptr<const FlatsLand> FlatsLand::load(const std::string& keep) {
-    const auto bytes = [](const char* file) {
+std::shared_ptr<const FlatsLand> FlatsLand::load(const std::string& keep, bool uplands) {
+    const auto bytes = [](const std::string& file) {
         auto b = assets::readBytes(file);
         if (!b) SD_WARN("{} is not there: the tide test's ground instead", file);
         return b.value_or(std::vector<u8>{});
     };
-    auto land = std::make_shared<FlatsLand>(loadSites(), bytes("sites/flats.height"), bytes("sites/flats.layers.png"), bytes("sites/flats.hard.png"));
+    const std::string base = uplands ? "sites/uplands" : "sites/flats";
+    auto land = std::make_shared<FlatsLand>(loadSites(uplands), bytes(base + ".height"), bytes(base + ".layers.png"), bytes(base + ".hard.png"));
     land->m_keep = keep;
     return land;
 }
@@ -75,13 +76,14 @@ FlatsLand::FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights
         else to[1] = static_cast<u8>(255.0f * smooth((1.0f - (static_cast<float>(raw[i]) / 65535.0f * kRange + kDatum)) / 5.0f)), to[0] = static_cast<u8>(255 - to[1]); // sand above, silt below
     }
     d.setSplat(all, paint);
-    if (const SiteFile* open = site("flats"); !open || !open->holdsPlaces) lower();
+    m_uplands = site(kUplands) != nullptr;
+    if (const SiteFile* open = site(key()); !open || !open->holdsPlaces) lower();
     if (const std::optional<Image> p = hard.empty() ? std::nullopt : Image::decode(hard.data(), hard.size()); p && p->width == kHardSamples && p->height == kHardSamples) {
         m_hard.resize(static_cast<size_t>(kHardSamples) * kHardSamples);
         for (size_t i = 0; i < m_hard.size(); ++i) m_hard[i] = p->pixels[i * 4] > 127;
     } else if (!hard.empty()) SD_WARN("sites/flats.hard.png is not {} x {}: only the roads are hard", kHardSamples, kHardSamples);
 
-    const SiteFile *between = site("flats"), *causeway = site("causeway");
+    const SiteFile *between = site(key()), *causeway = site("causeway");
     if (between && between->start) m_start = *between->start;
     else if (causeway && causeway->start) m_start = *causeway->start;
     else {
@@ -141,9 +143,10 @@ std::vector<FlatsLand::Picture> FlatsLand::pictures(const std::string& list, std
 }
 
 float FlatsLand::height(float x, float z) const {
+    const float sand = m_data->surfaceHeight(x + kHalf, z + kHalf) + kDatum;
     for (const SiteFile& s : m_sites)
-        if (const std::optional<float> own = s.ground(x, z)) return *own;
-    return m_data->height(x + kHalf, z + kHalf) + kDatum;
+        if (const std::optional<float> own = s.ground(x, z)) return std::max(*own, sand);
+    return sand;
 }
 
 bool FlatsLand::hard(float x, float z) const {
@@ -155,7 +158,7 @@ bool FlatsLand::hard(float x, float z) const {
 std::string FlatsLand::siteAt(const vec3& p) const {
     for (const SiteFile& s : m_sites)
         if (!s.land() && s.bounds.contains(p)) return s.name;
-    return p.z < -kHalf + 45.0f && height(p.x, p.z) >= kBankFrom ? "Shore" : "";
+    return !m_uplands && p.z < -kHalf + 45.0f && height(p.x, p.z) >= kBankFrom ? "Shore" : "";
 }
 
 std::vector<RaidLand::Low> FlatsLand::sites() const {
@@ -186,10 +189,11 @@ bool FlatsLand::free(const vec3& p) const {
     return true;
 }
 
-std::shared_ptr<HudHazard> FlatsLand::hazard() const { return std::make_shared<HudTide>(); }
+std::shared_ptr<HudHazard> FlatsLand::hazard() const { return m_uplands ? nullptr : std::make_shared<HudTide>(); }
 
 RaidMap FlatsLand::map() const {
     RaidMap m;
+    m.lockdown = m_uplands;
     for (const SiteFile& s : m_sites) m.exits.insert(m.exits.end(), s.exits.begin(), s.exits.end());
     if (std::none_of(m.exits.begin(), m.exits.end(), [](const ExitPlace& e) { return e.kind == ExitKind::Gate; })) {
         // Nobody should be shut in because a file is missing.
@@ -198,6 +202,10 @@ RaidMap FlatsLand::map() const {
         gate.at.y = height(gate.at.x, gate.at.z);
         gate.board = gate.at;
         m.exits.insert(m.exits.begin(), gate);
+    }
+    if (m_uplands) {
+        m.wrack = [](const vec3& fell, float) { return fell; };
+        return m;
     }
     // Toward the bank from where you fell, to the first free ground that is as high as the wrack line.
     m.wrack = [self = shared_from_this()](const vec3& fell, float line) {
@@ -213,7 +221,8 @@ RaidMap FlatsLand::map() const {
 std::vector<Loot::Site> FlatsLand::lootSites() const {
     std::vector<Loot::Site> out;
     for (const SiteFile& s : m_sites) {
-        const auto plan = std::find_if(sitePlans().begin(), sitePlans().end(), [&](const SitePlan& p) { return p.key == s.key; });
+        const auto plan = std::find_if(sitePlans(m_uplands).begin(), sitePlans(m_uplands).end(), [&](const SitePlan& p) { return p.key == s.key; });
+        if (plan == sitePlans(m_uplands).end() && !s.land()) continue;
         Loot::Site l{s.land() ? "flats" : plan->loot, s.at, {}};
         for (const SiteFile::Piece& p : s.loot) l.places.push_back({p.at, p.piece, p.label, p.tier, p.supply});
         if (!l.places.empty()) out.push_back(std::move(l));
@@ -242,6 +251,7 @@ std::vector<RaidThing> FlatsLand::things() const {
 Field FlatsLand::field() const {
     const auto self = shared_from_this();
     Field f;
+    f.dry = m_uplands;
     f.build = [self](World& world, const Art& art) { self->build(world, art); };
     f.nav = Yard::navigation(); // the same bodies
     f.nav.cellSize = 0.3f;      // doors are 1.4 m and more
@@ -250,6 +260,10 @@ Field FlatsLand::field() const {
     f.nav.layerMask = kLayerNavOnly;
     f.nav.trackStatics = false; // nothing is built on the Flats while you are there
     f.nav.bounds = {{-kHalf, kDatum, -kHalf}, {kHalf, 40.0f, kHalf}};
+    if (m_uplands) {
+        f.nav.bandHeight = 0.0f;
+        f.nav.bounds = {{-206, kDatum, -221}, {206, 40, 221}};
+    }
     f.wideNav = f.nav;
     f.wideNav.agentRadius = 1.5f; // gaps of 3 m
     f.wideNav.agentHeight = 2.7f;
@@ -307,7 +321,7 @@ Field FlatsLand::field() const {
 
 void FlatsLand::build(World& world, const Art& art) const {
     {
-        const Entity e = world.create(Transform{{-kHalf, kDatum, -kHalf}}, "The Long Flats");
+        const Entity e = world.create(Transform{{-kHalf, kDatum, -kHalf}}, m_uplands ? "Uplands" : "The Long Flats");
         Terrain t;
         t.size = vec2(kSize);
         t.heightScale = kRange;
@@ -330,6 +344,7 @@ void FlatsLand::build(World& world, const Art& art) const {
             return l;
         };
         t.layers = {layer("sand"), layer("silt"), layer("deep"), layer("road")}; // the lower, the wetter
+        if (m_uplands) t.layers = {layer("uplands_meadow"), layer("uplands_litter"), layer("uplands_shale"), layer("road")};
         t.data = m_data;
         world.add<Terrain>(e, std::move(t));
         world.add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
@@ -407,12 +422,12 @@ bool FlatsLand::readWays(const std::string& folder, const std::vector<std::pair<
 bool FlatsLand::waysShipped() const {
     const Field f = field();
     std::error_code ec;
-    return std::filesystem::exists(assets::path("sites/ways/" + wayFile(f.nav)), ec) && std::filesystem::exists(assets::path("sites/ways/" + wayFile(f.wideNav)), ec) &&
-           std::filesystem::exists(assets::path("sites/ways/" + wayFile(*f.smallNav)), ec);
+    return std::filesystem::exists(assets::path(std::string(m_uplands ? "sites/upland-ways/" : "sites/ways/") + wayFile(f.nav)), ec) && std::filesystem::exists(assets::path(std::string(m_uplands ? "sites/upland-ways/" : "sites/ways/") + wayFile(f.wideNav)), ec) &&
+           std::filesystem::exists(assets::path(std::string(m_uplands ? "sites/upland-ways/" : "sites/ways/") + wayFile(*f.smallNav)), ec);
 }
 
-bool FlatsLand::bakeWays(const std::string& folder) {
-    const auto land = load(folder);
+bool FlatsLand::bakeWays(const std::string& folder, bool uplands) {
+    const auto land = load(folder, uplands);
     const Field f = land->field();
     World world;
     PhysicsWorld physics(world);
@@ -427,7 +442,7 @@ bool FlatsLand::bakeWays(const std::string& folder) {
 // one of them has to go through all the triangles.
 bool FlatsLand::navigate(World& world, PhysicsWorld& physics, const std::vector<std::pair<Navigation*, NavMeshSettings>>& ways) const {
     namespace fs = std::filesystem;
-    const std::string shipped = assets::path("sites/ways");
+    const std::string shipped = assets::path(m_uplands ? "sites/upland-ways" : "sites/ways");
     if ((shipped != m_keep && readWays(shipped, ways)) || (!m_keep.empty() && readWays(m_keep, ways))) return true;
     SD_INFO("The ways of the machines are baked, because the Flats are not as they were: this takes seconds. See --bake-ways");
     std::error_code ec;

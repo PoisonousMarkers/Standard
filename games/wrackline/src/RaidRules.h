@@ -59,6 +59,8 @@ struct KitItem {
     int count = 1;
 };
 
+inline constexpr const char* kSecurityNames[]{"Light security", "Standard security", "High security"}; // what a setting changes, from its numbers
+
 struct RaidRules {
     RaidTimes times;
     TideShape tide;

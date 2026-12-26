@@ -134,7 +134,7 @@ struct PackScreen::Impl {
     std::function<VestRepair(bool)> repair;
     UiNode* vest = nullptr;
     UiLabel *condition = nullptr, *cost = nullptr;
-    UiButton* mend = nullptr;
+    UiButton *mend = nullptr, *allButton = nullptr;
     GunSheet sheet;
     bool sheetOnly = false; // the page was opened for it, so they close together
     ItemCard card; // what you look at
@@ -281,6 +281,7 @@ struct PackScreen::Impl {
         const Loot::Case& c = loot->cases()[static_cast<size_t>(index)];
         return c.bag ? "to lost bag" : c.machine.empty() ? "to case" : "to wreck";
     }
+    bool looting() const { return index >= 0 && !sheet.visible(); }
     std::string quickHint(const Loot::Slot& from) const {
         const Where to = opposite(from);
         if (to == Where::Case && loot->searching(loot->cases()[static_cast<size_t>(index)])) return {};
@@ -288,7 +289,7 @@ struct PackScreen::Impl {
         if (!target) return {};
         const Stack stack = loot->at(from, index);
         if (stack.plain() && target->room(loot->data(), stack.item, 1) == 0) return {};
-        return std::string(pad ? "RB  " : "E  ") + destination(to) + "     ";
+        return std::string(pad ? "RB  " : looting() ? "R  " : "E  ") + destination(to) + "     ";
     }
     void send() {
         act([&] { return loot->moveAny(held.from, opposite(held.from), held.count, index); }, held.item);
@@ -303,14 +304,16 @@ struct PackScreen::Impl {
         takingAll = loot->searching(c);
         taken = c.searched;
         bool left = false;
+        std::string firstMoved; // One sound per transfer, even when collecting a whole case.
         act([&] {
             int n = 0;
             for (int i = 0; i < static_cast<int>(from->slots.size()); ++i) {
+                if (n == 0) firstMoved = loot->at({Where::Case, i}, index).item;
                 n += loot->moveAny({Where::Case, i}, Where::Pack, 1 << 20, index);
                 left |= !loot->at({Where::Case, i}, index).empty();
             }
             return n;
-        });
+        }, firstMoved);
         if (left) say(takingAll ? "Not all of it fits in the pack" : "The rest does not fit in the pack");
     }
     void leave() {
@@ -370,6 +373,7 @@ struct PackScreen::Impl {
         fit(*caseGrid, caseSlots, Where::Case, store->slots.size() > 8 ? kBagColumns : kCaseColumns);
         const Loot::Case& c = loot->cases()[static_cast<size_t>(index)];
         setText(*caseName, c.name);
+        setText(*allButton, pad || !looting() ? "Take all" : "E  Take all");
         float kg = 0.0f; // of what you have seen
         for (size_t i = 0; i < store->slots.size(); ++i) kg += kgOf(loot->data(), loot->at({Where::Case, static_cast<int>(i)}, index));
         setText(*caseKg, loot->searching(c) ? "Searching" : store->empty() ? "Empty" : kilos(kg));
@@ -512,6 +516,7 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     m->caseGrid = &left.add<UiNode>();
     m->caseGrid->row().setWrap().setGap(kGap);
     UiButton& all = button(left, "Take all");
+    m->allButton = &all;
     ceramicLook(all.style);
     all.setId("pack_take_all");
     all.onClick([self] { self->takeAll(); });
@@ -655,21 +660,28 @@ void PackScreen::update(Input& in, const Load& load, float dt) {
         GamepadButton button;
         void (*run)(Impl&, const Loot::Slot&);
     };
-    static constexpr Act kActs[] = {
+    const bool looting = m->looting();
+    const Act kActs[] = {
         {SDL_SCANCODE_F, SDL_GAMEPAD_BUTTON_WEST, [](Impl& i, const Loot::Slot& s) { i.half(s); }},
         {SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_NORTH,
          [](Impl& i, const Loot::Slot& s) {
              if (i.held.count <= 0) i.pick(s, false);
              if (i.held.count > 0) i.drop();
          }},
-        {SDL_SCANCODE_E, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+        {looting ? SDL_SCANCODE_R : SDL_SCANCODE_E, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
          [](Impl& i, const Loot::Slot& s) {
              if (i.held.count <= 0) i.pick(s, false);
              if (i.held.count > 0) i.send();
          }},
     };
+    const bool opening = m->wait;
     if (m->wait) // E or X opened the case: that press is not one for the slots
-        m->wait = std::any_of(std::begin(kActs), std::end(kActs), [&](const Act& a) { return in.held(a.key) || in.held(a.button); });
+        m->wait = in.held(SDL_SCANCODE_E) || std::any_of(std::begin(kActs), std::end(kActs), [&](const Act& a) { return in.held(a.key) || in.held(a.button); });
+    // Take all belongs to the container, even when the pointer is between slots.
+    if (looting && in.pressed(SDL_SCANCODE_E)) {
+        in.consumePress(SDL_SCANCODE_E);
+        if (!opening) m->takeAll();
+    }
     Impl::SlotNode* at = m->current();
     if (m->sheet.visible() && !m->wait) {
         // G closes what G opened, so that it never drops anything here.

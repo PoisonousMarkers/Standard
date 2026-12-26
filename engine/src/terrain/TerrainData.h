@@ -99,6 +99,8 @@ public:
     std::span<const u16> rawHeights() const { return m_heights; }
     // Height in metres at a local position (bilinear; positions outside are clamped to the edge).
     float height(float x, float z) const;
+    // Height on the full-resolution triangles used for drawing and collision.
+    float surfaceHeight(float x, float z) const;
     // Unit surface normal at a local position.
     vec3 normal(float x, float z) const;
     // Slope in degrees (0 flat .. 90 vertical).

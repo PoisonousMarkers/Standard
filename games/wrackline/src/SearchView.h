@@ -3,6 +3,7 @@
 // drawn figure and the steps up to it know of Loot, they know from here.
 #include "PlayerMotor.h" // before it: Opening.h knows vec3 from there
 #include "Opening.h"
+#include <optional>
 
 namespace wl {
 
@@ -24,6 +25,16 @@ struct SearchView {
     float find = 0.0f;        // 0..1 of the next one
     int found = 0;            // goes up with each
     std::string item;         // what the next one is
+
+    // Moving controls carry the hands with them. A zero span asks only the free hand.
+    struct Handles {
+        vec3 span{0.0f}; // from at to the right palm, in world space
+        vec3 palm{0, -1, 0};
+        bool opposed = false;
+        float effort = 0.0f;
+    };
+    std::optional<Handles> handles;
+    enum class Contact { Press, PushDown, Handle, Rail } contact = Contact::Press;
 
     int phase() const; // 0: getting hold of it, 1: it comes open, 2: it is open
     vec3 point(const vec3& local) const { return at + glm::angleAxis(yaw, math::kUp) * local; }

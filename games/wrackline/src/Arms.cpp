@@ -265,6 +265,18 @@ float armIsIn(const ArmAsk& a) {
     return least;
 }
 
+vec3 shoulderOffset(vec3 previous, vec3 correction, float out, float dt) {
+    // A passing corner of the stock must not throw the upper arm through the chest.
+    constexpr float kTravel = 0.065f, kInward = 0.008f, kSpeed = 0.65f;
+    vec3 target = previous + correction;
+    target.x = out * std::max(-kInward, out * target.x);
+    const float reach = glm::length(target);
+    if (reach > kTravel) target *= kTravel / reach;
+    const float distance = glm::length(target - previous);
+    const float step = kSpeed * dt;
+    return distance > step ? previous + (target - previous) * (step / distance) : target;
+}
+
 vec3 shoulderAt(const vec3& rest, float up, float forward, float out) {
     const vec3 root(0.030f * out, -0.009f, -0.015f); // where the collarbone starts
     const quat turn = glm::angleAxis(out * forward, vec3(0, 1, 0)) * glm::angleAxis(out * up, vec3(0, 0, 1));

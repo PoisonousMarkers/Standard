@@ -24,15 +24,16 @@ void RaidProps::flatsExit(const ExitPlace& e, const Art& art, Prop& thing, Prop&
     };
     switch (e.kind) {
     case ExitKind::Gate: {
-        m_gate = prop({});
-        const bool made = model(m_gate, "exit_gate", 0xffffff);
-        m_world->setTransformImmediate(m_gate.root, Transform{e.at, turn});
+        Gate& gate = m_gates.back();
+        gate.body = prop({});
+        const bool made = model(gate.body, "exit_gate", 0xffffff);
+        m_world->setTransformImmediate(gate.body.root, Transform{e.at, turn});
         const std::optional<u32> box = made ? std::nullopt : std::optional<u32>(kGreen);
         for (const float side : {-1.0f, 1.0f}) stand({side * 2.35f, 2.1f, 0.0f}, {0.7f, 4.2f, 1.0f}, box);
         stand({0.0f, 4.6f, 0.0f}, {5.4f, 0.8f, 1.0f}, box);
         if (made) break;
         Prop lamp = prop({});
-        for (const float side : {-1.0f, 1.0f}) m_gateLamp.pieces.push_back(piece(lamp, cube, {0.0f, 4.6f, side * 0.55f}, {2.4f, 0.3f, 0.1f}, 0xffffff, true));
+        for (const float side : {-1.0f, 1.0f}) gate.lamp.pieces.push_back(piece(lamp, cube, {0.0f, 4.6f, side * 0.55f}, {2.4f, 0.3f, 0.1f}, 0xffffff, true));
         m_world->setTransformImmediate(lamp.root, Transform{e.at, turn});
         break;
     }

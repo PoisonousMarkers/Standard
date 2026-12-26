@@ -10,7 +10,10 @@ using namespace sd;
 
 inline constexpr size_t kLookParts = 3, kLookColours = 3;
 
+enum class Trim { None, Caisson, Tern, Sounder, Shale, Bobbin };
+
 struct Dress {
+    std::array<Trim, kLookParts> trim{};
     std::array<std::string, kLookParts> parts;               // helmet, arms, legs: files of models/looks; empty: the suit's own
     std::array<std::optional<vec3>, kLookColours> colours{}; // plates, cloth, marks: linear; none: as the files are painted
     bool dyed() const { return colours[0] || colours[1] || colours[2]; }

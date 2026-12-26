@@ -3,6 +3,7 @@ a flooded cellar below, which the outlet channel opens at low water. Ground 0 m,
 import math
 import numpy as np
 from place import Site
+from inland_lights import hang_lights
 import dress as D
 from pieces import drifts, links, shelter, wall
 import works as K
@@ -398,7 +399,20 @@ def modules(s, m):
     SH.marsh(s, m, sand=((-28, -36, 12, 4), (10, -37, 14, 3), (-40, 34, 6, 6), (40, 38, 7, 3)), spots=((-34, -30, 7, 6, 34, .55), (-20, -31, 5, 4, 20, .45), (-2, -33, 6, 4, 26, .5), (10, -30, 5, 4, 22, .5), (36, -34, 6, 4, 24, .55), (-40, -10, 3, 6, 18, .5), (-36, 22, 6, 8, 38, .6), (-24, 34, 6, 4, 24, .5), (-6, 36, 6, 3, 18, .45), (18, 35, 5, 4, 22, .5), (37, 14, 6, 4, 26, .55), (39, 34, 5, 5, 24, .6), (-22, 20, 5, 4, 18, .45), (40, -2, 4, 6, 20, .5), (-28, -12, 3, 2, 8, .4)))
 
 
+def gallery_bearings(m, solids):
+    """Seat the north gallery's deck and edge girder on the concrete posts."""
+    for post in solids:
+        if post["name"] != "walkway_post":
+            continue
+        x, _, z = np.add(post["lo"], post["hi"]) / 2
+        y = post["hi"][1]
+        m.box((x - .41, y - .04, z - .41), (x + .41, y + .05, z + .41), .018, "steel", skip="")
+        m.box((x - .31, y + .04, z - .31), (x + .31, 3.53, z + .31), .018, "steel", skip="")
+
+
 def extras(s, m):
+    hang_lights(s, m)
+    gallery_bearings(m, s.solids)
     H = 10; K.mud(m, lambda x, z: "drift" if abs(x) < 12.5 and abs(z) < 9.4 else "silt"); drifts(s, m); flood(m); rooms_(m)
     # the crane beam over the hatch, a trolley on it, the chain down to the wheel of the fourth pump
     m.box((1.75, 9.0, -4.2), (2.25, 9.5, 9.4), .04, "steel", skip=""); m.box((1.5, 8.55, 5.4), (2.5, 9.15, 6.6), .08, "steel", skip=""); links(m, [(2.0, 8.6, 6.0), (2.02, 5, 6.02), (2.0, 2.3, 6.0)], .34, .035)

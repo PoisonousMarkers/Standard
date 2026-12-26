@@ -1,4 +1,5 @@
 #include "Trunk.h"
+#include "PlayerGravity.h"
 #include <algorithm>
 
 namespace wl {
@@ -210,7 +211,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     // Bent over the knee that drives up as it leaves the floor, open at the top, folded again over the legs that reach for the ground.
     const float high = math::clamp(in.rise / 5.0f, -1.3f, 1.0f);
     const float fold = in.air * (high > 0.0f ? 0.85f * high * high - 0.12f : 0.20f * in.reach - 0.05f);
-    m_fold.to(fold, 17.0f, 0.75f, dt);
+    m_fold.to(fold, 17.0f * kPlayerJumpRate, 0.75f, dt);
     m_headFold.to(m_fold.at, 13.0f, 0.65f, dt);
     o.chest.x += 1.1f * m_fold.at;
     o.pelvis.x += 0.75f * m_fold.at;

@@ -130,6 +130,7 @@ void HappeningView::build(World& world, const Art& art, const LootData& data) {
         Material& m = m_world->get<MeshRenderer>(l.lamp).material;
         m.unlit = true, m.castShadows = false;
         PointLightComponent light;
+        light.enabled = false;
         light.color = vec3(1.0f, 0.55f, 0.15f);
         light.intensity = 0.0f;
         light.radius = 7.0f;
@@ -144,6 +145,8 @@ void HappeningView::show(Load& l, bool on) {
     if (l.shown == on) return;
     l.shown = on;
     visible(*m_world, l.root, on);
+    l.view.light(*m_world, on);
+    if (!on && l.lamp != kNullEntity) m_world->get<PointLightComponent>(l.lamp).enabled = false;
 }
 
 void HappeningView::put(Load& l, const Transform& to, bool jump) {
@@ -204,12 +207,11 @@ void HappeningView::place(const RaidGame& game, bool jump) {
             put(l, Transform{c.spot.position, glm::angleAxis(c.spot.yaw, math::kUp)}, jump);
             const float lit = c.sealed ? glow : 0.0f; // out once it has been opened
             m_world->get<MeshRenderer>(l.lamp).material.color = vec4(math::lerp(vec3(0.16f, 0.09f, 0.03f), vec3(1.6f, 0.85f, 0.22f), lit), 1.0f);
-            m_world->get<PointLightComponent>(l.lamp).intensity = 2.2f * lit;
+            auto& light = m_world->get<PointLightComponent>(l.lamp);
+            light.intensity = 2.2f * lit;
+            light.enabled = lit > 0.0f;
         }
-    for (; down < m_down.size(); ++down) {
-        show(m_down[down], false);
-        m_world->get<PointLightComponent>(m_down[down].lamp).intensity = 0.0f;
-    }
+    for (; down < m_down.size(); ++down) show(m_down[down], false);
 }
 
 } // namespace wl

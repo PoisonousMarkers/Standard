@@ -554,7 +554,17 @@ struct ChartPage::Impl::Canvas : UiNode {
         text(s.head, vec2(x, r.pos.y + 16.0f) * k, 42.0f, kCream, Left, true);
         const bool other = s.raid && m->preview && *m->preview - s.seconds >= 1.0;
         text(other ? "The map shows the sea in " + clockText(*m->preview - s.seconds) : s.line, vec2(x, r.pos.y + 68.0f) * k, 20.0f, other ? kPlayer : kSoft, Left, other, w);
-        if (s.tide) s.times ? tide() : waters();
+        if (s.security) {
+            const auto row = [&](float down, const char* place, bool done, const char* before, const char* after) {
+                const vec2 pos = m->graph.pos + vec2(0, down);
+                text(place, pos * k, 21.0f, kCream, Left, true);
+                text(done ? after : before, (pos + vec2(w, 0)) * k, 19.0f, done ? kPlayer : kSoft, Right);
+            };
+            text("ACCESS", m->graph.pos * k, 17.0f, kSoft, Left, true);
+            row(32, "Field Lab", s.security->archive, "Outstanding", "Secure");
+            row(68, "Rolling Mill", s.security->relay, "Offline", "Online");
+            text("PERIMETER GATES", (m->graph.pos + vec2(0, 152)) * k, 17.0f, kSoft, Left, true);
+        } else if (s.tide) s.times ? tide() : waters();
         ways();
         if (s.raid && s.tide) {
             if (m->arrow) l->imageTurned(m->arrow.get(), (m->here.pos + vec2(10.0f, 12.0f)) * k, vec2(27.0f * k), 0.0f, {1.0f, 1.0f, 1.0f, alpha});
@@ -565,7 +575,8 @@ struct ChartPage::Impl::Canvas : UiNode {
         if (m->messageLeft > 0.0f) text(m->message, m->course.pos * k, 19.0f, kCream, Left, true);
         else if (const auto to = m->notes->course()) {
             icon(m->signs[static_cast<size_t>(Sign::Course)], (m->course.pos + vec2(10.0f, 12.0f)) * k, 24.0f * k, kCream);
-            text(wayText(s.you, *to) + ". " + m->sea(m->sheet->height(*to)), (m->course.pos + vec2(30.0f, 0.0f)) * k, 19.0f, kCream);
+            const std::string water = m->sea(m->sheet->height(*to));
+            text(wayText(s.you, *to) + (water.empty() ? "" : ". " + water), (m->course.pos + vec2(30.0f, 0.0f)) * k, 19.0f, kCream);
         } else text("No course set", m->course.pos * k, 19.0f, fade(kSoft, 0.8f));
 
         for (size_t i = 0; i + 1 < kSigns; ++i) { // the course has its own key
@@ -842,7 +853,7 @@ void ChartPage::Impl::step(Input& in, float dt) {
         const vec2 there = view.toSheet(view.window().center());
         if (glm::length(there - mid) < 0.25f) goal.reset(); // there, or as near as the edge lets it
     }
-    setText(*hints, pad ? "A  mark     X  erase     Y  course\nTriggers  zoom     LB RB  pick a mark\nD-pad  tide, you     B  close"
+    setText(*hints, pad && !s.tide ? "A  mark     X  erase     Y  course\nTriggers  zoom     LB RB  pick a mark\nB  close" : pad ? "A  mark     X  erase     Y  course\nTriggers  zoom     LB RB  pick a mark\nD-pad  tide, you     B  close"
                         : "Click  mark     Right click  course, erase\nDrag, wheel  move, zoom     Space  find you\n1 to 6  pick a mark     M or Esc  close");
 }
 

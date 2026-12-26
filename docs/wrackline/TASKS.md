@@ -6,6 +6,7 @@ Written 25 December 2026. Tick off, change and add here in the pull request that
 **Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
 The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
 Review Sightline on a narrow window and ultrawide, including mixed orders and Walk around. Check F1 mouse capture and the depth-of-field slider.
+Open Graphics on the main menu, then in the yard pause menu. Use F11, change quality and verify the window mode persists.
 Check that the direction of a hit remains readable as the camera turns and the player aims.
 Check the shorter held exit guide with open routes, upcoming rides and no available route.
 Check muddy hills, kerbs and stowed weapons at the seven sites, including the transition to coarser terrain.
@@ -39,6 +40,22 @@ The order inside the table is the order of worth. "Waits for" means: start only 
 
 **Available after the local demo:** 1c, 1d, 1e, 5, 6a, 6b, 6c, 7 and 10. Then 8 and 9.
 
+## Windows regression routes
+
+Retain the stationary slope test, 60 and 144 Hz camera and reload checks, and the 540-frame Halyard IV
+run with a vest. Check E over both inventories while search is incomplete, including a full bag.
+Use a fresh player to assess Uplands clue readability without a walkthrough. Include the return wheel
+upstairs, archive interruptions, checkpoint recovery and all three gates.
+
+## Uplands review
+
+On `codex/uplands`, review the timing of the south and east closures, whether the mill detour pays for itself,
+and sightlines from Lookout into the rear approaches. The new sites borrow loot tables from the Flats pending balance feedback.
+The Uplands generators, chart and navigation files live separately from the Flats assets.
+For the first blind solo test, record where a player notices the matching specimen marks and the pressure line,
+whether an incorrect attempt suggests what to try next, and which exit remains after both rewards.
+Review hands on hardware in both camera passes from the game README.
+
 ## The tasks
 
 **1 Models.** Mark-Ryan, 25 December: *"it feels like the world doenst mesh well with the robots"*, *"i think its just the models in the world"*.
@@ -59,6 +76,8 @@ a violet light (`Loot.cpp`, `kCoreShine`, `kGlows`). Take both away until the wr
 **3 Exits.** *"add animations to activating the things that trigger the exits, animations for the exits happening leading up to it and of the chracter entering and the
 thing leaving"*. For gate, skip, boat and hatch: the hand on the trigger, what happens while you wait, getting in, and the thing leaving. The rules are in `Raid`
 (`ExitKind`, `ExitState`), the picture in `RaidProps`. `--flats --raid-shot 90` to `93` show the four. Implemented on `codex/next`.
+Reviewed shots 94 through 97 on `codex/exit-refinement` after the contact and camera changes.
+The Windows checks passed. After integration, try approaching from the stern or behind the hatch in a manual raid.
 
 **4a Speed.** The first three commits of `wip/graphics-effects` (up to `29fd9713`). Build, all tests, the 18 reference pictures (`ctest --preset cloud -R "render: |render native"`, build `sandbox` too). What
 it gains on a real graphics card only the PC can tell.
@@ -81,11 +100,32 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 **On hold, by Mark-Ryan's word:** new sounds, and the Bulwark's new version (`archive/bulwark-v03`).
 
+
+## High Staithe residents
+
+All 20 models on `codex/town-people` have passed the rig and clothing checks. See STATUS.md for timings.
+The fixed two-metre camera in shots 200, 201 and 205–207 can be blocked by workshop fittings.
+For future lighting review, check the backlit faces at the Radio room, Gun bench, Net loft, Winch room and Boathouse.
+
+## Armour collection review
+
+Checked on `codex/cosmetics` with a large pack, mixed saves, the mirror, both sleeve foundations in the rifle sequence,
+and two sets against the issued suit on Windows. Recheck the Looks page inside the combined demo after integration.
+Preserve the newer player weights. This branch changes no GLB files.
+
+
+## Long Flats verification
+
+The [inspection log](notes/flats-audit.md) records the terrain and access checks, model rebuilds,
+motion captures and lighting investigation for tasks 5 and 6a. The Ponds door is visible during
+the dive. Further checks include flooded exits elsewhere and the remaining light limit warning
+in the full sweep. The Causeway guide no longer reproduces its 33-light warning.
+
 ## Industrial coast review
 
 On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths
 and the Causeway refuge. Check the same views and ten benchmark stops on the same machine. Keep the original smoke and robot models.
-The first pass is independent of the two model generators. Those edits need separate regeneration and checks of site data.
+Both sites were regenerated with unchanged site data. Inspect the second tug from outside the sled, the new refuge drains and the cast duct mouths.
 
 ## Working side by side
 

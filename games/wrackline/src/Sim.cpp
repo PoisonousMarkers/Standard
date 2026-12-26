@@ -108,9 +108,9 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
     if (m_field) {
         m_context.ground = m_field->ground;
-        m_context.tide = &m_tide;
+        m_context.tide = m_field->dry ? nullptr : &m_tide;
         m_tide.set(0.0);
-        m_water = m_tide.water();
+        if (!m_field->dry) m_water = m_tide.water();
         tryGadgets();
         return;
     }
@@ -417,10 +417,22 @@ void Sim::look(vec2 degrees, bool triggerHeld, float dt) {
 }
 
 CameraPose Sim::camera(float alpha) const {
-    CameraPose p = m_camera.pose(m_physics, *m_motor, std::max(aimBlend(alpha), lineBlend(alpha)), m_yaw, m_pitch, cameraTuning(alpha), alpha);
-    // Behind a swimmer who looks up it would sink under the water, from where all you see is black.
+    const CameraTuning tuning = cameraTuning(alpha);
+    CameraPose p = m_camera.pose(m_physics, *m_motor, std::max(aimBlend(alpha), lineBlend(alpha)), m_yaw, m_pitch, tuning, alpha);
+    // Lift the lens above the waves only as far as a flooded room's ceiling allows.
     constexpr float kOverWater = 0.3f; // m, PLACEHOLDER: over the waves too
-    if (m_motor->waterDepth() > 0.0f) p.eye.y = std::max(p.eye.y, waterAt(m_motor->feet(alpha)) + kOverWater);
+    if (m_motor->waterDepth() > 0.0f) {
+        // Follow the swimmer up after a submerged doorway. Snapping straight to
+        // the free surface can leave the body several metres below the camera.
+        const vec3 feet = m_motor->feet(alpha);
+        const float surface = waterAt(feet) + kOverWater;
+        const float target = m_motor->state() == MoveState::Swim ? std::min(surface, feet.y + 1.7f) : surface;
+        const float lift = target - p.eye.y;
+        if (lift > 0.0f) {
+            const RayHit roof = m_physics.sphereCast(p.eye, std::max(tuning.sweepRadius, 0.02f), math::kUp, lift, kLayerWorld);
+            p.eye.y += roof ? std::max(0.0f, roof.distance - 0.01f) : lift;
+        }
+    }
     return p;
 }
 

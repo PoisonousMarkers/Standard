@@ -63,6 +63,9 @@ struct ArmPose {
 ArmPose solveArm(const ArmAsk& ask, ArmKept& kept, float dt);
 float armIsIn(const ArmAsk& ask); // m it is in what is solid however it bends, for a hand that is there
 
+// Contact is measured from the last drawn shoulder in chest space.
+vec3 shoulderOffset(vec3 previous, vec3 correction, float out, float dt);
+
 // Where a shoulder is, seen from the middle of the two: the collarbone lifts it and brings it forward.
 vec3 shoulderAt(const vec3& rest, float up, float forward, float out);
 

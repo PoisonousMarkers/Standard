@@ -66,6 +66,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
+| Switch between windowed and borderless fullscreen at desktop resolution. Graphics saves the setting for next time. | F11 | |
 | Next UI font; previous; reset to Barlow | L; O; hold L | |
 
 L and O cycle through Barlow, Inter, Jost and Routed Gothic in the HUD and menus. The game keeps the last choice in
@@ -268,7 +269,7 @@ under it means it crashed or was stopped from outside.
 on there, in a raid too. There is one game, in `wrackline-game.save` in the player's folder, and a new one asks first.
 
 A build with a file named `wrackline-demo.txt` beside the executable offers **New max demo** instead. It starts with
-a full kit and stocked storage. **Continue demo** keeps what you have done in `wrackline-max-demo.save`. Starting a
+a full kit and stocked storage. **Continue demo** keeps what you have done in `wrackline-max-demo-8.save`. Starting a
 new demo asks before replacing that slot. The regular campaign and its backups are separate.
 
 From the town, **Go out** (G) leads to a page with the difficulty, what you take, a pack you lost last time, and what the
@@ -403,7 +404,9 @@ The movement and shooting test without `--loot` has none of this, and no weight 
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
-| into the container or out of it, or else its place on you or the pouch | E | RB |
+| Take everything that fits from an open container, including items as the search reveals them | E | Select Take all |
+| Move one stack between the pack and an open container | R | RB |
+| Move one stack between your pack and your kit or pouch with no container open | E | RB |
 | drop it on the ground | G, or drag it off the panels | Y |
 | put back, close | Esc | B |
 | Save the loot, load it | F6, F7 | |
@@ -493,6 +496,45 @@ How the machines behave on a raid's ground (the numbers are placeholders, in the
 
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, loose pieces
 of wrecks, and a line gun's hook that flies, pulls or is wound in. Lines that hang are in it, and so are you if you hang from one.
+
+## A raid in the Uplands
+
+At the High Staithe ramp, select **Long Flats** to switch to **Uplands**. Select the destination again to switch back.
+**M** opens the survey sheet. Each ground keeps its own marks. The free kit, your own kit, search, wounds and returns to town work as on the Flats.
+
+You start at the south trailhead facing north. The direct climb exposes you on the ridge. The woodland paths
+lead past the Sawmill to the west and the Nursery to the east. Lookout overlooks the rear service track.
+Use **E** at the reader inside Field Lab to remove its archive. South Trail accepts the archive until 65% of the raid
+has passed. Use **E** at Rolling Mill's switchboard to enable both service gates once you have the archive.
+You can visit the mill first. Operating either terminal can attract nearby patrols. East Service seals at 85% and West Service stays live until zero.
+Walk into an open gate to leave. The times and loot tables are provisional.
+
+For a standalone run use `--uplands --set-out`. The standalone Uplands shortcut and `--preview-profile` use
+a separate local profile so a Windows review build can coexist with earlier demos.
+Use `--uplands --raid-shot 150` to `154` for spawn, archive, relay, final gate and chart. Use `--home-shot 410`
+for the departure page. For a tour use `--uplands --site-shot all --screenshot PATH/`.
+
+The lab and mill each contain an optional machine circuit. The clues are part of the buildings. Use **E**
+while still at a control. Move or press **E** again to let go. Completed settings persist through a
+checkpoint. Leaving in the middle of a stroke restores the last complete setting. Released parts lie
+beside the machine until collected. A new raid starts with fresh settings.
+
+For motion review capture 1404 frames at 30 fps with `--uplands --raid-shot 180` at normal gameplay distance
+or `--uplands --raid-shot 181` for the close camera. These review shots omit patrols and exercise actual
+use input. They cancel under load before a full stroke. They visit the archive, relay, dial, slider twice, drawer, intake, return and press. The shot
+aborts if any grip fails to start or the control fails to reach the intended state.
+
+Rebuild from the repository root with NumPy, Pillow and SciPy. Use the newly built executable with refreshed assets for the last step.
+
+```sh
+python games/wrackline/tools/env/build.py field-lab rolling-mill sawmill nursery lookout uplands
+python games/wrackline/tools/map/uplands_chart.py
+wrackline --uplands --bake-ways games/wrackline/assets/sites/upland-ways
+```
+
+The six site generators, woodland meshes, procedural surfaces and survey artwork were authored for this map.
+They reuse the project's industrial material library, props, container models, ground cover, and fonts.
+The two navigation folders are separate because each bake prunes obsolete files from its own folder.
 
 ## A raid on the real Flats
 
@@ -654,6 +696,12 @@ The page **Looks**, in the town and in the test town (`--home`), changes how the
 Four other helmets, a light and a heavy set for the arms and for the legs, and colours for the plates, the cloth, and the marks
 and lights, in any mixture. What you go over is tried on at once; what is not yours yet is paid for once with the town's money.
 Looks are not items: they take no room, and going down does not lose them.
+
+**Explore sets** opens five free outfits. Choose a name to preview the whole outfit and **Put on set** to wear it.
+The rows below let you change one part or dye at a time. **Back to standard pieces** keeps what you have on.
+Try `--home --home-shot 18 --looks set=caisson` in the mirror or `--fit 32 --looks set=tern,helmet=shale`
+for a mix. The other sets are `sounder` and `bobbin`. The fittings in `ArmourFittings.cpp` use the joints of the
+existing models. Their metal and rubber stay the same when the enamel and inlay change colour.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|

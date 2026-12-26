@@ -52,7 +52,7 @@ LookChoice choiceOf(const Json& j, bool colour) {
 
 void wear(Dress& d, const LookChoice& c) {
     const auto s = static_cast<size_t>(c.slot);
-    if (s < kLookParts) d.parts[s] = c.model;
+    if (s < kLookParts) d.parts[s] = c.model, d.trim[s] = c.collection;
     else d.colours[s - kLookParts] = c.colour;
 }
 } // namespace
@@ -73,6 +73,27 @@ bool LookData::parse(const std::string& text, std::string* error) {
         LookData next;
         for (const Json& p : j.at("parts")) next.all.push_back(choiceOf(p, false));
         for (const Json& p : j.at("colours")) next.all.push_back(choiceOf(p, true));
+        // A collection is six free choices. Saves still record each slot independently.
+        for (const Json& set : j.value("collections", Json::array())) {
+            const std::string id = set.at("id").get<std::string>();
+            const Trim trim = id == "caisson" ? Trim::Caisson : id == "tern" ? Trim::Tern : id == "sounder" ? Trim::Sounder :
+                              id == "shale" ? Trim::Shale : id == "bobbin" ? Trim::Bobbin : Trim::None;
+            if (trim == Trim::None) wrong("unknown collection " + id);
+            for (size_t s = 0; s < kLookSlots; ++s) {
+                Json item{{"slot", kIds[s]}, {"name", set.at("name")}, {"id", id}};
+                if (s < kLookParts) {
+                    const std::string model = set.at(kIds[s]).get<std::string>();
+                    const auto bases = next.of(static_cast<LookSlot>(s));
+                    if (model.empty() || std::none_of(bases.begin(), bases.end(), [&](const LookChoice* c) { return c->model == model; }))
+                        wrong("unknown foundation " + model);
+                    item["model"] = model;
+                    item["about"] = set.at("about");
+                } else item["colour"] = set.at(kIds[s]);
+                LookChoice c = choiceOf(item, s >= kLookParts);
+                c.collection = trim;
+                next.all.push_back(std::move(c));
+            }
+        }
         for (size_t s = 0; s < kLookSlots; ++s) {
             const auto of = next.of(static_cast<LookSlot>(s));
             if (of.empty() || of.front()->price > 0 || !of.front()->model.empty() || of.front()->colour) wrong(std::string(kIds[s]) + " has to begin with the suit's own, for free");
@@ -105,11 +126,19 @@ Dress dressFrom(const LookData& data, const std::string& text, std::string* erro
     Dress d;
     for (size_t at = 0; at < text.size();) {
         const size_t end = std::min(text.find(',', at), text.size()), eq = text.find('=', at);
+        const std::string slot = eq < end ? text.substr(at, eq - at) : "";
         const LookChoice* found = nullptr;
+        if (slot == "set") {
+            found = data.find(LookSlot::Helmet, text.substr(eq + 1, end - eq - 1));
+            if (found && found->collection != Trim::None) {
+                for (const LookChoice& c : data.all)
+                    if (c.collection == found->collection) wear(d, c);
+            } else found = nullptr;
+        }
         for (size_t s = 0; s < kLookSlots && eq < end; ++s)
-            if (text.substr(at, eq - at) == kIds[s]) found = data.find(static_cast<LookSlot>(s), text.substr(eq + 1, end - eq - 1));
-        if (found) wear(d, *found);
-        else if (error) *error = "there is no look \"" + text.substr(at, end - at) + "\"";
+            if (slot == kIds[s]) found = data.find(static_cast<LookSlot>(s), text.substr(eq + 1, end - eq - 1));
+        if (found && slot != "set") wear(d, *found);
+        else if (!found && error) *error = "there is no look \"" + text.substr(at, end - at) + "\"";
         at = end + 1;
     }
     return d;
@@ -159,6 +188,18 @@ Dress Wardrobe::dress(const LookChoice& tried) const {
     Dress d = dress();
     wear(d, tried);
     return d;
+}
+
+Dress Wardrobe::previewSet(Trim set) const {
+    Dress d = dress();
+    for (const LookChoice& c : m_data.all)
+        if (set != Trim::None && c.collection == set) wear(d, c);
+    return d;
+}
+
+void Wardrobe::putSet(Trim set) {
+    for (const LookChoice& c : m_data.all)
+        if (set != Trim::None && c.collection == set) m_worn[static_cast<size_t>(c.slot)] = c.id;
 }
 
 void Wardrobe::startNew() {

@@ -36,7 +36,12 @@ ExitKind exitFrom(const std::string& kind) {
 
 } // namespace
 
-const std::vector<SitePlan>& sitePlans() {
+const std::vector<SitePlan>& sitePlans(bool uplands) {
+    static const std::vector<SitePlan> hills{
+        {"rolling-mill", "cable_halls", {-105, 4, -60}}, {"field-lab", "pumphouse", {105, 4, -60}},
+        {"sawmill", "keelyard", {-130, 4, 95}}, {"nursery", "ponds", {130, 4, 95}},
+        {"lookout", "causeway", {0, 4, -155}}, {"uplands", "", {0, 0, 0}}};
+    if (uplands) return hills;
     static const std::vector<SitePlan> all{{"causeway", "causeway", mapPoint(450, 75, 5)},    {"marigold", "lightship", mapPoint(690, 215, 3)},
                                            {"pumphouse", "pumphouse", mapPoint(215, 290, 0)}, {"ponds", "ponds", mapPoint(520, 385, -2)},
                                            {"cable-halls", "cable_halls", mapPoint(280, 520, -4)}, {"keelyard", "keelyard", mapPoint(660, 590, -6)},
@@ -45,10 +50,21 @@ const std::vector<SitePlan>& sitePlans() {
 }
 
 std::optional<float> SiteFile::ground(float x, float z) const {
-    if (!ownGround || !bounds.contains({x, 0.0f, z})) return {};
+    if (!ownGround || !groundBounds.contains({x, 0.0f, z})) return {};
     std::optional<float> best;
     for (const Box& b : solids)
         if (b.kind == Solid::Ground && x >= b.lo.x && x <= b.hi.x && z >= b.lo.z && z <= b.hi.z) best = std::max(best.value_or(b.hi.y), b.hi.y);
+    // A trench ramp covers the trench bottom. Raised catwalks and collapsed roofs are not ground.
+    if (!best || *best >= at.y) return best;
+    for (const Ramp& r : ramps) {
+        if (std::max(r.from, r.to) > at.y) continue;
+        const int along = r.alongX ? 0 : 2, across = 2 - along;
+        const vec3 p{x, 0.0f, z};
+        // The next strip owns the far side seam. Both ends of the slope belong to the ramp.
+        if (p[across] < r.lo[across] || p[across] >= r.hi[across] || p[along] < r.lo[along] || p[along] > r.hi[along]) continue;
+        const float t = (p[along] - r.lo[along]) / (r.hi[along] - r.lo[along]);
+        *best = std::max(*best, math::lerp(r.from, r.to, t));
+    }
     return best;
 }
 
@@ -74,6 +90,7 @@ std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, 
         s.bounds = {{b[0].get<float>() + o.x, b[2].get<float>() + o.z}, {b[1].get<float>() + o.x, b[3].get<float>() + o.z}};
         if (s.bounds.min.x >= s.bounds.max.x || s.bounds.min.y >= s.bounds.max.y) wrong("\"bounds\" are the wrong way round");
         s.ownGround = j.value("own_ground", false);
+        s.groundBounds = s.bounds;
         s.holdsPlaces = j.value("holds_places", false);
         if (!j.at("solids").is_array()) wrong("\"solids\" is not a list");
 
@@ -99,6 +116,10 @@ std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, 
             SiteFile::Box b2;
             b2.kind = solidFrom(e.at("kind").get<std::string>());
             corners(e, b2.lo, b2.hi);
+            if (b2.kind == SiteFile::Solid::Ground) {
+                s.groundBounds.min = glm::min(s.groundBounds.min, vec2(b2.lo.x, b2.lo.z));
+                s.groundBounds.max = glm::max(s.groundBounds.max, vec2(b2.hi.x, b2.hi.z));
+            }
             s.solids.push_back(b2);
         });
         each("ramps", [&](const Json& e) {
@@ -183,12 +204,12 @@ std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, 
     return s;
 }
 
-std::vector<SiteFile> loadSites() {
+std::vector<SiteFile> loadSites(bool uplands) {
     std::vector<SiteFile> all;
     std::vector<std::string> ids;
     std::vector<Container> kinds;
     if (std::string error; !loadContainers(kinds, &error)) SD_ERROR("{}: the Flats have nothing to search", error);
-    for (const SitePlan& plan : sitePlans()) {
+    for (const SitePlan& plan : sitePlans(uplands)) {
         const std::string file = "sites/" + std::string(plan.key) + ".json";
         const std::optional<std::string> text = assets::readText(file);
         if (!text) {

@@ -463,11 +463,11 @@ TEST_CASE("parts: on, exchanged and off again, with nothing lost") {
     CHECK_FALSE(fitPart(d, b, 1, b, 0, &why));
     CHECK(why == "It is on the gun already");
     CHECK(b.slots[1].count == 1);
-    b.slots[0].rounds = 70;
-    CHECK(kgOf(d, b.slots[0]) == doctest::Approx(4.0f + 0.6f + 0.4f + 70 * 0.02f));
+    b.slots[0].rounds = 130;
+    CHECK(kgOf(d, b.slots[0]) == doctest::Approx(4.0f + 0.6f + 0.4f + 130 * 0.02f));
     const std::vector<Stack> off = stripGun(d, b.slots[0]);
     CHECK(b.slots[0] == stack("halyard", 1, 1));
-    CHECK(off == std::vector<Stack>{stack("halyard_barrel_long", 1, 1), stack("halyard_sight_magnified", 1, 1), stack("halyard_round", 60, 60), stack("halyard_round", 10, 10)});
+    CHECK(off == std::vector<Stack>{stack("halyard_barrel_long", 1, 1), stack("halyard_sight_magnified", 1, 1), stack("halyard_round", 120, 120), stack("halyard_round", 10, 10)});
     CHECK(stripGun(d, b.slots[0]).empty());
     CHECK(stripGun(d, b.slots[1]).empty());
 }

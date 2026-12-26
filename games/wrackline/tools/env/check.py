@@ -28,6 +28,7 @@ class Grid:
             if len(ix) == 0:  ix = np.array([int((x0 + x1) / 2 / C - s.x0 / C)])
             if len(iz) == 0:  iz = np.array([int((z0 + z1) / 2 / C - s.z0 / C)])
             ix = ix[(ix >= 0) & (ix < g.nx)]; iz = iz[(iz >= 0) & (iz < g.nz)]
+            if not len(ix) or not len(iz): continue  # a trench apron outside this grid
             a, b = round((y0 - g.y0) / V), round((y1 - g.y0) / V)
             if "ramp" in q:
                 ax, ya, yb = q["ramp"]

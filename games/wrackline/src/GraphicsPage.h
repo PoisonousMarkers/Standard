@@ -6,6 +6,8 @@
 
 namespace wl {
 
+void syncFullscreenRows(UiNode& root, bool enabled);
+
 struct GraphicsActions {
     std::function<GraphicsSettings()> now;
     std::function<void(const GraphicsSettings&)> set; // use it and keep it

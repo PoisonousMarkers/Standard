@@ -3,7 +3,7 @@
 // renderer draws together with all others of its kind. tools/env/growth.py says where they stand (sites/flats.plants) and
 // tools/env/plants.py models them (models/env/plant_growth.glb). Only to look at: nothing in the simulation knows of them.
 //
-// Every one shrinks away at the end of its reach, has fewer blades the farther it is, and leans with the wind.
+// Plants shrink at the end of their reach. Stones and shells settle into the ground.
 #include "FlatsLand.h"
 #include "render/Model.h"
 
@@ -27,6 +27,8 @@ public:
         float reach = 0.0f, from[3] = {}, sway = 0.0f;
         bool lies = false;
         bool grass = false;
+        bool rigid = false;
+        void fade(Transform& t, float scale, float remaining, float thin, float height) const;
         u8 level(float distance, u8 previous = kLevels) const;
     };
     struct Plant {

@@ -30,7 +30,7 @@ bool Campaign::Data::load(std::string* error) {
 
 Campaign::Campaign(SaveSystem& saves, Data all, std::string slot)
     : data(std::move(all)), home(data.items), holdings(home), town(data.market, data.items, holdings), story(data.story, town, holdings), wardrobe(data.looks), skills(data.skills), first(data.firsts), m_saves(saves), m_slot(slot),
-      m_file(saves, std::move(slot), {kVersion, kVersion, kVersion}) {
+      m_file(saves, std::move(slot), {kVersion, 1, kVersion}) {
     m_file.add(home);
     m_file.add(townSection(town, [this] { return seed ? seed : (static_cast<u64>(std::random_device{}()) << 32 | std::random_device{}()); }));
     m_file.add(storySection(story));
@@ -117,7 +117,8 @@ std::string Campaign::where() const {
     double seconds = 0.0, length = 0.0;
     const Json raid = profile.raid.is_object() ? profile.raid.value("raid", Json()) : Json();
     if (raid.is_object() && fromSave(raid, "difficulty", d) && d >= 0 && d < static_cast<int>(kDifficulties) && fromSave(raid, "seconds", seconds) && fromSave(raid, "length", length))
-        text += ", " + rules().rules(static_cast<Difficulty>(d)).name + ", " + clockText(length - seconds) + " left";
+        text += ", " + (profile.ground == kUplands ? std::string("Uplands, ") + kSecurityNames[static_cast<size_t>(d)]
+                                                : rules().rules(static_cast<Difficulty>(d)).name) + ", " + clockText(length - seconds) + " left";
     return text;
 }
 
@@ -150,7 +151,7 @@ TownHelp Campaign::help() const {
 u32 Campaign::raidSeed() const { return static_cast<u32>(Dice(town.save()["seed"].get<u64>(), "raid " + std::to_string(home.raid() + (home.out() ? 0 : 1))).next()); }
 
 std::optional<RaidDeal> Campaign::deal(const RaidLand& land) const {
-    if (!deals || first.due()) return {}; // the first raids are as they are written
+    if (land.key() == std::string(kUplands) || !deals || first.due()) return {}; // the first raids are as they are written
     std::string error;
     const auto pool = DealPool::load(land, &error);
     if (!error.empty()) SD_WARN("what raids are dealt from can't be read: {}", error);

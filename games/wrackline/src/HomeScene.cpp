@@ -129,6 +129,7 @@ void HomeScene::onEnter() {
         GraphicsSettings graphics;
         if (const std::string path = settingsPath(app()); !path.empty() && !m_options.selftest && m_homeOptions.shot == 0 && app().config().maxFrames <= 0)
             if (std::ifstream file(path); file) graphics = readGraphics(std::string(std::istreambuf_iterator<char>(file), {}));
+        if (!m_options.selftest && m_homeOptions.shot == 0) applyFullscreen(app(), graphics.fullscreen);
         if (m_options.graphics) graphics = *m_options.graphics;
         m_staithe.build(*this, *m_town, m_tuning, graphics, m_wardrobe->dress(), m_homeOptions.arrived);
     }
@@ -196,6 +197,11 @@ void HomeScene::onEnter() {
             m_homeOptions.game->profile.difficulty = d;
             save();
             openOut(RaidOutFocus::Difficulty);
+        };
+        a.destination = [this] {
+            Campaign& g = *m_homeOptions.game;
+            g.uplands = !g.uplands;
+            openOut(RaidOutFocus::Destination);
         };
         a.boat = [this](const std::string& at) {
             m_homeOptions.game->boat = at;
@@ -306,7 +312,8 @@ void HomeScene::save() {
 
 void HomeScene::openOut(RaidOutFocus from) {
     const Campaign& g = *m_homeOptions.game;
-    if (!m_written) m_written = FlatsLand::load();
+    const bool changed = !m_written || (m_written->chart() == kUplands) != g.uplands;
+    if (changed) m_written = FlatsLand::load("", g.uplands);
     const std::optional<RaidDeal> today = g.deal(*m_written);
     m_land = today ? dealtLand(m_written, *today) : m_written;
     const RaidLand& land = *m_land;
@@ -315,8 +322,9 @@ void HomeScene::openOut(RaidOutFocus from) {
     Pack pack = g.ready();
     const PackCarried carried(pack, *m_items);
     RaidOutInfo o;
+    o.uplands = g.uplands;
     o.raid = g.profile.raids + 1;
-    for (size_t i = 0; i < kDifficulties; ++i) o.difficulties[i] = {rules.difficulties[i].name, difficultyText(rules.difficulties[i])};
+    for (size_t i = 0; i < kDifficulties; ++i) o.difficulties[i] = {g.uplands ? kSecurityNames[i] : rules.difficulties[i].name, difficultyText(rules.difficulties[i], g.uplands)};
     o.chosen = g.profile.difficulty;
     o.take = carried.lines(toJson(pack.all()));
     o.freeKit = m_home->pack.empty();
@@ -350,14 +358,22 @@ void HomeScene::openOut(RaidOutFocus from) {
         if (!rounds) without += (without.empty() ? "rounds for the " : " and the ") + d->name;
     }
     if (!without.empty()) o.load += (o.load.empty() ? "You take no " : " You take no ") + without + ".";
-    if (g.profile.pack) {
+    if (auto at = g.profile.packAt(land, rules)) {
         o.pack = carried.lines(g.profile.pack->things);
         o.packNote = std::string("At ") + [&] {
-            const std::string site = land.siteAt(g.profile.pack->at);
-            return site.empty() ? std::string("the wall, between two sites") : site;
+            const std::string site = land.siteAt(*at);
+            if (!site.empty()) return site;
+            if (!g.uplands) return std::string("the wall, between two sites");
+            return std::string(glm::distance(*at, land.start().position) < 10.0f ? "the south trailhead" : "the marked position on the survey");
         }() + ". It is there in this raid only.";
     }
-    if (g.town.number("Forecast", 0.0f) > 0.0f) {
+    if (g.uplands) {
+        const double length = rules.timesFor(g.profile.difficulty).length;
+        o.word = {"The last shift left its records at Field Lab. Perimeter security is still running."};
+        o.forecast = {{"South Trail seals", "with " + clockText(length * (1.0 - Raid::kSouth)) + " left"},
+                      {"East Service seals", "with " + clockText(length * (1.0 - Raid::kEast)) + " left"},
+                      {"West Service seals", "at zero"}};
+    } else if (g.town.number("Forecast", 0.0f) > 0.0f) {
         const Forecast f = forecast(land, rules, g.profile.difficulty);
         char low[64];
         std::snprintf(low, sizeof(low), " to %s, %.1f m", clockText(f.lowTo).c_str(), static_cast<double>(f.lowest));
@@ -402,8 +418,8 @@ void HomeScene::openOut(RaidOutFocus from) {
     if (!m_out.visible()) m_outFromPages = m_screen.visible();
     m_screen.close();
     m_out.out(o, from);
-    m_tide = std::make_unique<RealTide>(rules, g.profile.difficulty);
-    if (!m_chart.ready()) {
+    m_tide = g.uplands ? nullptr : std::make_unique<RealTide>(rules, g.profile.difficulty);
+    if (changed || !m_chart.ready()) {
         std::string why;
         m_chart.prepare(ChartSheet::load(land.chart(), &why), app().renderer());
         if (!m_chart.ready()) SD_WARN("no map: {}", why);
@@ -423,7 +439,7 @@ void HomeScene::openChart(bool atOnce) {
 ChartState HomeScene::chartState() const {
     const Campaign& g = *m_homeOptions.game;
     const RaidRules rules = g.rules();
-    const Forecast f = forecast(*m_land, rules, g.profile.difficulty);
+    const Forecast f = g.uplands ? Forecast{} : forecast(*m_land, rules, g.profile.difficulty);
     const std::vector<ExitPlace> exits = m_land->map().exits;
     const vec3 start = m_land->start().position;
     ChartState s;
@@ -435,7 +451,14 @@ ChartState HomeScene::chartState() const {
     s.slackFrom = f.lowFrom;
     s.floodFrom = f.lowTo;
     s.tide = m_tide.get();
-    s.times = g.town.number("Forecast", 0.0f) > 0.0f;
+    if (g.uplands) {
+        s.length = rules.timesFor(g.profile.difficulty).length;
+        s.line = "Perimeter lockdown in " + clockText(s.length);
+        s.security = ChartState::Security{};
+        for (const auto& e : exits)
+            s.ways.push_back({e.name, e.name == "South Trail" ? "Footpath" : "Powered gate", e.kind, {e.at.x, e.at.z}, 0.0, s.length * (e.name == "South Trail" ? Raid::kSouth : e.name == "East Service" ? Raid::kEast : 1.0)});
+    }
+    s.times = g.uplands || g.town.number("Forecast", 0.0f) > 0.0f;
     s.untimed = "A Radio room would tell you the times.";
     for (size_t i = 0; i < f.exits.size() && i < exits.size(); ++i) {
         const Forecast::Exit& e = f.exits[i];
@@ -445,7 +468,7 @@ ChartState HomeScene::chartState() const {
         s.ways.push_back({e.name, waits ? s.times ? "Boat, " + when : "Your boat, at high water" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
     }
     for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
-    if (g.profile.pack) s.pack = vec2(g.profile.pack->at.x, g.profile.pack->at.z);
+    if (auto at = g.profile.packAt(*m_land, rules)) s.pack = vec2(at->x, at->z);
     if (g.help().heavyPatrols)
         for (const HeavyPatrol& h : heavyPatrols(*m_land)) s.machines.push_back({h.machine, {h.at.x, h.at.z}});
     return s;
@@ -496,6 +519,7 @@ void HomeScene::sampleThings(int money) {
 }
 
 void HomeScene::update(float dt) {
+    if (!m_options.selftest && m_homeOptions.shot == 0) fullscreenShortcut(app());
     Input& in = app().input();
     if (m_options.selftest) selftestStep();
     if (m_homeOptions.shot == kWalkBackShot) {
@@ -760,6 +784,10 @@ void HomeScene::stage() {
         category(0);
         return keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN});
     }
+    if (n == 410) {
+        m_homeOptions.game->uplands = true;
+        return openOut();
+    }
     if (n == kWalkShot) return m_staithe.finish(app().renderer());
     if (n >= kFirstShot && n <= kLastFirstShot) { // what it is about, in place of difficulty and forecast
         m_staithe.finish(app().renderer());
@@ -834,7 +862,10 @@ void HomeScene::stage() {
         if (n == 17) m_chart.preview(13.0 * 60.0);
         break;
     }
-    case 18: m_screen.open("Looks"); break; // as everybody starts
+    case 18:
+        m_screen.open("Looks");
+        if (m_options.looks.starts_with("set=")) m_looks.previewSet(m_options.looks);
+        break;
     case 19: // with something on, bought and tried
         for (const auto& [slot, id] : {std::pair(LookSlot::Arms, "heavy"), std::pair(LookSlot::Legs, "heavy"), std::pair(LookSlot::Plates, "rust"), std::pair(LookSlot::Marks, "sea")})
             if (const LookChoice* c = m_wardrobe->data().find(slot, id)) m_town->earn(c->price), m_wardrobe->put(*c, *m_town);

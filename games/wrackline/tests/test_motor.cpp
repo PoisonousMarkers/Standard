@@ -135,8 +135,8 @@ TEST_CASE("jump height, time and distance") {
             ++steps;
         } while (c.motor->airborne() && steps < 200);
         CHECK(top == doctest::Approx(1.27f).epsilon(0.03));
-        CHECK(static_cast<float>(steps) * kDt == doctest::Approx(1.02f).epsilon(0.04));
-        CHECK(z0 - c.z() == doctest::Approx(sprint ? 6.7f : 4.5f).epsilon(0.05));
+        CHECK(static_cast<float>(steps) * kDt == doctest::Approx(0.82f).epsilon(0.04));
+        CHECK(z0 - c.z() == doctest::Approx(sprint ? 5.4f : 3.6f).epsilon(0.05));
         CHECK(c.damage == 0.0f);
     }
 }

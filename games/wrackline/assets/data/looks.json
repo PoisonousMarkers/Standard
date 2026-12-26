@@ -4,6 +4,18 @@
 // PLACEHOLDER: all prices, in the town's money.
 {
   // "model": a file of assets/models/looks, on the player's own bones. None: the suit's own.
+  "collections": [
+    {"id":"caisson", "name":"Caisson", "about":"Bell divers wore these fluted pressure rings beneath the piers.",
+     "helmet":"helmet_breacher", "arms":"arms_heavy", "legs":"legs_heavy", "plates":"#285950", "cloth":"#302925", "marks":"#B6F5DB"},
+    {"id":"tern", "name":"Tern", "about":"Swept vanes and a forked tail for the post crews of the Flats.",
+     "helmet":"helmet_runner", "arms":"arms_light", "legs":"legs_light", "plates":"#E6DFCA", "cloth":"#343942", "marks":"#CAFF61"},
+    {"id":"sounder", "name":"Sounder", "about":"A bank of listening reeds and a folding survey mast.",
+     "helmet":"helmet_rigger", "arms":"arms_light", "legs":"legs_heavy", "plates":"#574462", "cloth":"#211D2B", "marks":"#F3ACFC"},
+    {"id":"shale", "name":"Shale", "about":"Overlapping fracture plates from the stone cutters at low water.",
+     "helmet":"helmet_watcher", "arms":"arms_heavy", "legs":"legs_heavy", "plates":"#373D39", "cloth":"#635F50", "marks":"#F7F3CE"},
+    {"id":"bobbin", "name":"Bobbin", "about":"Net menders wind spare line onto reels set into the armour.",
+     "helmet":"helmet_runner", "arms":"arms_heavy", "legs":"legs_light", "plates":"#968074", "cloth":"#303829", "marks":"#92F766"}
+  ],
   "parts": [
     {"slot": "helmet", "id": "regular", "name": "Regular", "about": "The helmet of the suit as it was issued."},
     {"slot": "helmet", "id": "runner", "name": "Runner", "about": "One dark glass from chin to brow, under a light shell.", "price": 60, "model": "helmet_runner"},

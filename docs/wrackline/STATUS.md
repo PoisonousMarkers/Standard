@@ -6,7 +6,29 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+
+## Windows review · Demo 8
+
+Select the destination at the High Staithe ramp to switch between Long Flats and Uplands. A fresh max
+demo has 300 rifle rounds and 120 pistol rounds in four bag slots. Stack limits are 120 rifle or pistol,
+48 shells and 60 long rounds. Round weight and cache quantities are unchanged.
+
+E in an open case takes everything that fits, including later search reveals. R moves one stack.
+Use --loot-shot 10 for the transfer. F11 toggles borderless desktop fullscreen. With --window-review
+the preference and save files are isolated. The interactive F11 check restored the original 1280 × 720
+window after a fullscreen restart. Capture and automated runs leave the window mode alone.
+
+The faster player jump keeps the apex and shortens airtime by about a fifth. Feedback still uses drop
+height. The camera, leg timing and gun compression follow the shorter arc. The arm solver now uses
+the drawn rifle pose and limits inward shoulder motion. Review --flats --raid-shot 173 for 540 frames.
+
+On Uplands the lab gallery and upper mill deck have matching navigation. The normal and close cameras
+for --uplands --raid-shot 180 and 181 run for 1,404 frames each at 30 fps. These staged interactions
+omit patrols. The route test clears nearby guards and the damage cancellation test covers interruptions.
+
 ## Sightline
+
+F11 switches between windowed and borderless fullscreen. It updates both the main and pause menu switches when one page is hidden.
 
 The section buttons and page tabs have a shared scale across the four sections. In Trade the depth
 of field starts beyond the counter's subject. Compare `--home-shot 319 --dof-percent 100` and 0.
@@ -26,13 +48,46 @@ Graphics saves depth of field as a fraction. Older switches map to zero or full 
 `--shot 2 --dof-percent 45` against 0 and 100. F1 in editor-enabled Windows builds offers a session-only
 picture preview in town and on raids. Practice tuning and campaign difficulty stay separate.
 
+The rifle collision shape follows the selected pose. Shoulder contact corrects the previous
+pose once per frame. A longer capture of `--flats --raid-shot 173` adds diagonal strides and a
+jump after the first four seconds. Player gravity is 1.5625 times normal and takeoff speed is
+6.25 m/s. A level jump should last about 0.82 seconds and rise 1.27 m.
+
 ## Ammunition
 
 In Gear, open Storage and choose **Pack ammo**. Each press takes up to one stack of each calibre
 your equipped guns use from storage, within pack limits. Existing saves keep their current packs.
-A new max demo carries 300 rifle and 120 pistol rounds, with 20 spare stacks per calibre at home.
+A new max demo carries 300 rifle and 120 pistol rounds, with 10 spare stacks per calibre at home.
+One slot holds 120 rifle or pistol rounds, 48 shells or 60 long rounds. The weight per round is unchanged.
 The free kit carries 120 rifle and 60 pistol rounds. Gunsmith restocks and ammunition caches are larger.
 These are trial quantities. Magazine capacities, fire rates, prices and crafting costs stay the same.
+## High Staithe residents
+
+On `codex/town-people`, all 20 residents have new faces, hair, fitted work layers and personal equipment.
+`games/wrackline/tools/town/folk.py` calls `folk_finish.py` on export. For the same original bodies and clips
+without MakeHuman, use the `folk_*.glb` files from `93c6173a` as input to `python folk_finish.py INPUT_DIR OUTPUT_DIR`.
+Use an empty output directory. The 20 files grew from 30.2 to 39.9 MB in total.
+
+The skeletons, original vertex weights and animation tracks matched the originals. The clothing scan
+reported no holes or exposed skin above threshold in 1,840 views of 23 clips for either set.
+All 61 focused unit tests passed. Compared all 20 residents in the game at close range and ten in motion.
+A temporary camera in the local review build looked past workshop fittings. Several faces remain strongly backlit.
+The Windows Direct3D 12 benchmarks below used 1920 × 1080 High, VSync off, no ray tracing or DLSS,
+with six measured seconds per shot. Small changes can be run-to-run variation.
+
+| Home shot | Original FPS | Revised FPS | Original 1% low | Revised 1% low |
+|---|---:|---:|---:|---:|
+| 204, Breaker | 135.9 | 137.3 | 118.6 | 121.4 |
+| 210, carrier | 121.9 | 123.1 | 105.7 | 108.3 |
+| 270, talking to the carrier | 121.1 | 121.3 | 108.3 | 110.7 |
+
+## Armour collections
+
+Local source on `codex/cosmetics`. **Looks → Explore sets** previews Caisson, Tern, Sounder, Shale and Bobbin.
+The five free outfits share the existing six save slots. The mirror and player build the extra fittings on the same joints.
+Windows D3D12 passed 26 focused tests. All five were reviewed in motion, including a separate Halyard IV check of both
+sleeve foundations with Demo 7 weights. See [the design notes and measurements](armour-collections.md).
+
 
 ## Incoming damage
 
@@ -52,6 +107,26 @@ the equipped vest's condition and a **Repair** button when damaged. One plate re
 immediately. Repairs follow the vest through drops and saves. They leave health alone. For review use
 `--flats --raid-shot 168` for two repairs on a 35/75 vest and `169` for a missing plate.
 
+## Exit refinement on `codex/exit-refinement`
+
+The gate button retracts into a fixed housing. The skip has a grab rail, the boat has a staged pull over
+the gunwale and the hatch hand follows the turning bar. The new boot contacts affect the drawn pose only.
+Shots 94 through 97 repeat so a benchmark includes the action after warm-up. The camera cut puts
+off-axis arrivals on the clear side of each prop without moving the simulated player.
+
+Windows verification on 26 December 2026 included 1,294 unit tests before the final pose and camera
+adjustments, then 31 focused tests and the raid and Flats gameplay tests on the final build. All passed.
+Reviewed captures of all four staged departures. At 1080p High, Direct3D 12, VSync, ray tracing and DLSS
+off, the 10-second runs averaged 132.7 FPS at the gate, 125.7 on the skip, 118.5 on the boat and
+140.8 at the hatch. The shots exercise a staged route, not every possible arrival in a manual raid.
+
+## Long Flats inspection
+
+The [inspection log](notes/flats-audit.md) covers the seven sites, terrain contact, six trench
+approaches, shoreline scatter, site fittings and the flooded Ponds store. The audit branch includes
+the rebuilt scenery, chart and navigation. Windows checks passed on 21 routes and 42 selected
+game cases. The final underwater camera pass also passed six focused tests.
+
 ## Fourth Windows review build
 
 **Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left
@@ -60,7 +135,7 @@ or what is missing. The stepper still counts batches. Left from the first column
 Up, Down and Enter, or use the D-pad and A. Drawings have a separate shelf with the number of kinds owned.
 
 The local review package has a `wrackline-demo.txt` marker beside the executable. **New max demo** starts the
-separate `wrackline-max-demo` save with the workshops, training, looks, recipes, gun levels and equipment unlocked.
+separate `wrackline-max-demo-8` save with the workshops, training, looks, recipes, gun levels and equipment unlocked.
 **Continue demo** resumes that save. Making a new one again asks before replacing it. A standard executable with
 no marker uses its ordinary save and progression. Staged screenshots use in-memory accounts, see `--home-shot`
 305 to 318 in the game README.
@@ -70,6 +145,25 @@ the counter and Tab to return. See `--home-shot 319` and `320`. In a raid the si
 range in metres. With depth of field on, aiming keeps a band around the target sharp and protects the
 nearby suit and weapon. The tracked vehicles at the Causeway are cargo tugs. Check their running gear and
 tow fittings with `--flats --raid-shot 150`.
+
+## Uplands on `codex/uplands`
+
+A second destination at the ramp with a dry security raid, a lab archive and an optional factory relay.
+The open ridge has wooded flanks, three smaller sites and three staggered exits. The game README gives the routes
+and rebuild commands. Campaign version 2 reads version 1. Standalone raid version 3 reads version 2.
+The review launchers use an isolated profile. Keep this branch separate for review.
+The new instrument gallery and mill service level each have an optional circuit. `WorkMotion` supplies
+the moving pivots and the corresponding grip targets. The last completed settings live in the security
+section of a checkpoint. Older Uplands checkpoints start with both circuits idle.
+[Design and review notes](uplands.md) include spoilers.
+## Industrial models on `codex/realism`
+
+The second pass at `ea89192` adds a continuous belt and running gear to both Causeway tugs, drainage and footings to the refuge,
+and chamfered sleeves to the Cable Halls stacks. Regenerated both site meshes without changing the site JSON. Causeway has
+233,079 triangles and Cable Halls 296,741, up 15,552 and 8,670 respectively. Both retain 21 materials.
+Run `python games/wrackline/tools/env/test_coastal_detail.py` and `python games/wrackline/tools/env/test_causeway.py`.
+All five checks passed. With the Demo 3 Windows executable and the replacement meshes, inspected the tug in raid shot 150
+and at close range. The second tug's camera was obstructed. No isolated timing result for these meshes.
 
 ## Third Windows review build
 

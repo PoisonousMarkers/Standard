@@ -6,6 +6,7 @@
 
 namespace wl {
 
+class RaidLand;
 struct RaidProfile {
     int raids = 0;                              // begun so far
     Difficulty difficulty = Difficulty::Fair;   // for the next one
@@ -17,6 +18,7 @@ struct RaidProfile {
     Json setOut;                                // what you left home with, and the pack that lay there:
     std::optional<LostPack> packThen;           // given back if that checkpoint can ever not be read
 
+    std::optional<vec3> packAt(const RaidLand& destination, const RaidRules& rules) const;
     bool inRaid() const { return !raid.is_null(); }
     // A raid begins with these things on you: takes the lost pack out, because this is the raid it
     // lies there for.
@@ -43,7 +45,7 @@ bool loadCheckpoint(const Json& j, Raid& raid, Carried& carried, const std::vect
 class RaidStore {
 public:
     static constexpr const char* kSlot = "wrackline-raid";
-    static constexpr int kVersion = 2; // of what is in it
+    static constexpr int kVersion = 3; // of what is in it
     explicit RaidStore(SaveSystem& saves) : m_saves(saves) {}
     bool write(const RaidProfile& p, std::string* error = nullptr, JobSystem* later = nullptr); // later: written meanwhile; the log says if it could not be
     // No file yet: true, and `p` as it was. A file that can't be read: false, `p` as it was, and

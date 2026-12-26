@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     bool tide = false, raid = false, storage = false, game = false, firsts = false;
     std::string guns, robots, skills;
     wl::TideOptions tideOptions;
-    bool flats = false, setOut = false;
+    bool previewProfile = false, uplands = false, flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
     int font = -1;
     bool fontNamed = false;
@@ -224,6 +224,7 @@ int main(int argc, char** argv) {
     float focusBlur = -1.0f;
     bool motionBlur = false, robotShade = true;
     bool openings = false;
+    bool windowReview = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE";
@@ -233,6 +234,7 @@ int main(int argc, char** argv) {
         const char* a = argv[i];
         const bool more = i + 1 < argc;
         if (!std::strcmp(a, "--selftest")) opt.selftest = true;
+        else if (!std::strcmp(a, "--window-review")) windowReview = true;
         else if (!std::strcmp(a, "--panel")) openPanel = true;
         else if (!std::strcmp(a, "--tide")) tide = true;
         else if (!std::strcmp(a, "--tide-creeks")) tideOptions.creeksFirst = true;
@@ -251,6 +253,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--robots") && more) robots = argv[++i];
         else if (!std::strcmp(a, "--skills") && more) skills = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
+        else if (!std::strcmp(a, "--preview-profile")) previewProfile = true;
+        else if (!std::strcmp(a, "--uplands")) raid = uplands = true;
         else if (!std::strcmp(a, "--flats")) raid = flats = true;
         else if (!std::strcmp(a, "--set-out")) setOut = true;
         else if (!std::strcmp(a, "--deal") && more) raid = flats = setOut = true, deal = std::max(std::atoi(argv[++i]), 1);
@@ -402,11 +406,14 @@ int main(int argc, char** argv) {
         raid = flats = setOut = scripted = true;
         cfg.vsync = false;
         cfg.maxFrames = 1 << 30;
-        cfg.appName = "Wrackline-film";
+    }
+    if (uplands && flats) {
+        std::fprintf(stderr, "--uplands cannot be combined with --flats, --deal, --bench-flats or --fight-film\n");
+        return 2;
     }
     if (!bakeWays.empty()) {
         sd::assets::setRoot(sd::assets::baseDir() + "wrackline_assets/");
-        const bool ok = wl::FlatsLand::bakeWays(bakeWays);
+        const bool ok = wl::FlatsLand::bakeWays(bakeWays, uplands);
         std::printf("%s %s\n", ok ? "the ways are in" : "the ways could not be written to", bakeWays.c_str());
         return ok ? 0 : 1;
     }
@@ -423,10 +430,13 @@ int main(int argc, char** argv) {
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
+    if (previewProfile || uplands) cfg.appName = "Wrackline-Uplands-preview";
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
     if (walk) cfg.appName = firsts ? "Wrackline-first-selftest" : "Wrackline-flats-selftest";
+    if (windowReview) cfg.appName = "Wrackline-window-review"; // isolated preferences for interactive F11 checks
     if (flatsBench) cfg.appName = "Wrackline-bench";
+    if (filming) cfg.appName = "Wrackline-film"; // Never remove a player raid when resetting a capture.
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
     opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && hud.situation == 0 && !bench && !flatsBench && !filming));
@@ -484,7 +494,7 @@ int main(int argc, char** argv) {
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid) {
             const bool movingView = !views.empty() && siteShot.empty() && (viewSpeed != 0.0f || viewBob != 0.0f);
-            auto scene = std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming || movingView ? 1u : 0u});
+            auto scene = std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .uplands = uplands, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming || movingView ? 1u : 0u});
             if (movingView) scene->watch = [&app, viewSpeed, viewBob](sd::Camera& camera) {
                 auto ahead = camera.forward();
                 ahead.y = 0.0f;

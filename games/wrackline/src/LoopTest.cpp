@@ -194,8 +194,9 @@ void LoopTest::script() {
     }, [this] { return raid()->game().loot().target().type == Loot::Target::Type::Case; });
     then("E opens it", key(SDL_SCANCODE_E), [this] { return !lightshipCase().sealed; });
     then("its things turn up", {}, [this] { return !raid()->game().loot().searching(lightshipCase()); });
-    then("E takes what is chosen", key(SDL_SCANCODE_E), [this] { return raid()->game().loot().pack.count("radio_valve") + raid()->game().loot().pack.count("bolts") > 0; });
-    then("and E the rest", [this] { if (raid()->game().loot().pack.count("radio_valve") == 0) tap(SDL_SCANCODE_E); }, [this] { return raid()->game().loot().pack.count("radio_valve") == 1; });
+    then("one E takes the valve and all the other supplies", key(SDL_SCANCODE_E), [this] {
+        return lightshipCase().holds.empty() && raid()->game().loot().pack.count("radio_valve") == 1;
+    });
     then("with the valve the goal is to go home", {}, [this] { return raid()->campaign()->first.goal() == &raid()->campaign()->first.due()->goals.back(); });
     then("Tab closes the pack", key(SDL_SCANCODE_TAB), [] { return true; });
     then("home by the gate, and the report", [this] { walkOut(); }, reporting, [this] {
