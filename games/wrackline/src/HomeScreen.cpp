@@ -1079,7 +1079,14 @@ struct HomeScreen::Impl {
                 const int units = mostTimes(r) * r.makes.count;
                 state = "Can build " + std::to_string(units);
             } else if (state.empty()) {
-                state = partsFor(r) > 0 ? "Storage full" : r.money > town->money() ? "Short of chits" : "Missing materials";
+                state = "Storage full";
+                if (r.money > town->money()) state = "Short of chits";
+                for (const Amount& part : r.cost) {
+                    const int missing = part.count - town->holdings().count(part.item);
+                    if (missing <= 0) continue;
+                    state = "Need " + std::to_string(missing) + " " + itemName(part.item);
+                    break;
+                }
             }
             row.show(thing(r.makes.item), itemName(r.makes.item), state, "", !ready, key == b.key);
             if (ready && !(row.chosen && row.well)) row.a->color = kReady;
@@ -1099,7 +1106,12 @@ struct HomeScreen::Impl {
             const int n = b.amount.value;
             const i64 count = static_cast<i64>(r->makes.count) * n;
             const int level = town->lostLevel(r->makes.item);
-            setText(*b.makes, level > 1 ? std::string(count > 1 ? "The first comes" : "Comes") + " back at level " + levelName(level) + ". It takes:" : r->makes.count > 1 ? "Makes " + std::to_string(r->makes.count) + " at a time in the " + workshopName(r->workshop) + ". It takes:" : "Made in the " + workshopName(r->workshop) + ". It takes:");
+            if (level > 1) {
+                setText(*b.makes, std::string(count > 1 ? "The first comes" : "Comes") + " back at level " + levelName(level));
+            } else {
+                const std::string batch = r->makes.count > 1 ? "    " + std::to_string(r->makes.count) + " per batch" : "";
+                setText(*b.makes, workshopName(r->workshop) + batch);
+            }
             b.bill.show(*town, r->cost, r->money, n);
             std::string lock;
             if (!town->knows(*r)) lock = "Needs a " + itemName(r->drawing) + " to learn it from";
@@ -1184,7 +1196,11 @@ struct HomeScreen::Impl {
             r.steps = [this, i](int dx, int dy) {
                 if (dx < 0 && i % 2 == 0) ui->setFocus(making.categories[making.shelf].pick);
                 else if (dx > 0 && (i % 2 == 1 || i + 1 == making.things.keys.size())) enterThing();
-                else if (Row* to = making.things.at(static_cast<int>(i) + dx + 2 * dy)) ui->setFocus(to);
+                else {
+                    int next = static_cast<int>(i) + dx + 2 * dy;
+                    if (dy > 0 && next == static_cast<int>(making.things.keys.size()) && i % 2 == 1) --next;
+                    if (Row* to = making.things.at(next)) ui->setFocus(to);
+                }
                 return true;
             };
             r.onFocus([this, &r, i](bool on) {
@@ -1212,7 +1228,11 @@ struct HomeScreen::Impl {
             b.tier[i]->denies = false; // one that is locked can still be looked at
             b.tier[i]->setId("home_tier_" + std::to_string(i + 1));
         }
-        b.makes = &label(*b.recipe, "", 19.0f, kCream);
+        UiNode& billHead = b.recipe->add<UiNode>();
+        billHead.row().setAlign(UiAlign::Center).setGap(8.0f);
+        b.makes = &label(billHead, "", 19.0f, kCream, true);
+        b.makes->setWidth(fill());
+        numberLabel(billHead, "Have / Need", 17.0f, kSoft, 116.0f);
         b.bill.build(*b.recipe);
         b.lock = &label(*b.recipe, "", 19.0f, kCream, true);
         b.lock->setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));

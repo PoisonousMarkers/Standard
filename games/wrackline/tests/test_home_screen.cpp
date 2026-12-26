@@ -878,7 +878,7 @@ TEST_CASE("home screen: ready recipes come first and update after spending the l
     CHECK(b.node("1 of 4 ready"));
     REQUIRE(b.list(0).size() == 4);
     CHECK(b.column(b.list(0).front(), 1) == "Can build 28");
-    CHECK(b.column(b.list(0)[1], 1) == "Missing materials");
+    CHECK(b.column(b.list(0)[1], 1) == "Need 1 Wiring");
     b.key(SDL_SCANCODE_RETURN);
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.node("0 of 4 ready"));
@@ -906,7 +906,8 @@ TEST_CASE("home screen: building") {
     UiNode* rounds = b.list(0).front();
     CHECK(HomeBench::nameOf(rounds) == "Pistol rounds");
     CHECK(b.column(rounds, 1) == "Can build 72");
-    CHECK(b.reads("Makes 24 at a time in the Gun bench"));
+    CHECK(b.reads("24 per batch"));
+    CHECK(b.node("Have / Need"));
     CHECK(b.node("14 / 4"));
 
     SUBCASE("keyboard") {
@@ -954,7 +955,7 @@ TEST_CASE("home screen: building") {
     b.click(b.ui().find("home_shelf_4"));
     CHECK(b.rowOf(0, "Long barrel 2, rifles") == nullptr);
     b.focus(b.rowOf(0, "Long barrel 1, rifles"));
-    CHECK(b.column(b.ui().focused(), 1) == "Missing materials");
+    CHECK(b.column(b.ui().focused(), 1) == "Need 3 Shell plate");
     b.ui().find("home_tier_2")->click();
     b.frame();
     CHECK(b.rowOf(0, "Long barrel 1, rifles") == nullptr);
@@ -990,10 +991,10 @@ TEST_CASE("home screen: a gun that was lost says at what level it comes back") {
     b.focus(b.rowOf(0, "Bodkin pistol"));
     CHECK_FALSE(b.reads("back at level"));
     b.focus(b.rowOf(0, "Scupper shotgun"));
-    CHECK(b.node("Comes back at level III. It takes:"));
+    CHECK(b.node("Comes back at level III"));
     b.key(SDL_SCANCODE_RETURN);
     b.key(SDL_SCANCODE_RIGHT);
-    CHECK(b.node("The first comes back at level III. It takes:"));
+    CHECK(b.node("The first comes back at level III"));
     b.key(SDL_SCANCODE_LEFT);
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.reads("Scupper shotgun III is rebuilt, at the level it had"));
