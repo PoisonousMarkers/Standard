@@ -165,7 +165,7 @@ void Renderer::updateFrameConstants() {
     fc.jitter = vec4(m_jitter, m_camera.nearPlane, m_camera.farPlane);
     const PostProcess& pp = m_env.post;
     fc.temporal = vec4(m_resetHistory ? 0.0f : static_cast<float>(std::min(m_sinceReset, 1000u)), m_settings.antiAliasing == AntiAliasing::TAA ? 1.0f : 0.0f,
-                       pp.motionBlur, m_settings.motionBlur ? 1.0f : 0.0f);
+                       pp.motionBlur, m_settings.motionBlur ? std::clamp(pp.motionBlurTurn, 0.001f, 1.0f) : 0.0f);
     // Thin-lens circle of confusion in pixels: c = A * f / (s - f) * |1/s - 1/z| * s ... folded into one scale.
     const float f = pp.focalLength * 0.001f;
     const float apertureDiameter = f / std::max(pp.aperture, 0.5f);
@@ -705,9 +705,61 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
     SDL_EndGPURenderPass(pass);
 }
 
+// 2b. How far what moves by itself has moved on the screen since last frame.
+void Renderer::passMotion(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    if (!m_moversOn) return;
+    SD_PROFILE_SCOPE("Motion");
+    std::vector<const Batch*> movers;
+    const auto planes = frustumPlanes(m_viewProj);
+    for (const Batch& b : opaque)
+        if (b.moves && boxInFrustum(planes, b.worldBounds)) movers.push_back(&b);
+    SDL_GPUColorTargetInfo ci{};
+    ci.texture = m_motion.texture;
+    ci.clear_color = {100, 100, 0, 0}; // nothing here moves by itself
+    ci.load_op = SDL_GPU_LOADOP_CLEAR;
+    ci.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = m_depth.texture;
+    d.load_op = SDL_GPU_LOADOP_LOAD;
+    d.store_op = SDL_GPU_STOREOP_STORE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
+    if (!movers.empty() && m_prevInstanceBuffer) {
+        const MeshPipelines pipelines{m_motionPipeline, m_skinnedMotionPipeline, true};
+        SDL_BindGPUGraphicsPipeline(pass, pipelines.base);
+        bindMeshBuffers(pass, false, true);
+        const struct {
+            mat4 last;
+            vec4 screen;
+        } u{m_prevViewProj, vec4(1.0f / static_cast<float>(m_rw), 1.0f / static_cast<float>(m_rh), m_jitter)};
+        SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof(u));
+        drawBatches(pass, cmd, movers, m_viewProj, false, 0, pipelines);
+    }
+    SDL_EndGPURenderPass(pass);
+}
+
 // 3. SSAO at half resolution, then a depth-aware blur.
 void Renderer::passSSAO(SDL_GPUCommandBuffer* cmd) {
     if (!m_settings.ssao) return;
+    struct {
+        vec4 middle[kMaxUndersides]{}, across[kMaxUndersides]{}, along[kMaxUndersides]{};
+    } under;
+    const auto away = [&](const Underside& u) { return glm::length(u.middle - m_camera.position); };
+    if (!m_settings.undersideShade) m_undersides.clear();
+    std::ranges::sort(m_undersides, {}, away);
+    for (size_t i = 0; i < std::min<size_t>(m_undersides.size(), kMaxUndersides); ++i) {
+        Underside u = m_undersides[i];
+        vec3 up = glm::cross(u.across, u.along);
+        if (up.y < 0.0f) { // the shader wants it this way round
+            u.across = -u.across;
+            up = -up;
+        }
+        under.middle[i] = vec4(u.middle, 4.0f * glm::length(up));
+        under.across[i] = vec4(u.across, 0.0f);
+        under.along[i] = vec4(u.along, 0.0f);
+    }
+    SDL_PushGPUFragmentUniformData(cmd, 1, &under, sizeof(under));
     fullscreen(cmd, m_ssaoPipeline, m_ssao, {m_sceneDepth.texture, m_normals.texture}, m_frameData, m_frameDataSize, 0,
                false, {m_pointClamp, m_pointClamp});
     fullscreen(cmd, m_ssaoBlurPipeline, m_ssaoBlur, {m_ssao.texture, m_sceneDepth.texture}, m_frameData,
@@ -1090,7 +1142,8 @@ void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd, Temporal part) {
     if (m_settings.crisp && fc.temporal.y > 0.5f) fc.temporal.y = 2.0f; // bicubic history
     fullscreen(cmd, m_taaPipeline, out,
                {part == Temporal::Resolve ? m_resolved->texture : m_hdr.texture, m_fogBlur.texture, m_sceneDepth.texture,
-                m_history[m_historyIndex ^ 1u].texture}, &fc, sizeof(fc), 0, false, {m_pointClamp, m_linearClamp, m_pointClamp, m_linearClamp});
+                m_history[m_historyIndex ^ 1u].texture, m_moversOn ? m_motion.texture : m_white->handle()},
+               &fc, sizeof(fc), 0, false, {m_pointClamp, m_linearClamp, m_pointClamp, m_linearClamp, m_pointClamp});
     m_resolved = &out;
 }
 
@@ -1167,8 +1220,12 @@ void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
         fullscreen(cmd, m_dofPrefilterPipeline, m_dof[0], {m_resolved->texture, m_dofCoc[m_dofCocIndex].texture}, &fc, sizeof(fc));
         fullscreen(cmd, m_dofGatherPipeline, m_dof[1], {m_dof[0].texture}, &fc, sizeof(fc));
     }
-    fullscreen(cmd, m_cameraFxPipeline, m_post, {m_resolved->texture, m_sceneDepth.texture, dof ? m_dof[1].texture : m_resolved->texture},
-               &fc, sizeof(fc), 0, false, {m_linearClamp, m_pointClamp});
+    SDL_GPUTexture* motion = m_gbufferOn ? m_gMotion.texture : m_moversOn ? m_motion.texture : m_white->handle();
+    if (m_settings.motionBlur)
+        fullscreen(cmd, m_motionTilesPipeline, m_motionTiles, {m_sceneDepth.texture, motion}, &fc, sizeof(fc), 0, false, {m_pointClamp, m_pointClamp});
+    fullscreen(cmd, m_cameraFxPipeline, m_post,
+               {m_sceneDepth.texture, motion, m_resolved->texture, dof ? m_dof[1].texture : m_resolved->texture, m_settings.motionBlur ? m_motionTiles.texture : m_white->handle()},
+               &fc, sizeof(fc), 0, false, {m_pointClamp, m_pointClamp, m_linearClamp, m_linearClamp, m_pointClamp});
     m_resolved = &m_post;
 }
 

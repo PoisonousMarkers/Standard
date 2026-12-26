@@ -18,6 +18,7 @@ mat4 withoutScale(const mat4& m) {
 
 void RobotModel::set(ModelRef m) {
     model = std::move(m);
+    hullBone = -1;
     joints.assign(model->skeleton.joints.size(), kNullEntity);
     looks.assign(model->parts.size(), {});
 }
@@ -169,6 +170,33 @@ const Model* shownAs(const RobotModel& robot, Renderer& renderer, float distance
 }
 } // namespace
 
+namespace {
+constexpr float kShades = 60.0f; // m
+// The sky that its hull keeps off the ground: of all that hangs on one bone, the underside of the largest.
+void shadeBelow(const RobotModel& robot, const mat4& at, const std::vector<mat4>& skin, Renderer& renderer) {
+    if (robot.hullBone == -1) {
+        robot.hullBone = -2;
+        std::vector<AABB> on;
+        for (const ModelPart& part : robot.model->parts) {
+            if (!part.mesh) continue;
+            const std::vector<AABB>& of = part.mesh->jointBounds();
+            on.resize(std::max(on.size(), of.size()), AABB{vec3(1.0e9f), vec3(-1.0e9f)});
+            for (size_t j = 0; j < of.size(); ++j)
+                if (of[j].min.x <= of[j].max.x) on[j].min = glm::min(on[j].min, of[j].min), on[j].max = glm::max(on[j].max, of[j].max);
+        }
+        float most = 0.0f;
+        for (size_t j = 0; j < on.size(); ++j) {
+            const vec3 size = on[j].max - on[j].min;
+            if (size.x > 0.0f && size.x * size.y * size.z > most) most = size.x * size.y * size.z, robot.hullBone = static_cast<int>(j), robot.hull = on[j];
+        }
+    }
+    if (robot.hullBone < 0 || robot.hullBone >= static_cast<int>(skin.size())) return;
+    const mat4 m = at * skin[static_cast<size_t>(robot.hullBone)];
+    const vec3 middle = robot.hull.center(), half = 0.5f * (robot.hull.max - robot.hull.min) * vec3(0.9f, 1.0f, 0.9f); // its corners are round
+    renderer.addUnderside({vec3(m * vec4(middle.x, robot.hull.min.y, middle.z, 1.0f)), vec3(m * vec4(half.x, 0.0f, 0.0f, 0.0f)), vec3(m * vec4(0.0f, 0.0f, half.z, 0.0f))});
+}
+} // namespace
+
 void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
     SD_PROFILE_SCOPE("Robot models");
     static thread_local WorldMatrices now;
@@ -184,6 +212,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
         const std::vector<mat4> skin = robot.pose(world, e, now);
         const Model* shown = shownAs(robot, renderer, distance);
         loadDamage(robot, renderer);
+        if (robot.opacity > 0.5f && distance < kShades) shadeBelow(robot, at, skin, renderer);
         const std::vector<int> ruined = robot.ruined(false);
         std::vector<bool> replaced(robot.looks.size());
         for (const int i : ruined) {

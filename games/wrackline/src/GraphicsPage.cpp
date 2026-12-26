@@ -99,8 +99,8 @@ UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
     toggle("Light shafts", "Light that shows in the haze", &GraphicsSettings::lightShafts);
     toggle("Rain and wet ground", "The sky changes either way", &GraphicsSettings::weather);
     toggle("Hits and water on the picture", "What being hit, close to death or under water does to the picture", &GraphicsSettings::screenEffects);
-    toggle("Motion blur", "When the view turns", &GraphicsSettings::motionBlur);
-    toggle("Focus blur down the sight", "Only the gun and the shoulder, never what you aim at", &GraphicsSettings::focusBlur);
+    toggle("Motion blur", "Of what moves fast, and a little when the view turns", &GraphicsSettings::motionBlur);
+    toggle("Depth of field", "The gun and the shoulder down the sight, never what you aim at; and the world behind a menu", &GraphicsSettings::focusBlur);
     toggle("Film grain", "", &GraphicsSettings::grain);
     if (there.dlss) toggle("DLSS", "Enlarges a smaller picture with the graphics card's help", &GraphicsSettings::dlss);
     if (there.rayTracing) toggle("Ray tracing", "Takes a lot of the graphics card", &GraphicsSettings::rayTracing);

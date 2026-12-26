@@ -79,6 +79,7 @@ void Renderer::resolveFeatures() {
         m_settings.ssr = false;
     }
     m_gbufferOn = m_rtOn || m_dlssOn;
+    m_moversOn = !m_gbufferOn && m_motionPipeline && m_skinnedMotionPipeline && m_settings.motionBlur;
     m_stats.rayTracing = m_rtOn;
     m_stats.dlss = m_dlssOn;
     m_stats.rayReconstruction = m_rrOn;
@@ -118,7 +119,7 @@ void Renderer::updateMaterialSampler() {
 // the nearest one. Runs on the draw lists in submission order (before buildBatches sorts them).
 void Renderer::trackMotion() {
     m_prevInstances.clear();
-    if (!m_gbufferOn) {
+    if (!m_gbufferOn && !m_moversOn) {
         m_meshHistory.clear();
         m_prevJoints.clear();
         return;
@@ -128,7 +129,8 @@ void Renderer::trackMotion() {
     std::unordered_map<u64, std::vector<MeshHistory>> now;
     now.reserve(m_meshHistory.size());
     for (const std::vector<DrawItem>* list : {&m_opaque, &m_transparent})
-        for (const DrawItem& item : *list) now[item.mesh->id()].push_back({m_instances[item.instance].model, item.firstJoint, item.instance});
+        for (const DrawItem& item : *list)
+            if (m_gbufferOn || (list == &m_opaque && m_instances[item.instance].seam.w > 0.0f)) now[item.mesh->id()].push_back({m_instances[item.instance].model, item.firstJoint, item.instance});
 
     const u32 lastJoints = static_cast<u32>(m_prevJoints.size());
     for (const auto& [id, list] : now) {
@@ -160,7 +162,7 @@ void Renderer::trackMotion() {
 
 // The previous transforms in draw order, and both frames' skin matrices.
 void Renderer::uploadMotion(SDL_GPUCommandBuffer* cmd) {
-    if (!m_gbufferOn) return;
+    if (!m_gbufferOn && !m_moversOn) return;
     std::vector<PrevInstance> ordered;
     ordered.reserve(m_prevInstances.size());
     for (const std::vector<DrawItem>* list : {&m_opaque, &m_transparent}) // as buildBatches sorted them

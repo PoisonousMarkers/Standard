@@ -9,6 +9,7 @@ SD_TEXTURE2D(Scene, 0);
 SD_TEXTURE2D(Fog, 1);
 SD_TEXTURE2D(SceneDepth, 2);
 SD_TEXTURE2D(History, 3);
+SD_TEXTURE2D(Motion, 4);  // of what moves by itself (motion.frag.hlsl); far above 1 elsewhere
 
 float3 toYCoCg(float3 c) {
     return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0.0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25)));
@@ -99,6 +100,8 @@ float4 main(PSInput input) : SV_Target0 {
     // (uv units), so the unjittered position of this pixel is uv - Jitter.xy.
     float3 world = worldFromDepth(closestUv, min(closest, 0.999999), InvViewProj);
     float2 velocity = projectToUv(world, PrevViewProj).xy - (closestUv - Jitter.xy);
+    const float2 own = Motion.SampleLevel(MotionSampler, closestUv, 0).xy;
+    if (abs(own.x) < 0.95) velocity = own;
     float2 prevUv = uv + velocity;
 
     if (Temporal.x < 0.5 || any(prevUv < 0.0) || any(prevUv > 1.0)) return float4(current, 1.0);

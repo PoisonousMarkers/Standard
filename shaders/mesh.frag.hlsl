@@ -415,6 +415,15 @@ PaintMaskOutput main(PSInput input) {
     o.anchor = float4(input.localPos, input.seam.w);
     return o;
 }
+#elif defined(MOVERS)
+// motion.frag.hlsl: only meshes that move are drawn, over the prepass depth.
+cbuffer MotionFS : register(b0, space3) {
+    float4x4 LastViewProj;  // unjittered
+    float4 Screen;          // xy 1 / size, zw this frame's jitter (uv)
+};
+float2 main(PSInput input) : SV_Target0 {
+    return projectToUv(input.prevWorld, LastViewProj).xy - (input.position.xy * Screen.xy - Screen.zw);
+}
 #else
 PrepassOutput main(PSInput input) {
 #ifdef TERRAIN
