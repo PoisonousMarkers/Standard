@@ -3,12 +3,12 @@
 ## Demo 9 release checks
 
 - All Windows WRACKLINE unit and gameplay checks and the Studio sweep passed at `c52ab77`.
-- Inspect rifle carry, market idle, Halyard sprint and braking on both sides with
-  heavy gear, Uplands shots 182 and 183, and near and distant firs in motion.
-  Review HUD framing at 1280×720, 1920×1080 and 3440×1440.
-- Measure woodland performance at 1080p High with ray tracing and DLSS off.
-  Verify package hashes, current navigation files and the wrackline-demo.txt
-  marker beside the executable so the game selects the separate demo profile.
+- Recheck the 12-second hoist arrival and 20-second boarding window in live play.
+  Try the culvert with both slung weapons and check the grille clearance.
+- Investigate variable woodland frame times under controlled GPU load. The current
+  runs do not isolate the cost of the MSVC optimisation workaround.
+- The package manifest, six navigation files and demo marker passed inspection.
+  Check the first interactive launch and profile selection during play review.
 
 ### Before general release
 
