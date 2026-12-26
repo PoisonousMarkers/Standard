@@ -575,7 +575,8 @@ struct ChartPage::Impl::Canvas : UiNode {
         if (m->messageLeft > 0.0f) text(m->message, m->course.pos * k, 19.0f, kCream, Left, true);
         else if (const auto to = m->notes->course()) {
             icon(m->signs[static_cast<size_t>(Sign::Course)], (m->course.pos + vec2(10.0f, 12.0f)) * k, 24.0f * k, kCream);
-            text(wayText(s.you, *to) + ". " + m->sea(m->sheet->height(*to)), (m->course.pos + vec2(30.0f, 0.0f)) * k, 19.0f, kCream);
+            const std::string water = m->sea(m->sheet->height(*to));
+            text(wayText(s.you, *to) + (water.empty() ? "" : ". " + water), (m->course.pos + vec2(30.0f, 0.0f)) * k, 19.0f, kCream);
         } else text("No course set", m->course.pos * k, 19.0f, fade(kSoft, 0.8f));
 
         for (size_t i = 0; i + 1 < kSigns; ++i) { // the course has its own key

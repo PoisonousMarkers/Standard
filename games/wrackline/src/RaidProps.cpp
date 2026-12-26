@@ -305,7 +305,7 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
                 m_world->get<Transform>(gate.shutter.pieces[n]).position = {0.0f, std::min(h + ExitMotion::shutterLift * m.gate(), 4.19f), 0.35f + 0.009f * static_cast<float>(n)};
             }
             const u32 lamp = !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a;
-            if (!gate.lamp.pieces.empty()) paint(gate.lamp.pieces[0], lamp);
+            for (const auto light : gate.lamp.pieces) paint(light, lamp);
             for (const auto& [name, e] : gate.body.named)
                 if (name == "lamp") {
                     shine(m_world->get<MeshRenderer>(e).material, lamp);
