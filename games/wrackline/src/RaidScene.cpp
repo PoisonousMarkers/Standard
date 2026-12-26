@@ -649,8 +649,9 @@ void RaidScene::fixedUpdate(float dt) {
         m_input.move = vec2(0.0f, t >= 36 && t < 132 ? 1.0f : 0.0f);
         m_input.sprint = t >= 78 && t < 132;
         m_input.aim = t >= 155 && t < 214;
-        // Longer reviews include sustained strides, changing direction and a jump.
-        if (t >= 240) {
+        // Back out from the wall so the second run and jump stay in view.
+        if (t >= 214 && t < 324) m_input.move = vec2(0.0f, -1.0f);
+        if (t >= 324) {
             m_input.move = t < 480 ? vec2(std::sin((t - 240) * 0.04f) * 0.4f, 0.9f) : vec2(0.0f);
             m_input.sprint = t >= 324 && t < 414;
             m_input.jumpPressed = t == 420;
