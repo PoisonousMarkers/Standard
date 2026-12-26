@@ -687,3 +687,37 @@ TEST_CASE("skills page: after a raid it opens on the step that came, and says wh
     CHECK(p.reads("Last raid: 15 points and step 2"));
     CHECK(p.reads("10 / 12"));
 }
+
+TEST_CASE("skills page: saved points explain both the raid limit and a step earned with no new points") {
+    Page p;
+    Deeds busy{};
+    busy.fill(1000);
+    p.skills.earn(busy, true);
+    REQUIRE(p.skills.last().line(Skill::Mobility).held);
+    p.open();
+    CHECK(p.reads("applies next raid"));
+    CHECK(p.reads("points saved. Step 2 unlocks after next raid"));
+    p.key(SDL_SCANCODE_DOWN);
+    CHECK(p.reads("Step 2 of Mobility, unlocks after next raid"));
+    CHECK_FALSE(p.reads("0 points to go"));
+
+    p.screen.show(false);
+    p.skills.earn({}, false);
+    p.open();
+    CHECK(p.screen.step() == 2);
+    CHECK(p.reads("Last raid: step 2 from saved points"));
+}
+
+TEST_CASE("skills page: a completed skill keeps its benefits and hides earning instructions") {
+    Page p;
+    p.skills.set(Skill::Mobility, kSkillSteps);
+    p.open();
+    CHECK(p.screen.step() == kSkillSteps);
+    CHECK(p.reads("Mobility complete"));
+    CHECK(p.reads("No machine hears you climb"));
+    CHECK_FALSE(p.reads("Earn Mobility points"));
+    CHECK_FALSE(p.reads("Getting out adds"));
+    p.key(SDL_SCANCODE_RIGHT);
+    CHECK(p.reads("Earn Tech points"));
+    CHECK_FALSE(p.reads("Mobility complete"));
+}
