@@ -6,6 +6,12 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Long Flats audit in progress
+
+On `codex/flats-audit` only, the [inspection log](notes/flats-audit.md) records source changes
+to shoreline scatter, flooded doorway escape and five site generators. The models still need to be
+regenerated and the Windows checks await the shared build queue. No demo includes these changes yet.
+
 ## Fourth Windows review build
 
 **Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left
