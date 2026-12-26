@@ -120,7 +120,8 @@ private:
     void startClimb(const Ledge& ledge, MotorEvents& ev);
     void stepClimb(float dt, MotorEvents& ev);
     void stepSlide(const PlayerInput& in, const vec3& wish, float dt, MotorEvents& ev);
-    void stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev);
+    void swimUnder(const vec3& dir);
+    void stepSwim(const PlayerInput& in, const vec3& wish, const Footing& footing, float dt, MotorEvents& ev);
     vec3 steer(const vec3& target, float dt); // the next velocity on foot
     void jump(MotorEvents& ev);
     void land(MotorEvents& ev);
@@ -147,6 +148,9 @@ private:
     float m_peakY = 0.0f, m_supportY = 0.0f; // highest point of this fall; the last ground stood on
     float m_peakHold = 0.0f; // how much longer the peak stays put while going over an edge
     float m_waterDepth = 0.0f;
+    float m_swimBlocked = 0.0f;
+    bool m_diving = false;
+    vec3 m_swimUnder{0.0f}; // position to clear the near edge of a flooded doorway
     float m_load = 0.0f;
     bool m_silt = false, m_quiet = false;
     bool m_lifted = true; // since the last step
