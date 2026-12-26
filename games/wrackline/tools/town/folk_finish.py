@@ -1,6 +1,6 @@
 """Fit the work clothes and finish the five material sheets on folk.py's skinned meshes.
 
-Run on an unmodified set from folk.py with python folk_finish.py INPUT_DIR OUTPUT_DIR [name ...].
+Run on the original base meshes with python folk_finish.py INPUT_DIR OUTPUT_DIR [name ...].
 The input can also be the original folk_*.glb files from 93c6173a. No body database needed.
 Coordinates here are the game's, in metres, Y up and +Z towards the viewer.
 """
@@ -264,14 +264,18 @@ def strands(model, name, eye, rng):
         lat = start + (finish - start) * u
         lon = a + side * (.55 * (1 - u)**2 + .06 * np.sin(u * np.pi * 2 + a))
         direction = np.c_[np.sin(lon) * np.cos(lat), np.sin(lat), np.cos(lon) * np.cos(lat)]
-        path, kept = [], []
+        path, kept, bindings = [], [], []
         for j, d in enumerate(direction):
             hit = surface(mesh, center, d)
             if hit is None or hit[0] < .052:
                 if path:
                     break
                 continue
-            path.append(center + d * hit[0])
+            point = center + d * hit[0]
+            if path and np.linalg.norm(point - path[-1]) > .043:
+                break  # The ray reached the bun or a plait across open air.
+            path.append(point)
+            bindings.append(hit[1])
             kept.append(j)
         if len(path) < 4:
             continue
@@ -285,10 +289,10 @@ def strands(model, name, eye, rng):
         v = (path[:, None] + across[:, None] * (width[:, None] * np.cos(arc))[..., None]
              + d[:, None] * (height[:, None] * np.sin(arc) - .001)[..., None])
         uv = np.stack(np.meshgrid(.5 + .43 * np.cos(arc), t), -1)
-        idx = np.argmin(np.linalg.norm(mesh.v - path[len(path)//2], axis=1))
+        joints, weights = (np.repeat(q, 6, axis=0) for q in zip(*bindings))
         cap = np.array([[0, j, j+1] for j in range(1, 5)])
         triangles = np.vstack([strip(len(path), 6), cap[:, ::-1], cap + 6*(len(path)-1)])
-        mesh.add(v.reshape(-1, 3), triangles, uv.reshape(-1, 2), (mesh.j[idx], mesh.w[idx]))
+        mesh.add(v.reshape(-1, 3), triangles, uv.reshape(-1, 2), (joints, weights))
 
 
 def strip(rows, columns):
@@ -624,6 +628,7 @@ def finish(source, dest, name):
     equipment(model, name)
     fabric(model, rng)
     model.save(dest)
+    return sum(model.doc["accessors"][mesh.indices[-1]]["count"] // 3 for mesh in model.mesh.values())
 
 
 if __name__ == "__main__":
