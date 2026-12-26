@@ -45,7 +45,7 @@ private:
     bool m_flats = false;
     Entity m_water = kNullEntity;
     std::shared_ptr<Props> m_models;
-    struct Gate { Prop body, lamp, shutter, plate; };
+    struct Gate { Prop body, lamp, shutter, guides, plate; };
     std::vector<Gate> m_gates;
     std::vector<double> m_goes; // departure of a ride missed by the player
     std::vector<Prop> m_winches;   // by exit

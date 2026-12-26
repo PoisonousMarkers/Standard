@@ -31,7 +31,9 @@ void RaidScene::depart() {
 void RaidScene::frameExit() {
     const Raid& raid = *m_game->raid();
     const ExitPlace& place = raid.place(static_cast<size_t>(m_motion.index));
-    m_motion = exitFilm(place, m_motion.index, raid.water(), static_cast<float>(app().timing().frameIndex) / 30.0f);
+    // A benchmark must still be showing the action after the warm-up.
+    const unsigned frames = place.kind == ExitKind::Boat || place.kind == ExitKind::Skip ? 240u : 102u;
+    m_motion = exitFilm(place, m_motion.index, raid.water(), static_cast<float>(app().timing().frameIndex % frames) / 30.0f);
     m_props.place(&raid, true, m_motion);
 }
 

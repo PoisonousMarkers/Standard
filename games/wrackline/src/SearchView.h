@@ -34,6 +34,7 @@ struct SearchView {
         float effort = 0.0f;
     };
     std::optional<Handles> handles;
+    enum class Contact { Press, PushDown, Handle, Rail } contact = Contact::Press;
 
     int phase() const; // 0: getting hold of it, 1: it comes open, 2: it is open
     vec3 point(const vec3& local) const { return at + glm::angleAxis(yaw, math::kUp) * local; }

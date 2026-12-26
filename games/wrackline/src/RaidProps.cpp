@@ -1,5 +1,6 @@
 #include "RaidProps.h"
 #include "RaidGround.h"
+#include "PlayerMotor.h"
 #include <algorithm>
 #include <cmath>
 
@@ -219,7 +220,30 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
             break;
         }
         }
+        if (e.kind == ExitKind::Skip) {
+            // A square grab rail under the roof can be reached from any entrance.
+            const size_t rod = ride.pieces.size() - 1;
+            constexpr float half = ExitMotion::railHalf, height = ExitMotion::railHeight;
+            for (float end : {-half, half}) {
+                piece(ride, cube, {end, height, 0.0f}, {0.04f, 0.04f, 1.0f}, 0xb7b6a1);
+                piece(ride, cube, {0.0f, height, end}, {0.92f, 0.04f, 0.04f}, 0xb7b6a1);
+                for (float cross : {-half, half})
+                    piece(ride, tube, {end, 2.12f, cross}, {0.042f, 0.46f, 0.042f}, kSteel);
+            }
+            if (ride.named.empty()) std::swap(ride.pieces[rod], ride.pieces.back()); // fallback rod goes last
+        }
+        if (e.kind == ExitKind::Hatch && !thing.named.empty()) {
+            // A dark well just above the baked floor and two inset ladder rungs.
+            piece(thing, tube, {0.0f, 0.031f, 0.0f}, {1.35f, 0.014f, 1.35f}, 0x080c10, true);
+            for (float z : {0.46f, 0.56f})
+                piece(thing, cube, {0.0f, 0.061f, z}, {0.53f, 0.035f, 0.042f}, 0x353c3d);
+        }
         if (e.kind == ExitKind::Boat) {
+            // Mooring cleats, clear of the boarding space amidships.
+            for (float x : {-1.10f, 1.10f}) {
+                piece(ride, cube, {x, 0.635f, 1.48f}, {0.11f, 0.06f, 0.16f}, kSteel);
+                piece(ride, cube, {x, 0.68f, 1.48f}, {0.075f, 0.04f, 0.32f}, 0x969b90);
+            }
             // A swimmer can pull the lanyard from either side of the buoy.
             thing.named.emplace_back("lanyard", piece(thing, cube, {}, {0.023f, 1.5f, 0.023f}, 0xb7aa89));
             thing.named.emplace_back("grip", piece(thing, tube, {}, {0.075f, 0.17f, 0.075f}, 0xdcd0ae));
@@ -227,10 +251,17 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
         if (e.kind == ExitKind::Gate) {
             // A telescoping grille sits behind the arch. The plate that trips it remains clear.
             gate.shutter = prop({});
+            gate.guides = prop({});
             gate.plate = prop({});
             piece(gate.plate, cube, {0.0f, 0.0f, 0.10f}, {0.40f, 0.31f, 0.12f}, 0x283338);
-            piece(gate.plate, cube, {0.0f, 0.0f, 0.04f}, {0.31f, 0.22f, 0.06f}, 0x748489);
+            piece(gate.plate, cube, {0.0f, 0.0f, 0.05f}, {0.31f, 0.22f, 0.06f}, 0x748489);
             piece(gate.plate, cube, {}, {0.17f, 0.12f, 0.03f}, 0x92c5bc, true);
+            for (float x : {-0.17f, 0.17f}) {
+                for (float y : {-0.12f, 0.12f})
+                    piece(gate.plate, cube, {x, y, 0.032f}, vec3(0.026f), 0xb2b4a6);
+                for (float edge : {-1.95f, 1.95f})
+                    piece(gate.guides, cube, {edge, 2.10f, 0.35f + x}, {0.095f, 4.2f, 0.065f}, 0x263238);
+            }
             for (int n = 0; n < 12; ++n)
                 piece(gate.shutter, cube, {}, {4.04f, 0.355f, 0.08f}, n == 0 ? 0x314341 : n % 2 == 0 ? 0x404944 : 0x3c4641);
         }
@@ -265,10 +296,13 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
             const vec3 at = m_flats ? place.at : m_world->get<Transform>(gate.body.root).position;
             const float yaw = m_flats ? place.yaw : -0.5f * math::kPi;
             put(gate.shutter, at, true, jump, yaw);
-            put(gate.plate, m.gateButton(place), true, jump, yaw);
+            put(gate.guides, at, true, jump, yaw);
+            const float stroke = m.stroke();
+            put(gate.plate, m.gateButton(place) + yawForward(yaw) * stroke, true, jump, yaw);
+            m_world->get<Transform>(gate.plate.pieces[2]).position.z = stroke;
             for (size_t n = 0; n < gate.shutter.pieces.size(); ++n) {
                 const float h = 0.18f + 0.35f * static_cast<float>(n);
-                m_world->get<Transform>(gate.shutter.pieces[n]).position = {0.0f, math::lerp(h, 4.19f, m.gate()), 0.35f + 0.009f * static_cast<float>(n)};
+                m_world->get<Transform>(gate.shutter.pieces[n]).position = {0.0f, std::min(h + ExitMotion::shutterLift * m.gate(), 4.19f), 0.35f + 0.009f * static_cast<float>(n)};
             }
             const u32 lamp = !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a;
             if (!gate.lamp.pieces.empty()) paint(gate.lamp.pieces[0], lamp);
@@ -282,22 +316,18 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
         const bool coming = m.film ? m.until > 0.0f : raid && raid->exit(i).state == Raid::ExitState::Coming;
         const float t = m.film ? m.call : raid ? static_cast<float>(raid->seconds()) + std::max(m.left, 0.0f) : 0.0f;
         if (place.kind == ExitKind::Hatch) {
-            const quat tilt = glm::angleAxis(1.72f * m.lid(), math::kRight);
-            const vec3 hinge(0.0f, 0.124f, 0.75f);
-            move(m_exitProps[i], "lid", tilt, hinge);
-            move(m_exitProps[i], "lock", tilt * glm::angleAxis(1.57f * glm::smoothstep(0.25f, 0.55f, m.left) * (1.0f - glm::smoothstep(2.78f, 3.0f, m.left)), math::kUp),
-                 hinge + tilt * (vec3(0.0f, 0.28f, 0.0f) - hinge));
+            move(m_exitProps[i], "lid", m.lidTurn(), ExitMotion::hinge);
+            move(m_exitProps[i], "lock", m.lockTurn(), m.lockCentre());
         }
         if (place.kind == ExitKind::Skip) {
-            const float push = glm::smoothstep(0.28f, 0.43f, m.call) * (1.0f - glm::smoothstep(0.48f, 0.67f, m.call));
-            move(m_exitProps[i], "button", quat(1, 0, 0, 0), {0.0f, 1.40f - 0.06f * push, 0.0f});
+            move(m_exitProps[i], "button", quat(1, 0, 0, 0), {0.0f, m.skipButton(), 0.0f});
         }
         if (place.kind == ExitKind::Skip && coming) move(m_winches[i], "drum", glm::angleAxis(std::fmod(3.0f * t, math::kTau), math::kRight), kDrum);
         if (place.kind == ExitKind::Boat) {
             const float ring = coming ? 0.40f * std::sin(5.0f * t) : 0.06f * std::sin(1.1f * t);
             move(m_exitProps[i], "bell", glm::angleAxis(ring, math::kRight), kBell);
             const vec3 grip = glm::angleAxis(-place.yaw, math::kUp) * (m.bellGrip(place, sea.position.y) - afloat(place.at));
-            const vec3 top = kBell - math::kUp * 0.16f;
+            const vec3 top = kBell - glm::angleAxis(ring, math::kRight) * (math::kUp * 0.33f);
             move(m_exitProps[i], "lanyard", glm::rotation(math::kUp, glm::normalize(top - grip)), 0.5f * (top + grip), {0.023f, glm::length(top - grip), 0.023f});
             move(m_exitProps[i], "grip", quat(1, 0, 0, 0), grip, {0.075f, 0.17f, 0.075f});
         }
@@ -309,7 +339,7 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
         if (here && raid && !m.film) m_goes[i] = raid->exit(i).goes;
         const float missed = raid ? static_cast<float>(raid->seconds() - m_goes[i]) : -1.0f;
         const bool gone = !here && !coming && missed >= 0.0f && missed < 3.4f;
-        const vec3 at = ridePosition(place, sea.position.y, until, gone ? missed + 0.98f : m.left);
+        const vec3 at = ridePosition(place, sea.position.y, until, gone ? missed + ExitMotion::departureDelay(place.kind) : m.left);
         const bool visible = here || (coming && until <= ExitMotion::approach) || gone;
         put(m_rides[i], at, visible, jump || !rideThere(i), place.yaw);
         for (const auto& [name, e] : m_rides[i].named)

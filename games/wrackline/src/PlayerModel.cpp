@@ -1415,7 +1415,14 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const vec3 step = hipsR * (out * 0.075f) + along * stepAt + vec3(0, lift, 0);
         vec3 foot = p.feet + math::lerp(rest, step, walk) + vec3(0, kAnkle, 0);
         vec3 knee = hipsF + hipsR * (out * (0.12f + 0.25f * p.crouch));
-        const Foothold& hold = b.steps.foot(s);
+        Foothold hold = b.steps.foot(s);
+        const auto& boot = p.boots[static_cast<size_t>(s)];
+        if (boot.weight > 0.0f) {
+            hold.at = glm::mix(hold.at, boot.at, boot.weight);
+            hold.heading += boot.weight * std::atan2(std::sin(p.yaw - hold.heading), std::cos(p.yaw - hold.heading));
+            hold.heel *= 1.0f - boot.weight;
+            hold.standing = true;
+        }
         quat sole(1, 0, 0, 0); // how the floor turns it
         float toe = walk * (t < 0.5f ? 0.55f * smooth((t - 0.3f) / 0.2f) : 0.7f * (1.0f - smooth((t - 0.5f) * 3.0f)) - 0.25f * bump(t, 0.75f, 0.9f, 0.95f, 1.0f)); // heel up
         if (s == (p.side > 0.0f ? 1 : 0)) toe += 0.8f * p.crouch * (1.0f - walk);

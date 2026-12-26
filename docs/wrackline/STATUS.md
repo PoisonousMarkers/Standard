@@ -71,6 +71,12 @@ the equipped vest's condition and a **Repair** button when damaged. One plate re
 immediately. Repairs follow the vest through drops and saves. They leave health alone. For review use
 `--flats --raid-shot 168` for two repairs on a 35/75 vest and `169` for a missing plate.
 
+## Exit refinement on `codex/exit-refinement`
+
+The gate button retracts into a fixed housing. The skip has a grab rail, the boat has a staged pull over
+the gunwale and the hatch hand follows the turning bar. The new boot contacts affect the drawn pose only.
+Shots 94 through 97 repeat so a benchmark includes the action after warm-up. Pending Windows verification.
+
 ## Fourth Windows review build
 
 **Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left
