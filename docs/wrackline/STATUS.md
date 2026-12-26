@@ -23,7 +23,7 @@ Shot 150 on the RTX 4060 at 1080p High, Direct3D 12, RT and DLSS off, averaged
 after warm-up. A separate run with `--window-review` measured 62.5 and 38.3.
 The earlier woodland result was 95.2 and 67.2. The cause of the variation is unknown.
 
-Shot 158 fit 1280×720, 1920×1080 and 3440×1440. The rifle sprint, braking,
+Shot 158 fit 1280x720, 1920x1080 and 3440x1440. The rifle sprint, braking,
 market idle, both Uplands exit films and woodland camera moves were inspected
 in sampled frames. Bright gear trails slightly at the culvert. Some fir tips
 look flat edge-on. The scripted films do not test player input or exit timing.
