@@ -1207,10 +1207,13 @@ void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
     const float scale = static_cast<float>(m_post.height) / static_cast<float>(m_rh);
     fc.renderSize = vec4(static_cast<float>(m_post.width), static_cast<float>(m_post.height), 1.0f / m_post.width, 1.0f / m_post.height);
     fc.depthOfField.y *= scale * std::min(m_env.post.focusBlur, 1.0f);
-    fc.depthOfField.w = !focus ? 0.0f : m_env.post.focusNearOnly ? 2.0f : 1.0f;
     fc.depthOfField.z *= scale;
     const bool dof = focus && m_dofCocPipeline && m_dofPrefilterPipeline && m_dofGatherPipeline;
+    const FocusRange range = m_env.post.focusRange;
+    fc.depthOfField.w = !dof ? 0.0f : range == FocusRange::Far ? 3.0f : range == FocusRange::Near ? 2.0f : 1.0f;
     if (dof) {
+        // Background blur can never exceed the radius at infinity. Keep gather taps inside that disc.
+        if (range == FocusRange::Far) fc.depthOfField.z = std::min(fc.depthOfField.z, fc.depthOfField.y / fc.depthOfField.x);
         FrameConstants coc = fc;
         if (!m_dofCocReady) coc.temporal.x = 0.0f;
         const Target& last = m_dofCoc[m_dofCocIndex];

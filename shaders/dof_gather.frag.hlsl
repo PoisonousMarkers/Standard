@@ -11,6 +11,10 @@ SD_TEXTURE2D(Half, 0);
 float4 main(PSInput input) : SV_Target0 {
     const float4 center = Half.SampleLevel(HalfSampler, input.uv, 0);
     const float centerSize = abs(center.a);
+    // Far-only coverage cannot spread onto a sharp pixel. Store premultiplied
+    // colour so that these empty samples contribute no black to the upsample.
+    const bool farOnly = DepthOfField.w > 2.5;
+    if (farOnly && centerSize <= 0.4) return 0.0;
     const float reach = DepthOfField.z;  // the largest blur, full-size pixels
     float3 sum = center.rgb;
     float total = 1.0, inFront = 0.0;
@@ -29,5 +33,6 @@ float4 main(PSInput input) : SV_Target0 {
     }
     // A blurred object in the foreground covers the sharp image next to it.
     const float cover = saturate(inFront / TAPS * 3.0);
-    return float4(sum / total, max(smoothstep(0.4, 2.0, centerSize), cover));
+    const float alpha = max(smoothstep(0.4, 2.0, centerSize), cover);
+    return float4(sum / total * (farOnly ? alpha : 1.0), alpha);
 }

@@ -16,10 +16,6 @@ public:
     size_t finds() const { return m_finds.size(); }
 
 private:
-    struct Shot { // a round on its way out
-        int place;
-        float age = 0.0f;
-    };
     struct Find {
         HudFind what;
         float age = 0.0f;  // since the last of them came in
@@ -27,9 +23,7 @@ private:
         float stays() const { return what.rare > 0 ? 4.5f : 3.0f; }
     };
     bool low() const { return m.ammo * 4 <= m.magazine; }
-    int inRow() const; // rounds, as the row shows them
     void card(HudInk& ink, vec2 at) const;
-    void rounds(HudInk& ink, vec2 at, vec2 extent) const;
     void strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const;
     struct Tool {
         const char* item;
@@ -44,10 +38,9 @@ private:
     void list(HudInk& ink, vec2 foot) const;
 
     HudState m;
-    std::vector<Shot> m_shots;
     std::vector<Find> m_finds;               // the oldest first
     std::array<float, kGadgetCount> m_used{}; // seconds since one left the hand
-    float m_swapped = 100.0f, m_filled = 100.0f, m_lowFor = 100.0f, m_emptyFor = 100.0f, m_chosen = 100.0f; // seconds since
+    float m_swapped = 100.0f, m_chosen = 100.0f; // seconds since
     float m_load = 0.0f, m_loadWas = 0.0f;   // kg: as it is drawn; before the last changes
     float m_loadFor = 100.0f, m_loadShown = 0.0f, m_open = 0.0f; // seconds since it changed; opacity; the pack's page is open
     float m_away = 0.0f;                     // 1: something else than the gun is in your hands

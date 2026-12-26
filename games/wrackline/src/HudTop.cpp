@@ -12,11 +12,8 @@ using namespace hud;
 namespace {
 
 // What lies where, in units from the upper edge.
-constexpr float kTop = 22.0f, kTape = kTop + 3.0f, kTapeHigh = 44.0f, kTab = 67.0f, kClock = 94.0f;
-constexpr vec2 kClockSize(392.0f, 66.0f), kTabSize(106.0f, 24.0f);
-constexpr float kSaid = kClock + kClockSize.y + 6.0f;
-constexpr vec2 kPocket(4.0f), kInsert(40.0f, 116.0f);
-constexpr float kStripEnd = 10.0f, kStripHigh = 50.0f;
+constexpr float kTop = 22.0f, kTape = kTop + 3.0f, kTapeHigh = 44.0f, kRow = kTop + 50.0f;
+constexpr float kStripEnd = 10.0f, kHalf = 394.0f, kBottom = kRow + 72.0f;
 constexpr float kLeftWide = 330.0f, kRightWide = 440.0f, kAllWide = 496.0f; // of the plates: lost pack, ways out, all of them
 constexpr float kPageWide = 690.0f;          // from the right edge to the left one of the pack's page (PackScreen.cpp)
 constexpr float kEdge = HudInk::kShell;
@@ -167,29 +164,44 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     const float before = ink.alpha;
     ink.alpha = before * ease(m_age / 0.5f);
     if (!m.packOpen) world(ink);
-    compass(ink);
-    clock(ink);
-    float left = lostPack(ink, place(ink));
+    // One strip, kept on the sight line. Narrow screens put the side lists beneath it.
+    const float x = ink.size.x * 0.5f;
+    const float half = math::lerp(kHalf, std::clamp(x - kPageWide - 8.0f, 186.0f, kHalf), ease(m_page));
+    const std::string extra = m.hazard && m_all > 0.0f ? m.hazard->more() : "";
+    const bool compact = half < 350.0f;
+    const float bottom = kBottom + (compact ? 36.0f : extra.empty() ? 0.0f : 32.0f * m_all);
+    panel(ink, {x - half, kTop}, {2.0f * half, bottom - kTop});
+    ink.crisp({x - half + 12.0f, kRow}, {2.0f * half - 24.0f, 1.0f}, fade(kSoft, 0.20f));
+    compass(ink, half - kStripEnd);
+    clock(ink, half);
+    place(ink, half);
+    if (!compact && !extra.empty()) ink.line(extra, {x, kBottom + 12.0f}, kSmall, fade(kSoft, m_all), HudInk::Middle);
+    float below = bottom + 6.0f;
+    if (m_heardShown > 0.0f) {
+        const float wide = heardWidth(ink, m_heard, kSmall);
+        const float saved = std::exchange(ink.alpha, ink.alpha * ease(m_heardShown));
+        panel(ink, {x - 0.5f * wide - 10.0f, below}, {wide + 20.0f, 30.0f});
+        sayHeard(ink, m_heard, {x - 0.5f * wide, below + 15.0f}, kSmall);
+        ink.alpha = saved;
+        below += 34.0f;
+    }
+    said(ink, says, below);
+    if (!says.line().empty()) below += 36.0f;
+    const float side = x - half < kSideMargin + kAllWide + 12.0f ? below + 6.0f : kTop;
+    float left = lostPack(ink, side);
     if (!m.packOpen) left = news(ink, left);
     m_foot[0] = left, m_foot[1] = 0.0f;
     if (!m.packOpen) {
-        m_foot[1] = ways(ink);
+        m_foot[1] = ways(ink, side);
         m_foot[0] = task(ink, left);
     }
-    said(ink, says);
     ink.alpha = before;
 }
 
 // A card that turns behind a fixed line: the tab under it says the bearing in figures.
-void HudTop::compass(HudInk& ink) const {
+void HudTop::compass(HudInk& ink, float half) const {
     const float x = 0.5f * ink.size.x;
-    // Whatever else shows up here, it doesn't change its width. Only the pack's page is wider than all of that.
-    const float most = std::clamp(x - kSideMargin - kAllWide - kStripEnd - 14.0f, 60.0f, 396.0f), half = math::lerp(most, std::clamp(x - kPageWide - kStripEnd - 8.0f, 60.0f, most), ease(m_page));
-    const float open = ease((m_age - 0.1f) / 0.7f);  // it opens from the middle when a raid begins
-    {
-        const vec2 at(x - half * open - kStripEnd, kTop), size(2.0f * (half * open + kStripEnd), kStripHigh);
-        panel(ink, at, size);
-    }
+    const float open = ease((m_age - 0.1f) / 0.7f);
     const float bearing = math::degrees(m.heading), foot = kTape + kTapeHigh;
     const auto seen = [&](float d) { return math::saturate((half * open - std::abs(d)) / (0.26f * half)); };
 
@@ -292,44 +304,43 @@ void HudTop::compass(HudInk& ink) const {
         if (std::abs(d) >= reach && std::exchange(heardAt[d > 0.0f], true)) continue; // the nearest speaks for them there
         drawHeard(ink, h.mark, {x + d, kTape + 10.5f}, h.mark.shown * (std::abs(d) >= reach ? 0.6f : 0.9f));
     }
-    if (m_heardShown > 0.0f) { // in the corner between the tape and the clock, always there
-        const float points = 19.0f, wide = heardWidth(ink, m_heard, points), from = x + 0.5f * kClockSize.x + 12.0f;
-        if (from + wide + 20.0f < ink.size.x - kSideMargin - kAllWide || half + kStripEnd > 0.5f * kClockSize.x + 32.0f + wide) {
-            ink.alpha = before * ease(m_heardShown);
-            ink.plate({from, kTop + kStripHigh + 6.0f}, {wide + 20.0f, 30.0f});
-            sayHeard(ink, m_heard, {from + 10.0f, kTop + kStripHigh + 21.0f}, points);
-        }
-    }
-    ink.alpha = before; // the bearing tab sits beneath the tape
+    ink.alpha = before;
 }
 
 // How this raid runs, from left to right, you on it, and the time that is left. What runs there is the map's hazard; without
 // one it is a straight track.
-void HudTop::clock(HudInk& ink) const {
+void HudTop::clock(HudInk& ink, float half) const {
     const float x = 0.5f * ink.size.x;
-    const vec2 at(x - 0.5f * kClockSize.x, kClock);
-    // Where the pack's page reaches under it, on a narrow screen, only the time stays.
-    const float bare = x + 0.5f * kClockSize.x > ink.size.x - kPageWide ? ease(m_page) : 0.0f;
-    const float before = ink.alpha, quiet = 1.0f - m_loud[Clock], body = before * (1.0f - bare);
-    ink.alpha = body * loudness(Clock);
-    panel(ink, at, kClockSize);
-    ink.alpha = before;
-    {   // The notch reads the bearing on the tape.
-        ink.box({x - 0.5f * kTabSize.x, kTab}, kTabSize, kCeramic, 3.0f);
-        ink.wedge({x, kTab - 6.5f}, 0.0f, 8.5f, 6.5f, kInk);
-        ink.wedge({x, kTab - 4.5f}, 0.0f, 6.0f, 4.2f, kPlayer);
+    const float before = ink.alpha;
+    {
+        ink.wedge({x, kRow - 8.0f}, 0.0f, 7.0f, 5.0f, kWhite);
         const int degree = ((static_cast<int>(std::lround(math::degrees(m.heading))) % 360) + 360) % 360;
         constexpr const char* kPoints[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
         char degrees[8];
         std::snprintf(degrees, sizeof(degrees), "%03d", degree);
-        ink.line(kPoints[((degree * 2 + 45) / 90) % 8], {x - 8.0f, kTab + 11.0f}, 19.0f, kInk, HudInk::Right, HudInk::Bold);
-        ink.figures(degrees, {x - 1.0f, kTab + 11.0f}, 20.0f, kInk, HudInk::Left);
+        ink.line(kPoints[((degree * 2 + 45) / 90) % 8], {x - 8.0f, kRow + 16.0f}, 19.0f, kSoft, HudInk::Right, HudInk::Bold);
+        ink.figures(degrees, {x - 1.0f, kRow + 16.0f}, 20.0f, kSoft, HudInk::Left);
     }
 
+    const double left = std::max(m.length - m.seconds, 0.0);
+    const std::string time = hud::clock(left);
+    const vec2 middle(x, kRow + 46.0f);
+    if (lowTime()) {
+        // Time to get out: the window is ceramic, the figures larger and in ink. It beats three times when it turns, and
+        // once now and then.
+        const float points = 37.0f * kLarger, wide = std::max(ink.figuresWidth(time, points) + 34.0f, 150.0f);
+        const float strength = (0.7f + 0.3f * HudInk::pulses(static_cast<float>(kAlarm - left))) * soft(ink);
+        ink.low({middle.x - 0.5f * wide, middle.y - 20.0f}, {wide, 40.0f}, strength);
+        ink.figures(time, middle, points, kInk, HudInk::Middle);
+    } else {
+        ink.figures(time, middle, 37.0f, kWhite, HudInk::Middle);
+    }
+
+    // When the pack takes the side columns, the bearing and time still fit.
+    if (half < 350.0f) return;
     const HudHazard* hazard = m.hazard.get();
-    // Put the curve beside the time so no wave or pin crosses a digit.
-    HudHazard::Window w{at.x + 174.0f, kClockSize.x - 190.0f, kClock + 34.0f, 25.0f};
-    ink.alpha = body * math::lerp(1.0f, 0.40f, quiet);
+    HudHazard::Window w{x + 106.0f, half - 126.0f, kRow + 35.0f, 24.0f};
+    ink.alpha = before * loudness(Clock);
     w.now = m.length > 0.0 ? math::saturate(static_cast<float>(m.seconds / m.length)) : 0.0f;
     w.grown = ease((m_age - 0.2f) / 0.9f);
     const auto point = [&](float share) { return vec2(w.at(share), w.base - (hazard ? w.high * hazard->level(share) : 4.5f)); };
@@ -376,81 +387,61 @@ void HudTop::clock(HudInk& ink) const {
     const std::string phase = hazard ? hazard->phase() : "Time left";
     ink.line(phase, {w.at(0.5f), w.base + 18.0f}, kSmall, hazard && hazard->urgent() ? kWhite : kSoft, HudInk::Middle);
 
-    ink.alpha = before; // the figures stay
-    const double left = std::max(m.length - m.seconds, 0.0);
-    const std::string time = hud::clock(left);
-    const vec2 middle(math::lerp(at.x + 82.0f, x, bare), kClock + 0.5f * kClockSize.y);
-    if (bare > 0.0f) {
-        const float wide = ink.figuresWidth(time, 37.0f) + 30.0f;
-        ink.alpha = before * bare;
-        ink.plate({middle.x - 0.5f * wide, middle.y - 19.0f}, {wide, 38.0f});
-        ink.alpha = before;
-    }
-    if (quiet > 0.0f && bare < 1.0f) {
-        const float wide = ink.figuresWidth(time, 37.0f);
-        ink.glow(middle - vec2(0.5f * wide, 15.0f), {wide, 30.0f}, vec4(0.03f, 0.04f, 0.045f, 0.75f * quiet), 8.0f, 9.0f);
-    }
-    if (lowTime()) {
-        // Time to get out: the window is ceramic, the figures larger and in ink. It beats three times when it turns, and
-        // once now and then.
-        const float points = 37.0f * kLarger, wide = std::max(ink.figuresWidth(time, points) + 34.0f, 150.0f);
-        const float strength = (0.7f + 0.3f * HudInk::pulses(static_cast<float>(kAlarm - left))) * soft(ink);
-        ink.low({middle.x - 0.5f * wide, middle.y - 20.0f}, {wide, 40.0f}, strength);
-        ink.figures(time, middle, points, kInk, HudInk::Middle);
-    } else {
-        ink.figures(time, middle, 37.0f, kWhite, HudInk::Middle);
-    }
+    ink.alpha = before;
 }
 
-// Where you are. With a hazard its instrument stands beside it, in a mount of the suit, and says how it is with this place.
-float HudTop::place(HudInk& ink) const {
-    const HudHazard* hazard = m.hazard.get();
-    const HudHazard::Here here = hazard ? hazard->here() : HudHazard::Here{};
-    const std::string more = hazard ? hazard->more() : "";
-    const float before = std::exchange(ink.alpha, ink.alpha * loudness(Place));
-    const vec2 at(kSideMargin, kTop), box(at.x + (hazard ? kInsert.x + 2.0f * kPocket.x + 4.0f : 0.0f), kTop);
+void HudTop::place(HudInk& ink, float half) const {
+    const HudHazard::Here here = m.hazard ? m.hazard->here() : HudHazard::Here{};
+    const bool compact = half < 350.0f;
+    const float x = 0.5f * ink.size.x - half + 20.0f, room = half - 110.0f;
+    // Fit the full name first. At the minimum type size trim only at a word boundary.
+    std::string name = m.place;
+    const float full = ink.measure(name, 24.0f, HudInk::Bold).x;
+    const float points = full > room ? std::max(kSmall, 24.0f * room / full) : 24.0f;
+    // On a boundary keep both landmarks in view before trimming the name.
+    if (name.starts_with("Between ") && ink.measure(name, points, HudInk::Bold).x > room) {
+        const auto split = name.find(" and ", 8);
+        if (split != std::string::npos) {
+            std::string first = name.substr(8, split - 8), second = name.substr(split + 5);
+            if (second.starts_with("the ")) second.erase(0, 4);
+            name = first + " / " + second;
+            if (ink.measure(name, points, HudInk::Bold).x > room) {
+                first = first.substr(0, first.find(' '));
+                name = first + " / " + second;
+                if (ink.measure(name, points, HudInk::Bold).x > room) name = first + "/" + second;
+            }
+        }
+    }
+    while (!compact && ink.measure(name, points, HudInk::Bold).x > room) {
+        const auto space = name.rfind(' ');
+        if (space == std::string::npos) break;
+        name.resize(space);
+        name += "...";
+    }
+    if (!compact) ink.line(name, {x, kRow + (here.words.empty() ? 36.0f : 21.0f)}, points, kWhite, HudInk::Left, HudInk::Bold);
+    if (here.words.empty()) return;
     const bool pale = lowHere();
-    const float larger = pale ? kLarger : 1.0f; // on ceramic
-    const float inner = 16.0f, wordsWide = ink.measure(here.words, 21.0f * larger).x, least = here.words.empty() ? 120.0f : 196.0f, timeWide = here.time.empty() ? 0.0f : 12.0f + ink.figuresWidth(here.time, 24.0f * larger);
-    const float full = ink.measure(m.place, 27.0f, HudInk::Bold).x, points = full > 360.0f ? std::max(27.0f * 360.0f / full, kSmall) : 27.0f; // a long one keeps off the compass
-    float w = std::max({full * points / 27.0f, wordsWide + timeWide, least});
-    if (m.all || m_all > 0.01f) w = std::max(w, ink.measure(more, kSmall).x);
-    const float high = (here.words.empty() ? 50.0f : pale ? 90.0f : 86.0f) + (more.empty() ? 0.0f : 30.0f * m_all);
-    panel(ink, box, {inner + w + 16.0f, high});
-    const float plate = std::exchange(ink.alpha, before * loudness(Place, true));
-    const float tx = box.x + inner;
-    ink.line(m.place, {tx, box.y + 25.0f}, points, kWhite, HudInk::Left, HudInk::Bold);
-    const float row = box.y + 61.0f;
-    if (pale) ink.low({tx - 9.0f, row - 17.0f}, {wordsWide + timeWide + 18.0f, 35.0f}, (0.7f + 0.3f * HudInk::pulses(m_soon)) * soft(ink));
-    ink.line(here.words, {tx, row}, 21.0f * larger, pale ? kInk : here.soon ? kWhite : kSoft);
-    if (!here.time.empty()) ink.figures(here.time, {tx + wordsWide + 12.0f, row}, 24.0f * larger, pale ? kInk : kWhite);
-    if (m_all > 0.01f && !more.empty()) {
-        const float full = std::exchange(ink.alpha, ink.alpha * m_all);
-        ink.line(more, {tx, box.y + 90.0f}, kSmall, kSoft);
-        ink.alpha = full;
-    }
-    if (!hazard) {
-        ink.alpha = before;
-        return box.y + high + 12.0f;
-    }
-    ink.alpha = plate;
-    const vec2 mount = kInsert + 2.0f * kPocket;
-    panel(ink, at, mount);
-    hazard->instrument(ink, at + kPocket, kInsert);
-    ink.alpha = before;
-    return std::max(box.y + high, at.y + mount.y) + 12.0f;
+    const float row = compact ? kBottom + 15.0f : kRow + 50.0f;
+    const float time = here.time.empty() ? 0.0f : 9.0f + ink.figuresWidth(here.time, 22.0f);
+    const float words = ink.measure(here.words, kSmall).x;
+    const float start = compact ? 0.5f * (ink.size.x - words - time) : x;
+    if (pale) ink.low({start - 8.0f, row - 16.0f}, {words + time + 16.0f, 32.0f}, (0.7f + 0.3f * HudInk::pulses(m_soon)) * soft(ink));
+    ink.line(here.words, {start, row}, kSmall, pale ? kInk : here.soon ? kWhite : kSoft);
+    if (!here.time.empty()) ink.figures(here.time, {start + words + 9.0f, row}, 22.0f, pale ? kInk : kWhite);
 }
 
 float HudTop::lostPack(HudInk& ink, float y) const {
     if (m_pack <= 0.0f) return y;
     const float before = std::exchange(ink.alpha, ink.alpha * m_pack * loudness(Place));
-    const vec2 at(kSideMargin, y), extent(kLeftWide, 56.0f);
+    const std::string distance = metres(m.packDistance);
+    const float needed = 66.0f + ink.measure("Your lost pack", 22.0f, HudInk::Bold).x + 16.0f + ink.measure(distance, 23.0f, HudInk::Bold).x + 48.0f;
+    const vec2 at(kSideMargin, y), extent(std::max(kLeftWide, needed), 56.0f);
     ink.plate(at + vec2(5.0f, 0.0f), extent - vec2(5.0f, 0.0f)); // as the cards under it
     ink.ceramic(at + vec2(0.0f, 5.0f), {7.0f, extent.y - 10.0f});
     ink.alpha = before * m_pack * loudness(Place, true);
     badge(ink, at + vec2(37.0f, 28.0f), 16.0f, sign("pack"), kCream, true);
     ink.line("Your lost pack", at + vec2(66.0f, 27.5f), 22.0f, kWhite, HudInk::Left, HudInk::Bold);
-    ink.line(metres(m.packDistance), at + vec2(extent.x - 48.0f, 27.5f), 23.0f, kWhite, HudInk::Right, HudInk::Bold);
+    ink.line(distance, at + vec2(extent.x - 48.0f, 27.5f), 23.0f, kWhite, HudInk::Right, HudInk::Bold);
     compassArrow(ink, at + vec2(extent.x - 26.0f, 28.0f), m.packAngle, kCream);
     ink.alpha = before;
     return y + (extent.y + 12.0f) * ease(m_pack);
@@ -495,7 +486,7 @@ float HudTop::news(HudInk& ink, float y) const {
     return y;
 }
 
-float HudTop::ways(HudInk& ink) const {
+float HudTop::ways(HudInk& ink, float top) const {
     std::vector<size_t> rows = m_near;
     if (m.all) {
         rows.resize(m.exits.size());
@@ -509,12 +500,14 @@ float HudTop::ways(HudInk& ink) const {
     }
     // In a fight only the first of them stays, on one line.
     const float loud = m.all ? 1.0f : ease(m_loud[Ways]), before = std::exchange(ink.alpha, ink.alpha * loudness(Ways)), strong = before * loudness(Ways, true);
-    const float row = m.all ? 36.0f : math::lerp(40.0f, 51.0f, loud), head = 35.0f * loud, pad = math::lerp(2.0f, 6.0f, loud);
+    // Keep a full line between the exit name and its closing time at the text size floor.
+    const float spacing = std::max(23.0f, ink.sized(kSmall) + 3.0f);
+    const float row = m.all ? 36.0f : math::lerp(40.0f, 2.0f * spacing + 5.0f, loud), head = 35.0f * loud, pad = math::lerp(2.0f, 6.0f, loud);
     size_t opened = 0; // of all of them: those that can be used now. The others have a line of their own over them
     while (m.all && opened < rows.size() && usable(m.exits[rows[opened]])) ++opened;
     const float between = m.all && opened > 0 && opened < rows.size() ? 27.0f : 0.0f;
     const float wide = math::lerp(kRightWide, kAllWide, ease(m_all)), many = rows.empty() ? 0.0f : 1.0f + loud * static_cast<float>(rows.size() - 1);
-    const vec2 at(ink.size.x - kSideMargin - wide, kTop), extent(wide, head + row * many + 2.0f * pad + between);
+    const vec2 at(ink.size.x - kSideMargin - wide, top), extent(wide, head + row * many + 2.0f * pad + between);
     panel(ink, at, extent);
     const float right = at.x + extent.x - 14.0f, headed = math::saturate(2.0f * loud - 1.0f), times = right - 28.0f - 86.0f; // the column of times, its right end
     if (headed > 0.0f) {
@@ -554,7 +547,8 @@ float HudTop::ways(HudInk& ink) const {
         badge(ink, {at.x + 35.0f, mid}, r, sign(signOf(e.kind)), on ? kPlayer : kSoft, on, e.now ? 1.0f : 0.0f);
         const float tx = at.x + 64.0f;
         // Far or behind doors that are shut: the arrow steps back with the row.
-        const float nameY = m.all ? mid : mid - 10.0f * loud;
+        const float nameY = m.all ? mid : mid - 0.5f * spacing * loud;
+        const float statusY = mid + 0.5f * spacing;
         compassArrow(ink, {right - 9.0f, nameY}, e.spot.angle, on ? kPlayer : fade(kSoft, 0.55f));
         const float far = right - 28.0f;
         ink.line(metres(e.distance), {far, nameY}, m.all ? 20.0f : math::lerp(21.0f, 24.0f, loud), words, HudInk::Right, HudInk::Bold);
@@ -570,14 +564,14 @@ float HudTop::ways(HudInk& ink) const {
         } else {
             ink.line(e.name, {tx, nameY}, math::lerp(21.0f, 22.0f, loud), words, HudInk::Left, HudInk::Bold);
             ink.alpha *= headed;
-            const float w = ink.figures(e.status, {tx, mid + 13.0f}, kSmall, e.now ? kPlayer : soon ? kWhite : kSoft, HudInk::Left, e.now || soon ? HudInk::Bold : HudInk::Plain);
+            const float w = ink.figures(e.status, {tx, statusY}, kSmall, e.now ? kPlayer : soon ? kWhite : kSoft, HudInk::Left, e.now || soon ? HudInk::Bold : HudInk::Plain);
             if (std::abs(e.spot.rise) > 3.0f && ink.alpha > 0.0f) { // it is above you, or below
                 const bool up = e.spot.rise > 0.0f;
                 std::string by = std::to_string(static_cast<int>(std::lround(std::abs(e.spot.rise)))) + " m";
                 if (const std::string all = by + (up ? " up" : " down"); tx + w + 40.0f + ink.measure(all, kSmall).x < right - 6.0f) by = all; // else the arrow says it
-                ink.crisp({tx + w + 11.0f, mid + 7.0f}, {1.0f, 13.0f}, fade(kSoft, 0.4f));
-                ink.chevron({tx + w + 28.0f, mid + 13.0f + (up ? -4.0f : 4.0f)}, up ? 0.0f : 0.5f * kTurn, 5.5f, kSoft, 2.0f);
-                ink.line(by, {tx + w + 40.0f, mid + 13.0f}, kSmall, kSoft);
+                ink.crisp({tx + w + 11.0f, statusY - 6.0f}, {1.0f, 13.0f}, fade(kSoft, 0.4f));
+                ink.chevron({tx + w + 28.0f, statusY + (up ? -4.0f : 4.0f)}, up ? 0.0f : 0.5f * kTurn, 5.5f, kSoft, 2.0f);
+                ink.line(by, {tx + w + 40.0f, statusY}, kSmall, kSoft);
             }
         }
         y += row;
@@ -619,14 +613,14 @@ float HudTop::task(HudInk& ink, float y) const {
     return at.y + high;
 }
 
-void HudTop::said(HudInk& ink, const RaidSays& says) const {
+void HudTop::said(HudInk& ink, const RaidSays& says, float top) const {
     const std::string& line = says.line();
     if (line.empty()) return;
     const float x = 0.5f * ink.size.x, shown = says.shown(), before = std::exchange(ink.alpha, ink.alpha * shown);
     const float w = ink.measure(line, 21.0f, HudInk::Bold).x + 36.0f;
     const float open = 0.7f + 0.3f * ease(shown); // it opens to both sides
-    panel(ink, {x - 0.5f * w * open, kSaid}, {w * open, 32.0f});
-    ink.line(line, {x, kSaid + 16.0f}, 21.0f, kWhite, HudInk::Middle, HudInk::Bold);
+    panel(ink, {x - 0.5f * w * open, top}, {w * open, 32.0f});
+    ink.line(line, {x, top + 16.0f}, 21.0f, kWhite, HudInk::Middle, HudInk::Bold);
     ink.alpha = before;
 }
 

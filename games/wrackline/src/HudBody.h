@@ -1,6 +1,5 @@
 #pragma once
-// Lower left: the shell with your health and your breath, the plates of your vest, what mends you, and how far
-// your noise carries.
+// Lower left: health, breath, vest plates and how far your noise carries.
 #include "Hud.h"
 #include "HudInk.h"
 
@@ -8,22 +7,20 @@ namespace wl {
 
 class HudBody {
 public:
-    void start(const HudState& s); // a raid begins, or you are back on your feet: the cells light up
+    void start(const HudState& s);
     void update(const HudState& s, float dt);
     void hurt(float damage, VestTook vest);
     void draw(HudInk& ink) const;
 
 private:
-    void gauge(HudInk& ink, vec2 centre) const;
     void vest(HudInk& ink, vec2 at, float wide) const;
-    void aid(HudInk& ink, vec2 at, const char* item, int left, bool helps, const std::string& key, bool inHand) const;
     void noise(HudInk& ink, vec2 at) const;
     int vestPlates() const;
 
     HudState m;
     float m_age = 0.0f;         // since start()
     float m_health = 100.0f;    // as the track says it
-    float m_ghost = 100.0f;     // to where the track is hatched: what you just lost
+    float m_ghost = 100.0f;     // the end of the recent damage trail
     float m_ghostWaits = 0.0f;  // seconds until it runs off
     float m_low = 0.0f;         // how red the number and the track are
     bool m_isLow = false;
