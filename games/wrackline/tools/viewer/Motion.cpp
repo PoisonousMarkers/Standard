@@ -14,7 +14,7 @@ namespace {
 enum class Action {
     Idle, Market, Walk, Jog, Sprint, Back, Left, Right, Stop, Turn, Crouch, Sneak,
     Aim, AimWalk, ChangeSide, Fire, Burst, Kick, Reload, Dry, Resume, Swap, Part,
-    Bandage, Stim, Stow, Tool, Winch, Jump, Slide, Roll, Climb, Swim, Hang, Ride,
+    Bandage, Stim, Stow, Jump, Slide, Roll, Climb, Swim,
     Search, Control, Exit, Down
 };
 struct Clip {
@@ -59,14 +59,12 @@ const std::vector<Clip>& library() {
             {"Handling", "Change stock", 3, A::Part, static_cast<int>(GunSlot::Stock)},
             {"Equipment", "Bandage", t.health.bandageTime + 1.5f, A::Bandage},
             {"Equipment", "Stim", t.health.stimTime + 1.5f, A::Stim},
-            {"Equipment", "Stow for gadget", 3, A::Stow}, {"Equipment", "Line gun / hook", 4, A::Tool},
-            {"Equipment", "Line gun / winch", 4, A::Winch},
+            {"Equipment", "Stow for gadget", 3, A::Stow},
             {"Traversal", "Running jump", 3, A::Jump}, {"Traversal", "Slide", 3, A::Slide},
             {"Traversal", "Roll forward", 2.5f, A::Roll}, {"Traversal", "Roll back", 2.5f, A::Roll, 1},
             {"Traversal", "Roll left", 2.5f, A::Roll, 2}, {"Traversal", "Roll right", 2.5f, A::Roll, 3},
             {"Traversal", "Low mantle", 2.5f, A::Climb}, {"Traversal", "High mantle", 3, A::Climb, 1},
-            {"Traversal", "Swim", 5, A::Swim}, {"Traversal", "Traverse line", 5, A::Hang},
-            {"Traversal", "Ride trolley", 5, A::Ride},
+            {"Traversal", "Swim", 5, A::Swim},
             {"Loot", "Search wreck", 5, A::Search, -1}, {"Loot", "Search bag", 5, A::Search, -2}
         };
         int i = 0;
@@ -238,13 +236,6 @@ void sample(PlayerPose& p, int index, float time) {
     case A::Bandage: p.bandage = progress(ready, data.health.bandageTime); break;
     case A::Stim: p.stim = progress(ready, data.health.stimTime); break;
     case A::Stow: p.gunLowered = during(ready, 2); break;
-    case A::Tool:
-    case A::Winch:
-        p.hasTool = true;
-        p.tool = during(0.3f, 3.2f);
-        p.toolOut = during(1.1f, 2.9f);
-        p.toolPulls = c.action == A::Winch && during(1.4f, 2.8f) ? 1.0f : 0.0f;
-        break;
     case A::Jump: {
         walk(forward, move.jogSpeed);
         const float air = 2 * move.jumpSpeed / kPlayerGravity;
@@ -295,14 +286,6 @@ void sample(PlayerPose& p, int index, float time) {
         break;
     }
     case A::Swim: p.state = MoveState::Swim; p.gunLowered = true; walk(forward, 2); break;
-    case A::Hang:
-    case A::Ride:
-        p.state = MoveState::Hang;
-        p.gunLowered = true;
-        p.line.slides = c.action == A::Ride;
-        walk(forward, p.line.slides ? 5.0f : 0.9f);
-        p.line.along = -p.feet.z;
-        break;
     case A::Search: search(p, c.variant, t - ready); break;
     case A::Control: {
         WorkMotion work;

@@ -56,3 +56,13 @@ if(SD_BUILD_TESTS)
   target_link_libraries(wrackline_deal_lab PRIVATE wrackline_game)
   target_compile_definitions(wrackline_deal_lab PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
 endif()
+
+# A separate application sharing the game rig, render assets and editor UI backend.
+if(TARGET Standard::Editor)
+  add_executable(wrackline_viewer EXCLUDE_FROM_ALL tools/viewer/Viewer.cpp tools/viewer/Motion.cpp tools/viewer/Kit.cpp)
+  target_link_libraries(wrackline_viewer PRIVATE wrackline_game Standard::Editor nlohmann_json::nlohmann_json)
+  add_dependencies(wrackline_viewer wrackline)
+  if(MSVC)
+    target_compile_options(wrackline_viewer PRIVATE /utf-8 /permissive-)
+  endif()
+endif()
