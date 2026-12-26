@@ -27,7 +27,7 @@ constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the 
 constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
-constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203;
+constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203, kBankWalk = 204;
 bool pondsShot(int shot) { return shot == kPondsEbb || shot == kPondsHigh; }
 
 constexpr int kSiteShot = 99; // as a --raid-shot
@@ -616,7 +616,7 @@ void RaidScene::fixedUpdate(float dt) {
                     m_raidShot, tick, m_game->raid()->water(), feet.x, feet.y, feet.z, eye.x, eye.y, eye.z);
         }
     }
-    if (m_raidShot == kPumpWalk) {
+    if (m_raidShot == kPumpWalk || m_raidShot == kBankWalk) {
         const int tick = m_actionStep++;
         m_input = {};
         m_input.walkOnly = true;
@@ -1326,6 +1326,10 @@ void RaidScene::stageFlats() {
     if (m_raidShot == kPumpWalk) {
         m_game->skipAhead(540.0f);
         stand({-228.5f, 1.7f, -115.0f}, {-228.5f, -1.7f, -120.0f});
+    } else if (m_raidShot == kBankWalk) {
+        // Cross the twisted sand cell on the eastern bank at (361.67, -389.79).
+        m_game->skipAhead(540.0f);
+        stand({361.67f, 8.0f, -384.0f}, {361.67f, 2.0f, -390.0f});
     } else if (pondsShot(m_raidShot)) {
         const SiteFile* ponds = land->site("ponds");
         if (!ponds) throw std::runtime_error("Ponds swim shots need the Settling Ponds site");
