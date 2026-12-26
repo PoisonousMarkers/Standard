@@ -66,18 +66,6 @@ float halfOf(float damage, int less = 0) {
 }
 constexpr vec4 kDark(0.02f, 0.025f, 0.03f, 0.74f);
 float apart(float a, float b) { return std::remainder(b - a, kTurn); }
-// "38 m", its unit smaller; all figures equally wide, so that it stands still while it counts.
-float farWidth(HudInk& ink, float m, float points) {
-    const std::string t = metres(m);
-    const size_t gap = t.find(' ');
-    return ink.figuresWidth(t.substr(0, gap), points, HudInk::Bold) + 0.18f * points + ink.measure(t.substr(gap + 1), 0.82f * points).x;
-}
-void farAway(HudInk& ink, float m, vec2 at, float points, vec4 colour) {
-    const std::string t = metres(m);
-    const size_t gap = t.find(' ');
-    const float n = ink.figures(t.substr(0, gap), at, points, colour, HudInk::Left, HudInk::Bold);
-    ink.line(t.substr(gap + 1), at + vec2(n + 0.18f * points, 0.06f * points), 0.82f * points, fade(colour, 0.8f));
-}
 float gone(float age, float life, float last) { return math::saturate((life - age) / std::max(last, 1e-3f)); }
 
 // A stroke over the open world with a thin dark edge all round it.
@@ -151,7 +139,6 @@ void HudAim::update(const HudState& s, float dt) {
     m_there = math::damp(m_there, s.showAim && !hands ? 1.0f : 0.0f, 18.0f, dt);
     m_tended = math::saturate(m_tended + (hands ? dt : -dt) / 0.14f);
     // What it says is a round number; between two it would only shake.
-    m_metres = s.aimMetres < 0.0f ? -1.0f : m_metres < 0.0f || std::abs(s.aimMetres - m_metres) > 0.75f ? s.aimMetres : m_metres;
 
     if (m_did.age < 10.0f) m_did.age += dt;
     for (Hurt& h : m_hurts) h.age += dt;
@@ -282,7 +269,7 @@ void HudAim::aim(HudInk& ink, vec2 at) const {
     ink.alpha = before;
 }
 
-// Few rounds left are one number, and how far it is to what you aim at, whatever that is.
+// Only low ammunition and the reload or kick hint belong beside the reticle.
 void HudAim::beside(HudInk& ink, vec2 at, float out) const {
     const float x = std::max(out + 24.0f, 48.0f);
     if (m.ammo * 4 <= m.magazine && m.magazine > 0) { // turned over: dark on pale
@@ -309,12 +296,6 @@ void HudAim::beside(HudInk& ink, vec2 at, float out) const {
             }
         }
         ink.alpha = before;
-    }
-    if (const float a = m_aimed; a > 0.05f && m_metres >= 0.0f) {
-        const vec2 c = at + vec2(x, 26.0f);
-        const float w = farWidth(ink, m_metres, 18.0f);
-        ink.box(c, {w + 11.0f, 21.0f}, fade(kDark, 0.85f * a), 2.0f);
-        farAway(ink, m_metres, c + vec2(5.5f, 10.5f), 18.0f, fade(kWhite, a));
     }
 }
 

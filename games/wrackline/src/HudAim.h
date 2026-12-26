@@ -45,7 +45,7 @@ private:
     Shown m_did;
     std::vector<Hurt> m_hurts;
     float m_spread = 20.0f, m_aimed = 0.0f, m_blocked = 0.0f, m_there = 0.0f; // eased, 0 to 1 but for the first, pixels
-    float m_metres = -1.0f, m_empty = 0.0f, m_low = 10.0f, m_tended = 0.0f; // seconds: empty for, low since
+    float m_empty = 0.0f, m_low = 10.0f, m_tended = 0.0f; // seconds: empty for, low since
     float m_flash = 0.0f, m_near = 0.0f, m_nearAge = 0.0f; // the edge: health just lost; near death, and since when
 };
 

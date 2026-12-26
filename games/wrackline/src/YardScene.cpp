@@ -715,7 +715,6 @@ void YardScene::updateHud(float dt) {
     s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
-    if (!aim.nothing) s.aimMetres = glm::length(aim.point - m_view.feet - vec3(0.0f, 1.4f, 0.0f)); // from your shoulder
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
     s.weapon = guns.bare() ? guns.next() : guns.current(); // out of empty hands there is only the one that comes

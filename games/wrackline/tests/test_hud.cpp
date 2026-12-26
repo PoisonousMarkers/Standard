@@ -166,14 +166,14 @@ TEST_CASE("display: every state of the body, the guns and the hands") {
     for (int w = 0; w < kWeaponCount; ++w) {
         CAPTURE(w);
         CHECK(draw([&](HudState& s) { s.weapon = w, s.level = 1 + w % 4, s.others = {{(w + 1) % kWeaponCount, 4, 0, 6, 0, 2}, {(w + 2) % kWeaponCount, 1, 3, 12, -1, 3}}; }) > 0);
-        CHECK(draw([&](HudState& s) { s.weapon = w, s.aimBlend = 1.0f, s.aimMetres = 42.0f, s.swap = 0.4f; }) > 0);
+        CHECK(draw([&](HudState& s) { s.weapon = w, s.aimBlend = 1.0f, s.swap = 0.4f; }) > 0);
     }
     CHECK(draw([](HudState& s) { s.ammo = 0, s.reserve = 0, s.reload = 0.5f; }) > 0);
     CHECK(draw([](HudState& s) { s.ammo = 0, s.magazine = 0, s.reserve = -1; }) > 0);
     CHECK(draw([](HudState& s) { s.ammo = 9999, s.magazine = 1; }) > 0);
     CHECK(draw([](HudState& s) { s.health = 0.4f, s.vest = 0.0f, s.maxVest = 75.0f, s.stamina = 0.0f, s.exhausted = true, s.noise = 180.0f; }) > 0);
     CHECK(draw([](HudState& s) { s.maxHealth = 0.0f, s.health = 0.0f, s.maxStamina = 0.0f, s.stamina = 0.0f, s.loadMost = 0.0f; }) > 0);
-    CHECK(draw([](HudState& s) { s.health = 500.0f, s.vest = 900.0f, s.maxVest = 50.0f, s.load = 200.0f, s.noise = 1.0e6f, s.spreadPixels = 5000.0f, s.aimMetres = 299.0f; }) > 0);
+    CHECK(draw([](HudState& s) { s.health = 500.0f, s.vest = 900.0f, s.maxVest = 50.0f, s.load = 200.0f, s.noise = 1.0e6f, s.spreadPixels = 5000.0f; }) > 0);
     CHECK(draw([](HudState& s) { s.bandage = 0.0f, s.stim = 0.5f, s.stims = 2, s.bandages = 0; }) > 0);
     CHECK(draw([](HudState& s) { s.gadgets = true, s.gadget = kGadgetCount - 1, s.gadgetAimed = s.gadgetDot = true, s.doing = "Limpet charge: let go to stick it on"; }) > 0);
     CHECK(draw([](HudState& s) { s.blocked = true, s.blockedAt = {-4000.0f, 9000.0f}; }) > 0);

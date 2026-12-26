@@ -49,7 +49,6 @@ struct HudState {
     float spreadPixels = 20.0f;          // radius of the spread on the screen
     float aimBlend = 0.0f;
     bool blocked = false;
-    float aimMetres = -1.0f;             // to what you aim at; below 0: too far to say
     vec2 blockedAt{0.0f};                // pixels
     // Gun
     int weapon = 0, ammo = 0, magazine = 0;
