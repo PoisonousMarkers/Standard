@@ -829,7 +829,7 @@ void HomeScene::stage() {
     }
     case 18:
         m_screen.open("Looks");
-        if (m_options.looks.starts_with("set=")) m_looks.previewSet(m_options.looks.substr(4));
+        if (m_options.looks.starts_with("set=")) m_looks.previewSet(m_options.looks);
         break;
     case 19: // with something on, bought and tried
         for (const auto& [slot, id] : {std::pair(LookSlot::Arms, "heavy"), std::pair(LookSlot::Legs, "heavy"), std::pair(LookSlot::Plates, "rust"), std::pair(LookSlot::Marks, "sea")})

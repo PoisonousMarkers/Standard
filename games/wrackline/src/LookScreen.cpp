@@ -27,7 +27,7 @@ struct SetButton : UiButton {
     SetButton(const LookChoice& c, const LookData& data) : UiButton(c.name), helmet(c) {
         for (size_t i = 0; i < palette.size(); ++i) {
             const auto slot = static_cast<LookSlot>(i + kLookParts);
-            if (const LookChoice* dye = data.find(slot, c.id)) palette[i] = *dye->colour;
+            if (const LookChoice* dye = data.find(slot, c.id)) palette[i] = dye->shown;
         }
     }
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
@@ -74,6 +74,8 @@ struct LookScreen::Impl {
     LookMirror mirror;
     bool shown = false, wantFocus = false;
     const LookChoice* tried = nullptr;
+    std::optional<Dress> stagedMix;
+    UiButton* focusAfterLayout = nullptr;
 
     bool collection = false, whole = false;
     UiScrollView* pages[2]{};
@@ -90,7 +92,10 @@ struct LookScreen::Impl {
         return nullptr;
     }
     void page(bool setsPage) {
+        stagedMix.reset();
+        focusAfterLayout = nullptr;
         collection = setsPage;
+        pages[collection]->setScroll(0);
         pages[0]->setVisible(!collection);
         pages[1]->setVisible(collection);
         setText(*toggle, collection ? "Back to standard pieces" : "Explore sets");
@@ -99,17 +104,19 @@ struct LookScreen::Impl {
         mirror.look(LookMirror::Near::All);
     }
     void preview(const LookChoice& c) {
+        stagedMix.reset();
         tried = &c;
         whole = true;
         mirror.look(LookMirror::Near::All);
     }
     void look(const LookChoice& c) {
+        stagedMix.reset();
         whole = false;
         tried = &c;
         mirror.look(c.slot == LookSlot::Helmet ? LookMirror::Near::Head : c.slot == LookSlot::Arms ? LookMirror::Near::Arms : c.slot == LookSlot::Legs ? LookMirror::Near::Legs : LookMirror::Near::All);
     }
     void put() {
-        if (!tried) return;
+        if (!tried || stagedMix) return;
         if (whole) {
             if (setOn(*tried)) return;
             wardrobe->putSet(tried->collection);
@@ -152,7 +159,13 @@ struct LookScreen::Impl {
         setText(*price, on ? "You have it on." : yours ? "It is yours." : can ? "Yours for good, also when you go down." : can.why + ".");
         setText(*act, on ? "On" : whole ? "Put on set" : yours ? "Put on" : "Buy for " + town->coins(c.price));
         act->style.normal.text = act->style.hover.text = act->style.focused.text = act->style.pressed.text = can && !on ? kInk : kInkSoft;
-        mirror.show(whole ? wardrobe->previewSet(c.collection) : wardrobe->dress(c), wears());
+        if (stagedMix) {
+            setText(*name, "Mixed set");
+            about->setVisible(false);
+            setText(*price, "Preview only");
+            setText(*act, "Preview");
+            mirror.show(*stagedMix, wears());
+        } else mirror.show(whole ? wardrobe->previewSet(c.collection) : wardrobe->dress(c), wears());
         picture->image = mirror.picture();
     }
 
@@ -178,7 +191,8 @@ struct LookScreen::Impl {
         toggle->setId("look_collections");
         toggle->onClick([this] {
             page(!collection);
-            ui->setFocus(toggle);
+            if (collection && !sets.empty()) focusAfterLayout = sets.front();
+            if (!collection && !buttons.empty()) focusAfterLayout = buttons.front();
         });
         for (int page = 0; page < 2; ++page) {
             UiScrollView& view = right.add<UiScrollView>();
@@ -275,13 +289,19 @@ void LookScreen::show(bool shown) {
     } else m->mirror.leave();
 }
 
-void LookScreen::previewSet(std::string_view id) {
-    if (!m || !m->shown) return;
-    const LookChoice* c = m->wardrobe->data().find(LookSlot::Helmet, id);
+void LookScreen::previewSet(const std::string& spec) {
+    if (!m || !m->shown || !spec.starts_with("set=")) return;
+    const size_t end = spec.find(',');
+    const LookChoice* c = m->wardrobe->data().find(LookSlot::Helmet, spec.substr(4, end - 4));
     if (!c || c->collection == Trim::None) return;
     m->page(true);
     m->wantFocus = false;
     m->preview(*c);
+    if (end != std::string::npos) {
+        m->whole = false;
+        m->tried = nullptr;
+        m->stagedMix = dressFrom(m->wardrobe->data(), spec);
+    }
     m->refresh();
 }
 
@@ -297,6 +317,10 @@ void LookScreen::update(Input& in, float dt) {
     i.picture->fit = tall ? Picture::Fit::Cover : Picture::Fit::Whole;
     i.mirror.update(dt, tall ? room.x / room.y : 1.0f);
     i.picture->image = i.mirror.picture();
+    if (UiButton* b = std::exchange(i.focusAfterLayout, nullptr)) {
+        i.ui->setFocus(b);
+        i.pages[i.collection]->setScroll(0);
+    }
     if (std::exchange(i.wantFocus, false) && !i.buttons.empty()) {
         const LookChoice* first = &i.wardrobe->worn(LookSlot::Helmet);
         i.ui->setFocus(i.buttonOf(first));

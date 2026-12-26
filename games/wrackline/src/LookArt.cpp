@@ -44,6 +44,10 @@ bool replaced(const std::string& piece, const std::string& joint, const Dress& d
 }
 } // namespace
 
+vec3 lookSrgb(vec3 linear) {
+    return vec3(toSrgb(linear.r), toSrgb(linear.g), toSrgb(linear.b)) / 255.0f;
+}
+
 void takePlates(ModelData& suit, const Dress& dress) {
     std::vector<uint8_t> off(suit.skeleton.joints.size());
     for (ModelData::Part& part : suit.parts) {
@@ -134,9 +138,11 @@ ModelEdit lookEdit(const Dress& dress, const std::string& model) {
                 if (less) takePlates(data, dress);
                 fitArmour(data, dress, model);
                 if (!dress.dyed()) return;
-                if (dress.colours[2])
+                if (dress.colours[2]) {
+                    const vec3 mark = lookSrgb(*dress.colours[2]);
                     for (ModelData::Part& p : data.parts)
-                        if (glm::length(p.material.emissive) > 1.0e-3f) p.material.emissive = *dress.colours[2], p.material.color = vec4(*dress.colours[2], p.material.color.a);
+                        if (glm::length(p.material.emissive) > 1.0e-3f) p.material.emissive = mark, p.material.color = vec4(mark, p.material.color.a);
+                }
                 std::vector<uint8_t> done(data.images.size());
                 std::optional<ModelData> whole; // when what came was made ready for the card, which nobody can paint on
                 for (const ModelData::Part& p : data.parts) {

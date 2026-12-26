@@ -463,10 +463,21 @@ TEST_CASE("looks: complete sets preview freely, mix and survive a save") {
         CAPTURE(id);
         const Trim set = look(LookSlot::Helmet, id).collection;
         REQUIRE(set != Trim::None);
+        for (const LookSlot slot : {LookSlot::Plates, LookSlot::Cloth, LookSlot::Marks}) {
+            const LookChoice& dye = look(slot, id);
+            REQUIRE(dye.colour);
+            CHECK(glm::length(lookSrgb(*dye.colour) - dye.shown) < .005f);
+        }
         const Json before = w.save();
         const Dress preview = w.previewSet(set);
         CHECK(w.save() == before);
         CHECK(preview == dressFrom(shippedLooks(), std::string("set=") + id));
+        ModelData head;
+        head.skeleton.joints.emplace_back().name = "head";
+        fitArmour(head, preview, preview.parts[0]);
+        REQUIRE(head.parts.size() == 4);
+        CHECK(glm::length(color::toLinear(vec3(head.parts[1].material.color)) - *preview.colours[0]) < .005f);
+        CHECK(glm::length(color::toLinear(vec3(head.parts[3].material.color)) - *preview.colours[2]) < .005f);
         w.putSet(set);
         CHECK(w.dress() == preview);
         for (size_t s = 0; s < kLookSlots; ++s) {
@@ -538,4 +549,31 @@ TEST_CASE("looks page: a set waits for confirmation and changes all six slots to
     b.click("look_helmet_regular");
     CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern,helmet=regular"));
     CHECK(b.purse.town.money() == 0);
+}
+
+TEST_CASE("looks page: returning to sets restores the first preview and a pad can confirm it") {
+    LookBench b(0, {1280, 720});
+    for (int visit = 0; visit < 2; ++visit) {
+        b.click("look_collections");
+        b.frame();
+        CHECK(b.scene.ui().focused() == b.at("look_set_caisson"));
+        CHECK(b.at("look_set_caisson")->clipRect().size.y > 0);
+        if (!visit) {
+            b.scene.ui().setFocus(b.at("look_marks_bobbin"));
+            b.frame();
+            b.click("look_collections");
+            b.frame();
+        }
+    }
+    b.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    CHECK(b.scene.ui().focused() == b.at("look_set_tern"));
+    b.button(kA);
+    CHECK(b.changed == 0);
+    b.button(kA);
+    CHECK(b.changed == 1);
+    CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern"));
+    b.looks.previewSet("set=caisson,helmet=shale");
+    b.frame();
+    CHECK(b.put() == "Preview");
+    CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern"));
 }

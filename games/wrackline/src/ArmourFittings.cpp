@@ -18,7 +18,7 @@ struct Bench {
     Bench(ModelData& m, const Dress& dress, Trim style) : data(m) {
         const auto finish = [&](Finish f, vec3 rgb, float metal, float rough) {
             auto& mat = parts[f].material;
-            mat.color = vec4(rgb, 1);
+            mat.color = vec4(lookSrgb(rgb), 1);
             mat.metallic = metal;
             mat.roughness = rough;
         };
