@@ -46,6 +46,21 @@ void HudInk::begin(UiContext& ctx, UiDrawList& list, const UiPaint& paint, float
     if (m_stood.size() > 400) m_stood.clear(); // sizes that glide
 }
 
+float HudInk::anglePanel(size_t first, Side side) {
+    // The outside edge stays put. The inside edge recedes toward the horizon,
+    // with the same projection for every glyph, icon, rule and shadow.
+    const vec2 pivot((side == Left ? kSideMargin : size.x - kSideMargin) * k, size.y * k * 0.5f);
+    const float depth = (side == Left ? 0.10f : -0.10f) / (std::max(size.y, 1080.0f) * k);
+    float bottom = 0.0f;
+    l->projectSince(first, [&](vec2 pixel) {
+        const vec2 d = pixel - pivot;
+        const vec2 at = pivot + d / (1.0f + d.x * depth);
+        bottom = std::max(bottom, at.y);
+        return at;
+    });
+    return bottom / k;
+}
+
 bool HudInk::rests(const Font* font, float points, vec2 pixels) {
     Stood& s = m_stood[std::hash<const Font*>{}(font) ^ (std::hash<float>{}(points) * 0x9e3779b9u)];
     if (s.frame != m_frame) {

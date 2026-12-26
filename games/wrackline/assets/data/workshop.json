@@ -25,11 +25,11 @@
       ]
     },
     {
-      "id": "winch_room", "name": "Winch room", "about": "The line gun and all that pulls.",
+      "id": "winch_room", "name": "Winch room", "about": "Wind coils for decoy bells.",
       "levels": [
-        {"gives": "The line gun", "cost": {"copper_cable": 6, "wheel_motor": 1, "power_cell": 1}, "money": 130, "numbers": {"Line Length": 25}},
-        {"gives": "A longer line and a faster winch", "cost": {"copper_cable": 10, "wheel_motor": 3, "pump_valve": 2}, "money": 260, "numbers": {"Line Length": 35, "Winch Time": 1.8}},
-        {"gives": "Two lines at once", "cost": {"drover_core": 1, "wheel_motor": 4, "workshop_drawing": 1}, "money": 460, "numbers": {"Lines": 2}}
+        {"gives": "Build decoy bells", "cost": {"copper_cable": 6, "wheel_motor": 1, "power_cell": 1}, "money": 130},
+        {"gives": "Build bells in pairs, saving one cable", "cost": {"copper_cable": 10, "wheel_motor": 3, "pump_valve": 2}, "money": 260},
+        {"gives": "Build three bells at once, saving two cables", "cost": {"drover_core": 1, "wheel_motor": 4, "workshop_drawing": 1}, "money": 460}
       ]
     },
     {
@@ -78,10 +78,12 @@
     {"makes": "vest_75", "workshop": "net_loft", "level": 3, "cost": {"ceramic_plate": 3, "tools": 2}, "money": 400, "something new": true},
     {"makes": "quiet_boots", "workshop": "net_loft", "level": 3, "cost": {"wiring": 4, "tools": 1}, "money": 240, "something new": true},
     {"makes": "big_pack", "workshop": "net_loft", "level": 3, "cost": {"tools": 2, "copper_cable": 8}, "money": 260, "something new": true},
-    {"makes": "line_gun", "workshop": "winch_room", "cost": {"copper_cable": 5, "wheel_motor": 1, "gun_coil": 1}, "money": 90, "something new": true},
     {"makes": "fog_pot", "workshop": "net_loft", "level": 2, "cost": {"medicine": 1, "battery": 1}},
     {"makes": "stim", "workshop": "net_loft", "level": 2, "cost": {"medicine": 1}, "money": 5},
     {"makes": "decoy_bell", "workshop": "winch_room", "cost": {"copper_cable": 2, "battery": 1}},
+    // PLACEHOLDER: larger spools waste less cable. Each bell still needs its own battery.
+    {"id": "decoy_bell_pair", "makes": "decoy_bell", "count": 2, "workshop": "winch_room", "level": 2, "cost": {"copper_cable": 3, "battery": 2}},
+    {"id": "decoy_bell_trio", "makes": "decoy_bell", "count": 3, "workshop": "winch_room", "level": 3, "cost": {"copper_cable": 4, "battery": 3}},
 
     // Gun mods. The tier is the level of the Gun bench: tier 1 is known from the start, a drawing teaches one kind for good,
     // tier 3 of it too once the bench can make it, and a tier 4 is learned from what only the Gantry leaves.

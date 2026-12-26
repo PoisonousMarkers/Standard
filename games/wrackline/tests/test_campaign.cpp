@@ -823,31 +823,35 @@ TEST_CASE("campaign: the Radio room's forecast is what the raid then does") {
     CHECK(at("Gantry") == "Outfall");
 }
 
-TEST_CASE("campaign: the Winch room's numbers are those of your line gun in a raid") {
+TEST_CASE("campaign: Winch room upgrades survive retirement of the line gun") {
     Folder d("winch");
     Start a(d);
-    REQUIRE(a.game.startNew());
-    const auto inRaid = [&] {
-        Ground g(a.game);
-        a.game.goOut(g.raid);
-        const LineGunTuning t = g.tuning.lineGun;
-        a.game.callOff();
-        return t;
-    };
-    const auto is = [&](float length, float winch, int lines) {
-        const LineGunTuning t = inRaid();
-        CHECK(t.length == length);
-        CHECK(t.winchTime == doctest::Approx(winch));
-        CHECK(t.lines == lines);
-    };
-    is(25.0f, 2.5f, 1); // one that you found: as a level 1 makes it
-    build(a.game, "winch_room", 1);
-    is(25.0f, 2.5f, 1);
-    build(a.game, "winch_room", 2);
-    is(35.0f, 1.8f, 1);
-    build(a.game, "winch_room", 3);
-    is(35.0f, 1.8f, 2);
-    // And after a new start, in the raid that goes on.
+    outfit(a.game);
+    REQUIRE_FALSE(a.game.data.items.find("line_gun"));
+    REQUIRE_FALSE(a.game.data.market.recipe("line_gun"));
+    for (int level = 1; level <= 3; ++level) {
+        build(a.game, "winch_room", level);
+        for (const char* key : {"Line Length", "Winch Time", "Lines"}) CHECK(a.game.town.number(key, -1) == -1);
+        CHECK_FALSE(a.game.town.canBuild("line_gun"));
+    }
+
+    const Json home = a.game.home.save();
+    Json legacy = home;
+    legacy["storage"].push_back({{"item", "line_gun"}, {"count", 1}, {"slot", 99}});
+    for (const char* key : {"ready", "last", "with"})
+        legacy[key].push_back({{"item", "line_gun"}, {"count", 1}, {"where", "kit"}, {"slot", Pack::kTool}});
+    REQUIRE(a.game.home.load(legacy));
+    CHECK(a.game.home.save() == home);
+
+    const Json town = a.game.town.save();
+    legacy = town;
+    for (const char* key : {"stock", "sold"}) legacy[key]["breaker"]["line_gun"] = 1;
+    for (const char* key : {"learned", "built"}) legacy[key].push_back("line_gun");
+    REQUIRE(a.game.town.load(legacy));
+    CHECK(a.game.town.save().dump().find("line_gun") == std::string::npos);
+    CHECK(a.game.town.money() == town["money"].get<i64>());
+    CHECK(a.game.town.save()["contracts"] == town["contracts"]);
+
     Ground g(a.game);
     a.game.goOut(g.raid);
     a.game.keep(g.raid);
@@ -855,8 +859,9 @@ TEST_CASE("campaign: the Winch room's numbers are those of your line gun in a ra
     Start b(d);
     Ground h(b.game);
     REQUIRE(b.game.resume(h.raid));
-    CHECK(h.tuning.lineGun.length == 35.0f);
-    CHECK(h.tuning.lineGun.lines == 2);
+    CHECK(b.game.town.level("winch_room") == 3);
+    CHECK_FALSE(h.raid.sim().line().has());
+    CHECK(h.raid.loot().pack.count("halyard") == 1);
 }
 
 TEST_CASE("campaign: skills grow by what you did, also when you go down, and are in the same file") {

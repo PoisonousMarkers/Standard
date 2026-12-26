@@ -3,7 +3,6 @@
 #include "Effects.h"
 #include "GroundMist.h"
 #include "GadgetView.h"
-#include "LineGunView.h"
 #include "GantryView.h"
 #include "GunSheet.h"
 #include "Graphics.h"
@@ -112,7 +111,6 @@ protected: // for scenes that add to this one
     void clearShow();   // nothing of before flies about
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
-    bool aimLineAt(LineOn what); // turns to it; false: none can be hit from here
     void stageMarks();  // 40 and up: marks on walls and machines (MarkShots.cpp)
     virtual void viewMarks(); // from where
     virtual void selftestStep(); // --selftest
@@ -130,8 +128,6 @@ protected: // for scenes that add to this one
     Effects m_effects;
     GroundMist m_mist;
     GadgetView m_gadgetView;
-    LineGunView m_lineView;
-    bool m_lineOnIt = false; // of a picture: the wheel is under the dot
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     float m_healHold = 0.0f; // and D-pad down
     RocketView m_rocketView;

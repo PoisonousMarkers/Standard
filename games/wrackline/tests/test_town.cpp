@@ -99,18 +99,41 @@ TEST_CASE("town files: traders know every kind of item by the word items.json us
     const LootData items = shippedTown().items;
     const Json file = Json::parse(dataText("items.json"), nullptr, true, true);
     std::set<ItemKind> seen;
-    for (const Json& i : file.at("items")) {
-        const std::string word = i.at("kind").get<std::string>();
+    const auto check = [&](const std::string& word, ItemKind expected) {
         TownData d;
         std::string error;
         INFO(word);
         const bool ok = d.parse(R"({"rules": {}, "worth": {}, "contracts": [], "morale": [{"at": 0, "name": "Low"}], "traders": [{"id": "a", "name": "A", "sells": [], "buys": [")" + word + "\"]}]}",
                                 R"({"workshops": [], "recipes": []})", items, &error);
         REQUIRE_MESSAGE(ok, error);
-        CHECK(d.traders[0].kinds == std::vector<ItemKind>{items.find(i.at("id").get<std::string>())->kind});
-        seen.insert(items.find(i.at("id").get<std::string>())->kind);
-    }
+        CHECK(d.traders[0].kinds == std::vector<ItemKind>{expected});
+        seen.insert(expected);
+    };
+    for (const Json& i : file.at("items")) check(i.at("kind").get<std::string>(), items.find(i.at("id").get<std::string>())->kind);
+    // The tool slot still accepts tools in custom data.
+    check("tool", ItemKind::Tool);
     CHECK(seen.size() == static_cast<size_t>(ItemKind::Count));
+}
+
+TEST_CASE("town files: the Winch room makes decoy bells and has no line upgrades") {
+    const TownFiles f = shippedTown();
+    CHECK_FALSE(f.items.find("line_gun"));
+    CHECK_FALSE(f.data.recipe("line_gun"));
+    CHECK(f.data.worthOf("line_gun") == 0);
+    const Workshop* room = f.data.workshop("winch_room");
+    REQUIRE(room);
+    REQUIRE(room->levels.size() == 3);
+    int level = 0;
+    for (const char* id : {"decoy_bell", "decoy_bell_pair", "decoy_bell_trio"}) {
+        const Recipe* r = f.data.recipe(id);
+        REQUIRE(r);
+        CHECK(r->workshop == room->id);
+        CHECK(r->makes.item == "decoy_bell");
+        CHECK(room->levels.at(static_cast<size_t>(level)).numbers.empty());
+        ++level;
+        CHECK(r->level == level);
+        CHECK(r->makes.count == level);
+    }
 }
 
 TEST_CASE("town files: somebody buys everything that has a worth, except rounds") {

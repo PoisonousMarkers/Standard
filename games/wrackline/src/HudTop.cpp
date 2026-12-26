@@ -1,5 +1,6 @@
 #include "HudTop.h"
 #include "HudHazard.h"
+#include "HudWords.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -32,10 +33,6 @@ const vec4 kIce = color::hex(0xbde8f1, 1.0f);
 const vec4 kShade = color::hex(0x070d12, 0.72f);
 constexpr float kSpotFades = 0.16f;          // of the screen's height, around the middle: marks step back there
 
-const char* signOf(ExitKind k) {
-    constexpr const char* kSigns[] = {"exit_gate", "exit_skip", "exit_boat", "exit_hatch"};
-    return kSigns[static_cast<size_t>(k)];
-}
 bool usable(const RaidHudState::Exit& e) { return e.now || e.open; }
 
 // Open lettering, with a short shadow to keep it legible against bright sky and reflections.
@@ -213,7 +210,9 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     if (!m.packOpen) left = news(ink, left);
     m_foot[0] = left, m_foot[1] = 0.0f;
     if (!m.packOpen) {
+        const size_t exits = ink.l->vertices().size();
         m_foot[1] = ways(ink, side);
+        m_foot[1] = std::max(m_foot[1], ink.anglePanel(exits, HudInk::Right));
         m_foot[0] = task(ink, left);
     }
     ink.alpha = before;
@@ -297,7 +296,7 @@ void HudTop::compass(HudInk& ink, float half) const {
         const vec2 at(x + d, kTape + 19.0f);
         const bool waiting = std::abs(p->d) > std::abs(d) + 0.5f;
         const float r = 13.0f;
-        if (p->what == 0) badge(ink, at, r, sign(signOf(p->exit->kind)), kPlayer, usable(*p->exit), p->exit->now ? 1.0f : 0.0f);
+        if (p->what == 0) badge(ink, at, r, sign(wl::exitSign(p->exit->kind)), kPlayer, usable(*p->exit), p->exit->now ? 1.0f : 0.0f);
         else if (p->what == 3) badge(ink, at, r, sign(p->news->sign), colourOf(*p), p->news->on, p->news->on && p->news->danger ? 1.0f : 0.0f);
         else if (p->what == 4) badge(ink, at, r, sign("course"), kCourse, true);
         else badge(ink, at, r, sign(p->what == 1 ? "pack" : "contracts"), kCream, true);
@@ -540,7 +539,7 @@ float HudTop::ways(HudInk& ink, float top) const {
         if (m.all || !on || e.now || soon || e.kind == ExitKind::Hatch || e.distance <= kNear || m_hurry > 0.0f || m_soon > 0.0f) {
             std::string when = e.status;
             if (!on && e.opens < kNever) when = "Opens in " + hud::clock(e.opens);
-            else if (on && !e.now && e.closes < kNever && e.kind != ExitKind::Hatch) when = "Closes in " + hud::clock(e.closes);
+            else if (on && !e.now && e.closes < kNever && e.kind != ExitKind::Hatch) when = (e.kind == ExitKind::Hoist ? "Call within " : e.kind == ExitKind::Breach ? "Crouch to enter   /   Closes in " : "Closes in ") + hud::clock(e.closes);
             if (std::abs(e.spot.rise) > 3.0f) {
                 const std::string by = metres(std::abs(e.spot.rise)) + (e.spot.rise > 0.0f ? " up" : " down");
                 if (ink.measure(when + "    " + by, kSmall).x < kRightWide) when += "    " + by;
@@ -666,7 +665,7 @@ void HudTop::world(HudInk& ink) const {
         if (i >= m.exits.size() || m.all) continue;
         const Exit& e = m.exits[i];
         const float strength = e.now ? 1.0f - 0.5f * m.aim : usable(e) ? 0.85f * math::saturate((kNear + 4.0f - e.distance) / 4.0f) * (1.0f - m.aim) : 0.0f;
-        if (strength > 0.01f) mark(e.spot, sign(signOf(e.kind)), kPlayer, usable(e), e.now ? 1.0f : 0.0f, "", strength, e.now);
+        if (strength > 0.01f) mark(e.spot, sign(wl::exitSign(e.kind)), kPlayer, usable(e), e.now ? 1.0f : 0.0f, "", strength, e.now);
     }
     if (m.all && !m_near.empty()) {
         // Reserve the reticle, figure and interaction cards as well as the task and lost pack.
@@ -700,7 +699,7 @@ void HudTop::world(HudInk& ink) const {
             const UiRect icon{at - vec2(17.0f), vec2(34.0f)};
             if (clear(icon)) {
                 ink.alpha = before * m_all * (focus || e.now ? 1.0f : 0.72f);
-                badge(ink, at, focus ? 13.0f : 10.0f, sign(signOf(e.kind)), usable(e) ? kPlayer : kSoft, usable(e));
+                badge(ink, at, focus ? 13.0f : 10.0f, sign(wl::exitSign(e.kind)), usable(e) ? kPlayer : kSoft, usable(e));
                 taken.push_back(icon);
             }
             if (!focus) continue;

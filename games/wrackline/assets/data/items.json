@@ -210,7 +210,6 @@
     {"id": "decoy_bell",      "name": "Decoy bell",       "kind": "gadget", "kg": 0.8, "stack": 3, "gain": "It rings, and machines go to it first"},
     {"id": "fog_pot",         "name": "Fog pot",          "kind": "gadget", "kg": 0.6, "stack": 3, "gain": "6 m of smoke"},
     {"id": "limpet_charge",   "name": "Limpet charge",    "kind": "gadget", "kg": 1.0, "stack": 3, "gain": "150 to one plate after 2 s"},
-    {"id": "line_gun",        "name": "Line gun",         "kind": "tool",   "kg": 3.0, "stack": 1, "bulky": true, "gain": "Strips plates, trips machines, makes a way across"},
     {"id": "hatch_key",       "name": "Hatch key",        "kind": "key",    "kg": 0.1, "stack": 5, "gain": "Opens a service hatch once"},
 
     // What you carry it in. 20 slots and 45 kg are the design's; the small and the big one are PLACEHOLDERS.

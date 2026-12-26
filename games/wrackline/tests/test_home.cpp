@@ -364,7 +364,7 @@ TEST_CASE("home: thousands of moves lose nothing and make nothing") {
         std::map<std::string, int> want;
         // Few kinds, so that they meet: guns with parts and rounds, and what the free kit has too.
         const std::vector<std::string> kinds = {"halyard", "halyard_sight_open", "halyard_sight_magnified", "halyard_barrel_long", "halyard_barrel_muffled", "halyard_round", "bodkin",
-                                                "bodkin_magazine_long", "bodkin_round", "bandage", "fog_pot", "line_gun", "small_pack", "pack", "big_pack", "vest_50", "vest_75",
+                                                "bodkin_magazine_long", "bodkin_round", "bandage", "fog_pot", "small_pack", "pack", "big_pack", "vest_50", "vest_75",
                                                 "quiet_boots", "bolts", "medicine", "shell_plate", "hatch_key"};
         const Where places[] = {Where::Storage, Where::Kit, Where::Pack, Where::Pouch};
         const auto slot = [&] {

@@ -3,6 +3,13 @@
 For a coordinator that hands each task to a thread of its own. [`STATUS.md`](STATUS.md) says what is done and what each branch holds.
 Written 25 December 2026. Tick off, change and add here in the pull request that changes it.
 
+**Character Studio** — Use F2 for the market, F3 for the max rifle and F4 for shoulder framing.
+Check trigger-side transitions in motion. Use Save or Copy JSON at a paused frame to record a problem.
+Recheck MSVC optimisation on compiler upgrades.
+
+**Next Windows checks** — Select and deploy to each destination, rotate between portrait and landscape,
+check market idle elbows and hands in shot 323, verify optional archive wording against the exit windows, and inspect the max rifle at rest and in motion.
+
 **Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
 The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
 Review Sightline on a narrow window and ultrawide, including mixed orders and Walk around. Check F1 mouse capture and the depth-of-field slider.
@@ -45,9 +52,14 @@ The order inside the table is the order of worth. "Waits for" means: start only 
 Retain the stationary slope test, 60 and 144 Hz camera and reload checks, and the 540-frame Halyard IV
 run with a vest. Check E over both inventories while search is incomplete, including a full bag.
 Use a fresh player to assess Uplands clue readability without a walkthrough. Include the return wheel
-upstairs, archive interruptions, checkpoint recovery and all three gates.
+upstairs, archive interruptions, checkpoint recovery, all three gates, West Culvert and North Hoist.
 
 ## Uplands review
+
+For woodland changes, run `python -m unittest test_uplands_landscape` from the environment
+tools folder. Check needle edges in low sun and follow the northern trail both ways.
+Check the culvert and hoist approaches with the five-exit build. Review the change
+to distant trees at 150 m in motion and compare frame times from the south trailhead.
 
 On `codex/uplands`, review the timing of the south and east closures, whether the mill detour pays for itself,
 and sightlines from Lookout into the rear approaches. The new sites borrow loot tables from the Flats pending balance feedback.
@@ -126,6 +138,14 @@ in the full sweep. The Causeway guide no longer reproduces its 33-light warning.
 On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths
 and the Causeway refuge. Check the same views and ten benchmark stops on the same machine. Keep the original smoke and robot models.
 Both sites were regenerated with unchanged site data. Inspect the second tug from outside the sled, the new refuge drains and the cast duct mouths.
+
+## Line gun removal checks
+
+When integrating `codex/no-line`, remove the line gun control in RaidHud.cpp and update the game
+README, including yard shots 28–35, Flats shots 37–38, staged HUD examples and saved rides.
+After Demo 8 closes, run the WRACKLINE unit suite and yard and raid self-tests. Check F and R3
+with a gun drawn, F for splitting stacks, and the equipment layout with a controller. Open a Demo 8
+save with an equipped line gun and verify the rest of the kit and Winch room levels survive a restart.
 
 ## Working side by side
 

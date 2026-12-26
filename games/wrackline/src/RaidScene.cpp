@@ -28,7 +28,6 @@ constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kRepairShot = 168, kNoPlateShot = 169, kExitGuideShot = 170;
 constexpr int kRifleShot = 173; // demo rifle, from rest to running and aiming
 constexpr int kBareField = 171, kBareCauseway = 172; // matching views for UI reviews
-constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
 constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203, kBankWalk = 204, kBankRun = 205;
 bool pondsShot(int shot) { return shot == kPondsEbb || shot == kPondsHigh; }
@@ -643,7 +642,6 @@ void RaidScene::fixedUpdate(float dt) {
             SD_INFO("Ground shot {} tick {} feet ({:.3f}, {:.3f}, {:.3f}) ground {:.3f}", m_raidShot, tick, p.x, p.y, p.z, m_land->height(p.x, p.z));
         }
     }
-    if (m_raidShot == kLineShot || m_raidShot == kLineAims) lineShot();
     if (m_raidShot == kRifleShot) {
         const int t = m_actionStep++ % 540;
         m_input.move = vec2(0.0f, t >= 36 && t < 132 ? 1.0f : 0.0f);
@@ -797,7 +795,7 @@ void RaidScene::fillHud(HudState& s) {
         s.prompt = {};
         return;
     }
-    if (Ahead a = raidAhead(*raid, {m_sim->motor().feet(), m_sim->alive(), false}, useKey(), m_loot->pack.count(kHatchKey) > 0); !a.prompt.empty()) {
+    if (Ahead a = raidAhead(*raid, {m_sim->motor().feet(), m_sim->alive(), false, m_sim->motor().crouched()}, useKey(), m_loot->pack.count(kHatchKey) > 0); !a.prompt.empty()) {
         s.prompt = std::move(a.prompt);
         if (const auto& work = m_game->motion()) {
             s.prompt.verb = "Cancel";
@@ -923,7 +921,7 @@ void RaidScene::updateHud(float dt) {
         if (waits) status = "Opens in " + clockText(opens);
         else if (open && !now && place.kind != ExitKind::Hatch && w.to < kNever) status = "Closes in " + clockText(closes);
         // Once it is here it is where the car or the boat waits that you want.
-        const bool ride = state == Raid::ExitState::Here && (place.kind == ExitKind::Skip || place.kind == ExitKind::Boat);
+        const bool ride = state == Raid::ExitState::Here && (place.kind == ExitKind::Skip || place.kind == ExitKind::Boat || place.kind == ExitKind::Hoist);
         const vec3 at = raid.afloat(ride ? place.board : place.at);
         RaidHudState::Spot where = spot(at + vec3(0.0f, ride ? 3.2f : markOver(place.kind), 0.0f));
         where.metres = metresTo(at);
@@ -1302,14 +1300,6 @@ void RaidScene::stage() {
         if (m_raidShot == 30) stand(on(-4.0f, -262.5f), math::kPi + 0.15f, 0.02f);
         else stand(on(-10.0f, -236.0f), -0.2f, -0.03f);
         break;
-    case kLineShot:
-    case kLineAims:
-        m_profile.home = RaidGame::withGuns(m_data, m_profile.home, "scupper");
-        setOut(RaidGame::Kit::Own);
-        m_loot->pack.kit.slots[Pack::kTool] = {"line_gun", 1};
-        m_game->skipAhead(400.0f);
-        stand({-224.70f, 7.05f, -153.70f}, 0.0f, 0.0f);
-        break;
     case kFirstShots: case kFirstShots + 1: case kFirstShots + 2: case kFirstShots + 3: case kFirstShots + 4:
     case kFirstShots + 5: case kFirstShots + 6: case kFirstShots + 7: case kFirstShots + 8: case kFirstShots + 9:
         return stageFirst(run, stand);
@@ -1325,18 +1315,6 @@ void RaidScene::stage() {
     }
     placeProps(true);
     m_shown.clear(); // what happened before the picture was taken
-}
-
-// Over the yard of Pumphouse Nine on a line: 37 shoots it and slides down it, 38 keeps aiming. In steps, so that it can be filmed.
-void RaidScene::lineShot() {
-    const int t = m_actionStep++;
-    m_sim->setHealth(100.0f);
-    if (t < 20 || m_raidShot == kLineAims) {
-        const vec3 d = glm::normalize(vec3(-234.05f, 3.82f, -169.90f) - m_sim->camera(1.0f).eye);
-        m_sim->setLook(std::atan2(-d.x, -d.z), std::asin(d.y));
-    }
-    m_sim->lineInput.held = t > 10 && (t < 50 || m_raidShot == kLineAims);
-    m_use = t == 100;
 }
 
 // --flats --raid-shot 150 to 172: you on the real ground, for judging the display there.
@@ -1395,6 +1373,14 @@ void RaidScene::stageFlats() {
     if (m_controlFilm || (m_game->map().lockdown && (n == 2 || n == 3))) m_game->plan({.posts = std::vector<Post>{}});
     setOut(RaidGame::Kit::Own);
     if (m_game->map().lockdown) {
+        if (m_raidShot == 182 || m_raidShot == 183) {
+            const auto& exits = m_game->map().exits;
+            const auto kind = m_raidShot == 182 ? ExitKind::Breach : ExitKind::Hoist;
+            const auto exit = std::find_if(exits.begin(), exits.end(), [kind](const ExitPlace& e) { return e.kind == kind; });
+            if (exit == exits.end()) throw std::runtime_error("Missing Uplands extraction site");
+            m_motion = exitFilm(*exit, static_cast<int>(exit - exits.begin()), m_game->raid()->water(), 0.0f);
+            m_sim->motor().teleport(m_motion.start);
+        }
         const auto console = [&](Device d) {
             const auto& s = Raid::station(d);
             stand({s.anchor.x, s.floor + 1.7f, s.anchor.z + 0.78f}, s.anchor);

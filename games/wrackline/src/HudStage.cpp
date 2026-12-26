@@ -24,9 +24,8 @@ constexpr int kLast = 74;
 // 42 a key held half way      43 one that can't
 // 44 hurt while you turn      45 hits, glances and weak points, ten a second      46 the same with a pad in the hand, empty
 // 47 a prompt that wanders over the picture, changes and goes
-// 55 the line gun: too far, a plate, a line to fix
-// 56 its winch pulls     59 you look about and raise the gun, and your ears know of three machines     58 hurt a little, more, much, from all sides at once
-// 48 the line gun is wound in, finds that are needed, a load that slows you     49 a belt gun, the line gun in the hand, too much to carry
+// 59 you look about and raise the gun, and your ears know of three machines     58 hurt a little, more, much, from all sides at once
+// 48 finds that are needed, a load that slows you     49 a belt gun, too much to carry
 // Another map's hazard, and none:
 // 30 none     31 a storm, which no map has: only to try the place out     32 the storm is near, out in the open     33 none, the last minutes
 // 34 none, V held     35 the storm, V held     36 a task that gets done     37 the tide's last minute     38 a way out close by and one on its way
@@ -88,8 +87,8 @@ HudState body(int n, float t, vec2 screen) {
         else if (u < 4.0f) s.prompt = {.key = "Hold E", .verb = "Call", .thing = "The skip at the lightship", .more = "", .sign = "exit_skip", .held = math::saturate((u - 3.0f) / 0.9f)};
         else s.prompt = {.key = "E", .verb = "Climb"};
     }
-    if (n == 48) s.automatic = true, s.lineGun = true, s.lineReady = math::saturate(t / 2.0f), s.linesUp = 2, s.load = 26.5f, s.loadFactor = 0.908f;
-    if (n == 49) s.weapon = kDonkey, s.level = 3, s.automatic = true, s.ammo = 80 - static_cast<int>(9.0f * t) % 80, s.magazine = 80, s.reserve = 240, s.lineGun = true, s.lineAimed = t > 0.5f && t < 2.0f, s.linesUp = 1, s.load = 46.2f, s.loadFactor = 0.88f;
+    if (n == 48) s.automatic = true, s.load = 26.5f, s.loadFactor = 0.908f;
+    if (n == 49) s.weapon = kDonkey, s.level = 3, s.automatic = true, s.ammo = 80 - static_cast<int>(9.0f * t) % 80, s.magazine = 80, s.reserve = 240, s.load = 46.2f, s.loadFactor = 0.88f;
     if (n == 27) s.ammo = 0, s.reserve = t > 1.0f ? 0 : 40;
     if (n == 28) s.stim = std::fmod(t / 1.5f, 1.0f), s.health = 30.0f;
     if (n == 42) s.prompt = {.key = "Hold E", .verb = "Open", .thing = "Breaker's locker", .more = "4 s", .sign = "lock", .held = 0.5f, .at = vec2(1240, 610) * px};
@@ -97,12 +96,6 @@ HudState body(int n, float t, vec2 screen) {
     if (n == 44) s.heading = math::radians(70.0f) * std::max(t - 0.5f, 0.0f), s.health = 74;
     if (n == 45) s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.ammo = 28 - static_cast<int>(10.0f * t) % 28;
     if (n == 46) s.keys = HudKeys::of(true, 1), s.gadget = 1, s.ammo = 0, s.prompt = {.key = "Hold X", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = vec2(1240, 610) * px};
-    if (n == 55) {
-        const float u = std::fmod(t, 3.0f);
-        s.showAim = false, s.lineGun = s.lineAimed = true, s.linesUp = 1;
-        s.dotWorks = u > 1.0f, s.atDot = u < 1.0f ? "Too far for the line" : u < 2.0f ? "Strip the plate" : "Fix a line, 15 m";
-    }
-    if (n == 56) s.showAim = false, s.lineGun = s.lineAimed = true, s.linePulls = std::fmod(t / 2.4f, 1.0f) + 0.01f, s.lineReady = 0.0f;
     if (n == 59) { // you look about
         const float look = 50.0f * std::sin(0.9f * t) + 22.0f * std::sin(2.3f * t);
         s.heading = math::radians(look);

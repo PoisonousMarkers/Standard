@@ -1,5 +1,5 @@
 #pragma once
-// Numbers for what machines hear, for the three gadgets and for the line gun (assets/data/gadgets.json). Those marked
+// Numbers for what machines hear and for the three gadgets (assets/data/gadgets.json). Those marked
 // "Placeholder" are not in the design: they are there to be changed.
 #include <Standard.h>
 
@@ -39,7 +39,7 @@ struct GadgetTuning {
     int most = 3;                // placeholder: of each
 };
 
-// What you have before the winch room is built; in a raid the town's numbers take the place of the first three.
+// Defaults for the legacy simulation tests.
 struct LineGunTuning {
     float length = 25.0f, winchTime = 2.5f; // m; s until a plate comes off
     int lines = 1;               // that hang at the same time
@@ -62,6 +62,5 @@ struct LineGunTuning {
 
 const ComponentInfo& hearingInfo();
 const ComponentInfo& gadgetsInfo();
-const ComponentInfo& lineGunInfo();
 
 } // namespace wl

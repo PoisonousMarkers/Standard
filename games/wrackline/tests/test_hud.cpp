@@ -191,7 +191,7 @@ TEST_CASE("display: every state of the body, the guns and the hands") {
 TEST_CASE("display: the names of the keys follow what is in your hand") {
     const HudKeys keys = HudKeys::of(false), pad = HudKeys::of(true, 1);
     CHECK((!keys.pad && keys.reload == "R" && keys.bandage == "H" && keys.stim == "J" && keys.use == "E"));
-    for (const std::string& k : keys.gadgets) CHECK(!k.empty());
+    CHECK((keys.gadgets[0] == "4" && keys.gadgets[1] == "5" && keys.gadgets[2] == "6"));
     CHECK((pad.pad && pad.reload == "X" && pad.bandage == "Down" && pad.stim == "Hold Down" && pad.use == "Hold X"));
     CHECK((pad.gadgets[0].empty() && pad.gadgets[1] == "Right" && pad.gadgets[2].empty())); // only the chosen one is under it
     for (const int wrong : {-1, kGadgetCount, 99})
@@ -440,9 +440,4 @@ TEST_CASE("display: the held exit preview labels only the usable marker closest 
     fourth.open = true;
     fourth.spot.at = r.exits[0].spot.at;
     CHECK(draw() == locked); // coincident badges never stack
-}
-
-TEST_CASE("display: the key of the line gun") {
-    CHECK(HudKeys::of(true).line == "R3");
-    CHECK(HudKeys::of(false).line == "F");
 }

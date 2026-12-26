@@ -48,7 +48,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
 
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field* field, u32 seed)
     : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_loadout(tuning), m_wideNav(world, physics), m_smallNav(world, physics), m_hearing(tuning.hearing), m_gadgets(world, physics, tuning.gadgets), m_line(world, physics, tuning.lineGun), m_rng(seed) {
-    m_line.setHas(!field);
+    m_line.setHas(false);
     if (field) {
         m_field = *field;
         m_field->build(world, art);
@@ -638,7 +638,7 @@ void Sim::stepSounds(const MotorEvents& ev, int ground, float overWater, float d
 
 void Sim::hurt(float damage, const vec3& from, bool pastVest) {
     if (!alive() || damage <= 0.0f) return;
-    m_line.jolt(damage);
+    if (m_line.has()) m_line.jolt(damage);
     const float taken = pastVest ? 0.0f : std::min(m_vest, damage); // by the vest
     m_vest -= taken;
     if (taken > 0.0f && m_vest <= 0.0f) notice = "Your vest is used up";
@@ -711,10 +711,10 @@ void Sim::stepGadgets(float dt) {
         case GadgetEvent::OutOfReach: notice = "Nothing in reach to stick it to"; break;
         }
     }
-    if (in.usePressed) { // what you look at goes first: a line's end is in reach whichever way you turn
-        const bool faces = h.free && !m_line.busy() && m_distractions.inReach(m_motor->feet(), yawForward(m_yaw));
-        if (faces || !useLine())
-            if (const auto thing = h.free ? m_distractions.use(m_motor->feet(), yawForward(m_yaw)) : std::nullopt) broke(*thing);
+    if (in.usePressed) {
+        const auto thing = h.free ? m_distractions.use(m_motor->feet(), yawForward(m_yaw)) : std::nullopt;
+        if (thing) broke(*thing);
+        else if (m_line.has()) useLine();
     }
 }
 
@@ -886,7 +886,7 @@ void Sim::step(PlayerInput in, float dt) {
         gadgetInput.cancel |= away;
         in.fireHeld = in.firePressed = in.reloadPressed = in.aim = false; // a change of gun goes on
     }
-    stepLineHands(in, dt);
+    if (m_line.has()) stepLineHands(in, dt);
     stepPartChange(in, dt);
 
     if (kGunKinds[static_cast<size_t>(m_guns->next())].walkOnly && m_guns->has(m_guns->next())) in.walkOnly = true;
@@ -938,7 +938,8 @@ void Sim::step(PlayerInput in, float dt) {
     stepBullets(dt);
     stepShells(dt);
     stepGadgets(dt);
-    stepLine(dt);
+    if (m_line.has()) stepLine(dt);
+    else lineInput = {};
 
     // --- Robots: only the area you are in is awake, unless something there is after you ---
     refreshContext();

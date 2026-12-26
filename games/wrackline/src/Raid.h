@@ -10,7 +10,7 @@ namespace wl {
 enum class Phase { Ebb, Slack, Flood, LastWater, Over };
 const char* phaseName(Phase p);
 
-enum class ExitKind { Gate, Skip, Boat, Hatch };
+enum class ExitKind { Gate, Skip, Boat, Hatch, Breach, Hoist };
 struct ExitPlace {
     ExitKind kind = ExitKind::Gate;
     std::string name;
@@ -41,7 +41,7 @@ struct RaidMap {
 // What the raid has to know about the player in one step.
 struct RaidPlayer {
     vec3 feet{0.0f};
-    bool alive = true, use = false; // use: pressed in this step
+    bool alive = true, use = false, crouched = false; // use: pressed in this step
 };
 
 enum class RaidFx {
@@ -95,6 +95,8 @@ public:
     const RaidTide& tide() const { return m_tide; }
     // PLACEHOLDER shares of raid duration at which successive perimeter sectors seal.
     static constexpr double kSouth = 0.65, kEast = 0.85;
+    static constexpr double kHoistWait = 12.0, kHoistStay = 20.0; // PLACEHOLDER seconds
+    static double securityClose(const ExitPlace& p, double length);
     bool lockdown() const { return m_map.lockdown; }
     bool archived() const { return m_archive; }
     bool linked() const { return m_relay; }
@@ -121,6 +123,7 @@ public:
         ExitState state = ExitState::Idle;
         double comes = 0.0, goes = 0.0, winch = 0.0; // times on the raid's clock
         bool test = false; // nobody called it
+        bool obstructed = false; // sampled from the landing each step
     };
     const ExitPlace& place(size_t exit) const { return m_map.exits[exit]; }
     const Exit& exit(size_t exit) const { return m_exits[exit]; }
@@ -159,7 +162,7 @@ private:
     bool m_archive = false, m_relay = false;
     bool sent(size_t exit) const { return m_sent == static_cast<int>(exit); }
     int usable(const vec3& feet) const; // index of the exit within reach, -1: none, -2: the lost pack
-    void use(const vec3& feet);
+    void use(const vec3& feet, bool crouched);
     void refuse(const vec3& at, std::string why) { events.push_back({RaidFx::Refused, at, 0.0f, std::move(why)}); }
     void clock(double before);
     void stepExit(size_t i, const vec3& feet);

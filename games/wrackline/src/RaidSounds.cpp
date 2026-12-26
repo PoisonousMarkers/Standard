@@ -525,6 +525,7 @@ void RaidSounds::ended(Audio& audio, Soundscape& scape, const RaidGame& game) {
             play(audio, scape, "gate_walk", p.at + vec3(0.0f, 1.5f, 0.0f), How::Thing);
             m_homeIn = lasts(scape, "gate_walk");
             break;
+        case ExitKind::Hoist:
         case ExitKind::Skip:
             m_rides[i].leaving = kSkipGoes;
             m_homeIn = 2.0f;
@@ -535,6 +536,7 @@ void RaidSounds::ended(Audio& audio, Soundscape& scape, const RaidGame& game) {
             m_boatman = play(audio, scape, "boat_away", raid.afloat(p.board) + vec3(0.0f, 1.5f, 0.0f), How::Boatman);
             m_homeIn = lasts(scape, "boat_away") + 0.6f;
             break;
+        case ExitKind::Breach:
         case ExitKind::Hatch: {
             const float open = lasts(scape, "hatch_open");
             later("hatch_close", p.at, open);
@@ -689,7 +691,7 @@ void RaidSounds::rides(std::vector<Soundscape::Loop>& loops, Soundscape& scape, 
     const Raid& raid = *game.raid();
     for (size_t i = 0; i < raid.exits() && i < m_rides.size(); ++i) {
         const ExitPlace& p = raid.place(i);
-        const bool skip = p.kind == ExitKind::Skip;
+        const bool skip = p.kind == ExitKind::Skip || p.kind == ExitKind::Hoist;
         if (!skip && p.kind != ExitKind::Boat) continue;
         const Raid::Exit& e = raid.exit(i);
         Ride& ride = m_rides[i];

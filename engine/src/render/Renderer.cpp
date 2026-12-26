@@ -1164,8 +1164,11 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : material.glass ? 0.4f : 0.0f); // 0.4: KIND_GLASS in the shaders
     inst.surface = vec4(std::clamp(material.metallic, 0.0f, 1.0f), std::clamp(material.roughness, 0.02f, 1.0f),
                         material.normalScale, std::clamp(material.occlusionStrength, 0.0f, 1.0f));
+    // Opt in only for external cutout textures. Keep these draws opaque for
+    // sorting and use the same coverage test in the depth and colour passes.
+    const bool cutout = material.albedo && material.albedo->path().ends_with("_cutout.png");
     inst.flags = vec4(material.normalMap ? 1.0f : 0.0f, material.metallicRoughness ? 1.0f : 0.0f,
-                      material.occlusion ? 1.0f : 0.0f, material.emissiveMap ? 1.0f : 0.0f);
+                      material.occlusion ? 1.0f : 0.0f, (material.emissiveMap ? 1.0f : 0.0f) + (cutout ? 0.25f : 0.0f));
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),

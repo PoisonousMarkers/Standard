@@ -1,11 +1,46 @@
 # WRACKLINE: where it stands
 
+## Windows integration for Demo 9
+
+Character Studio is a separate target, `wrackline_viewer`, beside the game. It shares models and
+pose code. The gear inspector, searchable motion list, playback controls and pose adjustments
+write only the viewer preset. F2 shows bare hands and F3 restores the max rifle. See the game README.
+The raid side panels angle in toward the centre. Aim cues and the compass stay level.
+The Halyard follows a low carry into and out of sprint. The correction follows the trigger side.
+Windows review builds on MSVC 19.50 disable optimisation for PlayerModel.cpp after the compiler
+stalled on this translation unit. Other targets retain their normal flags.
+
+## Uplands woodland review, 26 December 2026
+
+On `codex/forest`, the central climb has given way to offset shoulders, lower saddles
+and drainage cuts. Field walls and gritstone break up the long approaches. Five fir
+forms share their branching pattern between the near and distant models. The original
+cutout sprays use `_cutout.png` on external mesh albedos, with the same 0.36 threshold
+in the generator and raster passes. Shadow proxies still approximate whole shoots.
+Use the five-exit runtime alongside this map for West Culvert and North Hoist.
+
+
 25 December 2026. Keep this page true: whoever finishes or starts something changes it in the same pull request.
 
 `main` has demo version 8 plus the newest map fixes: the start page, the town High Staithe with traders and workshops, raids on
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+
+## Destination and equipment review on `codex/raid-atlas`
+
+The ramp shows both survey charts. Pick a destination and deploy at standard difficulty.
+Field reports are available on hover. The shoulder plates follow the corrected arm joint and
+the lowered rifle pose leaves room for the magazine. Demo 9 uses its own max character slot.
+Empty hands relax beside the thighs in the market and on foot. The idle pose reduces lateral
+weight shifts and omits rifle adjustments when unarmed. All five Uplands routes start available. Neither terminal is required.
+
+## Line gun removal on `codex/no-line`
+
+Raids and the yard no longer equip the line gun. Legacy inventory slot 2 stays reserved so the
+other slots keep their numbers. Old raids resume at the last standing position and discard saved
+lines. The Winch room retains its levels and offers decoy bells in batches of one, two and three.
+The larger batches and their cable costs are placeholders pending balance review.
 
 ## Windows review · Demo 8
 
@@ -149,7 +184,7 @@ tow fittings with `--flats --raid-shot 150`.
 ## Uplands on `codex/uplands`
 
 A second destination at the ramp with a dry security raid, a lab archive and an optional factory relay.
-The open ridge has wooded flanks, three smaller sites and three staggered exits. The game README gives the routes
+The open ridge has wooded flanks, three smaller sites and five exits available from deployment, including West Culvert and North Hoist. The game README gives the routes
 and rebuild commands. Campaign version 2 reads version 1. Standalone raid version 3 reads version 2.
 The review launchers use an isolated profile. Keep this branch separate for review.
 The new instrument gallery and mill service level each have an optional circuit. `WorkMotion` supplies

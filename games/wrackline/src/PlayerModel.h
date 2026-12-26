@@ -3,6 +3,7 @@
 // from their model files where there are any, else from boxes.
 #include "GunArt.h"
 #include "GunKinds.h"
+#include "PoseAdjustments.h"
 #include "RobotModel.h"
 #include "Searching.h"
 #include "Sim.h"
@@ -50,6 +51,7 @@ struct PlayerPose {
     std::array<BootTarget, 2> boots{}; // individual contacts on an exit sill or moving deck
     bool stepsUp = false;            // on the few steps up to it
     PhysicsWorld* world = nullptr; // for the floor under the feet; without one it is flat
+    PoseAdjustments adjust{};
 };
 
 // What the body and the gun are doing between two steps, as a pose.

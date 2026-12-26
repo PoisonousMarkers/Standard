@@ -158,7 +158,7 @@ void StorageScene::stage() {
         return;
     }
     for (const char* part : {"halyard_barrel_long", "halyard_sight_open"}) m_home->move(slotOf(part), slotOf("halyard"), 1);
-    for (const char* item : {"pack", "halyard", "bodkin", "line_gun", "bandage", "decoy_bell", "vest_50", "quiet_boots"}) m_home->send(slotOf(item), 3);
+    for (const char* item : {"pack", "halyard", "bodkin", "bandage", "decoy_bell", "vest_50", "quiet_boots"}) m_home->send(slotOf(item), 3);
     m_home->moveAny(slotOf("halyard_round"), Where::Pack, 60);
     m_home->moveAny(slotOf("bodkin_round"), Where::Pack, 40);
     m_home->moveAny(slotOf("hatch_key"), Where::Pouch, 2);

@@ -72,18 +72,27 @@ double Raid::untilFlooded(float ground) const {
 
 // --- Exits ------------------------------------------------------------------------------------
 
+double Raid::securityClose(const ExitPlace& p, double length) {
+    if (p.kind == ExitKind::Hoist) return std::max(0.0, length - kHoistWait);
+    if (p.kind == ExitKind::Breach || p.name == "South Trail") return length * kSouth;
+    return p.name == "East Service" ? length * kEast : length;
+}
+
 Raid::Window Raid::window(size_t i) const {
     const ExitPlace& p = m_map.exits[i];
     const double length = static_cast<double>(m_t.length);
     Window w;
     if (p.shut) return w;
     if (lockdown()) {
-        const bool south = p.name == "South Trail";
-        const double closes = length * (south ? kSouth : p.name == "East Service" ? kEast : 1.0);
-        if (!m_archive || (!south && !m_relay) || m_seconds >= closes) return {};
+        const Exit& e = m_exits[i];
+        if (e.state == ExitState::Used) return {};
+        const double closes = e.state == ExitState::Idle ? securityClose(p, length) : std::min(e.goes, length);
+        if (m_seconds >= closes) return {};
         return {0.0, closes};
     }
     switch (p.kind) {
+    case ExitKind::Hoist:
+    case ExitKind::Breach: return {};
     case ExitKind::Gate: w = {0.0, std::min(m_tide.reaches(p.at.y, m_seconds), length)}; break;
     case ExitKind::Skip:
         if (m_exits[i].state != ExitState::Used) w = {static_cast<double>(m_t.skipFrom), static_cast<double>(m_t.skipTo)};
@@ -107,17 +116,13 @@ bool Raid::open(size_t i) const {
 
 std::string Raid::status(size_t i) const {
     const Exit& e = m_exits[i];
+    if (e.obstructed) return "Clear the landing";
     if (e.state == ExitState::Coming) return "Comes in " + secondsText(e.comes - m_seconds);
     if (e.state == ExitState::Here) return "Here, leaves in " + secondsText(e.goes - m_seconds);
     if (e.state == ExitState::Used) return "Used";
     if (m_map.exits[i].shut) return "Out of order";
     const Window w = window(i);
-    if (lockdown()) {
-        if ((place(i).name == "South Trail" && m_seconds >= kSouth * m_t.length) ||
-            (place(i).name == "East Service" && m_seconds >= kEast * m_t.length)) return "Sealed";
-        if (!m_archive) return "Archive outstanding";
-        if (!m_relay && place(i).name != "South Trail") return "Service power offline";
-    }
+    if (lockdown() && w.from >= kNever) return "Sealed";
     if (w.from >= kNever) return "Closed";
     if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
     if (m_map.exits[i].kind == ExitKind::Hatch) return m_carried.count(kHatchKey) > 0 ? "Open with your key" : "Needs a hatch key";
@@ -134,7 +139,14 @@ int Raid::usable(const vec3& feet) const {
     if (pack && !m_packTried) return -2;
     for (size_t i = 0; i < m_exits.size(); ++i) {
         const bool rests = m_exits[i].state == ExitState::Idle || m_exits[i].state == ExitState::Used; // Used: to say so
-        if (m_map.exits[i].kind != ExitKind::Gate && rests && near(feet, m_map.exits[i].at, m_t.reach)) return static_cast<int>(i);
+        const ExitPlace& p = m_map.exits[i];
+        if (!rests || p.kind == ExitKind::Gate || !near(feet, p.at, m_t.reach)) continue;
+        if (p.kind == ExitKind::Breach) {
+            const vec3 delta = glm::angleAxis(-p.yaw, math::kUp) * (feet - p.at);
+            if (std::abs(delta.x) > 0.50f || delta.z < -1.50f || delta.z > 0.05f || std::abs(delta.y) > 0.4f) continue;
+        }
+        if (p.kind == ExitKind::Hoist && (!near(feet, p.at, 0.91f) || std::abs(feet.y - p.at.y) > 0.48f)) continue;
+        return static_cast<int>(i);
     }
     return pack ? -2 : -1;
 }
@@ -146,8 +158,9 @@ Raid::Reach Raid::reach(const RaidPlayer& player) const {
 }
 
 std::string Raid::objective() const {
-    if (!m_archive) return m_relay ? "Mill online  /  Archive outstanding" : "Recover the lab archive";
-    return m_relay ? "Archive secure  /  Mill online" : "Archive secure  /  Mill offline";
+    if (m_archive && m_relay) return "Archive secure  /  Mill online";
+    if (m_archive) return "Archive secure  /  Leave before lockdown";
+    return m_relay ? "Mill online  /  Leave before lockdown" : "Leave before lockdown";
 }
 
 const Raid::Station& Raid::station(Device d) {
@@ -206,6 +219,8 @@ std::string Raid::prompt(const RaidPlayer& player) const {
     const std::string& name = m_map.exits[i].name;
     if (!open(i)) return name + ": " + status(i);
     switch (m_map.exits[i].kind) {
+    case ExitKind::Breach: return player.crouched ? "Crawl through " + name : "Crouch to enter " + name;
+    case ExitKind::Hoist: return "Call " + name + ", " + secondsText(kHoistWait);
     case ExitKind::Skip: return "Call the skip, " + secondsText(static_cast<double>(m_t.skipWait));
     case ExitKind::Boat: return "Ring for the boat, " + secondsText(static_cast<double>(m_t.boatWait));
     case ExitKind::Hatch: return m_carried.count(kHatchKey) > 0 ? "Open the hatch and leave" : name + ": " + status(i);
@@ -213,7 +228,7 @@ std::string Raid::prompt(const RaidPlayer& player) const {
     }
 }
 
-void Raid::use(const vec3& feet) {
+void Raid::use(const vec3& feet, bool crouched) {
     if (const auto d = deviceAt(feet)) {
         const vec3 at = station(*d).anchor;
         if (!ready(*d)) {
@@ -264,6 +279,11 @@ void Raid::use(const vec3& feet) {
         refuse(p.at, p.name + ": " + status(i));
         return;
     }
+    if (p.kind == ExitKind::Breach) {
+        if (!crouched) return refuse(p.at, "Crouch to enter");
+        events.push_back({RaidFx::HatchOpened, p.at, 0.0f, {}});
+        return finish(RaidEnd::Left, feet, p.name);
+    }
     if (p.kind == ExitKind::Hatch) {
         if (!m_carried.useUp(kHatchKey)) {
             refuse(p.at, "You need a hatch key");
@@ -271,6 +291,14 @@ void Raid::use(const vec3& feet) {
         }
         events.push_back({RaidFx::HatchOpened, p.at, 0.0f, {}});
         finish(RaidEnd::Left, feet, p.name);
+        return;
+    }
+    if (p.kind == ExitKind::Hoist) {
+        e.state = ExitState::Coming;
+        e.comes = m_seconds + kHoistWait;
+        e.goes = std::min(e.comes + kHoistStay, static_cast<double>(m_t.length));
+        e.winch = m_seconds + m_t.winchEvery;
+        events.push_back({RaidFx::SkipCalled, p.at, m_t.skipNoise, "North Hoist descending"});
         return;
     }
     const bool skip = p.kind == ExitKind::Skip;
@@ -291,7 +319,9 @@ void Raid::stepExit(size_t i, const vec3& feet) {
         if (through && open(i)) finish(RaidEnd::Left, feet, p.name);
         return;
     }
-    const bool skip = p.kind == ExitKind::Skip;
+    if (p.kind == ExitKind::Breach) return;
+    const bool hoist = p.kind == ExitKind::Hoist;
+    const bool skip = p.kind == ExitKind::Skip || hoist;
     if (sent(i) && e.state == ExitState::Idle && open(i)) {
         e.state = ExitState::Here;
         e.comes = m_seconds;
@@ -299,23 +329,43 @@ void Raid::stepExit(size_t i, const vec3& feet) {
         events.push_back({RaidFx::BoatHere, afloat(p.board), 0.0f, "Your boat waits for you: " + p.name});
     }
     if (e.state == ExitState::Coming) {
+        // Hold the cab above head height until the landing is clear. The raid clock keeps running.
+        if (hoist && e.comes - m_seconds < 1.75 && std::abs(feet.x - p.board.x) < 1.26f &&
+            std::abs(feet.z - p.board.z) < 1.23f && std::abs(feet.y - p.board.y) < 2.5f) {
+            if (!e.obstructed) events.push_back({RaidFx::News, p.board, 0, "Stand clear of the hoist"});
+            e.obstructed = true;
+            e.winch = m_seconds + m_t.winchEvery;
+            e.comes = m_seconds + 1.75;
+            e.goes = std::min(e.comes + kHoistStay, static_cast<double>(m_t.length));
+            if (e.comes >= e.goes) {
+                e = {};
+                e.state = ExitState::Used;
+                events.push_back({RaidFx::CarGone, p.board, 0, "Hoist stopped for lockdown"});
+            }
+            return;
+        }
+        e.obstructed = false;
         while (skip && e.winch < std::min(m_seconds, e.comes)) {
             events.push_back({RaidFx::Winch, afloat(p.at), m_t.skipNoise, {}});
             e.winch += static_cast<double>(m_t.winchEvery);
         }
         if (m_seconds < e.comes) return;
         e.state = ExitState::Here;
-        events.push_back({skip ? RaidFx::CarHere : RaidFx::BoatHere, afloat(p.board), 0.0f, e.test ? "A test car stands at " + p.name + ": step in" : skip ? "The skip is here" : "The boat is here"});
+        events.push_back({skip ? RaidFx::CarHere : RaidFx::BoatHere, afloat(p.board), 0.0f, hoist ? "North Hoist ready. Step aboard" : e.test ? "A test car stands at " + p.name + ": step in" : skip ? "The skip is here" : "The boat is here"});
     }
     if (e.state != ExitState::Here) return;
     if (m_seconds < e.goes) {
-        if (near(feet, p.board, m_t.boards)) finish(RaidEnd::Left, feet, p.name);
+        // A caller beside the post or outside a mast has not stepped into the cab.
+        const vec3 d = feet - p.board;
+        const bool aboard = hoist ? std::abs(d.x) <= 0.48f && d.z >= 0.60f && d.z <= 1.60f && std::abs(d.y) < 0.48f
+                                  : near(feet, p.board, m_t.boards);
+        if (aboard) finish(RaidEnd::Left, feet, p.name);
         return;
     }
     const bool test = e.test;
     e = {};
     if (skip && !test) e.state = ExitState::Used; // each pylon works once a raid; a buoy can be rung again
-    events.push_back({skip ? RaidFx::CarGone : RaidFx::BoatGone, afloat(p.board), 0.0f, test ? "The test car is gone" : skip ? "The skip left without you" : "The boat left without you"});
+    events.push_back({skip ? RaidFx::CarGone : RaidFx::BoatGone, afloat(p.board), 0.0f, hoist ? "North Hoist has left" : test ? "The test car is gone" : skip ? "The skip left without you" : "The boat left without you"});
 }
 
 // --- The clock --------------------------------------------------------------------------------
@@ -325,10 +375,10 @@ void Raid::clock(double before) {
         const auto warn = [&](double at, const char* text) {
             if (before < at && m_seconds >= at) events.push_back({RaidFx::News, {}, 0.0f, text});
         };
-        warn(kSouth * m_t.length - 60.0, "South Trail seals in one minute");
-        warn(kSouth * m_t.length, "Security sealed South Trail");
+        warn(kSouth * m_t.length - 60.0, "South Trail and West Culvert seal in one minute");
+        warn(kSouth * m_t.length, "South Trail and West Culvert sealed");
         warn(kEast * m_t.length - 60.0, "East Service seals in one minute");
-        warn(kEast * m_t.length, "East Service sealed. West Service is the last way out");
+        warn(kEast * m_t.length, "East Service sealed");
         warn(m_t.length - 60.0, "Perimeter lockdown in one minute");
         return;
     }
@@ -347,7 +397,7 @@ void Raid::step(const RaidPlayer& player, float dt) {
         finish(RaidEnd::Down, player.feet);
         return;
     }
-    if (player.use) use(player.feet);
+    if (player.use) use(player.feet, player.crouched);
     for (size_t i = 0; i < m_exits.size() && !ended(); ++i) stepExit(i, player.feet);
     if (!ended() && m_seconds >= static_cast<double>(m_t.length)) finish(lockdown() ? RaidEnd::Locked : RaidEnd::Sea, player.feet);
 }
@@ -398,11 +448,16 @@ bool Raid::load(const Json& j) {
     if (!j.is_object() || !fromSave(j, "seconds", seconds) || !fromSave(j, "difficulty", difficulty) || !fromSave(j, "number", number) || !fromSave(j, "length", length)) return false;
     const auto exits = j.find("exits"), pack = j.find("pack");
     if (difficulty != static_cast<int>(m_difficulty) || !(seconds >= 0.0) || !(length > 0.0)) return false;
-    if (exits == j.end() || !exits->is_array() || exits->size() != m_exits.size() || pack == j.end()) return false;
+    if (exits == j.end() || !exits->is_array() || pack == j.end()) return false;
+    // The original Uplands checkpoints contain just the three gates, in map order.
+    const bool legacy = lockdown() && exits->size() == 3 && m_exits.size() == 5 &&
+        place(0).name == "West Service" && place(1).name == "East Service" && place(2).name == "South Trail" &&
+        place(3).kind == ExitKind::Breach && place(4).kind == ExitKind::Hoist;
+    if (!legacy && exits->size() != m_exits.size()) return false;
     // The rules may have been tuned since: the clock keeps its share of the raid.
     const double k = static_cast<double>(m_t.length) / length;
     std::vector<Exit> next(m_exits.size());
-    for (size_t i = 0; i < next.size(); ++i) {
+    for (size_t i = 0; i < exits->size(); ++i) {
         const Json& e = (*exits)[i];
         std::string name;
         int state = 0;
@@ -411,6 +466,12 @@ bool Raid::load(const Json& j) {
             return false;
         next[i].state = static_cast<ExitState>(state);
         next[i].test = e.contains("test");
+        if (lockdown()) {
+            const auto& saved = next[i];
+            if (saved.test || (place(i).kind != ExitKind::Hoist && saved.state != ExitState::Idle)) return false;
+            if ((saved.state == ExitState::Coming || saved.state == ExitState::Here) &&
+                (!(saved.comes >= 0 && saved.winch >= 0 && saved.comes < saved.goes && seconds < saved.goes) || (saved.state == ExitState::Coming) != (seconds < saved.comes))) return false;
+        }
         if (k != 1.0)
             for (double* at : {&next[i].comes, &next[i].goes, &next[i].winch}) *at = seconds * k + (*at - seconds);
     }

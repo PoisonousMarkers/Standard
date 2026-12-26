@@ -28,8 +28,8 @@ return under incoming pressure charges the press. Opening it first leaves a vent
 open, close and reopen the return to recover. Try interrupting the press, then complete the stroke.
 Listen for the impact and check the long rifle barrel on the floor. It cannot fit in the dry pouch.
 
-Both circuits lock after dispensing. The main archive and relay still operate independently. Leave
-via South Trail with no relay, then try the mill before the archive and leave via a service gate.
+Both circuits lock after dispensing. The main archive and relay still operate independently. Try each of the five exits
+before visiting either terminal. Repeat after operating the relay and archive in either order.
 Check a fresh raid and a Long Flats return. The new controls should have no effect on the tide.
 
 ## Reproduction

@@ -215,18 +215,49 @@ TEST_CASE("arms table" * doctest::skip()) {
 }
 
 
-TEST_CASE("arm: rifle contact stays outside the chest and cannot snap a shoulder across a stride") {
+TEST_CASE("arm: rifle contact cannot pull either shoulder out of its socket across a stride") {
     for (const float out : {-1.0f, 1.0f}) {
         for (const float hz : {30.0f, 60.0f, 144.0f}) {
             vec3 at(0.0f);
             for (int step = 0; step < 90; ++step) {
                 const vec3 before = at;
-                at = shoulderOffset(at, {step < 35 ? out * 0.06f : -out * 0.06f, 0.02f, 0.0f}, out, 1.0f / hz);
+                at = shoulderOffset(at, {step < 35 ? out * 0.06f : -out * 0.06f, 0.02f, 0.0f}, 1.0f / hz);
                 CHECK(glm::length(at - before) <= 0.651f / hz);
-                CHECK(out * at.x >= -0.00801f);
+                CHECK(std::abs(at.x) <= 0.00801f);
                 CHECK(glm::length(at) < 0.06501f);
             }
-            CHECK(glm::length(shoulderOffset(at, vec3(0.0f), out, 1.0f / hz) - at) < 1e-6f);
+            CHECK(glm::length(shoulderOffset(at, vec3(0.0f), 1.0f / hz) - at) < 1e-6f);
         }
     }
+}
+
+TEST_CASE("arms: empty hands settle beside the thighs before and after walking") {
+    Drawn f;
+    std::array<vec3, 2> first{};
+    f.run(kOpen, kEast, 60.0f, 5.0f, [&](float t) {
+        if (once(t, 0)) {
+            Sim::Supplies supplies = f.sim->supplies();
+            supplies.guns.guns.fill(false);
+            f.sim->supply(supplies);
+        }
+        f.in.move = {0, t >= 1.5f && t < 3.0f ? 1.0f : 0.0f};
+        if (t < 1.0f || (t >= 1.5f && t < 4.0f)) return;
+        REQUIRE(f.sim->guns().bare());
+        const auto j = f.at();
+        const Transform& chest = j.at("chest");
+        for (size_t i = 0; i < 2; ++i) {
+            const std::string side = i ? "_R" : "_L";
+            CAPTURE(t);
+            CAPTURE(side);
+            const Transform& hand = j.at("hand" + side);
+            const vec3 elbow = glm::inverse(chest.rotation) * (j.at("fore" + side).position - chest.position);
+            if (once(t, 1)) first[i] = elbow;
+            CHECK(std::abs(elbow.x) < 0.315f);
+            CHECK(glm::length(elbow - first[i]) < 0.035f);
+            CHECK(glm::length(hand.position - j.at("arm" + side).position) > 0.55f);
+            // The first knuckle is slightly curled, well short of the weapon grip.
+            const quat curl = glm::inverse(hand.rotation) * j.at("grip1" + side).rotation;
+            CHECK(glm::degrees(glm::angle(curl.w < 0.0f ? -curl : curl)) < 18.0f);
+        }
+    });
 }

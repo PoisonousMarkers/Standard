@@ -315,9 +315,19 @@ void FlatsTest::wayOut(const std::string& name, bool first) {
             return;
         }
         check(false, "there is a way to it");
-    }, [this, place, kind] {
+    }, [this, first, place, kind, rounding = false]() mutable {
         if (!playing()) return kind(ExitKind::Gate) && raid() && raid()->reporting(); // through
         const Raid& r = *raid()->game().raid();
+        if (first && m_way == "Skip C") {
+            // At Cable Halls the straight approach clips the west end of the concrete
+            // barrier (x -142 to -138, z 111.6 to 112.4). Use the open apron south of it.
+            const vec3 feet = raid()->game().sim().motor().feet();
+            if (feet.x > -146.0f && feet.x < -142.0f && feet.z > 108.0f && feet.z < 113.0f) rounding = true;
+            if (rounding) {
+                if (!walk({-144.0f, -4.0f, 115.0f}, 0.7f, true)) return false;
+                rounding = false;
+            }
+        }
         if (kind(ExitKind::Gate)) {
             walk(place().at, 0.1f);
             return false;

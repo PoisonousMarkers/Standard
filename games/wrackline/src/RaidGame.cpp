@@ -18,7 +18,6 @@ constexpr const char* kBandage = "bandage";
 constexpr const char* kStim = "stim";
 constexpr const char* kShellPlate = "shell_plate";
 constexpr const char* kQuietBoots = "quiet_boots";
-constexpr const char* kLineGun = "line_gun";
 
 struct VestRepairTuning {
     static constexpr float pointsPerPlate = 25.0f;
@@ -188,9 +187,6 @@ void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::ve
     t.controls = m_tuning.controls; // the menu's
     t.motion = m_tuning.motion;
     t.camera.fov = m_tuning.camera.fov;
-    if (help.lineLength > 0.0f) t.lineGun.length = help.lineLength;
-    if (help.winchTime > 0.0f) t.lineGun.winchTime = help.winchTime;
-    if (help.lines > 0) t.lineGun.lines = help.lines;
     help.skills.on(t);
     m_tuning = t;
     m_loot.hands = {help.skills.openTime, help.skills.searchTime, help.skills.openHeard};
@@ -373,7 +369,6 @@ void RaidGame::supply() {
     s.stims = pack.count(kStim);
     if (const Stack* vest = vestOn(&s.vestMost)) s.vest = std::max(s.vestMost - vest->worn, 0.0f);
     for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = pack.count(kGadgetItems[g]);
-    s.lineGun = pack.kit.slots[Pack::kTool].item == kLineGun;
     m_sim.supply(s);
     m_given = s;
 }
@@ -428,7 +423,7 @@ int RaidGame::casesOpened() const {
     return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.supply && !c.sealed; }));
 }
 
-std::string RaidGame::prompt() const { return running() && m_sim.alive() && !m_sim.line().riding() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
+std::string RaidGame::prompt() const { return running() && m_sim.alive() ? m_raid->prompt({m_sim.motor().feet(), true, false, m_sim.motor().crouched()}) : std::string(); }
 
 void RaidGame::takeEvents() {
     for (RaidEvent& e : m_raid->events) {
@@ -457,7 +452,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     const auto station = m_raid->deviceAt(motor.feet());
     const float health = m_sim.health();
     const bool walking = glm::length(in.move) > 0.06f;
-    const bool usingTool = m_sim.gadgetInput.held || m_sim.lineInput.held;
+    const bool usingTool = m_sim.gadgetInput.held;
     // Walk the capsule to the grip, including on a diagonal approach. Physics still owns walls and ledges.
     if (m_control && m_control->t == 0 && station == m_control->device && use.able && !use.pressed && !walking) {
         const vec3 to = m_control->anchor + vec3(0, 0, 0.75f) - motor.feet();
@@ -470,8 +465,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
         }
     }
     const bool lies = m_loot.target().type != Loot::Target::Type::None;
-    const bool rides = m_sim.line().riding() != nullptr; // then it is the line's
-    m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && (!lies || rides);
+    m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && !lies;
 
     m_sim.step(in, dt);
     useUp();
@@ -481,7 +475,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.feet = motor.feet();
     l.eye = c.eye;
     l.forward = c.forward();
-    l.use = use.pressed && !raids && !rides;
+    l.use = use.pressed && !raids;
     l.looking = use.looking;
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.tending();
@@ -502,7 +496,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     bool apply = use.pressed && use.able && raids && now == station;
     std::optional<Device> finished;
     if (m_control || station) {
-        const bool free = l.able && !l.afloat && !rides && !usingTool && !m_sim.gadgets().busy() && !m_sim.line().busy() &&
+        const bool free = l.able && !l.afloat && !usingTool && !m_sim.gadgets().busy() &&
             !m_sim.guns().swapping() && !m_sim.guns().reloading() && m_sim.melee(1) >= 1 && m_sim.partProgress() >= 1 &&
             !walking && !in.crouchPressed && !in.fireHeld && !in.firePressed && !in.jumpPressed && !in.rollPressed &&
             !in.melee && !in.reloadPressed && !in.aim && in.selectWeapon < 0 && !in.cycleWeapon &&
@@ -532,7 +526,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
             }
         }
     }
-    m_raid->step({motor.feet(), m_sim.alive(), apply}, dt);
+    m_raid->step({motor.feet(), m_sim.alive(), apply, motor.crouched() && motor.state() == MoveState::Ground}, dt);
     if (finished == Device::Optics || finished == Device::Press) {
         // A full pack must never destroy the payout. Loose parts use normal physics and checkpoint storage.
         const auto& site = Raid::station(*finished);

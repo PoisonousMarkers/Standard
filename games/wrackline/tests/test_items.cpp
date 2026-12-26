@@ -58,7 +58,8 @@ TEST_CASE("items: every weight lies in the range for its kind") {
             CHECK(i.kg * static_cast<float>(i.stack) <= d.rules.packKg); // a full stack can be carried
         }
         INFO(kindName(r.kind));
-        CHECK(n > 0);
+        if (r.kind == ItemKind::Tool) CHECK(n == 0);
+        else CHECK(n > 0);
     }
 }
 
@@ -70,6 +71,7 @@ TEST_CASE("items: the ones board 07 and board 03 name are there") {
         CHECK(d.find(id) != nullptr);
     }
     CHECK_FALSE(d.find("ledger_page")->inCases);
+    CHECK(d.find("line_gun") == nullptr);
     CHECK(d.find("no_such_thing") == nullptr);
     CHECK(d.kg("no_such_thing") == 0.0f);
 }

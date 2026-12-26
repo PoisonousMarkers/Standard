@@ -28,7 +28,6 @@ private:
     };
     void aim(HudInk& ink, vec2 middle) const;
     void beside(HudInk& ink, vec2 middle, float out) const; // few rounds left, the range
-    void lineGun(HudInk& ink, vec2 middle) const;
     void busy(HudInk& ink, vec2 middle) const;   // reloading or changing guns
     void did(HudInk& ink, vec2 middle) const;
     void hurts(HudInk& ink, vec2 middle) const;
@@ -42,8 +41,7 @@ private:
     struct Words {
         std::string text;
         float shown = 0.0f;
-    } m_line, m_doing;                         // what the line gun would do, what your hands could
-    float m_works = 0.0f;                      // the line would hold there
+    } m_doing; // what your hands could do
     Shown m_did;
     std::vector<Hurt> m_hurts;
     float m_spread = 20.0f, m_aimed = 0.0f, m_blocked = 0.0f, m_there = 0.0f; // eased, 0 to 1 but for the first, pixels

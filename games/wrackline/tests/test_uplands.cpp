@@ -7,6 +7,7 @@
 #include "save/SaveSystem.h"
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <initializer_list>
 
 using namespace wl;
 
@@ -130,6 +131,23 @@ TEST_CASE("uplands: a dry field with a separate chart, sites, loot and ways") {
     CHECK_FALSE(flats->site("rolling-mill"));
 }
 
+TEST_CASE("uplands: a low crossing between separate wooded shoulders and dry hollows") {
+    const auto land = hills();
+    const float crossing = land->height(9, 43);
+    const float base = land->start().position.y;
+    CHECK(crossing < base + 4);
+    CHECK(land->height(-58, 52) > crossing + 1);
+    CHECK(land->height(52, 83) > crossing + 1);
+    CHECK(land->height(40, -35) > crossing + 1);
+    CHECK(land->height(1, -75) < base);
+    CHECK(land->height(-90, 43) < base);
+    const auto map = land->map();
+    for (const auto& e : map.exits) {
+        CAPTURE(e.name);
+        CHECK(land->height(e.board.x, e.board.z) == doctest::Approx(e.board.y).epsilon(.001));
+    }
+}
+
 TEST_CASE("uplands: a working route to both consoles and every gate on the shipped ground") {
     const auto land = hills();
     World world;
@@ -155,6 +173,9 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(nav.isReachable(start, lab));
     CHECK(nav.isReachable(start, mill));
     CHECK(nav.isReachable(lab, mill));
+    CHECK(nav.isReachable(lab, start));
+    CHECK(nav.isReachable(mill, start));
+    CHECK(nav.isReachable(mill, lab));
     for (Device d : {Device::Archive, Device::Relay, Device::Single, Device::Double,
                      Device::Optics, Device::Intake, Device::Return, Device::Press}) {
         CAPTURE(std::string(Raid::station(d).name));
@@ -164,11 +185,48 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
         CHECK(nav.isReachable(local, spot));
         CHECK(nav.isReachable(spot, local));
     }
-    REQUIRE(game.map().exits.size() == 3);
+    // A blocked trail could still return a path via the other side of the map.
+    // Check each leg in both directions and allow room for local detours.
+    const auto ground = [&](float x, float z) { return walk({x, land->height(x, z), z}); };
+    const auto leg = [&](const vec3& a, const vec3& b) {
+        INFO("trail leg ", a.x, ", ", a.z, " to ", b.x, ", ", b.z);
+        const auto path = nav.findPath(a, b);
+        REQUIRE_FALSE(path.empty());
+        float length = 0;
+        for (size_t i = 1; i < path.size(); ++i) length += glm::distance(path[i - 1], path[i]);
+        CHECK(length < 1.6f * glm::distance(a, b) + 5);
+    };
+    const auto route = [&](std::initializer_list<vec3> stops) {
+        auto previous = *stops.begin();
+        for (auto it = stops.begin() + 1; it != stops.end(); ++it) {
+            leg(previous, *it);
+            leg(*it, previous);
+            previous = *it;
+        }
+    };
+    const auto westGate = walk(game.raid()->place(gate(*game.raid(), "West Service")).board);
+    const auto eastGate = walk(game.raid()->place(gate(*game.raid(), "East Service")).board);
+    const auto trail = walk(game.raid()->place(gate(*game.raid(), "South Trail")).board);
+    route({trail, start, ground(3, 130), ground(24, 97), ground(9, 43), ground(-11, 15),
+           ground(8, -30), ground(1, -75), ground(-11, -116)});
+    route({start, ground(-12, 143), ground(-69, 121), ground(-165, 68), ground(-152, 16),
+           ground(-177, -27), ground(-181, -95), westGate});
+    route({start, ground(35, 146), ground(103, 115), ground(175, 54), ground(161, 15),
+           ground(179, -34), ground(180, -95), eastGate});
+    route({westGate, ground(-159, -152), ground(-85, -175),
+           ground(79, -180), ground(143, -160), eastGate});
+    route({ground(-112, 25), ground(-72, 73), ground(-31, 45), ground(9, 43), ground(53, 70),
+           ground(99, 68), ground(118, 54), ground(89, 11)});
+    route({ground(-165, 68), ground(-183, 57), walk(game.raid()->place(gate(*game.raid(), "West Culvert")).board)});
+    route({ground(79, -180), ground(80, -192), walk(game.raid()->place(gate(*game.raid(), "North Hoist")).board)});
+    REQUIRE(game.map().exits.size() == 5);
     for (const auto& e : game.map().exits) {
         CAPTURE(e.name);
-        CHECK(e.kind == ExitKind::Gate);
-        CHECK(nav.isReachable(e.name == "South Trail" ? lab : mill, walk(e.board)));
+        CHECK(nav.isReachable(start, walk(e.board)));
+        const auto board = walk(e.board);
+        const auto from = e.name == "South Trail" ? lab : mill;
+        CHECK(nav.isReachable(from, board));
+        CHECK(nav.isReachable(board, from));
     }
     Controls controls{game, physics};
     // This route starts with the guards alive. Clear each work area before committing both hands.
@@ -206,13 +264,34 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(game.raid()->result().exit == west.name);
 }
 
-TEST_CASE("uplands: the early trail needs only the archive, service exits also need the relay") {
+TEST_CASE("uplands: leave by any gate with loot and both terminals untouched") {
+    for (const char* name : {"South Trail", "East Service", "West Service"}) {
+        CAPTURE(name);
+        Run r;
+        Raid& raid = r.raid;
+        const auto i = gate(raid, name);
+        REQUIRE(raid.open(i));
+        CHECK_FALSE(raid.archived());
+        CHECK_FALSE(raid.linked());
+        r.pack.put({"bolts", 2});
+        raid.step({raid.place(i).at}, 1);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().how == RaidEnd::Left);
+        CHECK(raid.result().exit == name);
+        CHECK_FALSE(raid.result().home.empty());
+    }
+}
+
+TEST_CASE("uplands: the archive is optional and does not change gate availability") {
     Run r;
     auto& raid = r.raid;
     CHECK(raid.untilFlooded(-100) == kNever);
     CHECK(raid.water() < -100);
-    raid.step({raid.place(r.south).at}, 1);
+    const vec3 spawn = hills()->start().position;
+    CHECK(glm::distance(spawn, raid.place(r.south).at) > 30.0f);
+    raid.step({spawn}, 1);
     REQUIRE_FALSE(raid.ended());
+    for (size_t i = 0; i < raid.exits(); ++i) CHECK(raid.open(i));
     raid.step({Raid::archive}, 1);
     raid.step({Raid::archive + vec3(0, 0, 10), true, true}, 1);
     CHECK_FALSE(raid.archived());
@@ -221,10 +300,8 @@ TEST_CASE("uplands: the early trail needs only the archive, service exits also n
     REQUIRE_FALSE(raid.events.empty());
     CHECK(raid.events.back().noise > 0.0f);
     CHECK(raid.open(r.south));
-    CHECK_FALSE(raid.open(r.east));
-    CHECK_FALSE(raid.open(r.west));
-    raid.step({raid.place(r.east).at}, 1);
-    REQUIRE_FALSE(raid.ended());
+    CHECK(raid.open(r.east));
+    CHECK(raid.open(r.west));
     r.pack.put({"bolts", 2});
     raid.step({raid.place(r.south).at}, 1);
     REQUIRE(raid.ended());
@@ -238,7 +315,7 @@ TEST_CASE("uplands: relay first, resume in the mill and leave before the last ga
     first.use(Raid::relay);
     REQUIRE(first.raid.linked());
     CHECK_FALSE(first.raid.archived());
-    CHECK_FALSE(first.raid.open(first.west));
+    CHECK(first.raid.open(first.west));
     const auto checkpoint = first.raid.save();
     Run r;
     auto& raid = r.raid;
@@ -404,7 +481,7 @@ TEST_CASE("uplands: the drawer follows both specimen counts and a dial can wrap 
     CHECK_FALSE(r.raid.ready(Device::Optics));
     CHECK_FALSE(r.raid.archived());
     CHECK_FALSE(r.raid.linked());
-    CHECK_FALSE(r.raid.open(r.south));
+    CHECK(r.raid.open(r.south));
     for (Device d : {Device::Single, Device::Double, Device::Optics}) CHECK_FALSE(r.raid.deviceAt(approach(d)));
     CHECK(r.raid.deviceAt(approach(Device::Press)) == Device::Press);
 }
@@ -516,8 +593,9 @@ TEST_CASE("uplands: cancelled work gives nothing and each optional reward surviv
         game.sim().gadgetInput.held = !line;
         game.sim().lineInput.held = line;
         controls.tick();
-        CHECK_FALSE(game.motion());
+        CHECK(static_cast<bool>(game.motion()) == line); // only the gadget interrupts work
         CHECK(game.raid()->control(Device::Single).before == 1);
+        if (line) controls.tick(true); // stop the work before the next control
         game.sim().gadgetInput = {.cancel = true};
         game.sim().lineInput = {.cancel = true};
         controls.tick();
@@ -571,4 +649,174 @@ TEST_CASE("uplands: cancelled work gives nothing and each optional reward surviv
     }
     CHECK_FALSE(game.raid()->archived());
     CHECK_FALSE(game.raid()->linked());
+}
+
+TEST_CASE("uplands: the three original gates allow departure immediately without either terminal") {
+    for (const auto* name : {"South Trail", "West Service", "East Service"}) {
+        Run r;
+        const auto i = gate(r.raid, name);
+        REQUIRE(r.raid.open(i));
+        r.raid.step({r.raid.place(i).at}, 0.01f);
+        REQUIRE(r.raid.ended());
+        CHECK(r.raid.result().exit == name);
+        CHECK_FALSE(r.raid.archived());
+        CHECK_FALSE(r.raid.linked());
+    }
+}
+
+TEST_CASE("uplands: the culvert needs a low approach inside the opening before the early seal") {
+    Run r;
+    auto& raid = r.raid;
+    const auto i = gate(raid, "West Culvert");
+    const auto& e = raid.place(i);
+    REQUIRE(e.kind == ExitKind::Breach);
+    REQUIRE(raid.open(i));
+    CHECK(raid.window(i).to == raid.window(r.south).to);
+    raid.step({e.board + vec3(0, 0, 1.1f), true, true, true}, .1f);
+    CHECK_FALSE(raid.ended());
+    raid.step({e.board, true, true}, .1f);
+    REQUIRE_FALSE(raid.ended());
+    CHECK(raid.prompt({e.board}).find("Crouch") != std::string::npos);
+    SUBCASE("low") {
+        raid.step({e.board, true, true, true}, .1f);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+    SUBCASE("sealed") {
+        raid.step({e.board, true, true, true}, static_cast<float>(raid.window(i).to));
+        CHECK_FALSE(raid.ended());
+        CHECK(raid.status(i) == "Sealed");
+    }
+}
+
+TEST_CASE("uplands: a single hoist call survives a checkpoint and requires stepping onto the deck") {
+    Run first;
+    const auto i = gate(first.raid, "North Hoist");
+    const auto& e = first.raid.place(i);
+    REQUIRE(e.kind == ExitKind::Hoist);
+    REQUIRE(first.raid.open(i));
+    Run late;
+    late.raid.step({e.at, true, true}, static_cast<float>(late.raid.window(i).to));
+    CHECK_FALSE(late.raid.open(i));
+    CHECK(late.raid.exit(i).state == Raid::ExitState::Idle);
+    first.raid.step({e.at, true, true}, 1);
+    REQUIRE(first.raid.exit(i).state == Raid::ExitState::Coming);
+    CHECK(first.raid.exit(i).comes == 1 + Raid::kHoistWait);
+    Run r;
+    auto& raid = r.raid;
+    REQUIRE(raid.load(first.raid.save()));
+    raid.step({e.at}, static_cast<float>(Raid::kHoistWait));
+    REQUIRE(raid.exit(i).state == Raid::ExitState::Here);
+    raid.step({e.board + vec3(1.05f, 0, 0)}, 1);
+    REQUIRE_FALSE(raid.ended());
+    SUBCASE("board") {
+        raid.step({e.board + vec3(0, 0, 1.28f)}, 1);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+    SUBCASE("miss") {
+        raid.step({e.at}, static_cast<float>(Raid::kHoistStay));
+        raid.step({e.at, true, true}, 1);
+        CHECK_FALSE(raid.open(i));
+        CHECK(raid.exit(i).state == Raid::ExitState::Used);
+        CHECK_FALSE(raid.ended());
+    }
+}
+
+TEST_CASE("uplands: a three-gate checkpoint restores only the original named gates") {
+    Run r;
+    r.use(Device::Relay);
+    auto old = r.raid.save();
+    auto& exits = old["exits"];
+    REQUIRE(exits.size() == 5);
+    exits.erase(4);
+    Run next;
+    CHECK_FALSE(next.raid.load(old));
+    exits.erase(3);
+    REQUIRE(next.raid.load(old));
+    CHECK(next.raid.linked());
+    CHECK_FALSE(next.raid.archived());
+    CHECK(next.raid.exits() == 5);
+    CHECK(next.raid.open(3));
+    CHECK(next.raid.open(4));
+    const auto before = next.raid.save();
+    exits[1]["name"] = "West Service";
+    CHECK_FALSE(next.raid.load(old));
+    CHECK(next.raid.save() == before);
+    exits[1]["name"] = "East Service";
+    exits[1]["state"] = static_cast<int>(Raid::ExitState::Here);
+    CHECK_FALSE(next.raid.load(old));
+    CHECK(next.raid.save() == before);
+}
+
+TEST_CASE("uplands: actual motor and use input leave by culvert or hoist from a fresh deployment") {
+    const auto land = hills();
+    World world;
+    PhysicsWorld physics(world);
+    Navigation nav(world, physics);
+    Tuning tuning;
+    RaidRules rules;
+    const auto items = shippedLoot();
+    Art art;
+    RaidGame game(world, physics, nav, tuning, rules, items, art, land);
+    RaidProfile profile;
+    game.plan({.posts = std::vector<Post>{}});
+    game.begin(profile, RaidGame::Kit::Free, 48);
+    Controls controls{game, physics};
+    const auto stand = [&](vec3 at) {
+        game.sim().motor().teleport(at + vec3(0, 0.03f, 0));
+        for (int n = 0; n < 16 && game.running(); ++n) controls.tick();
+    };
+    for (int n = 0; n < 60; ++n) controls.tick();
+    REQUIRE(game.running());
+    const Raid& raid = *game.raid();
+    CHECK_FALSE(raid.archived());
+    CHECK_FALSE(raid.linked());
+    SUBCASE("crouch and lift") {
+        const auto& e = raid.place(gate(raid, "West Culvert"));
+        stand(e.board);
+        REQUIRE(game.running());
+        REQUIRE_FALSE(game.prompt().empty());
+        controls.tick(true);
+        REQUIRE(game.running());
+        controls.tick(false, {.crouchPressed = true});
+        for (int n = 0; n < 16; ++n) controls.tick();
+        REQUIRE(game.sim().motor().crouched());
+        controls.tick(true);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+    SUBCASE("call and board") {
+        const auto i = gate(raid, "North Hoist");
+        const auto& e = raid.place(i);
+        stand(e.at + vec3(-0.28f, 0, 0.59f));
+        REQUIRE_FALSE(game.prompt().empty());
+        controls.tick(true);
+        REQUIRE(raid.exit(i).state == Raid::ExitState::Coming);
+        game.skipAhead(12.25f);
+        REQUIRE(game.running());
+        REQUIRE(raid.exit(i).state == Raid::ExitState::Here);
+        stand(e.board + vec3(0, 0, 0.84f));
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+}
+
+TEST_CASE("uplands: the hoist holds clear of someone under the cab") {
+    Run r;
+    auto& raid = r.raid;
+    const auto i = gate(raid, "North Hoist");
+    const auto& e = raid.place(i);
+    raid.step({e.at, true, true}, 0.1f);
+    raid.step({e.board}, 13);
+    REQUIRE_FALSE(raid.ended());
+    REQUIRE(raid.exit(i).state == Raid::ExitState::Coming);
+    CHECK(raid.exit(i).obstructed);
+    CHECK(raid.exit(i).comes - raid.seconds() > 1.7);
+    raid.step({e.at}, 2);
+    REQUIRE(raid.exit(i).state == Raid::ExitState::Here);
+    CHECK_FALSE(raid.exit(i).obstructed);
+    raid.step({e.board + vec3(0, 0, 1.45f)}, 0.1f);
+    REQUIRE(raid.ended());
+    CHECK(raid.result().exit == e.name);
 }

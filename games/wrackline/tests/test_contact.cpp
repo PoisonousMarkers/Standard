@@ -1,5 +1,6 @@
 // The body and the guns are solid to each other.
 #include "Touching.h"
+#include "GunLevels.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -102,6 +103,36 @@ TEST_CASE("in a long sprint the gun does not stay in the forearm") {
                 CHECK(deep[i] / std::max(n[i], 1) < (i == 0 && first > 0 ? 12.0 : 7.0));
             }
         }
+}
+
+TEST_CASE("the demo rifle clears the arm at rest, walking, sprinting and stopping") {
+    Touching f;
+    f.bag = PlayerPose::Pack::Big;
+    std::array<Overlap, 4> deepest{};
+    std::array<int, 4> samples{};
+    f.run(kOpen, kEast, 60.0f, 5.0f, [&](float t) {
+        if (t < 0.001f) {
+            f.give({kHalyard, kKedge}, kHalyard);
+            f.sim->setLevel(kHalyard, kMostLevel);
+            f.sim->wearVest(75.0f, 75.0f);
+        }
+        f.in.move = {0, t >= 1.5f && t < 3.5f ? 1.0f : 0.0f};
+        f.in.sprint = t >= 2.0f && t < 3.5f;
+        if (t < 1.0f) return;
+        REQUIRE(f.sim->guns().current() == kHalyard);
+        REQUIRE(f.gunNow(kHalyard).shape());
+        const size_t stop = t < 1.5f ? 0 : t < 2.0f ? 1 : t < 3.5f ? 2 : 3;
+        ++samples[stop];
+        const Overlap at = f.now(t, false)[0][Touching::Arms];
+        if (at.depth > deepest[stop].depth) deepest[stop] = at;
+    });
+    for (size_t i = 0; i < samples.size(); ++i) {
+        CAPTURE(i);
+        CHECK(samples[i] >= 25);
+        CAPTURE(deepest[i].where);
+        CAPTURE(deepest[i].time);
+        CHECK(deepest[i].depth < 0.012f); // same cloth allowance as the sustained sprint
+    }
 }
 
 TEST_CASE("the knees do not rattle the gun in a run") {

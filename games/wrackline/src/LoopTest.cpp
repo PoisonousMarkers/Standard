@@ -215,26 +215,36 @@ void LoopTest::script() {
     then("Enter asks once more", key(SDL_SCANCODE_RETURN), [this] { return home()->campaign()->first.due() != nullptr; });
     then("Enter skips them", key(SDL_SCANCODE_RETURN), [this, focused] { return !home()->campaign()->first.due() && focused("out_go"); }, [this] {
         check(!disk()->first.due() && !disk()->out(), "which is saved");
-        check(m_app->scene()->ui().root().find("out_difficulty_1") != nullptr, "and the page is that of a usual raid");
+        UiNode& root = home()->ui().root();
+        check(root.find("out_flats") && root.find("out_uplands"), "both destinations are offered");
+        check(!root.find("out_difficulty_1") && !root.find("out_chart"), "no difficulty or study controls");
     });
-    then("Esc leads back", key(SDL_SCANCODE_ESCAPE), storage);
+    const auto pick = [this](const char* id) {
+        return [this, id] {
+            const UiNode* b = home()->ui().find(id);
+            check(b && b->visible(), std::string(id) + " is visible");
+            if (b) click(b->clipRect().center());
+        };
+    };
+    then("choose Uplands without deploying", pick("out_uplands"), [this, focused] {
+        return home() && home()->campaign()->uplands && focused("out_uplands");
+    }, [this] { check(!home()->campaign()->out() && !disk()->out(), "the raid has not started"); });
+    then("choose Long Flats again", pick("out_flats"), [this, focused] {
+        return home() && !home()->campaign()->uplands && focused("out_flats");
+    });
+    then("Esc leads back", key(SDL_SCANCODE_ESCAPE), storage, [this] {
+        home()->campaign()->profile.difficulty = Difficulty::Spring; // a legacy choice
+    });
 
     // Out with the free kit, and home by the gate
     then("G goes to \"Go out\"", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
     then("Enter opens the page about the raid", key(SDL_SCANCODE_RETURN), [this, focused] { return home() && home()->goingOut() && focused("out_go"); },
          [this] { check(!home()->campaign()->out(), "which is not the raid yet"); });
-    const auto kept = [this] { // the marks in the file
-        const auto d = disk();
-        ChartNotes n;
-        if (d->profile.chart.is_object() && d->profile.chart.contains(kFlatsLand)) n.load(d->profile.chart[kFlatsLand]);
-        return n;
-    };
-    then("M unfolds the map", key(SDL_SCANCODE_M), [this] { return home() && home()->chart().visible(); });
-    wait(0.5, "it lies there", {});
-    then("a click makes a mark on it", [this] { click(home()->chart().view().toScreen(home()->chart().sheet()->toSheet({60.0f, 0.0f, 120.0f}))); }, [kept] { return kept().marks().size() == 1; },
-         [this, kept] { check(glm::length(kept().marks()[0].at - vec2(60.0f, 120.0f)) < 2.0f, "which is in the file, where it was made"); });
-    then("M folds it up", key(SDL_SCANCODE_M), [this, focused] { return !home()->chart().visible() && home()->goingOut() && focused("out_go"); });
+    then("M keeps the destination picker open", key(SDL_SCANCODE_M), [this, focused] {
+        return home() && home()->goingOut() && focused("out_go");
+    });
     then("Enter goes out", key(SDL_SCANCODE_RETURN), playing, [this] {
+        check(!raid()->game().map().lockdown && disk()->profile.difficulty == Difficulty::Fair, "Long Flats uses the standard rules");
         const Pack& p = raid()->game().loot().pack;
         check(p.count("bodkin") == 1 && p.count("gaff") == 1 && p.count("bodkin_round") == raid()->game().loot().data().rules.inFreeKit("bodkin_round") && p.count("halyard") == 0, "with the free kit");
         check(disk()->out() && disk()->where().starts_with("In raid 2"), "and the file has the raid at once");
@@ -243,8 +253,13 @@ void LoopTest::script() {
     });
     wait(0.5, "half a second later", [this] { check(raid() && raid()->game().raid()->seconds() < 30.0 && raid()->game().sim().health() > 99.0f, "T and K, for trying things out, do nothing here"); });
     const auto now = [this] { return dynamic_cast<RaidScene*>(m_app->scene()); };
-    then("M unfolds the map in the raid", key(SDL_SCANCODE_M), [now] { return now() && now()->chart().visible(); }, [this, now] {
-        check(now()->chartNotes().marks().size() == 1, "with the mark on it");
+    then("M unfolds the map in the raid", key(SDL_SCANCODE_M), [now] { return now() && now()->chart().visible(); });
+    wait(0.5, "it lies there", {});
+    then("a click marks the in-raid map", [this, now] {
+        auto& chart = now()->chart();
+        click(chart.view().toScreen(chart.sheet()->toSheet({60.0f, 0.0f, 120.0f})));
+    }, [now] { return now()->chartNotes().marks().size() == 1; }, [this, now] {
+        check(glm::length(now()->chartNotes().marks()[0].at - vec2(60.0f, 120.0f)) < 2.0f, "the mark is where it was made");
         m_feet = raid()->game().sim().motor().feet();
         press(SDL_SCANCODE_W, true);
     });
@@ -267,6 +282,9 @@ void LoopTest::script() {
         const auto d = disk();
         check(!d->out() && !d->profile.inRaid() && d->home.count("copper_cable") == 3 && d->home.count("scupper") == 1 && d->town.raids() == 2, "what you carried is at home as soon as you are out");
         check(d->home.count("bodkin") == 0 && d->home.count("bandage") == 0, "and the free kit went back");
+        ChartNotes kept;
+        if (d->profile.chart.is_object() && d->profile.chart.contains(kFlatsLand)) kept.load(d->profile.chart[kFlatsLand]);
+        check(kept.marks().size() == 1 && glm::length(kept.marks()[0].at - vec2(60.0f, 120.0f)) < 2.0f, "the mark was saved on the Long Flats chart");
     });
     then("Enter leads straight to storage after extraction", key(SDL_SCANCODE_RETURN), storage);
 
@@ -329,7 +347,16 @@ void LoopTest::script() {
     then("Q opens the storage again", key(SDL_SCANCODE_Q), storage);
     then("G once more", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
     then("to the page", key(SDL_SCANCODE_RETURN), [this] { return home() && home()->goingOut(); });
-    then("and out once more", key(SDL_SCANCODE_RETURN), playing, [this] { check(raid()->game().raid()->lostPack().has_value(), "the lost pack lies there"); });
+    then("select Uplands", pick("out_uplands"), [this, focused] { return home() && home()->campaign()->uplands && focused("out_uplands"); });
+    then("go out to Uplands", pick("out_go"), playing, [this] {
+        check(raid()->game().map().lockdown && disk()->profile.ground == kUplands, "the chosen map is live and in the save");
+        const Raid& r = *raid()->game().raid();
+        check(r.lostPack().has_value(), "the lost pack lies there");
+        check(!r.archived() && !r.linked() && !r.ended(), "a fresh raid starts away from the exits with both terminals untouched");
+        check(r.exits() >= 3, "the Uplands gates are present");
+        for (size_t i = 0; i < r.exits(); ++i)
+            check(r.open(i), "every Uplands route starts open without the archive or mill relay");
+    });
     wait(1.0, "a second later the window is closed", {});
 }
 

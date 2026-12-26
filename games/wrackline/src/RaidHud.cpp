@@ -255,7 +255,7 @@ void controls(UiNode& parent, bool tests, const std::vector<std::string>& only =
         {"Move, look", "W A S D, mouse", "Sticks"}, {"Sprint", "Left Shift", "L3"},   {"Jump, climb", "Space", "A"},    {"Crouch, slide", "Left Ctrl or C", "B"},
         {"Roll", "Left Alt", "RB"}, {"Kick", "X", "LB + RB"},                 {"Aim, fire", "Right, left mouse", "LT, RT"}, {"Reload", "R", "X"},
         {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "View, then X on a gun"},   {"Bandage", "H", "D-pad down"},     {"Stim", "J", "Hold D-pad down"},
-        {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"}, {"Line gun", "Hold F, let go", "Hold R3"},
+        {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"},
         {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Map", "M", "Hold View"},        {"Exit guide", "Hold V", "Hold LB"}, {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
         {"UI font", "L, O back", "None"},
     };
@@ -367,7 +367,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions, const std::string& 
 
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("WRACKLINE", m->actions.dry ? "Uplands   /   Recover the lab archive and escape before lockdown." : "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
+    UiPanel& panel = m->begin("WRACKLINE", m->actions.dry ? "Uplands   /   Scavenge and leave before lockdown." : "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {
@@ -426,7 +426,7 @@ void RaidPages::arrive(const std::string& tide, const std::string& goal) {
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     wl::title(words, name, 72.0f, kCream);
     // A first raid has no difficulty to choose, so it names none.
-    label(words, m->actions.dry ? "Recover the Field Lab archive before lockdown." : goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
+    label(words, m->actions.dry ? "Exit before lockdown. The lab archive is optional." : goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
     UiNode& groove = words.add<UiNode>();
     groove.setWidth(px(460.0f)).setHeight(px(5.0f));
     groove.style.normal.background = {vec3(kSoft), 0.25f};
@@ -633,51 +633,117 @@ void RaidPages::end(const RaidEndInfo& info) {
 
 void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     Impl* self = m.get();
-    const bool first = !info.first.empty();
     m->actions.dry = info.uplands;
-    UiPanel& panel = m->begin(first ? info.first : "Raid " + std::to_string(info.raid), first ? "Raid " + std::to_string(info.number) + " of the first four" : info.uplands ? "Recover the Field Lab archive before security seals the perimeter." : "Go in at low water, find things, and get out before the sea is back.",
-                              info.error, first ? 1300.0f : 1500.0f, Impl::Behind::Flats);
+    if (info.first.empty()) {
+        // The charts are the buttons. Leave their entire printed extent visible, including the key.
+        UiPanel& page = *m->page;
+        page.clearChildren();
+        m->first = nullptr;
+        m->bar = nullptr;
+        m->back = m->actions.toTown;
+        page.setPadding(UiEdges(0.0f)).setAlign(UiAlign::Center).setJustify(UiJustify::Center);
+        UiNode& desk = page.add<UiNode>();
+        desk.setSize(percent(100), percent(100)).setPadding(UiEdges(50.0f, 32.0f)).setGap(18.0f);
+        desk.style.normal.background = desk.style.hover.background = color::hex(0x10191e, 0.98f);
+        UiNode& header = desk.add<UiNode>();
+        header.row().setAlign(UiAlign::Center).setGap(22.0f);
+        wl::title(header, "Choose a destination", 44.0f, kWhite);
+        header.add<UiNode>().setWidth(fill());
+        // Keep the workshop intelligence available without covering either chart by default.
+        if (!info.forecast.empty() || !info.word.empty() || !info.patrols.empty()) {
+            std::string report;
+            for (const auto& line : info.word) report += line + "\n";
+            for (const auto& [name, time] : info.forecast) report += name + (time.empty() ? "" : "   " + time) + "\n";
+            report += info.patrols;
+            label(header, info.uplands ? "Gate times" : "Field report", 21.0f, kSoft)
+                .setTooltip(report).setBlocksInput(true);
+        }
+        label(header, "RAID  " + std::to_string(info.raid), 22.0f, kSoft, true);
+        if (!info.error.empty()) label(desk, info.error, 22.0f, kRed, true).setWidth(fill());
+
+        UiNode& maps = desk.add<UiNode>();
+        maps.setHeight(fill()).setGap(22.0f);
+        const bool portrait = m->ui->size().x < m->ui->size().y;
+        if (!portrait) maps.row();
+        UiButton* focus = nullptr;
+        for (bool hills : {false, true}) {
+            const bool selected = hills == info.uplands;
+            UiButton& tile = maps.add<UiButton>();
+            tile.setId(hills ? "out_uplands" : "out_flats");
+            tile.setSize(fill(), fill()).setPadding(UiEdges(12.0f)).setGap(10.0f);
+            tile.style.image = {};
+            flat(tile, color::hex(0x1a272e, 1.0f), 4.0f);
+            tile.style.normal.border = color::hex(0x3a4a53, 1.0f);
+            tile.style.normal.borderWidth = 1.0f;
+            tile.style.hover = tile.style.normal;
+            tile.style.hover.background = color::hex(0x273b46, 1.0f);
+            tile.style.pressed = tile.style.focused = tile.style.hover;
+            tile.style.focused.border = kCream;
+            tile.style.focused.borderWidth = 3.0f;
+            if (selected) {
+                tile.style.normal.border = tile.style.hover.border = tile.style.focused.border = kPlayer;
+                tile.style.normal.borderWidth = tile.style.hover.borderWidth = tile.style.focused.borderWidth = 4.0f;
+            }
+            UiNode& band = tile.add<UiNode>();
+            band.row().setAlign(UiAlign::Center).setPadding(UiEdges(8.0f, 3.0f)).setGap(10.0f);
+            label(band, hills ? "Uplands" : "Long Flats", 32.0f, kWhite, true);
+            band.add<UiNode>().setWidth(fill());
+            if (selected) label(band, "SELECTED", 19.0f, kPlayer, true);
+            Picture& chart = picture(tile, art(hills ? "map/uplands.jpg" : "map/flats.jpg"), vec2(0.0f));
+            chart.setSize(fill(), fill());
+            if (!selected) chart.tint = vec4(0.74f, 0.78f, 0.80f, 1.0f);
+            label(tile, hills ? "Escape before lockdown. Lab archive optional."
+                              : "Salvage the coast and escape the rising tide.", 22.0f, kCream).setWidth(fill());
+            tile.onClick([self, selected, hills] {
+                if (!selected && self->actions.destination) self->actions.destination(hills);
+            });
+            if (selected && from == RaidOutFocus::Destination) focus = &tile;
+        }
+
+        if (!info.uplands && !info.boats.empty()) {
+            UiNode& row = desk.add<UiNode>();
+            row.row().setGap(12.0f).setAlign(UiAlign::Center);
+            label(row, "Boat pickup", 21.0f, kSoft);
+            for (size_t i = 0; i < info.boats.size(); ++i) {
+                const auto& name = info.boats[i];
+                const auto comma = name.find(", ");
+                const bool on = name == info.boat;
+                UiButton& b = button(row, comma == std::string::npos ? name : name.substr(comma + 2), "", "", false, on);
+                b.setWidth(fill()).setId("out_boat_" + std::to_string(i));
+                b.onClick([self, name] { self->actions.boat(name); });
+                if (from == RaidOutFocus::Boat && on) focus = &b;
+            }
+        }
+        if (!info.pack.empty()) label(desk, "Lost pack    " + info.packNote, 20.0f, kCream).setWidth(fill());
+        UiNode& foot = desk.add<UiNode>();
+        foot.row().setGap(18.0f).setAlign(UiAlign::Center);
+        UiButton& back = button(foot, "Back", "", "staithe");
+        back.setId("out_back");
+        back.onClick([self] { self->actions.toTown(); });
+        label(foot, (info.freeKit ? "Free kit    " : "") + info.load, 21.0f, kSoft).setWidth(fill());
+        UiButton& go = button(foot, info.uplands ? "Deploy to Uplands" : "Deploy to Long Flats", "", "raid", true);
+        go.setId("out_go");
+        go.onClick([self] { self->actions.goOut(); });
+        return m->show(focus ? *focus : go);
+    }
+
+    // The introductory raids have a fixed location and their own objectives.
+    UiPanel& panel = m->begin(info.first, "Raid " + std::to_string(info.number) + " of the first four",
+                              info.error, 1300.0f, Impl::Behind::Flats);
     m->back = m->actions.toTown;
     auto [left, right] = Impl::columns(panel, 1.2f, 1.0f);
-    UiButton* focus = nullptr;
-    if (first) {
-        label(*left, info.about, 25.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
-        heading(*left, "raid", "What to do");
-        for (size_t i = 0; i < info.goals.size(); ++i) {
-            UiNode& row = left->add<UiNode>();
-            row.row();
-            if (info.goals.size() > 1) label(row, std::to_string(i + 1) + ".", 22.0f, kSoft).setWidth(px(28.0f)); // so the lines begin below each other
-            label(row, info.goals[i], 22.0f, kWhite).setWidth(fill());
-        }
-    } else {
-        heading(*left, "raids", "Difficulty");
-    }
-    for (size_t i = 0; i < kDifficulties && !first; ++i) {
-        const auto d = static_cast<Difficulty>(i);
-        UiButton& b = button(*left, info.difficulties[i].first + (d == info.chosen ? ", chosen" : ""), info.difficulties[i].second, "", false, d == info.chosen);
-        b.setId("out_difficulty_" + std::to_string(i));
-        b.onClick([self, d] { self->actions.choose(d); });
-        if (from == RaidOutFocus::Difficulty && d == info.chosen) focus = &b;
+    label(*left, info.about, 25.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
+    heading(*left, "raid", "What to do");
+    for (size_t i = 0; i < info.goals.size(); ++i) {
+        UiNode& row = left->add<UiNode>();
+        row.row();
+        if (info.goals.size() > 1) label(row, std::to_string(i + 1) + ".", 22.0f, kSoft).setWidth(px(28.0f)); // so the lines begin below each other
+        label(row, info.goals[i], 22.0f, kWhite).setWidth(fill());
     }
     heading(*left, "kit", info.lent ? "The town lends you" : info.freeKit ? "You take the free kit" : "You take").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
     label(*left, joined(info.take) + (info.lent ? ". What is yours stays safe at home." : info.freeKit ? ". Never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
     pictures(*left, info.take, 11);
     if (!info.load.empty()) label(*left, info.load, 20.0f, kSoft).setWidth(fill());
-    if (!info.boats.empty()) {
-        heading(*left, "out", "A boat waits for you at").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
-        UiNode& row = left->add<UiNode>();
-        row.row().setGap(10.0f);
-        for (size_t i = 0; i < info.boats.size(); ++i) {
-            const std::string& name = info.boats[i]; // "Boat, Cable Halls"
-            const size_t comma = name.find(", ");
-            const bool on = name == info.boat;
-            UiButton& b = button(row, comma == std::string::npos ? name : name.substr(comma + 2), "", "", false, on);
-            b.setWidth(fill());
-            b.setId("out_boat_" + std::to_string(i));
-            b.onClick([self, name] { self->actions.boat(name); });
-            if (from == RaidOutFocus::Boat && on) focus = &b;
-        }
-    }
     UiNode& foot = left->add<UiNode>();
     foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
     UiButton& go = button(foot, "Go out", "", "raid", true);
@@ -688,65 +754,25 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     back.setWidth(fill());
     back.setId("out_back");
     back.onClick([self] { self->actions.toTown(); });
-    if (!info.patrols.empty()) { // there is room for it here; the other side is full on a day when much happens
-        heading(*left, "machine", "Heavy machines").setMargin(UiEdges(0.0f, 18.0f, 0.0f, 0.0f));
-        label(*left, info.patrols, 20.0f, kWhite).setWidth(fill());
-    }
-
-    if (!first && m->actions.destination) {
-        UiButton& swap = button(*right, info.uplands ? "Uplands" : "Long Flats", info.uplands ? "Switch to Long Flats" : "Switch to Uplands", "raid");
-        swap.setId("out_destination");
-        swap.onClick([self] { self->actions.destination(); });
-        if (from == RaidOutFocus::Destination) focus = &swap;
-    }
-    if (m->actions.chart) {
-        UiButton& chart = button(*right, "Study the map", info.uplands ? "Gates, trails and your marks. Key M." : "The ways out, the sea and your own marks. Key M.", "map");
-        chart.setId("out_chart");
-        chart.setMargin(UiEdges(0.0f, 0.0f, 0.0f, 6.0f));
-        chart.onClick([self] { self->actions.chart(); });
-    }
-    if (!info.pack.empty()) {
-        heading(*right, "pack", m->actions.dry ? "Lost pack" : "A lost pack waits on the wrack line");
-        label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));
-    }
-    if (first) {
-        heading(*right, "clock", "Out there");
-        UiNode& rows = right->add<UiNode>();
-        rows.setGap(4.0f);
-        for (const auto& [what, much] : info.expect) {
-            UiNode& row = rows.add<UiNode>();
-            row.row().setGap(12.0f);
-            label(row, what, 20.0f, kSoft).setWidth(px(kWhat));
-            label(row, much, 20.0f, kWhite).setWidth(fill());
-        }
-        controls(*right, false, info.keys);
-        // For good, so it asks once more: the same button, pressed again.
-        UiButton& skip = button(*right, "Skip the first raids", "You know the game already. All raids are the usual ones from now on.", "out");
-        skip.setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
-        skip.setId("out_skip");
-        skip.onClick([self, &skip, sure = std::make_shared<bool>(false)] { // shared: a click runs a copy of this
-            if (std::exchange(*sure, true)) return self->actions.skipFirst();
-            skip.children().front()->setText("Press again to skip them for good");
-        });
-        return m->show(go);
-    }
-    if (!info.word.empty()) {
-        heading(*right, "contracts", info.uplands ? "Archive recovery" : "Word from the flats");
-        UiNode& word = right->add<UiNode>();
-        word.setGap(3.0f).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
-        for (const std::string& w : info.word) label(word, w, 20.0f, kWhite).setWidth(fill());
-    }
-    heading(*right, "clock", info.uplands ? "Perimeter lockdown" : "Forecast");
-    if (info.forecast.empty()) label(*right, "Nobody knows more than the tide table. A Radio room would tell you when each way out opens and when the sea is back.", 20.0f, kSoft).setWidth(fill());
-    UiNode& times = right->add<UiNode>();
-    times.setGap(3.0f);
-    for (const auto& [what, when] : info.forecast) {
-        UiNode& row = times.add<UiNode>();
+    heading(*right, "clock", "Out there");
+    UiNode& rows = right->add<UiNode>();
+    rows.setGap(4.0f);
+    for (const auto& [what, much] : info.expect) {
+        UiNode& row = rows.add<UiNode>();
         row.row().setGap(12.0f);
-        label(row, what, 20.0f, when.empty() ? kCream : kSoft, when.empty()).setWidth(when.empty() ? fill() : px(250.0f));
-        if (!when.empty()) label(row, when, 20.0f, kWhite).setWidth(fill());
+        label(row, what, 20.0f, kSoft).setWidth(px(kWhat));
+        label(row, much, 20.0f, kWhite).setWidth(fill());
     }
-    m->show(focus ? *focus : go);
+    controls(*right, false, info.keys);
+    // For good, so it asks once more: the same button, pressed again.
+    UiButton& skip = button(*right, "Skip the first raids", "You know the game already. All raids are the usual ones from now on.", "out");
+    skip.setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+    skip.setId("out_skip");
+    skip.onClick([self, &skip, sure = std::make_shared<bool>(false)] { // shared: a click runs a copy of this
+        if (std::exchange(*sure, true)) return self->actions.skipFirst();
+        skip.children().front()->setText("Press again to skip them for good");
+    });
+    return m->show(go);
 }
 
 bool RaidPages::visible() const { return m && m->open; }
