@@ -8,7 +8,7 @@ namespace wl {
 class HudPromptCard {
 public:
     void update(const HudPrompt& p, float dt); // empty: it goes
-    void draw(HudInk& ink) const;
+    void draw(HudInk& ink, bool tapReload = false) const;
 
 private:
     HudPrompt m;

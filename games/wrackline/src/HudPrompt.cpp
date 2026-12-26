@@ -53,16 +53,24 @@ void HudPromptCard::update(const HudPrompt& p, float dt) {
     m_shown = std::min(m_shown + dt / 0.14f, 1.0f);
 }
 
-void HudPromptCard::draw(HudInk& ink) const {
+void HudPromptCard::draw(HudInk& ink, bool tapReload) const {
     if (m_shown <= 0.0f || m.empty()) return;
     const bool can = !m.key.empty();
+    const bool hold = m.key.rfind("Hold ", 0) == 0;
+    const std::string cap = hold ? m.key.substr(5) : m.key;
+    std::string action = m.verb;
+    if (hold && !action.empty()) {
+        action.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(action.front())));
+        action = "Hold to " + action;
+    }
+    const std::string tap = tapReload ? "   /   Tap to reload" : "";
     const float in = ease(m_shown), before = std::exchange(ink.alpha, ink.alpha * in);
 
     if (m.sign == "machine") {
         // Keep the body visible, including when two wrecks lie together.
-        const std::string label = m.verb + " " + m.thing;
+        const std::string label = action + " " + m.thing + tap;
         const float high = ink.sized(kSmall) + 13.0f;
-        const float key = can ? std::max(high - 8.0f, ink.measure(m.key, kSmall, HudInk::Bold).x + 12.0f) : 0.0f;
+        const float key = can ? std::max(high - 8.0f, ink.measure(cap, kSmall, HudInk::Bold).x + 12.0f) : 0.0f;
         const float extra = m.more.empty() ? 0.0f : ink.measure(m.more, kSmall).x + 12.0f;
         const vec2 extent(key + ink.measure(label, kSmall).x + extra + 22.0f, high);
         const vec2 middle = ink.size * 0.5f;
@@ -87,7 +95,7 @@ void HudPromptCard::draw(HudInk& ink) const {
         const float mid = at.y + 0.5f * high;
         if (can) {
             ink.box(at + vec2(4.0f), {key, high - 8.0f}, fade(kWhite, 0.12f), 3.0f, 1.0f, fade(kWhite, 0.48f));
-            ink.line(m.key, {at.x + 4.0f + 0.5f * key, mid}, kSmall, kWhite, HudInk::Middle, HudInk::Bold);
+            ink.line(cap, {at.x + 4.0f + 0.5f * key, mid}, kSmall, kWhite, HudInk::Middle, HudInk::Bold);
         }
         ink.line(label, {at.x + key + 12.0f, mid}, kSmall, kWhite);
         if (!m.more.empty()) ink.line(m.more, {at.x + extent.x - 10.0f, mid}, kSmall, kSoft, HudInk::Right);
@@ -97,11 +105,10 @@ void HudPromptCard::draw(HudInk& ink) const {
     }
 
     // How wide it is.
-    const bool hold = m.key.rfind("Hold ", 0) == 0;
-    const std::string cap = hold ? m.key.substr(5) : m.key;
     const TextureRef image = !m.item.empty() ? pictureOf(m.item) : !m.sign.empty() ? sign(m.sign) : nullptr;
     const bool pictured = image != nullptr;
-    const std::string head = m.thing.empty() ? m.verb : m.thing, over = m.thing.empty() ? std::string() : hold ? "Hold to " + (m.verb.empty() ? m.verb : std::string(1, static_cast<char>(std::tolower(m.verb[0]))) + m.verb.substr(1)) : m.verb;
+    const std::string head = m.thing.empty() ? action + tap : m.thing;
+    const std::string over = m.thing.empty() ? std::string() : action + tap;
     const std::string many = m.count > 1 ? "x" + std::to_string(m.count) : "";
     constexpr float kHead = 24.0f, kOver = 19.0f;
     const float room = std::max(0.30f * ink.size.x, 320.0f);
