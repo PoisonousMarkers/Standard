@@ -49,6 +49,23 @@ float facing(const Move& m) { return m.name.find("ramp") == std::string::npos ? 
 constexpr float kRates[] = {30.0f, 60.0f, 144.0f};
 }
 
+TEST_CASE("a front kick plants the left boot and drives the right sole through the hit point") {
+    Feel f;
+    const auto& frames = f.run(kOpen, kEast, 60.0f, 0.85f, [&](float t) { f.in.melee = once(t, 0.0f); });
+    bool connects = false;
+    for (const FeelFrame& frame : frames) {
+        if (frame.time > 0.20f && frame.time < 0.30f) {
+            const vec3 sole = frame.ball[1] - frame.feet;
+            if (glm::length(sole - vec3(1.10f, 0.65f, 0.0f)) < 0.10f) connects = true;
+        }
+        CHECK(std::abs(frame.sole[0]) < 0.025f);
+        CHECK(glm::length(frame.ball[0] - frames.front().ball[0]) < 0.035f);
+    }
+    CHECK(connects);
+    CHECK(std::abs(frames.back().sole[1]) < 0.025f);
+    CHECK(glm::length(frames.back().ball[1] - frames.front().ball[1]) < 0.035f);
+}
+
 TEST_CASE("feet that bear weight stay where they are, at any frame rate") {
     Feel f;
     for (const float hz : kRates) {
