@@ -8,6 +8,23 @@
 
 namespace wl {
 
+// A whole prop, or one part of a site. All its versions share one box and one choice of detail.
+struct SiteDetail {
+    enum class Reach { Normal, NearOnly, NoFarModel, Backdrop };
+    struct Part {
+        Entity entity;
+        float from; // m at a 60 degree vertical field of view
+    };
+    std::vector<Part> parts;
+    AABB bounds{};
+    bool allowNear = true, allowFar = true; // an authored backdrop may omit a material on one side of kFar
+    float seen = 0.0f;
+    float shown = -1.0f; // the chosen version's "from", negative when hidden
+
+    void add(Part part, const AABB& box, Reach reach = Reach::Normal);
+    bool select(const vec3& eye, float zoom, bool loading = false); // true if the visible parts need updating
+};
+
 class SiteView {
 public:
     // Models come in off the main thread, over some frames.
@@ -16,6 +33,8 @@ public:
     SiteView(const SiteView&) = delete;
     SiteView& operator=(const SiteView&) = delete;
 
+    // Material names come from the model and are shared by all distances.
+    static void soak(Material& m, const std::string& name);
     void update(const vec3& eye, float fovY, float dt); // radians: a sight brings everything nearer
     void finish(Renderer& renderer); // everything there now, for a picture
     bool ready() const { return m_loading.empty(); }
@@ -32,14 +51,10 @@ private:
         ModelRef model;
         Transform at;
         bool site = false;                 // its own model, not a prop
-        float from = 0.0f, to = 1.0e9f;    // m, seen between these
+        float from = 0.0f;                 // m, where this version takes over
         vec3 tint{1.0f};                   // of a site's lamps
-        int set = 0;                       // the versions of one thing for near and far have the same one, 0: it has no other
-    };
-    struct Part {
-        Entity entity;
-        vec3 lo, hi;
-        float from, seen; // m, from where and how far
+        int set = 0;                       // the versions of one thing share a number
+        SiteDetail::Reach reach = SiteDetail::Reach::Normal;
     };
     struct Light {
         Entity entity;
@@ -55,8 +70,8 @@ private:
     MeshRef m_tube; // of a lamp under a ceiling
     std::vector<Loading> m_loading;
     size_t m_all = 0;
-    std::vector<Part> m_parts;
-    std::unordered_map<std::string, std::vector<size_t>> m_versions; // of m_parts, by set and name: the same part for near and far
+    std::vector<SiteDetail> m_details;
+    std::unordered_map<std::string, size_t> m_versions; // index by set and, for large sites, part name
     struct Lamp : SiteFile::Lamp {
         bool roofed = false;
         Entity tube = kNullEntity;  // drawn round the one in the model, which glows the same for all lamps
