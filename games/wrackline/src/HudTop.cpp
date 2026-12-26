@@ -192,6 +192,8 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     const float x = stripCentre(ink, m_page);
     const float half = math::lerp(kHalf, std::clamp(ink.size.x * 0.5f - kPageWide - kPageGap, kStripMinimumHalf, kHalf), ease(m_page));
     const std::string extra = m.hazard && m_all > 0.0f && (lowHere() || m.hazard->urgent()) ? m.hazard->more() : "";
+    // The pack replaces the full-width edge fade. Keep the heading legible over bright sky.
+    if (m.packOpen) ink.box({x - half, kTop - 6.0f}, {2.0f * half, kRow - kTop + 29.0f}, fade(kGraphite, 0.65f * ease(m_page)), 4.0f);
     compass(ink, half);
     float below = readings(ink, half);
     if (!extra.empty() && ink.measure(extra, kSmall).x < 2.0f * half) {
