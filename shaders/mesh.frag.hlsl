@@ -883,7 +883,7 @@ float4 main(PSInput input) : SV_Target0 {
         if (SkyLight.y > 0.5) {
             float3 dir = (input.worldPos - CameraPos.xyz) / max(dist, 1e-4);
             float left = hazeLeft(CameraPos.xyz, dir, dist);
-            result = result * left + SKY_HAZE(dir) * (1.0 - left);
+            result = result * left + surfaceHaze(dir, left) * (1.0 - left);
         } else {
             float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
             result = result * t + FogColor.rgb * (1.0 - t);
