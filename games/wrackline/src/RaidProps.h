@@ -15,6 +15,8 @@ public:
     // Where everything is now; no raid: as before one. jump: no smooth way from where it was.
     void place(const Raid* raid, bool jump, const ExitMotion& motion = {});
 
+    void controls(const Raid* raid, const std::optional<WorkMotion>& motion, bool jump);
+
     // For the self-test
     bool rideThere(size_t exit) const; // the car or the boat can be seen
     bool packThere() const;
@@ -50,6 +52,13 @@ private:
     std::vector<Prop> m_exitProps; // by exit: buoy, call post or hatch
     std::vector<Prop> m_rides;     // by exit: the car or the boat
     Prop m_packProp;
+
+    struct Hardware {
+        Prop moving;
+        std::vector<Entity> lamps;
+    };
+    std::array<Hardware, static_cast<size_t>(Device::Count)> m_controls;
+    void buildControls(const Art& art);
 };
 
 } // namespace wl
