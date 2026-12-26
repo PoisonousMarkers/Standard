@@ -23,10 +23,10 @@ std::string tenths(float v) {
 // The words of the radio and the chart ("Slack water") say little to who hears them for the first time. Here stands what it does.
 const char* seaNow(Phase p) {
     switch (p) {
-    case Phase::Ebb: return "Tide going out";
+    case Phase::Ebb: return "Falling";
     case Phase::Slack: return "Low tide";
-    case Phase::Flood: return "Tide rising";
-    default: return "Sea coming in";
+    case Phase::Flood: return "Rising";
+    default: return "Last water";
     }
 }
 
@@ -52,9 +52,9 @@ void HudTide::read(const Raid& raid, const RaidLand& land, const vec3& feet, flo
 }
 
 HudHazard::Here HudTide::here() const {
-    if (m.floods <= 0.0) return {"The sea is " + tenths(std::max(m.water - m.ground, 0.0f)) + " deep here", "", true};
-    if (m.floods >= kNever) return {"Stays dry here to the end", "", false};
-    return {"Floods here in", clock(m.floods), m.floods < 60.0};
+    if (m.floods <= 0.0) return {tenths(std::max(m.water - m.ground, 0.0f)) + " deep", "", true};
+    if (m.floods >= kNever) return {"Stays dry", "", false};
+    return {"Flood in", clock(m.floods), m.floods < 60.0};
 }
 
 std::string HudTide::more() const {
