@@ -1234,7 +1234,15 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     if (b.slide < 0.01f) b.getUp.put(0.0f);
     const float hipsLie = std::pow(b.slide, st == MoveState::Slide ? 1.6f : 1.2f), legLies = 1.0f - std::pow(1.0f - b.slide, 1.5f);
     height = math::lerp(height, fluid ? lie.hips + 0.007f * shaken + 0.009f * rocks : 0.30f, fluid ? hipsLie : b.slide);
-    height = math::lerp(height, 0.92f - (fluid && p.climbsLedge ? 0.25f * bump(b.climbed, 0.02f, 0.26f, 0.55f, 0.92f) : 0.0f), b.climb); // low over the hands, the knees drawn up
+    if (fluid && p.climbsLedge) {
+        if (!b.onLedge) b.ledgeHigh = p.ledge.y - p.feet.y;
+        b.ledge = p.ledge, b.ledgeWay = p.ledgeWay, b.hasLedge = true;
+    }
+    b.onLedge = p.climbsLedge;
+    // The upright empty-handed stride must fold over a low edge before the supporting hand takes the weight.
+    const bool waistHigh = fluid && p.bare && p.climbsLedge && b.ledgeHigh > 0.55f && b.ledgeHigh <= 1.25f;
+    const float overHand = waistHigh ? bump(b.climbed, 0.0f, 0.20f, 0.33f, 0.54f) : 0.0f;
+    height = math::lerp(height, 0.92f - 0.10f * overHand - (fluid && p.climbsLedge ? 0.25f * bump(b.climbed, 0.02f, 0.26f, 0.55f, 0.92f) : 0.0f), b.climb); // low over the hands, the knees drawn up
     height = math::lerp(height, fluid ? 1.22f : 1.02f, b.swim);
     height = math::lerp(height, line.hangs - 0.97f, b.hang); // the arms reach the line
     height = math::lerp(height, b.body != kNullEntity ? 0.27f : 0.16f, b.down);
@@ -1302,13 +1310,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     chestTurn = glm::slerp(chestTurn, fluid ? leansAway * ry(0.5f * (toFolded * lie.open + twist)) : hipsTurn * rx(0.14f), b.slide);
     chestTurn = glm::slerp(chestTurn, lookTurn * rx(-1.05f), b.swim);
     // Over the hands that push while it goes up, upright again on top.
-    if (fluid && p.climbsLedge) {
-        if (!b.onLedge) b.ledgeHigh = p.ledge.y - p.feet.y;
-        b.ledge = p.ledge, b.ledgeWay = p.ledgeWay, b.hasLedge = true;
-    }
-    b.onLedge = p.climbsLedge;
     const float bends = fluid && b.hasLedge ? 0.60f * bump(b.climbed, 0.10f, 0.40f, 0.58f, 0.95f) : 0.0f;
-    chestTurn = glm::slerp(chestTurn, lookTurn * rx(-0.25f - bends), b.climb);
+    chestTurn = glm::slerp(chestTurn, lookTurn * rx(-0.25f - bends - 0.24f * overHand), b.climb);
     chestTurn = glm::slerp(chestTurn, ry(hipsYaw) * rx(1.5f), b.down);
     chestTurn = glm::slerp(chestTurn, fluid ? rolled(over.curl) : ry(hipsYaw) * rx(-0.95f), tuck); // curled over the knees
     // A little counter-rotation keeps the head behind the rising knee.
