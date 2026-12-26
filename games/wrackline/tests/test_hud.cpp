@@ -2,6 +2,7 @@
 // pictures are not there, and nothing may depend on them.
 #include "HudTide.h"
 #include "Hud.h"
+#include "HudPrompt.h"
 #include "RaidHud.h"
 #include "Robots.h"
 #include <cmath>
@@ -168,6 +169,37 @@ TEST_CASE("display: the use key's card, in reach, out of reach, held, and gone a
     with({.verb = "Climb"});
     CHECK(HudPrompt{}.empty());
     CHECK(HudPrompt{.key = "E"}.empty());
+}
+
+TEST_CASE("display: a wreck has a single short line, with room for the key and search progress") {
+    Screen screen;
+    HudInk ink;
+    ink.c = &screen.scene.ui();
+    HudPromptCard card;
+    HudPrompt p{.key = "E", .verb = "Search", .thing = "Picker wreck", .sign = "machine", .at = vec2(900, 360)};
+    const auto draw = [&] {
+        UiDrawList list;
+        ink.l = &list;
+        card.update(p, 0.5f);
+        card.draw(ink);
+        vec2 lo = screen.size, hi(0.0f);
+        for (const UiVertex& v : list.vertices()) lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+        CHECK(hi.y - lo.y < 40.0f);
+        CHECK(ink.alpha == 1.0f);
+        return hi.x - lo.x;
+    };
+    const float width = draw();
+    CHECK(width > ink.measure("Search Picker wreck", hud::kSmall).x);
+    CHECK(width < 250.0f);
+    p.key = "Hold X";
+    CHECK(draw() > width);
+    p.verb = "Getting into";
+    p.held = 0.5f;
+    CHECK(draw() > width);
+    p.more = "Not all searched";
+    p.verb = "Look into";
+    p.held = 0.0f;
+    CHECK(draw() > width);
 }
 
 TEST_CASE("display: what came into the pack is said, and goes again") {
