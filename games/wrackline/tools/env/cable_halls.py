@@ -2,6 +2,7 @@
 import math
 import numpy as np
 from place import Site
+from inland_lights import hang_lights
 from kit import unit
 import dress as D
 import pieces
@@ -203,6 +204,22 @@ def layout():
     return s
 
 
+def rack_cable(m, x, y, length, radius, ends, drift):
+    """Keep both ends on the bearers, just inside the next rack."""
+    # A five-sided tube rests on its bottom face, with one vertex at the top.
+    height = y + radius * math.cos(math.pi / 5)
+    reach = length / 2 - ends
+    start = np.array((x, height, -reach[0]))
+    finish = np.array((x + drift, height, reach[1]))
+    axis = unit(finish - start)
+    up = np.array((0, 1, 0))
+    side = np.cross(axis, up)
+    rim = [radius * (up * math.cos(a) + side * math.sin(a)) for a in np.arange(5) * math.tau / 5]
+    m.tube([start, finish], radius, 5, "cable")
+    m.face(start + rim, -axis, "cable")
+    m.face(finish + rim, axis, "cable")
+
+
 @D.look("hall_rack")
 def hall_rack(m, lo, hi, q):
     """Steel uprights with arms, and lengths of cable on them, some levels full, some robbed. You can see and shoot through."""
@@ -210,12 +227,16 @@ def hall_rack(m, lo, hi, q):
     for z in zs:
         for x in (-w + .05, w - .05): m.box((x - .05, 0, z - .05), (x + .05, H, z + .05), 0, "steel", skip="b")
         m.box((-w, H - .08, z - .04), (w, H, z + .04), 0, "steel", skip=""); m.box((-w - .06, 0, z - .1), (w + .06, .05, z + .1), 0, "steel")
-        for y in (.42, .92, 1.42, 1.92): m.box((-w + .1, y - .06, z - .035), (w - .1, y, z + .035), 0, "steel", skip="we", near=True)
+        for y in (.42, .92, 1.42, 1.92): m.box((-w + .1, y - .06, z - .035), (w - .1, y, z + .035), 0, "steel", skip="we")
     for y in (.42, .92, 1.42, 1.92):
         x = -w + .13; full = r.choice((.95, .8, .35))
         while x < w - .14:
             q_ = float(r.choice((.05, .07, .09, .12)));
-            if r.uniform() < full and x + 2 * q_ < w - .06: e = r.uniform(-.25, .2, 2); m.tube([(x + q_, y + q_, -L / 2 - e[0]), (x + q_ + r.uniform(-.03, .03), y + q_, L / 2 + e[1])], q_, 5, "cable")
+            if r.uniform() < full and x + 2 * q_ < w - .06:
+                ends = r.uniform(.005, .05, 2)
+                drift = r.uniform(-.007, .007)
+                if x + 2 * q_ + max(0, drift) <= w - .1:
+                    rack_cable(m, x + q_, y, L, q_, ends, drift)
             x += 2 * q_ + .015
     m.pop(); D.fringe(m, lo, hi, .3, 1.5)
 
@@ -807,8 +828,7 @@ def vents(m):
 def extras(s, m):
     """What belongs to this place alone."""
     shore(m); landing(m); vents(m); chase(m)
-    for x, y, z in HANGING:
-        for e in (-.5, .5): m.tube([(x + e, y + .1, z), (x + e, 9.9 if abs(z) > 0 else 9, z)], .012, 4, "iron")
+    hang_lights(s, m)
     for z in (-28, -20, -12, 4, 12, 20, 28): D.portal(m, "x", z, .8, -43.7, -20.3, H, .9, 1.7)      # Hall A's frames
     m.wear = .5; shells(m, s); m.wear = 1.0; tower(m); lantern(m); fallen_roof(m); cable_store(m); switch_room(m); bridge(m)
     plans = {("E", -19.7): ("-", "PL", "L", "TB", "l", "C", "-", "PL", "C"), ("W", -44.3): ("P", "L", "TC", "L", "B", "L", "P", "l", "C"), ("N", -32.3): ("-", "P", "TL", "TC", "-"), ("S", 32.3): ("-", "TP", "TL", "C", "-"),

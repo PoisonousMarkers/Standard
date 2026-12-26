@@ -1019,20 +1019,44 @@ def refuge_piers(m):
                     m.lathe((x + side * .585, 2.95, z + dz), "x", [(-.035, .002), (-.035, .04), (.035, .04), (.035, .002)], 6, "steel", True)
 
 
+def refuge_lamp_mount(m):
+    # The wall fixture hangs under the open deck. Close its back and tie it to the slab.
+    m.box((-30.14, 2.45, 6.05), (-29.86, 2.95, 6.09), .015, "steel", skip="")
+    m.box((-30.045, 2.85, 6.03), (-29.955, 3.12, 6.08), 0, "steel", skip="t")
+    m.box((-30.16, 3.065, 5.97), (-29.84, 3.12, 6.19), .014, "steel", skip="t")
+
+
+def refuge_laundry(m):
+    a, b = np.array((-32.75, 6.05, 6.9)), np.array((-30.6, 6.05, 5.45))
+    # Both ends of the line stand five centimetres off the concrete.
+    for at, axis in ((a, "x"), (b, "z")):
+        m.lathe(at, axis, [(-.06, .065), (-.035, .065), (-.035, .022),
+                            (.008, .022), (.008, .036), (.023, .036), (.023, 0)], 8)
+    loads = [(.36, .95, .85, "sailcloth"), (.78, .5, .6, "rubber")]
+    sag = .12
+    F.line_with(m, a, b, loads, sag)
+    # Peg both folds to the cord.
+    for centre, width, _, _ in loads:
+        for side in (-1, 1):
+            t = centre + side * .36 * width / np.linalg.norm(b - a)
+            x, y, z = a + (b - a) * t - (0, sag * 4 * t * (1 - t), 0)
+            m.box((x - .019, y - .045, z - .018), (x + .019, y + .04, z + .018), 0, "timber", skip="")
+
+
 def refuge(m):
     """The room on legs, as those who are caught by the tide find it: a light on the roof, a ring by the door, a bunk, a stove, a shelf."""
     y = 3.6; F.window(m, -26.8, 4.75, 8.4, E, 1.7, .75, .45, True); F.window(m, -33.2, 4.75, 7.6, W, 1.5, .75, 0, False); F.window(m, -31.3, 4.85, 5.0, N, 1.2, .6, .5, True); F.window(m, -28.7, 4.85, 12.0, S, 1.2, .6, 0, False)
     F.rail(m, [(-26.55, y, 12.2), (-26.55, y, 5.0)]); F.rail(m, [(-33.45, y, 5.0), (-33.45, y, 12.2)]); F.rail(m, [(-33.4, y, 4.75), (-30.2, y, 4.75)]); F.rail(m, [(-29.8, y, 12.25), (-26.6, y, 12.25)]); F.rail(m, [(-33.5, 6.9, 4.7), (-26.5, 6.9, 4.7), (-26.5, 6.9, 12.3), (-33.5, 6.9, 12.3)], closed=True)
     F.tide_signal(m, -32.2, 6.9, 6.2, 4.6, 90, (.9, .9)); F.arm_lamp(m, -30.05, 6.0, 5.0, N, .55, .2); F.arm_lamp(m, -30.0, 6.0, 12.0, S, .55, .2)
     m.tube([(-28.05 + .3 * math.cos(t), 5.3 + .3 * math.sin(t), 4.94) for t in np.linspace(0, math.tau, 15)[:-1]], .055, 7, "rubber", closed=True); [m.tube([(-28.05 + .3 * math.cos(t) - .07 * math.sin(t), 5.3 + .3 * math.sin(t) + .07 * math.cos(t), 4.87), (-28.05 + .3 * math.cos(t) + .07 * math.sin(t), 5.3 + .3 * math.sin(t) - .07 * math.cos(t), 4.87)], .02, 4, "cable", True) for t in (.8, 2.4, 3.9, 5.5)]
-    refuge_drain(m); refuge_piers(m)
+    refuge_drain(m); refuge_piers(m); refuge_lamp_mount(m)
     for x in (-32.6, -27.4):                                     # knees between the legs and the deck
         for z, d in ((6.15, 1), (10.85, -1)): m.prism([(z, 3.1), (z + d * .9, 3.1), (z, 2.2)] if d > 0 else [(z, 3.1), (z, 2.2), (z + d * .9, 3.1)], "x", x - .2, x + .2, style="clean")
     F.bunk(m, -32.8, y, 10.05, E, 1.95, .72, 2, (1, 0)); F.stove(m, -27.5, y, 7.9, W, 2.3, .5); F.shelf(m, -31.4, 5.0, 5.4, S, 1.7, .14, 2, .34, 21); F.hooks(m, -27.2, 5.3, 9.9, W, 1.3, 7, 5); F.dial(m, -29.9, 5.75, 11.6, N, .2, 5.2); F.leak(m, -32.79, 6.3, 8.3, E, 1.8, .3); F.leak(m, -29.6, 6.3, 11.59, N, 1.5, .3)
     F.shelf(m, -32.8, 5.75, 7.6, E, 1.5, .14, 1, .34, 33)
     # its own face: a painted lining as in a ship's cabin, boards underfoot, a storm lantern on a hook, blankets drying
     for x, z, yaw, w in ((-31.55, 5.4, S, 2.4), (-27.65, 5.4, S, .85), (-28.75, 11.6, N, 3.0), (-32.25, 11.6, N, 1.0), (-32.8, 8.5, E, 6.1), (-27.2, 8.5, W, 6.1)): F.lining(m, x, y, z, yaw, w, 1.9, "cabin", t=.02, seam=1.0)
-    F.boards(m, -32.0, -27.4, 6.0, 11.0, y, gone=.04); F.lantern(m, -30, 5.62, 8.5, 6.4); F.line_with(m, (-32.75, 6.05, 6.9), (-30.6, 6.05, 5.45), [(.36, .95, .85, "sailcloth"), (.78, .5, .6, "rubber")])
+    F.boards(m, -32.0, -27.4, 6.0, 11.0, y, gone=.04); F.lantern(m, -30, 5.62, 8.5, 6.4); refuge_laundry(m)
 
 
 def along_the_wall(m):
