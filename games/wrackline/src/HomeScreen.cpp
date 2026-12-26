@@ -1501,6 +1501,7 @@ struct HomeScreen::Impl {
                     if (tabs[i].page.name == "Workshops") group.last = i;
             }
             Button& b = mouseButton(*tabRow, group.name, [this, k] { showPage(groups[k].last); }, 23.0f);
+            b.setId(std::string("home_section_") + group.icon);
             b.be(Button::Kind::Section);
             b.setSign(group.icon);
             b.setPadding(UiEdges(58, 9, 22, 9)).setSize(px(222), px(62));
