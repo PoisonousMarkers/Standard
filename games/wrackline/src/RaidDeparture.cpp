@@ -77,6 +77,19 @@ Device RaidScene::frameControl() {
 
 void RaidScene::dressPose(PlayerPose& p, float alpha) {
     PackScene::dressPose(p, alpha);
+    // Stay slung between strokes when the muzzle would pass through a worktop or valve.
+    // This includes spent stations, where the player may be bending down for the part.
+    if (m_game && m_game->map().lockdown && p.aim < 0.01f && p.sinceShot > 0.4f && p.reload >= 1 &&
+        p.state == MoveState::Ground && yawForward(p.yaw).z < -0.64f && !m_input.fireHeld && !m_input.firePressed) {
+        for (int i = 0; i < static_cast<int>(Device::Count); ++i) {
+            const auto& s = Raid::station(static_cast<Device>(i));
+            const vec3 delta = p.feet - s.anchor;
+            if (std::abs(p.feet.y - s.floor) < 0.5f && std::abs(delta.x) < 0.84f && delta.z > 0 && delta.z < 1.26f) {
+                p.gunLowered = true;
+                break;
+            }
+        }
+    }
     if (m_game && m_game->motion()) m_game->motion()->pose(p);
     if (m_controlFilm && m_raidShot == 181) p.fadeDistance = 0;
     if (m_motion.index < 0) return;
