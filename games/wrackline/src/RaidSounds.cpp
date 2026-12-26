@@ -562,7 +562,8 @@ void RaidSounds::events(Audio& audio, Soundscape& scape, const RaidGame& game) {
             if (e.text == phaseName(Phase::Slack)) scape.radio().sayOnce("radio_slack");
             break;
         case RaidFx::News: // PLACEHOLDER: only the radio's click; nobody has spoken the lines yet
-            if (e.noise > 0.0f) {
+            if (raid.lockdown() && e.noise > 0.0f) play(audio, scape, "skip_call", mouth, How::Thing);
+            else if (e.noise > 0.0f) {
                 play(audio, scape, "crate_tip", e.at, How::Thing);
                 play(audio, scape, "debris_fall", e.at, How::Thing);
             } else play(audio, scape, "radio_open", e.at, How::Page);

@@ -151,6 +151,8 @@ TEST_CASE("uplands: the early trail needs only the archive, service exits also n
     CHECK_FALSE(raid.archived());
     r.use(Raid::archive);
     CHECK_FALSE(raid.terminal(Raid::archive));
+    REQUIRE_FALSE(raid.events.empty());
+    CHECK(raid.events.back().noise > 0.0f);
     CHECK(raid.open(r.south));
     CHECK_FALSE(raid.open(r.east));
     CHECK_FALSE(raid.open(r.west));
@@ -193,6 +195,7 @@ TEST_CASE("uplands: relay first, resume in the mill and leave before the last ga
     CHECK(west == raid.times().length);
     until(south);
     CHECK_FALSE(raid.open(r.south));
+    CHECK(raid.status(r.south) == "Sealed");
     CHECK(raid.open(r.east));
     until(east);
     CHECK_FALSE(raid.open(r.east));

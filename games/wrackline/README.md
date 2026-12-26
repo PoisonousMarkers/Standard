@@ -492,7 +492,7 @@ You start at the south trailhead facing north. The direct climb exposes you on t
 lead past the Sawmill to the west and the Nursery to the east. Lookout overlooks the rear service track.
 Use **E** at the reader inside Field Lab to copy its archive. South Trail accepts the archive until 65% of the raid
 has passed. Use **E** at Rolling Mill's switchboard to enable both service gates once you have the archive.
-You can visit the mill first. East Service seals at 85% and West Service stays live until zero.
+You can visit the mill first. Operating either terminal can attract nearby patrols. East Service seals at 85% and West Service stays live until zero.
 Walk into an open gate to leave. The times and loot tables are provisional.
 
 For a standalone run use `--uplands --set-out`. The standalone Uplands shortcut and `--preview-profile` use

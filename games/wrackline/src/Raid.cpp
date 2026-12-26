@@ -6,6 +6,8 @@
 namespace wl {
 
 namespace {
+// PLACEHOLDER. The mill contactor carries farther than the archive reader.
+constexpr float kReaderNoise = 20.0f, kContactorNoise = 36.0f;
 constexpr float kUpDown = 2.5f; // metres above or below a thing you can still use it from: a swimmer's feet hang low
 std::string secondsText(double s) { return std::to_string(static_cast<int>(std::ceil(std::max(s, 0.0) - 1.0e-6))) + " s"; }
 } // namespace
@@ -111,6 +113,8 @@ std::string Raid::status(size_t i) const {
     if (m_map.exits[i].shut) return "Out of order";
     const Window w = window(i);
     if (lockdown()) {
+        if ((place(i).name == "South Trail" && m_seconds >= kSouth * m_t.length) ||
+            (place(i).name == "East Service" && m_seconds >= kEast * m_t.length)) return "Sealed";
         if (!m_archive) return "Find the archive";
         if (!m_relay && place(i).name != "South Trail") return "Restore mill relay";
     }
@@ -175,7 +179,9 @@ void Raid::use(const vec3& feet) {
     if (const auto at = terminal(feet)) {
         if (*at == archive) m_archive = true;
         else m_relay = true;
-        events.push_back({RaidFx::News, *at, 0.0f, objective()});
+        const bool copy = *at == archive;
+        events.push_back({RaidFx::News, *at, copy ? kReaderNoise : kContactorNoise,
+                          copy ? "Archive copied" : "Mill relay online"});
         return;
     }
     const int at = usable(feet);
@@ -256,7 +262,9 @@ void Raid::clock(double before) {
         const auto warn = [&](double at, const char* text) {
             if (before < at && m_seconds >= at) events.push_back({RaidFx::News, {}, 0.0f, text});
         };
+        warn(kSouth * m_t.length - 60.0, "South Trail seals in one minute");
         warn(kSouth * m_t.length, "Security sealed South Trail");
+        warn(kEast * m_t.length - 60.0, "East Service seals in one minute");
         warn(kEast * m_t.length, "East Service sealed. West Service is the last way out");
         warn(m_t.length - 60.0, "Perimeter lockdown in one minute");
         return;
