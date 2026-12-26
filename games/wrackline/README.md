@@ -403,7 +403,9 @@ The movement and shooting test without `--loot` has none of this, and no weight 
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
-| into the container or out of it, or else its place on you or the pouch | E | RB |
+| Take everything that fits from an open container, including items as the search reveals them | E | Select Take all |
+| Move one stack between the pack and an open container | R | RB |
+| Move one stack between your pack and your kit or pouch with no container open | E | RB |
 | drop it on the ground | G, or drag it off the panels | Y |
 | put back, close | Esc | B |
 | Save the loot, load it | F6, F7 | |

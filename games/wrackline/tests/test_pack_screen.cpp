@@ -379,6 +379,20 @@ TEST_CASE("pack screen: mouse") {
     }
 }
 
+TEST_CASE("pack screen: E takes the whole container regardless of hover") {
+    Bench b;
+    b.loot->pack.bag.slots[0] = {"medicine", 1};
+    b.openBag({{"bolts", 4}, {"copper_cable", 2}});
+    SUBCASE("over one loot stack") { b.mouse(b.at(kThere)); }
+    SUBCASE("over your own items") { b.mouse(b.at(kFirst)); }
+    SUBCASE("off both grids") { b.mouse({700, 500}); }
+    b.key(SDL_SCANCODE_E);
+    CHECK(b.loot->cases()[static_cast<size_t>(b.bag)].holds.empty());
+    CHECK(b.loot->pack.count("bolts") == 4);
+    CHECK(b.loot->pack.count("copper_cable") == 2);
+    CHECK(b.loot->pack.count("medicine") == 1);
+}
+
 TEST_CASE("pack screen: a case beside the pack") {
     Bench b;
     b.openBag({{"bolts", 4}, {"copper_cable", 2}, {"medicine", 3}});
@@ -390,8 +404,8 @@ TEST_CASE("pack screen: a case beside the pack") {
     CHECK(b.has(kFirst) == Stack{"copper_cable", 2});
     b.focus(kFirst);
     b.frame();
-    CHECK(b.reads("E  to lost bag"));
-    b.key(SDL_SCANCODE_E); // with a case open: into the case
+    CHECK(b.reads("R  to lost bag"));
+    b.key(SDL_SCANCODE_R); // with a case open: into the case
     CHECK(b.has(kFirst).empty());
     CHECK(b.has({Where::Case, 1}).count == 2);
     b.focus({Where::Pack, 0});
@@ -447,7 +461,7 @@ TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") 
     b.body.looking = b.screen.openCase();
     for (int i = 0; i < 400; ++i) b.frame();
     CHECK_FALSE(b.reads("Searching"));
-    CHECK(b.reads("E  to pack"));
+    CHECK(b.reads("R  to pack"));
     CHECK(b.has(kThere) == Stack{"bulwark_core", 1});
     b.focus(kThere);
     b.frame();
@@ -457,7 +471,7 @@ TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") 
     b.key(SDL_SCANCODE_E);
     b.focus(kFirst);
     b.frame();
-    CHECK(b.reads("E  to wreck"));
+    CHECK(b.reads("R  to wreck"));
 }
 
 TEST_CASE("pack screen: quick move names the kit when a gun has a place") {
@@ -906,13 +920,13 @@ TEST_CASE("pack screen: Take all during a search takes what turns up, also after
 
     // A hidden thing does nothing, whatever you press on it.
     b.focus(kThere);
-    for (const Key k : {SDL_SCANCODE_RETURN, SDL_SCANCODE_E, SDL_SCANCODE_F, SDL_SCANCODE_G}) b.key(k);
+    for (const Key k : {SDL_SCANCODE_RETURN, SDL_SCANCODE_R, SDL_SCANCODE_F, SDL_SCANCODE_G}) b.key(k);
     CHECK(b.loot->pack.bag.empty());
     CHECK(b.loot->ground().empty());
     CHECK(b.reads("Searching"));
 
     b.body.looking = wreck;
-    b.click(b.ui().find("pack_take_all")->screenRect().center());
+    b.key(SDL_SCANCODE_E); // the remaining items still have to be discovered
     for (int i = 0; i < 400; ++i) b.frame();
     CHECK_FALSE(b.loot->searching(c));
     CHECK(b.loot->pack.count("bulwark_core") == (room ? 1 : 0));

@@ -85,7 +85,19 @@ void LootScene::dress(PlayerPose& p) const {
     p.quietBoots = on[Pack::kBoots].item == "quiet_boots";
 }
 
+static void pressLootKey(SDL_Scancode key, bool down) {
+    SDL_Event e{};
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.scancode = key;
+    e.key.down = down;
+    SDL_PushEvent(&e);
+}
+
 void LootScene::update(float dt) {
+    if (m_lootOptions.shot == 10 && m_screen.visible()) {
+        ++m_shotStep;
+        if (m_shotStep == 20 || m_shotStep == 24) pressLootKey(SDL_SCANCODE_E, m_shotStep == 20);
+    }
     read();
     Input& in = app().input();
     const bool playing = !m_mainMenu.visible();
@@ -195,7 +207,7 @@ void LootScene::stageLoot() {
     if (n >= 3) give({{"shell_plate", 2}, {"copper_cable", 4}, {"bolts", 7}, {"halyard_sight_open", 1}, {"medicine", 3}, {"tinned_food", 4}});
     if (n >= 3) m_loot->moveAny({Loot::Where::Pack, 4}, Loot::Where::Pouch, 3, -1);
     if (n == 4) give({{"wheel_motor", 2}, {"weapon_drawing", 1}, {"books", 2}, {"camera_glass", 3}, {"pump_valve", 3}});
-    if (n == 2 || n == 3) m_stagedUse = true; // 2: caught in the middle, 3: until it is searched
+    if (n == 2 || n == 3 || n == 10) m_stagedUse = true; // 2: caught in the middle, 3: until it is searched
     if (n == 4) openPack(-1);
     if (n == 5 || n == 6 || n == 8 || n == 9) {
         if (n == 5) m_sim->motor().teleport({-34, 0, -35}); // the empty lane
@@ -249,13 +261,6 @@ void LootScene::tripSelftest() {
 // Real keys on the real scene, as in YardScene.
 void LootScene::selftestStep() {
     if (m_lootOptions.trip) return tripSelftest();
-    auto press = [](SDL_Scancode key, bool down) {
-        SDL_Event e{};
-        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-        e.key.scancode = key;
-        e.key.down = down;
-        SDL_PushEvent(&e);
-    };
     const int t = m_step - m_phaseStart;
     ++m_step;
     auto check = [&](bool ok, const char* what) {
@@ -269,8 +274,8 @@ void LootScene::selftestStep() {
     };
     // Down at one step and up a few later.
     auto tap = [&](int at, SDL_Scancode key) {
-        if (t == at) press(key, true);
-        if (t == at + 4) press(key, false);
+        if (t == at) pressLootKey(key, true);
+        if (t == at + 4) pressLootKey(key, false);
     };
     const auto filled = [](const Store& s) { return static_cast<int>(std::count_if(s.slots.begin(), s.slots.end(), [](const Stack& x) { return !x.empty(); })); };
     const Loot::Case& c = m_loot->cases().front();
@@ -298,7 +303,6 @@ void LootScene::selftestStep() {
         }
         if (t > 190 && t < 600 && !m_loot->searching(c)) {
             check(!m_loot->at({Loot::Where::Case, 0}, 0).empty(), "its things turn up one after another");
-            m_count = filled(c.holds);
             next();
         }
         if (t == 600) check(false, "the search comes to an end"), next();
@@ -306,7 +310,7 @@ void LootScene::selftestStep() {
     case 1: // move something over, close with Tab
         tap(10, SDL_SCANCODE_E);
         if (t == 20) {
-            check(filled(c.holds) == m_count - 1 && m_loot->carried() > 0.0f, "E moves a stack into the pack");
+            check(c.holds.empty() && m_loot->carried() > 0.0f, "E takes all the stacks into the pack");
             m_speed = m_sim->time();
         }
         if (t == 30) check(m_sim->time() > m_speed, "the game goes on behind the pack");
@@ -345,8 +349,8 @@ void LootScene::selftestStep() {
         if (t == 0) {
             m_loot->pack.bag.slots.assign(m_loot->pack.bag.slots.size(), {});
             play(Area::Course);
-            press(SDL_SCANCODE_W, true);
-            press(SDL_SCANCODE_LSHIFT, true);
+            pressLootKey(SDL_SCANCODE_W, true);
+            pressLootKey(SDL_SCANCODE_LSHIFT, true);
         }
         if (t == 50) {
             m_speed = m_sim->motor().horizontalSpeed();
@@ -357,8 +361,8 @@ void LootScene::selftestStep() {
             const float now = m_sim->motor().horizontalSpeed();
             SD_INFO("selftest: {:.2f} m/s empty, {:.2f} m/s with {:.0f} kg", m_speed, now, m_sim->motor().carried());
             check(m_sim->motor().sprinting() && now < m_speed - 1.0f, "a heavy pack slows a sprint");
-            press(SDL_SCANCODE_W, false);
-            press(SDL_SCANCODE_LSHIFT, false);
+            pressLootKey(SDL_SCANCODE_W, false);
+            pressLootKey(SDL_SCANCODE_LSHIFT, false);
             next();
         }
         break;
@@ -372,9 +376,9 @@ void LootScene::selftestStep() {
         if (t == 30) {
             check(wrecks() == 1 && wreck.machine == "lark" && wreck.sealed && static_cast<int>(m_loot->ground().size()) == m_count, "a broken machine leaves a wreck, and nothing on the ground");
             check(m_loot->target().type == Loot::Target::Type::None, "out of reach from where you stand");
-            press(SDL_SCANCODE_W, true);
+            pressLootKey(SDL_SCANCODE_W, true);
         }
-        if (t == 45) press(SDL_SCANCODE_W, false);
+        if (t == 45) pressLootKey(SDL_SCANCODE_W, false);
         if (t == 60) {
             check(m_loot->target().type == Loot::Target::Type::Case && m_loot->target().index == last, "a few steps, and it can be searched");
         }
@@ -389,8 +393,8 @@ void LootScene::selftestStep() {
             m_count = filled(wreck.holds);
             check(m_count > 0, "and it is not empty");
         }
-        tap(175, SDL_SCANCODE_E);
-        if (t == 185) check(filled(wreck.holds) == m_count - 1 && m_loot->carried() > 0.0f, "E moves a part of it into the pack");
+        tap(175, SDL_SCANCODE_R);
+        if (t == 185) check(filled(wreck.holds) == m_count - 1 && m_loot->carried() > 0.0f, "R moves a part of it into the pack");
         tap(190, SDL_SCANCODE_TAB);
         for (int i = 0; i < 5; ++i) tap(200 + 10 * i, SDL_SCANCODE_F9);
         if (t == 260) {
