@@ -1,4 +1,5 @@
 #include "PlayerModel.h"
+#include "PlayerGravity.h"
 #include "LineGunView.h"
 #include "Props.h"
 #include "Footwork.h"
@@ -1050,7 +1051,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     b.sit.to(st == MoveState::Slide ? 1.0f : 0.0f, 9.0f, 0.4f, dt);
     b.slid = st != MoveState::Slide ? b.slid : b.lastState == MoveState::Slide ? b.slid + dt : 0.0f; // it holds while the pose lets go
     b.flying = st != MoveState::Air ? 9.0f : b.lastState == MoveState::Air ? b.flying + dt : 0.0f;
-    if (fluid) b.lift.to(st == MoveState::Air ? math::clamp(0.01f - 0.016f * p.velocity.y, -0.07f, 0.08f) : -0.9f * b.steps.sunk(), st == MoveState::Air ? 9.0f : 14.0f, 0.55f, dt);
+    if (fluid) b.lift.to(st == MoveState::Air ? math::clamp(0.01f - 0.016f * p.velocity.y, -0.07f, 0.08f) : -0.9f * b.steps.sunk(), st == MoveState::Air ? 9.0f : 14.0f * kPlayerJumpRate, 0.55f, dt);
     else b.lift.to(st == MoveState::Air ? math::clamp(-0.011f * p.velocity.y, -0.06f, 0.07f) : 0.0f, 11.0f, 0.55f, dt);
     if (fluid) { // the same at every frame rate, further over, and with a little more weight in it
         b.push.to(0.017f * p.motion.lean * onFeet * glm::dot(gain, lookF), 9.5f, 0.65f, dt);
@@ -1120,7 +1121,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         // How far it still is to the ground, and when it will be there.
         float left = 9.0f;
         if (st == MoveState::Air) {
-            constexpr float kFall = 9.81f;
+            constexpr float kFall = kPlayerGravity;
             const auto until = [&](float high) { return (p.velocity.y + std::sqrt(p.velocity.y * p.velocity.y + 2.0f * kFall * std::max(high, 0.0f))) / kFall; };
             float high = b.flying < 8.0f ? b.over : 9.0f;
             if (p.world)
@@ -1212,7 +1213,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         in.yaw = p.yaw, in.turning = turning;
         in.sprint = b.sprint, in.aim = p.aim, in.loose = loose, in.crouch = p.crouch, in.air = b.air;
         in.ground = ground * (1.0f - b.roll), in.still = b.still;
-        in.rise = st == MoveState::Air ? std::max(b.rise, p.velocity.y) : b.rise, in.dip = 0.50f * b.steps.sunk(), in.reach = b.reachDown.at, in.slope = b.steps.slope();
+        // The back has its own spring. A second filter on the way up leaves it folded at the apex.
+        in.rise = (st == MoveState::Air ? p.velocity.y : b.rise) / kPlayerJumpRate;
+        in.dip = 0.50f * b.steps.sunk(), in.reach = b.reachDown.at, in.slope = b.steps.slope();
         in.leap = math::saturate(0.5f - 0.1f * b.rise), in.knee = (b.first ? 1.0f : -1.0f) * (1.0f - b.sprung) * math::saturate(b.speed / 3.0f);
         const vec3 middle2 = 0.5f * (b.steps.foot(0).at + b.steps.foot(1).at) - p.feet;
         in.feet = {glm::dot(middle2, yawRight(hipsYaw)), glm::dot(middle2, yawForward(hipsYaw))};
@@ -1629,16 +1632,28 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         }
         if (!fluid) f.at.y += 0.10f * std::max(toe, 0.0f) * (1.0f - std::max({b.air, b.swim, b.slide, b.climb, tuck})); // on the toes: heel and ankle rise
         if (b.swim > 0.0f) f.turn = glm::slerp(f.turn, pelvis.turn * rx(-0.9f), b.swim);
+        float raise = 0.0f;
+        // A planted ankle can move sideways as the knee straightens. Check the finished sole
+        // against the actual surface, leaving deliberate boot placements on vehicles alone.
+        if (fluid && p.world && st == MoveState::Ground && hold.standing && speed < 0.2f && boot.weight == 0.0f && brace == 0.0f) {
+            for (float z : {kHeelBehind, -kBallAhead}) {
+                const vec3 at = f.point({0.0f, -kAnkle, z});
+                const RayHit hit = p.world->raycast(Ray{at + vec3(0, 0.12f, 0), vec3(0, -1, 0)}, 0.14f, kLayerDefault);
+                if (hit && hit.distance > 0.0f && hit.normal.y > 0.6f) raise = std::max(raise, hit.point.y - at.y);
+            }
+            if (raise <= 0.001f) raise = 0.0f;
+        }
         if (lowDown > 0.0f) { // no part of the sole goes into the ground
             float lowest = 1.0f;
             for (const vec3& at : {vec3(0, -kAnkle, kHeelBehind), vec3(0, -kAnkle, -kBallAhead), vec3(0, 0.02f - kAnkle, -kTipAhead)}) lowest = std::min(lowest, overFloor(f.point(at)));
-            if (lowest < 0.0f) {
-                leg = reach(hip, leg.end - math::kUp * (lowest * lowDown), knee, kThigh, b.shin);
-                const vec3 front = safeNormal(leg.middle - (hip + leg.end) * 0.5f, hipsF) + hipsF * 0.4f;
-                j[s ? kThighR : kThighL] = limb(hip, leg.middle, front);
-                j[s ? kShinR : kShinL] = limb(leg.middle, leg.end, front);
-                f.at = leg.end;
-            }
+            raise = std::max(raise, -lowest * lowDown);
+        }
+        if (raise > 0.0f) {
+            leg = reach(hip, leg.end + math::kUp * raise, knee, kThigh, b.shin);
+            const vec3 front = safeNormal(leg.middle - (hip + leg.end) * 0.5f, hipsF) + hipsF * 0.4f;
+            j[s ? kThighR : kThighL] = limb(hip, leg.middle, front);
+            j[s ? kShinR : kShinL] = limb(leg.middle, leg.end, front);
+            f.at = leg.end;
         }
         // The front of the boot stays flat on the floor while the heel comes up; off the floor it hangs straight.
         const float onFloor = fluid ? (1.0f - std::max({b.air, b.swim, b.down, rolledLegs})) * (hold.standing ? 1.0f : 0.25f) : 0.0f;

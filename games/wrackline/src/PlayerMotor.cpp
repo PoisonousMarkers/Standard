@@ -1,4 +1,5 @@
 #include "PlayerMotor.h"
+#include "PlayerGravity.h"
 #include "Steps.h"
 #include <algorithm>
 
@@ -7,9 +8,6 @@ namespace wl {
 namespace {
 constexpr float kRadius = 0.3f;
 constexpr float kGravity = 9.81f;
-// A 25% faster takeoff and its square in gravity preserve the apex at 80% of the airtime.
-constexpr float kPlayerGravityScale = 1.25f * 1.25f;
-constexpr float kPlayerGravity = kGravity * kPlayerGravityScale;
 constexpr float kSwimDepth = 1.2f;  // deeper than this you swim
 constexpr float kFloatDepth = 1.3f; // how far the feet hang under the surface
 
