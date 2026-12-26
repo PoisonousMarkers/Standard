@@ -132,7 +132,13 @@ std::vector<JointFrame> Rig::solveOwn(const std::array<JointFrame, kMain>& main,
         }
         if (turn.w < 0.0f) turn = -turn;
         const float angle = glm::degrees(glm::angle(turn)), share = angle > 1e-3f ? std::min(p.rule.share, p.rule.most / angle) : p.rule.share;
-        out[p.name] = {base.point(p.rest - restOf(p.against) + p.rule.slide * math::saturate(angle / std::max(p.rule.slideAt, 1.0f))), base.turn * part(turn, share)};
+        // The collarbone turns towards the shoulder but cannot stretch as the arm yields to the rifle.
+        // Carry the shell with the arm joint while keeping the slide in the collarbone frame.
+        const bool shoulder = p.follows == ArmL || p.follows == ArmR;
+        const vec3 anchor = shoulder ? limb.at : base.at;
+        const vec3 offset = p.rest - restOf(shoulder ? p.follows : p.against);
+        const vec3 slide = p.rule.slide * math::saturate(angle / std::max(p.rule.slideAt, 1.0f));
+        out[p.name] = {anchor + base.turn * (offset + slide), base.turn * part(turn, share)};
     }
     return out;
 }
