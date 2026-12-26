@@ -258,15 +258,17 @@ private:
 
     void finish() {
         m_done = true;
+        FlatsBenchTotals total;
         for (Stop& s : m_stops) {
+            total.add(s.ms);
             const float n = static_cast<float>(std::max(s.gpuFrames, 1));
             s.gpuMs /= n;
             for (auto& p : s.passes) p.second /= n;
         }
         std::erase_if(m_stops, [](const Stop& s) { return s.ms.empty(); });
-        const std::string text = table();
+        const std::string text = table(total);
         SD_INFO("\n{}", text);
-        const Json all = json();
+        const Json all = json(total);
         const std::string js = all.dump(2) + "\n";
         const size_t dot = m_options.file.find_last_of('.');
         const std::string beside = m_options.file.substr(0, dot) + ".json";
@@ -292,14 +294,15 @@ private:
         return out;
     }
 
-    std::string table() const {
+    std::string table(const FlatsBenchTotals& total) const {
         const Renderer& r = m_app->renderer();
         const ProcessMemory end = processMemory();
         std::string t = "WRACKLINE, a raid on the real Flats\n\n";
         t += "Graphics card  " + gpuText(SDL_PROP_GPU_DEVICE_NAME_STRING) + ", through " + m_app->gpu().backendName() + "\n";
         t += line("Machine        %s, %d GB of memory, %d threads\n", SDL_GetPlatform(), SDL_GetSystemRAM() / 1024, SDL_GetNumLogicalCPUCores());
         t += line("Window         %d x %d, drawn at %d x %d, ", r.frameSize().x, r.frameSize().y, r.stats().renderSize.x, r.stats().renderSize.y);
-        t += std::string(qualityName(r.settings().quality)) + line(", %d frames at each stop\n", m_options.frames);
+        t += std::string(qualityName(r.settings().quality)) + "\n";
+        t += line("Measured       %zu frames in %.3f s, %.2f FPS overall\n", total.frames, total.ms * 1e-3, total.fps());
         t += line("\nLoading        first picture after %.1f s, you can play after %.1f s; slowest frame until then %.0f ms\n", m_firstFrame * 1e-3, m_ready * 1e-3, wide(m_loadWorst));
         t += line("Memory         %.0f MB at the first picture, %.0f MB when you can play, %.0f MB at the end; most ever %.0f MB\n", wide(m_atFirstFrame.now), wide(m_atReady.now), wide(end.now), wide(end.peak));
         const GpuMemory g = GpuMemory::now();
@@ -307,12 +310,12 @@ private:
         t += line("On the card    %.0f MB: pictures %.0f, meshes %.0f, what frames are drawn in %.0f\n", mb(g.total()), mb(g.textures), mb(g.buffers), mb(g.targets));
         t += "\nms: thousandths of a second; 16.7 is 60 frames a second. \"1% low\": the slowest hundredth of the frames. \"work\": without waiting\n"
              "for the card or the screen. A hitch is a frame that takes twice as long as the usual one, and 4 ms more.\n\n";
-        t += line("  %-18s%8s%8s%8s%8s%8s%8s%9s%8s%8s%8s%8s%10s\n", "", "median", "mean", "1% low", "worst", "work", "card", "hitches", "draws", "most", "shadow", "probe", "triangles");
+        t += line("  %-18s%8s%8s%8s%8s%8s%8s%8s%9s%8s%8s%8s%8s%10s\n", "", "frames", "median", "mean", "1% low", "worst", "work", "card", "hitches", "draws", "most", "shadow", "probe", "triangles");
         for (const Stop& s : m_stops) {
             const double n = static_cast<double>(s.ms.size());
             const FrameTimes f{s.ms}, w{s.work};
             const auto hitches = std::count_if(m_hitches.begin(), m_hitches.end(), [&](const Hitch& h) { return h.where == s.name; });
-            t += line("  %-18s%8.2f%8.2f%8.2f%8.2f%8.2f%8.2f%9d%8.0f%8u%8.0f%8.0f%10.0f\n", s.name.c_str(), wide(middle(s.ms)), wide(f.average()), wide(f.low()), wide(*std::max_element(s.ms.begin(), s.ms.end())), wide(middle(s.work)), wide(s.gpuMs),
+            t += line("  %-18s%8zu%8.2f%8.2f%8.2f%8.2f%8.2f%8.2f%9d%8.0f%8u%8.0f%8.0f%10.0f\n", s.name.c_str(), s.ms.size(), wide(middle(s.ms)), wide(f.average()), wide(f.low()), wide(*std::max_element(s.ms.begin(), s.ms.end())), wide(middle(s.work)), wide(s.gpuMs),
                       static_cast<int>(hitches), s.draws / n, s.worstDraws, s.shadows / n, s.probes / n, s.triangles / n);
         }
         t += "\nWhat the processor does in a frame, ms (they lie within each other)\n";
@@ -346,7 +349,7 @@ private:
         return t;
     }
 
-    Json json() const {
+    Json json(const FlatsBenchTotals& total) const {
         const ProcessMemory end = processMemory();
         const GpuMemory g = GpuMemory::now();
         Json j;
@@ -356,11 +359,12 @@ private:
         j["firstPictureS"] = rounded(m_firstFrame * 1e-3), j["playS"] = rounded(m_ready * 1e-3), j["loadWorstMs"] = rounded(wide(m_loadWorst));
         j["memoryMB"] = {{"first", rounded(wide(m_atFirstFrame.now))}, {"play", rounded(wide(m_atReady.now))}, {"end", rounded(wide(end.now))}, {"peak", rounded(wide(end.peak))}};
         j["cardMB"] = {{"textures", g.textures / 1048576}, {"meshes", g.buffers / 1048576}, {"targets", g.targets / 1048576}};
+        j["measured"] = {{"frames", total.frames}, {"ms", rounded(total.ms)}, {"fps", rounded(total.fps())}};
         j["stops"] = Json::array();
         for (const Stop& s : m_stops) {
             const double n = static_cast<double>(s.ms.size());
             Json o;
-            o["name"] = s.name, o["medianMs"] = rounded(wide(middle(s.ms))), o["meanMs"] = rounded(wide(FrameTimes{s.ms}.average())), o["low1Ms"] = rounded(wide(FrameTimes{s.ms}.low()));
+            o["name"] = s.name, o["frames"] = s.ms.size(), o["medianMs"] = rounded(wide(middle(s.ms))), o["meanMs"] = rounded(wide(FrameTimes{s.ms}.average())), o["low1Ms"] = rounded(wide(FrameTimes{s.ms}.low()));
             o["worstMs"] = rounded(wide(*std::max_element(s.ms.begin(), s.ms.end()))), o["workMs"] = rounded(wide(middle(s.work))), o["cardMs"] = rounded(wide(s.gpuMs));
             o["draws"] = rounded(s.draws / n), o["mostDraws"] = s.worstDraws, o["shadowDraws"] = rounded(s.shadows / n), o["probeDraws"] = rounded(s.probes / n), o["triangles"] = rounded(s.triangles / n);
             o["passes"] = Json::object();

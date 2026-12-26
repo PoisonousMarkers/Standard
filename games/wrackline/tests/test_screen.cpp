@@ -1,4 +1,5 @@
 // The graphics settings, their page, what the screen effects do to the picture, and the benchmark's sums.
+#include "FlatsBench.h"
 #include "GraphicsBench.h"
 #include "GraphicsPage.h"
 #include "ScreenFx.h"
@@ -324,6 +325,16 @@ TEST_CASE("graphics: the page shows what is set, and sets it") {
     CHECK(&graphicsPage(page, a) != nullptr);
     CHECK(page.find("graphics/DLSS"));
     CHECK(page.find("graphics/Ray tracing"));
+}
+
+TEST_CASE("bench: the Flats count every measured frame across stops of different lengths") {
+    FlatsBenchTotals total;
+    CHECK(total.fps() == 0.0);
+    total.add({10.0f});
+    total.add({20.0f, 20.0f, 20.0f, 20.0f, 20.0f});
+    CHECK(total.frames == 6);
+    CHECK(total.ms == 110.0);
+    CHECK(total.fps() == doctest::Approx(6000.0 / 110.0));
 }
 
 TEST_CASE("bench: average, slowest hundredth, and the table") {
