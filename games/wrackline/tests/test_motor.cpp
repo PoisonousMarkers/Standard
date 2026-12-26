@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "PlayerMotor.h"
+#include "Footwork.h"
 #include <functional>
 #include <memory>
 
@@ -52,6 +53,40 @@ struct Course {
     float z() const { return motor->feet().z; } // forward is -Z
 };
 } // namespace
+
+TEST_CASE("footwork: a raised edge under the toe or side supports the planted boot") {
+    for (const bool toe : {true, false}) {
+        Course c;
+        // The front left boot rests at x -0.134, z -0.115. Its ball and heel miss the edge.
+        if (toe) c.box({0, 0.06f, -0.37f}, {1, 0.12f, 0.20f});
+        else c.box({-0.26f, 0.06f, 0}, {0.20f, 0.12f, 1});
+        c.physics.sync();
+        Footwork boots;
+        Gait g;
+        g.world = &c.physics;
+        boots.step(g, MotionTuning{}, kDt);
+        CHECK(boots.foot(0).at.y == doctest::Approx(0.12f).epsilon(0.01));
+        CHECK(std::abs(boots.foot(1).at.y) < 0.002f);
+    }
+}
+
+TEST_CASE("footwork: on a continuous slope each boot follows its own plane") {
+    Course c;
+    const quat tilt = glm::angleAxis(0.28f, vec3(0, 0, 1));
+    const vec3 normal = tilt * math::kUp;
+    Gait g;
+    g.feet.y = 1.0f;
+    c.box(g.feet - normal * 0.25f, {4, 0.5f, 4}, tilt);
+    c.physics.sync();
+    g.world = &c.physics;
+    Footwork boots;
+    boots.step(g, MotionTuning{}, kDt);
+    for (int side : {0, 1}) {
+        const Foothold& foot = boots.foot(side);
+        CHECK(glm::dot(foot.up, normal) > 0.999f);
+        CHECK(std::abs(glm::dot(foot.at - g.feet, normal)) < 0.002f);
+    }
+}
 
 TEST_CASE("speeds match the design table") {
     Course c;
