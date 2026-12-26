@@ -81,10 +81,10 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     // carry the weight across without tipping the whole pack from side to side.
     if (in.emptyHands > 0.0f) {
         const float stride = level * in.alongStride;
-        o.pelvis.y = math::lerp(o.pelvis.y, -0.095f * stride * std::cos(hipsYaw), in.emptyHands);
-        o.chest.y = math::lerp(o.chest.y, 0.115f * stride * std::cos(cycle - 0.10f), in.emptyHands);
+        o.pelvis.y = math::lerp(o.pelvis.y, -0.095f * stride, in.emptyHands);
+        o.chest.y = math::lerp(o.chest.y, 0.080f * stride, in.emptyHands);
         o.pelvis.z *= 1.0f - 0.52f * in.emptyHands;
-        o.chest.z *= 1.0f - 0.68f * in.emptyHands;
+        o.chest.z *= 1.0f - 0.83f * in.emptyHands;
         o.across *= 1.0f - 0.35f * in.emptyHands;
         o.give.x *= 1.0f - 0.35f * in.emptyHands;
     }
