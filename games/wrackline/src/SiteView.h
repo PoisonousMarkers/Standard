@@ -10,17 +10,19 @@ namespace wl {
 
 // A whole prop, or one part of a site. All its versions share one box and one choice of detail.
 struct SiteDetail {
+    enum class Reach { Normal, NearOnly, NoFarModel, Backdrop };
     struct Part {
         Entity entity;
         float from; // m at a 60 degree vertical field of view
     };
     std::vector<Part> parts;
     AABB bounds{};
+    bool allowNear = true, allowFar = true; // an authored backdrop may omit a material on one side of kFar
     float seen = 0.0f;
     float shown = -1.0f; // the chosen version's "from", negative when hidden
 
-    void add(Part part, const AABB& box, bool nearOnly);
-    bool select(const vec3& eye, float zoom); // true if the visible parts need updating
+    void add(Part part, const AABB& box, Reach reach = Reach::Normal);
+    bool select(const vec3& eye, float zoom, bool loading = false); // true if the visible parts need updating
 };
 
 class SiteView {
@@ -50,7 +52,7 @@ private:
         float from = 0.0f;                 // m, where this version takes over
         vec3 tint{1.0f};                   // of a site's lamps
         int set = 0;                       // the versions of one thing share a number
-        bool backdrop = false;             // hills and town stretch across the map
+        SiteDetail::Reach reach = SiteDetail::Reach::Normal;
     };
     struct Light {
         Entity entity;
