@@ -2353,7 +2353,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const Yield asked = gives;
                     // In a run every knee knocks against it; the hands soften that.
                     const float running1 = std::max(smooth(b.sprint), smooth(math::saturate((b.speed - 1.5f) / 2.0f)) * ground);
-                    const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at)));
+                    // As the gun returns to low carry, let it shed the push it needed in the sprint pose.
+                    const float sprintWeight = math::saturate(b.sprint);
+                    const float braking = st == MoveState::Ground && !p.sprinting ? 4.0f * sprintWeight * (1.0f - sprintWeight) : 0.0f;
+                    const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at))) * (1.0f - braking);
                     if (soft > 0.0f) { // in two stages: it sets off as softly as it arrives
                         const float by = 1.0f - std::exp(-50.0f * dt);
                         b.softly = {math::lerp(b.softly.move, asked.move, by), math::lerp(b.softly.turn, asked.turn, by)};
