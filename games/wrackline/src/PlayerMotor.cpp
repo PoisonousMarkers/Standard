@@ -310,6 +310,8 @@ void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, M
 void PlayerMotor::swimUnder(const vec3& dir) {
     const vec3 feet = m_body.feet();
     const float half = 0.5f * m_body.settings().height;
+    // In open water a high quay is no reason to dive.
+    if (!m_physics->raycast(Ray{feet + math::kUp * half, math::kUp}, 30.0f, kLayerWorld)) return;
     const float reach = 2.0f * kRadius;
     const auto blocked = [&](float y) {
         return m_physics->capsuleCast({feet.x, y + half, feet.z}, kRadius, half - kRadius, quat(1, 0, 0, 0), dir, reach, kLayerWorld);

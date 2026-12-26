@@ -38,7 +38,7 @@ TEST_CASE("flats water: leave the flooded Settling Ponds hut through its store d
     const auto ponds = std::find_if(plans.begin(), plans.end(), [](const SitePlan& p) { return std::string_view(p.key) == "ponds"; });
     REQUIRE(ponds != plans.end());
     const auto site = readSite(*ponds, dataText("../sites/ponds.json"), shippedLoot().containers);
-    REQUIRE(site);
+    REQUIRE(site.has_value());
     Waterfront b;
     for (const auto& box : site->solids) b.box(box.lo, box.hi);
     b.physics.sync();
@@ -58,14 +58,15 @@ TEST_CASE("flats water: leave the flooded Settling Ponds hut through its store d
     }
 }
 
-TEST_CASE("flats water: stay at the surface against a solid wall or a climbable jetty") {
+TEST_CASE("flats water: stay at the surface against walls and both high and climbable jetties") {
     Waterfront b;
     b.box({-10, -1, -20}, {10, 0, 10});
     b.box({-8, 0, -5}, {-1, 9, -4});
+    b.box({-1, 3, -12}, {1, 5, -4}); // above the swimmer's reach, clear underneath
     b.box({1, 3, -12}, {8, 3.4f, -4});
     b.physics.sync();
     PlayerMotor motor(b.physics, {-3, 1.7f, 0}, b.player, b.tuning);
-    for (const float x : {-3.0f, 3.0f}) {
+    for (const float x : {-3.0f, 0.0f, 3.0f}) {
         CAPTURE(x);
         motor.teleport({x, 1.7f, 0});
         b.swim(motor, 3.0f, {0, 1}, 300);
