@@ -79,8 +79,9 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 ## Armour collection review
 
-On `codex/cosmetics`, compare all five sets from the back in motion and from the front with a gun raised.
-Check the mirror, pack clearance, saved mixes and performance against the issued suit on Windows after the demo hold.
+Checked on `codex/cosmetics` with a large pack, mixed saves, the mirror, both sleeve foundations in the rifle sequence,
+and two sets against the issued suit on Windows. Recheck the Looks page inside the combined demo after integration.
+Preserve the newer player weights. This branch changes no GLB files.
 
 ## Industrial coast review
 

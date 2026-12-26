@@ -10,7 +10,8 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 Local source on `codex/cosmetics`. **Looks → Explore sets** previews Caisson, Tern, Sounder, Shale and Bobbin.
 The five free outfits share the existing six save slots. The mirror and player build the extra fittings on the same joints.
-Windows checks are pending the end of the Sightline demo hold. See [the design notes](armour-collections.md).
+Windows D3D12 passed 26 focused tests. All five were reviewed in motion, including a separate Halyard IV check of both
+sleeve foundations with Demo 7 weights. See [the design notes and measurements](armour-collections.md).
 
 ## Incoming damage
 
