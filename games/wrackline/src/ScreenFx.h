@@ -12,6 +12,7 @@ struct ScreenState {
     bool alive = true;
     float underWater = 0.0f; // metres the camera is below the surface; 0: above it
     float aim = 0.0f;        // 0 from the hip .. 1 down the sight
+    bool shoulder = false;   // the camera follows the player, rather than watching from elsewhere
     float aimDistance = 30.0f; // metres to what the aim is on
     bool playing = true;     // false behind a menu: only the lens itself, and time stands still
 };
