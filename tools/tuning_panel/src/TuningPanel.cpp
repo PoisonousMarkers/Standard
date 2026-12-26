@@ -304,11 +304,16 @@ void TuningPanel::onFrame(float dt) {
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##filter", "Find a setting", &m_filter);
         if (ImGui::BeginChild("values")) {
-            bool open = false; // sections with one name follow each other under one heading
-            for (size_t i = 0; i < m_sections.size(); ++i) {
-                Section& s = *m_sections[i];
-                if (i == 0 || m_sections[i - 1]->desc.name != s.desc.name) open = drawHeading(s);
-                if (open && s.shown) drawSection(s);
+            const Section* heading = nullptr;
+            bool open = false;
+            for (auto& section : m_sections) {
+                Section& s = *section;
+                if (!s.shown) continue;
+                if (!heading || heading->desc.name != s.desc.name) {
+                    heading = &s;
+                    open = drawHeading(s);
+                }
+                if (open) drawSection(s);
             }
         }
         ImGui::EndChild();
@@ -364,7 +369,7 @@ void TuningPanel::drawSection(Section& s) {
                 fieldsToJson(*s.desc.info, s.bound, now, {});
                 if (now[f->name] == s.defaults[f->name]) s.values.erase(f->name);
                 else s.values[f->name] = now[f->name];
-                m_saveIn = kSaveDelay;
+                if (!s.desc.sessionOnly) m_saveIn = kSaveDelay;
             }
             ImGui::PopID();
         }
@@ -375,22 +380,23 @@ void TuningPanel::drawSection(Section& s) {
 
 void TuningPanel::resetAll() {
     for (auto& s : m_sections) {
+        if (!s->shown) continue; // a different scene's settings must survive a reset here
+        if (!s->desc.sessionOnly && !s->values.empty()) m_saveIn = kSaveDelay;
         s->values = Json::object();
         // Only the fields shown here: the game may have moved the others on since.
         Json own = Json::object();
         for (const Field* f : s->fields)
             if (s->defaults.contains(f->name)) own[f->name] = s->defaults[f->name];
-        if (s->shown) fieldsFromJson(*s->desc.info, s->bound, own, {});
+        fieldsFromJson(*s->desc.info, s->bound, own, {});
     }
-    m_saveIn = kSaveDelay;
 }
 
 // --- File ------------------------------------------------------------------------------------
 
-std::string TuningPanel::changedJson() const {
+std::string TuningPanel::changedJson(bool forFile) const {
     Json out = Json::object();
     for (const auto& s : m_sections)
-        if (!s->values.empty()) out[s->desc.name].update(s->values); // sections may share a name
+        if ((forFile ? !s->desc.sessionOnly : s->shown) && !s->values.empty()) out[s->desc.name].update(s->values);
     return out.dump(2);
 }
 
@@ -405,6 +411,7 @@ void TuningPanel::load() {
     }
     size_t count = 0;
     for (auto& s : m_sections) {
+        if (s->desc.sessionOnly) continue;
         const auto it = j.find(s->desc.name);
         if (it == j.end() || !it->is_object()) continue;
         for (const Field* f : s->fields)
@@ -420,7 +427,7 @@ void TuningPanel::save() {
     // Written beside it and moved over it, so a crash can't leave half a file.
     const fs::path path = fromUtf8(m_config.file), fresh = fromUtf8(m_config.file + ".new");
     std::ofstream out(fresh, std::ios::trunc);
-    out << changedJson() << '\n';
+    out << changedJson(true) << '\n';
     out.close();
     std::error_code error;
     if (out) fs::rename(fresh, path, error);

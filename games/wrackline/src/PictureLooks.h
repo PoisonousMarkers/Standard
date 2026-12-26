@@ -1,6 +1,7 @@
 #pragma once
 // Picture looks remain available for scripted comparisons. The live keys preview UI fonts.
 #include <app/Application.h>
+#include <functional>
 #include <memory>
 #include <render/RenderSettings.h>
 #include <string>
@@ -28,6 +29,7 @@ public:
     void onFrame(float dt) override;
 
     int at() const { return m_at; }
+    std::function<void(PostProcess&)> preview; // F1 changes only the renderer's copy, after the scene sets its look
     void show(int i); // with its name
     void startFonts(int first, bool remember, bool named);
     // For comparing: once the scene has stood for `settle` frames, a picture of it in every look, then the end.

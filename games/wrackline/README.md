@@ -227,9 +227,11 @@ and Combat in a test raid; those on the test pages are not saved.
 
 ## Changing the numbers while you play
 
-**F1** opens a panel with a slider for every number, over the running game (when the editor is built too:
-`SD_BUILD_EDITOR`, on by default). Click the game to play with the panel still up. Changes are kept in
-`tuning.json` in the player's folder; **Copy changes** puts them on the clipboard, **Reset all** goes back.
+**F1** opens live picture controls at home, in raids and in the yard when built with
+`SD_BUILD_EDITOR=ON` (the default). Click the game to play with the panel still up. Switch **Enabled**
+off for a comparison. Picture changes last until you quit. In the practice yard the panel also offers
+gameplay sliders saved in `tuning.json`. Campaign difficulty stays separate. **Copy changes** copies
+the visible sections' changes and **Reset all** resets those sections.
 
 The same numbers are text files, for when there is no panel:
 
