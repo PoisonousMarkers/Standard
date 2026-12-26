@@ -357,10 +357,10 @@ void HomeScene::openOut(RaidOutFocus from) {
     }
     if (g.uplands) {
         const double length = rules.timesFor(g.profile.difficulty).length;
-        o.word = {"The last shift left its records at Field Lab. Perimeter security is still running."};
+        o.word = {"All exits start open. The Field Lab archive is optional."};
         o.forecast = {{"South Trail seals", "with " + clockText(length * (1.0 - Raid::kSouth)) + " left"},
                       {"East Service seals", "with " + clockText(length * (1.0 - Raid::kEast)) + " left"},
-                      {"West Service seals", "at zero"}};
+                      {"Remaining exits seal", "at zero"}};
     } else if (g.town.number("Forecast", 0.0f) > 0.0f) {
         const Forecast f = forecast(land, rules, g.profile.difficulty);
         char low[64];
@@ -405,6 +405,7 @@ void HomeScene::openOut(RaidOutFocus from) {
     o.boat = g.boat;
     if (!m_out.visible()) m_outFromPages = m_screen.visible();
     m_screen.close();
+    m_outPortrait = ui().size().x < ui().size().y;
     m_out.out(o, from);
 }
 
@@ -497,7 +498,10 @@ void HomeScene::update(float dt) {
     }
     const StaitheFile::Place* near = m_staithe.near();
     m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : near && near->page != "Contracts" ? near->page : walking() ? "Trade" : "", m_screen.goingOut() || m_out.visible() || (near && near->page == "Out"), m_tuning.controls.volume, dt);
-    if (real() && m_out.visible()) m_out.update();
+    if (real() && m_out.visible()) {
+        if (m_outPortrait != (ui().size().x < ui().size().y)) openOut(RaidOutFocus::Destination);
+        m_out.update();
+    }
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 

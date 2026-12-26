@@ -105,11 +105,11 @@ TEST_CASE("in a long sprint the gun does not stay in the forearm") {
         }
 }
 
-TEST_CASE("the demo rifle clears the arm at rest and after a sprint") {
+TEST_CASE("the demo rifle clears the arm at rest, walking, sprinting and stopping") {
     Touching f;
     f.bag = PlayerPose::Pack::Big;
-    std::array<float, 2> deepest{};
-    std::array<int, 2> samples{};
+    std::array<float, 4> deepest{};
+    std::array<int, 4> samples{};
     f.run(kOpen, kEast, 60.0f, 5.0f, [&](float t) {
         if (t < 0.001f) {
             f.give({kHalyard, kKedge}, kHalyard);
@@ -118,10 +118,10 @@ TEST_CASE("the demo rifle clears the arm at rest and after a sprint") {
         }
         f.in.move = {0, t >= 1.5f && t < 3.5f ? 1.0f : 0.0f};
         f.in.sprint = t >= 2.0f && t < 3.5f;
-        if (t < 1.0f || (t >= 1.5f && t < 4.5f)) return;
+        if (t < 1.0f) return;
         REQUIRE(f.sim->guns().current() == kHalyard);
         REQUIRE(f.gunNow(kHalyard).shape());
-        const size_t stop = t < 1.5f ? 0 : 1;
+        const size_t stop = t < 1.5f ? 0 : t < 2.0f ? 1 : t < 3.5f ? 2 : 3;
         ++samples[stop];
         deepest[stop] = std::max(deepest[stop], f.now(t, false)[0][Touching::Arms].depth);
     });

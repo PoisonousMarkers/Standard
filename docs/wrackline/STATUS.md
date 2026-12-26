@@ -7,6 +7,13 @@ the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels 
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
 
+## Destination and equipment review on `codex/raid-atlas`
+
+The ramp shows both survey charts. Pick a destination and deploy at standard difficulty.
+Field reports are available on hover. The shoulder plates follow the corrected arm joint and
+the lowered rifle pose leaves room for the magazine. Demo 9 uses its own max character slot.
+Windows checks remain pending while Demo 8 is running.
+
 ## Line gun removal on `codex/no-line`
 
 Raids and the yard no longer equip the line gun. Legacy inventory slot 2 stays reserved so the

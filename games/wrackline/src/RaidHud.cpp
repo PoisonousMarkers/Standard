@@ -367,7 +367,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions, const std::string& 
 
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("WRACKLINE", m->actions.dry ? "Uplands   /   Recover the lab archive and escape before lockdown." : "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
+    UiPanel& panel = m->begin("WRACKLINE", m->actions.dry ? "Uplands   /   Scavenge and leave before lockdown." : "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {
@@ -426,7 +426,7 @@ void RaidPages::arrive(const std::string& tide, const std::string& goal) {
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     wl::title(words, name, 72.0f, kCream);
     // A first raid has no difficulty to choose, so it names none.
-    label(words, m->actions.dry ? "Recover the Field Lab archive before lockdown." : goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
+    label(words, m->actions.dry ? "Exit before lockdown. The lab archive is optional." : goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
     UiNode& groove = words.add<UiNode>();
     groove.setWidth(px(460.0f)).setHeight(px(5.0f));
     groove.style.normal.background = {vec3(kSoft), 0.25f};
@@ -692,7 +692,7 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
             Picture& chart = picture(tile, art(hills ? "map/uplands.jpg" : "map/flats.jpg"), vec2(0.0f));
             chart.setSize(fill(), fill());
             if (!selected) chart.tint = vec4(0.74f, 0.78f, 0.80f, 1.0f);
-            label(tile, hills ? "Recover the lab archive and escape before lockdown."
+            label(tile, hills ? "Escape before lockdown. Lab archive optional."
                               : "Salvage the coast and escape the rising tide.", 22.0f, kCream).setWidth(fill());
             tile.onClick([self, selected, hills] {
                 if (!selected && self->actions.destination) self->actions.destination(hills);
