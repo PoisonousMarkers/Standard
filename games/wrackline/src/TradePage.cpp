@@ -96,6 +96,11 @@ struct TradePage::Impl {
             cost->setAlign(TextAlign::Right).setWidth(px(table ? 68.0f : 90.0f));
             focusRing = false;
         }
+        void applyTheme(const UiTheme& theme) override {
+            UiButton::applyTheme(theme);
+            // The full-width highlight already shows focus. An enlarged row clips against the scroll view.
+            style.focused.scale = style.pressed.scale = 1.0f;
+        }
         void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
             const bool active = !table && m->item == item && m->side == side;
             title->color = active ? ink : paper;
@@ -119,6 +124,10 @@ struct TradePage::Impl {
                 return true;
             }
             if (dy == 0 || table) return false;
+            if (dy < 0 && m->shelf(side, false).near(0) == this && m->host.goOut) {
+                m->host.goOut();
+                return true;
+            }
             ctx.navigate(0, dy);
             if (const Tile* t = m->tile(ctx.focused()); t && (t->side != side || t->table)) ctx.setFocus(this);
             return true;
@@ -408,7 +417,8 @@ struct TradePage::Impl {
     void showSide() {
         for (size_t i = 0; i < 2; ++i) {
             const bool active = shelves[i].side == side;
-            shelves[i].view->parent()->setVisible(active);
+            const bool empty = shelves[0].items.empty() && shelves[1].items.empty();
+            shelves[i].view->parent()->setVisible(active || empty);
             dress(*modes[i], 25.0f, active);
             modes[i]->children().front()->setVisible(active);
         }
@@ -676,10 +686,11 @@ struct TradePage::Impl {
             flat(p.add<UiNode>().setHeight(px(1)), kTrack, 0);
         };
         UiNode& head = strip(parent, 78);
+        head.setGap(16.0f);
         name = &label(head, "", 55, paper, true);
         name->setWidth(sd::fill());
         name->wrap = false;
-        label(head, "Balance   ", 20, muted);
+        label(head, "Balance", 20, muted);
         balance = &label(head, "", 26, paper, true);
         balance->wrap = false;
         traderRow = &strip(parent, 52);
@@ -709,7 +720,7 @@ struct TradePage::Impl {
         for (const Side s : {Side::Theirs, Side::Ours}) {
             UiNode& list = left.add<UiNode>();
             list.setHeight(sd::fill());
-            makeShelf(shelf(s, false), list, s, false, s == Side::Theirs ? "Nothing to buy until after the next raid." : "You own nothing that they buy here.");
+            makeShelf(shelf(s, false), list, s, false, s == Side::Theirs ? "There is nothing to buy here until after the next raid." : "You own nothing that they buy here.");
         }
 
         UiNode& table = row.add<UiNode>();

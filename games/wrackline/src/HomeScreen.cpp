@@ -1365,6 +1365,7 @@ struct HomeScreen::Impl {
                         {.say = [this](const std::string& text) { say(text); },
                          .acted = [this] { acted(); },
                          .wantedFor = [this](const std::string& item) { return wantedFor(item); },
+                         .goOut = [this] { want = out; askedOut = true; },
                          .showsTrader = [this] { return beside() > 350.0f; },
                          .focus = [this](UiNode* n) { want = n; }});
         };

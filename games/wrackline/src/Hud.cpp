@@ -43,8 +43,8 @@ struct Hud::Impl::Canvas : UiNode {
         if (!h->started) return;
         ink.begin(ctx, list, paint, h->time);
         if (!h->s.packOpen) {
-            const vec4 tint(0.025f, 0.055f, 0.08f, 0.68f);
-            ink.stretched(edge, {0, 0}, {ink.size.x, 174.0f}, tint, {0, 1}, {1, 0});
+            const vec4 tint(0.025f, 0.055f, 0.08f, 0.82f);
+            ink.stretched(edge, {0, 0}, {ink.size.x, 235.0f}, tint, {0, 1}, {1, 0});
             ink.stretched(edge, {0, ink.size.y - 222.0f}, {ink.size.x, 222.0f}, tint);
         }
         if (h->s.alive) {

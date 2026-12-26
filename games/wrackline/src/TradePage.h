@@ -28,6 +28,7 @@ public:
         std::function<void(const std::string&)> say;                    // a line that stays a few seconds
         std::function<void()> acted;                                    // the town has changed
         std::function<std::string(const std::string&)> wantedFor;       // who still asks for a thing, a line each
+        std::function<void()> goOut;                                   // move focus from the first row to Go out
         std::function<bool()> showsTrader;                               // the host already supplies the trader caption
         std::function<void(UiNode*)> focus;                             // once the layout knows where it is
     };

@@ -766,7 +766,7 @@ void HomeScene::stage() {
     case 1: break; // a new game
     case 2: m_screen.open("Storage"); break;
     case 3: m_screen.open("Trade"); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break; // both ways
-    case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_X}); break;
+    case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_X, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN}); break;
     case 5: m_screen.open("Contracts"); break;
     case 6: m_screen.open("Workshops"); keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break;
     case 7: category(0); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_F}); break; // as many rounds as possible

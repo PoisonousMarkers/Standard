@@ -427,9 +427,19 @@ TEST_CASE("graphics: the page shows what is set, and sets it") {
     UiNode* dof = page.find("graphics/focus");
     REQUIRE(dof);
     CHECK(dof->value() == 0.0f);
-    CHECK(dof->navigate(ui, 1, 0));
+    Input input;
+    ui.layout({1920, 1080});
+    ui.setFocus(dof);
+    const auto move = [&](Key key) {
+        for (bool down : {true, false}) {
+            input.beginFrame();
+            input.onKey(key, down);
+            ui.update(input, {1920, 1080}, 1.0f / 60.0f);
+        }
+    };
+    move(SDL_SCANCODE_RIGHT);
     CHECK(now.focusBlur == doctest::Approx(0.05f));
-    CHECK(dof->navigate(ui, -1, 0));
+    move(SDL_SCANCODE_LEFT);
     CHECK_FALSE(renderSettings(now, {}).depthOfField);
     // Built again, with a card that can do more.
     a.support = [] { return GraphicsSupport{true, true}; };

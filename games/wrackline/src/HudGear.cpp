@@ -236,7 +236,7 @@ void HudGear::draw(HudInk& ink) const {
     if (switching > 0.0f) {
         ink.alpha *= switching;
         for (const auto& gun : m.others) {
-            strip(ink, {corner.x, top});
+            strip(ink, {corner.x, top}, gun);
             top -= kStrip + kStripGap;
         }
         ink.alpha = before;
