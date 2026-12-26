@@ -97,7 +97,7 @@ struct Studio : Scene {
             }
             if (review < clipCount()) show(review);
             else { kit.select(1,review - clipCount()); show(0); }
-            seek(last()/2);
+            seek(last());
             ++review;
         }
         target = std::min(target, last()); // a new magazine can shorten a paused reload

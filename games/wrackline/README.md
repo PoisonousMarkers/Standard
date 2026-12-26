@@ -789,4 +789,4 @@ choose a motion, pause on the affected frame, then select **Shoulders** under **
   These offsets are previews and never change a campaign.
 - **View** switches shoulder, aim and framing. Interaction clips show the character in isolation.
   Scenes, interactable props, projectiles and NPCs are omitted.
-- `--sweep` visits each clip midpoint and each primary choice, then quits.
+- `--sweep` plays through each clip and each primary choice, then quits.

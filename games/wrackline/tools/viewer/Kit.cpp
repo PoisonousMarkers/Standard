@@ -161,6 +161,11 @@ void Kit::dress(PlayerModel& model) {
     m_parts.setVisible(false); // clear stale attachments until the new pose
 }
 
-void Kit::parts(PlayerModel& model) { m_parts.pose(model, m_loadout); }
+void Kit::parts(PlayerModel& model) {
+    // Re-seat the inspected part, keeping the same loadout after the clip.
+    const GunFrame& frame = model.gunFrame(primary());
+    const auto* part = frame.change < 1.0f ? m_loadout.fitted(primary(), frame.changing) : nullptr;
+    m_parts.pose(model, m_loadout, part ? part->id : "");
+}
 
 } // namespace wl::viewer
