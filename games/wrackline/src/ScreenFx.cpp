@@ -36,7 +36,9 @@ constexpr float kRingGrows = 2.6f, kBlastSmear = 0.8f, kBlastContrast = 0.10f; /
 // --- Depth of field ---
 // PLACEHOLDER: at 1080p the most distant background softens by about two pixels.
 constexpr float kFieldFocus = 9.0f, kFieldStop = 1.4f; // metres, f-stop
-constexpr float kTargetMargin = 1.15f, kFocusReturn = 8.0f; // keep the whole target sharp, ease back at this rate per second
+constexpr float kTargetMargin = 0.12f, kMarginMin = 2.0f, kMarginMax = 8.0f; // fraction of target depth, bounded in metres
+constexpr float kProtected = 4.0f, kFocusReturn = 8.0f; // suit and weapon in metres, speed of returning from aim per second
+constexpr float kHipRadius = 2.2f, kAimRadius = 4.0f; // maximum radius in pixels at 1080p
 constexpr float kMenuFocus = 0.7f, kMenuStop = 2.0f; // m, f-stop: behind a menu nothing is sharp
 
 // --- What moves ---
@@ -75,7 +77,7 @@ struct ScreenFx::Impl {
     template <typename F> static void each(F&& f) { // every field this class writes
         f(&PostProcess::exposure), f(&PostProcess::contrast), f(&PostProcess::saturation), f(&PostProcess::tint), f(&PostProcess::temperature), f(&PostProcess::sharpen);
         f(&PostProcess::bloomIntensity), f(&PostProcess::bloomRadius), f(&PostProcess::lensDirt), f(&PostProcess::lensHalo), f(&PostProcess::filmGrain);
-        f(&PostProcess::focusBlur), f(&PostProcess::focusRange), f(&PostProcess::focusDistance), f(&PostProcess::aperture), f(&PostProcess::autoFocus);
+        f(&PostProcess::focusBlur), f(&PostProcess::focusRange), f(&PostProcess::focusBand), f(&PostProcess::focusDistance), f(&PostProcess::aperture), f(&PostProcess::autoFocus);
         f(&PostProcess::motionBlur), f(&PostProcess::motionBlurTurn);
         f(&PostProcess::edgeShade), f(&PostProcess::edgeShadeFrom), f(&PostProcess::lensWater), f(&PostProcess::lensWobble);
         f(&PostProcess::shock), f(&PostProcess::shockAt), f(&PostProcess::shockRadius), f(&PostProcess::radialBlur);
@@ -155,16 +157,24 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
     p.filmGrain = i.grain ? kGrain : 0.0f;
     const bool field = i.focus && s.playing && s.alive && s.shoulder;
     const bool behindMenu = i.focus && !s.playing;
-    // Blur varies with reciprocal distance. Ease it away as the sight comes up, keeping the suit and cover clear.
-    const float aim = glm::smoothstep(0.0f, 1.0f, s.aim);
-    const float distance = std::max(kFieldFocus, s.aimDistance * kTargetMargin);
+    // Only a real hit gets a band. A ray into the sky should leave the usual field lens alone.
+    const bool target = field && s.aimDistance > 0.0f;
+    const float aim = target ? glm::smoothstep(0.0f, 1.0f, s.aim) : 0.0f;
+    const float margin = math::clamp(s.aimDistance * kTargetMargin, kMarginMin, kMarginMax);
+    const float distance = std::max(kFieldFocus, s.aimDistance + margin);
     const float ratio = math::lerp(1.0f, kFieldFocus / distance, aim);
     // See further immediately. Briefly crossing a post should not throw the background out of focus.
-    i.focusRatio = field ? std::min(ratio, follow(i.focusRatio, ratio, kFocusReturn, dt)) : 1.0f;
+    i.focusRatio = target ? std::min(ratio, follow(i.focusRatio, ratio, kFocusReturn, dt)) : 1.0f;
     p.focusBlur = field || behindMenu ? 1.0f : 0.0f;
     p.focusRange = behindMenu ? sd::FocusRange::Both : sd::FocusRange::Far;
     p.autoFocus = false;
     p.focusDistance = behindMenu ? kMenuFocus : kFieldFocus / i.focusRatio;
+    p.focusBand = {};
+    if (aim > 0.0f) {
+        // Never blur the current target as the lens catches up with a nearer surface.
+        const float start = std::min(s.aimDistance - margin, p.focusDistance - 2.0f * margin);
+        p.focusBand = {std::max(0.0f, start) * aim, kProtected, math::lerp(kHipRadius, kAimRadius, aim)};
+    }
     p.aperture = behindMenu ? kMenuStop : kFieldStop;
     p.motionBlur = kShutter;
     p.motionBlurTurn = kTurnBlur;

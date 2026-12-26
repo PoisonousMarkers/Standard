@@ -15,6 +15,7 @@ constexpr quat kAhead{1.0f, 0.0f, 0.0f, 0.0f};
 // Every number of the picture that an effect may touch.
 std::vector<float> all(const PostProcess& p) {
     return {p.exposure, p.contrast, p.saturation, p.sharpen, p.bloomIntensity, p.bloomRadius, p.lensDirt, p.lensHalo, p.filmGrain, p.focusBlur, p.focusDistance, p.aperture,
+            p.focusBand.start, p.focusBand.protect, p.focusBand.radius,
             p.edgeShade, p.edgeShadeFrom.x, p.edgeShadeFrom.y, p.lensWater, p.lensWobble, p.shock, p.shockAt.x, p.shockAt.y, p.shockAt.z, p.shockRadius, p.radialBlur,
             p.vignette, p.temperature, p.tint, p.gain.x, p.gain.y, p.gain.z, p.lift.x, p.highlightTint.x, p.shadowTint.x};
 }
@@ -193,6 +194,8 @@ TEST_CASE("screen: field focus softens only the distance and only from the shoul
         on.run(0.1f);
         CHECK(off.p.focusBlur == 0.0f);
         CHECK(on.p.focusBlur == 0.0f); // detached view
+        CHECK(off.p.focusBand.radius == 0.0f);
+        CHECK(on.p.focusBand.radius == 0.0f);
     }
     on.s.shoulder = true;
     on.s.aim = 0.0f;
@@ -203,6 +206,7 @@ TEST_CASE("screen: field focus softens only the distance and only from the shoul
         CHECK(on.p.focusRange == sd::FocusRange::Far);
         CHECK_FALSE(on.p.autoFocus);
         CHECK(on.p.focusDistance == 9.0f); // no hunting across cover at the hip
+        CHECK(on.p.focusBand.radius == 0.0f);
     }
     on.s.alive = false;
     on.run(0.1f);
@@ -228,6 +232,7 @@ TEST_CASE("screen: aiming reaches the target without blurring the player or snap
         on.run(dt, dt);
         CHECK(on.p.focusDistance > 9.0f);
         CHECK(on.p.focusDistance < farFocus);
+        CHECK(on.p.focusBand.start <= on.s.aimDistance);
         on.run(1.0f, dt);
         CHECK(on.p.focusDistance == 9.0f);
         for (const float target : {0.8f, 2.0f, 45.0f, 120.0f}) {
@@ -241,6 +246,43 @@ TEST_CASE("screen: aiming reaches the target without blurring the player or snap
         on.run(1.0f, dt);
         CHECK(on.p.focusDistance == 9.0f);
     }
+}
+
+TEST_CASE("screen: the aimed band keeps the player and the target clear without opening up at long range") {
+    GraphicsSettings g;
+    g.focusBlur = true;
+    Picture_ on(g);
+    on.s.shoulder = true;
+    on.s.aim = 1.0f;
+    for (const float target : {12.0f, 45.0f, 120.0f, 290.0f}) {
+        CAPTURE(target);
+        on.s.aimDistance = target;
+        on.run(0.1f);
+        const auto& band = on.p.focusBand;
+        CHECK(band.protect >= 4.0f);
+        CHECK(band.start > band.protect);
+        CHECK(band.start >= target * 0.75f);
+        CHECK(band.start <= target - 1.0f);
+        CHECK(on.p.focusDistance >= target + 1.0f);
+        CHECK(on.p.focusDistance - band.start <= 16.01f);
+        CHECK(band.radius == 4.0f);
+    }
+    on.s.aimDistance = 0.0f; // no hit on the skyline
+    on.run(0.1f);
+    CHECK(on.p.focusBand.radius == 0.0f);
+    CHECK(on.p.focusDistance == 9.0f);
+
+    on.s.aimDistance = 45.0f;
+    on.run(0.1f);
+    CHECK(on.p.focusBand.radius > 0.0f);
+    on.s.playing = false;
+    on.run(0.1f);
+    CHECK(on.p.focusBand.radius == 0.0f);
+    CHECK(on.p.focusRange == sd::FocusRange::Both);
+    on.s.playing = true;
+    on.s.aim = 0.0f;
+    on.run(0.1f);
+    CHECK(on.p.focusBand.radius == 0.0f);
 }
 
 TEST_CASE("screen: menu blur covers both ranges and clears immediately on closing") {
