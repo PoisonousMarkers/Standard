@@ -2151,6 +2151,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 }
                 mat4 at = b.ofGun(g, f);
                 s.moveAll(at);
+                const Yield gaveDrawn = gives; // in the last picture, before it is let go back
                 gives.ease(math::lerp(1.0f, 14.0f, std::max(b.newDoing, bump(b.outEased[i].at, 0.0f, 0.1f, 0.9f, 1.0f))), dt);
                 const Yield gaveBefore = gives;
                 // From one shoulder to the other what gave way at the one does so at the other, the other way round.
@@ -2343,9 +2344,11 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const float running1 = std::max(smooth(b.sprint), smooth(math::saturate((b.speed - 1.5f) / 2.0f)) * ground);
                     const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at)));
                     if (soft > 0.0f) { // in two stages: it sets off as softly as it arrives
+                        // From where it was drawn. What is asked already has the way back in it: taken off here once more, the
+                        // gun stays short of the room it needs for as long as it is let go quickly, and lies in the arm in braking.
                         const float by = 1.0f - std::exp(-50.0f * dt);
                         b.softly = {math::lerp(b.softly.move, asked.move, by), math::lerp(b.softly.turn, asked.turn, by)};
-                        gives.move = math::lerp(asked.move, math::lerp(gaveBefore.move, b.softly.move, by), soft), gives.turn = math::lerp(asked.turn, math::lerp(gaveBefore.turn, b.softly.turn, by), soft);
+                        gives.move = math::lerp(asked.move, math::lerp(gaveDrawn.move, b.softly.move, by), soft), gives.turn = math::lerp(asked.turn, math::lerp(gaveDrawn.turn, b.softly.turn, by), soft);
                     } else if (inHandsNow) b.softly = asked;
                     gives.move = within(gaveBefore.move, gives.move, 4.5f * dt), gives.turn = within(gaveBefore.turn, gives.turn, 11.0f * dt);
                     if (gives.move != asked.move || gives.turn != asked.turn) {
