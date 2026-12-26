@@ -8,6 +8,12 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 ## Second Windows demo on `codex/next`
 
+The packaged revision is `04800f5` in `build/WRACKLINE-next-2`. On the RTX 4060 at 1920 x 1080 High, the ten stops averaged
+115.5 FPS across 1,680 frames, or 103.3 with both blur options on. The fight averaged 120.1 and 109.8 respectively.
+All 1,932 unit tests and seven gameplay tests passed. The nine native rendering checks passed. Five of the nine Direct3D
+image comparisons passed. UI, terrain, fluid and storybook still differ from the reference images. No thresholds were changed.
+The Keelson sprint peaked at 24.05 mm in the focused check. Use reel part 33 for the unarmed low vault.
+
 Press **L** to cycle Barlow, Inter, Jost and Routed Gothic. **O** goes back and holding **L** restores Barlow.
 The name is kept in `ui-font.txt` beside the settings. Scripted looks still work. The raid timer sits beside the tide graph,
 the load label fits the typeface, and the wreck action takes one line. Containers retain their regular prompt.
@@ -56,7 +62,7 @@ Inspected matching site cameras, scripted combat sequences, a wreck search and a
 
 ## What to do next
 
-See [TASKS.md](TASKS.md) for remaining work. Review the ship hulls and dead robot models, inspect the fight and the sprint test, and compare the four sandbox images across drivers.
+See [TASKS.md](TASKS.md) for remaining work. Review the ship hulls, Cable Halls, Causeway and dead robot models, and compare the four sandbox images across drivers.
 
 **On main since 25 December:** robots have no health bars, aim lines, landing marks or marks on the compass, and nothing on them lights
 up before a shot (*"no indicators when in combat with them"*, *"remove the indicators that show here the robots are aiming or where the attacks are
