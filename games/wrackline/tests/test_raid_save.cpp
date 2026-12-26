@@ -73,6 +73,44 @@ TEST_CASE("everything in a raid profile comes back from the file") {
     CHECK(q.pack->raid == 2);
 }
 
+TEST_CASE("old profiles lose only the line gun, including unopened packs and checkpoints") {
+    const Json gun = {{"item", "halyard"}, {"slot", 0}, {"count", 1}, {"rounds", 11}, {"level", 2}};
+    const Json tool = {{"item", "line_gun"}, {"slot", 2}, {"count", 1}};
+    const Json mixed = Json::array({tool, gun}), kept = Json::array({gun});
+    Json old = full().toJson();
+    old["home"] = old["pack"]["things"] = mixed;
+    old["packThen"]["things"] = Json::array({tool});
+    Json& checkpoint = old["raid"];
+    checkpoint["raid"]["pack"] = old["packThen"];
+    checkpoint["carried"] = old["setOut"] = {{"kit", mixed}, {"pack", mixed}, {"pouch", Json::array()}};
+    Json& parts = checkpoint["parts"];
+    parts["game"] = {{"line", {{"has", true}}}, {"health", 75}};
+    parts["loot"] = checkpoint["carried"];
+    parts["loot"]["ground"] = mixed;
+    parts["loot"]["cases"] = Json::array({Json{{"holds", mixed}, {"size", 4}}});
+
+    RaidProfile p;
+    REQUIRE(RaidProfile::fromJson(old, p));
+    CHECK(p.home == kept);
+    REQUIRE(p.pack);
+    CHECK(p.pack->things == kept);
+    CHECK_FALSE(p.packThen);
+    CHECK(p.raid.at("raid").at("pack").is_null());
+    CHECK(p.setOut == p.raid.at("carried"));
+    CHECK(p.setOut.at("kit") == kept);
+    CHECK(p.setOut.at("pack") == kept);
+    const Json& saved = p.raid.at("parts");
+    CHECK_FALSE(saved.at("game").contains("line"));
+    CHECK(saved.at("game").at("health") == 75);
+    const Json& loot = saved.at("loot");
+    for (const char* key : {"kit", "pack", "ground"}) CHECK(loot.at(key) == kept);
+    CHECK(loot.at("cases").at(0).at("holds") == kept);
+    CHECK(loot.at("cases").at(0).at("size") == 4);
+    RaidProfile again;
+    REQUIRE(RaidProfile::fromJson(p.toJson(), again));
+    CHECK(again.toJson() == p.toJson());
+}
+
 TEST_CASE("without a file the game starts from nothing, and that is no error") {
     TempDir dir;
     SaveSystem saves(dir.path.string());

@@ -50,6 +50,39 @@ Json RaidProfile::toJson() const {
     return j;
 }
 
+namespace {
+// The regular inventory readers already drop retired items. A profile can be saved again before
+// its checkpoint or lost packs are opened, so clean their stored copies too. Slots are explicit.
+bool removeLineGuns(Json& stacks) {
+    if (!stacks.is_array()) return false;
+    auto& entries = stacks.get_ref<Json::array_t&>();
+    return std::erase_if(entries, [](const Json& s) { return s.contains("item") && s["item"] == "line_gun"; }) != 0;
+}
+
+void cleanPack(Json& pack) {
+    for (const char* key : {"kit", "pack", "pouch"})
+        if (pack.contains(key)) removeLineGuns(pack[key]);
+}
+
+void cleanCheckpoint(Json& checkpoint) {
+    if (checkpoint.contains("carried")) cleanPack(checkpoint["carried"]);
+    if (checkpoint.contains("raid") && checkpoint["raid"].contains("pack")) {
+        Json& lost = checkpoint["raid"]["pack"];
+        if (lost.contains("things") && removeLineGuns(lost["things"]) && lost["things"].empty()) lost = nullptr;
+    }
+    if (!checkpoint.contains("parts")) return;
+    Json& parts = checkpoint["parts"];
+    if (parts.contains("game") && parts["game"].is_object()) parts["game"].erase("line");
+    if (!parts.contains("loot")) return;
+    Json& loot = parts["loot"];
+    cleanPack(loot);
+    if (loot.contains("ground")) removeLineGuns(loot["ground"]);
+    if (loot.contains("cases") && loot["cases"].is_array())
+        for (Json& c : loot["cases"])
+            if (c.contains("holds")) removeLineGuns(c["holds"]);
+}
+} // namespace
+
 bool RaidProfile::fromJson(const Json& j, RaidProfile& out) {
     RaidProfile p;
     int difficulty = 0;
@@ -69,6 +102,11 @@ bool RaidProfile::fromJson(const Json& j, RaidProfile& out) {
     if (j.contains("chart")) p.chart = j["chart"];
     if (!j["packThen"].is_null() && !fromSave(j["packThen"], p.packThen.emplace())) return false;
     if (!j["pack"].is_null() && !fromSave(j["pack"], p.pack.emplace())) return false;
+    removeLineGuns(p.home);
+    for (auto* pack : {&p.pack, &p.packThen})
+        if (*pack && removeLineGuns((*pack)->things) && (*pack)->things.empty()) pack->reset();
+    cleanPack(p.setOut);
+    cleanCheckpoint(p.raid);
     out = std::move(p);
     return true;
 }
