@@ -1411,7 +1411,6 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     }
 
     // --- Legs ---
-    const float sunk = smooth(std::max(-(b.steps.drop() * ground + b.below) / 0.05f, 4.0f * b.slide)); // the hips are lower than a steady run has them
     for (const int s : {0, 1}) {
         const float out = s ? 1.0f : -1.0f;
         const vec3 hip = pelvis.point({out * kHipWidth, -0.04f, 0});
@@ -1471,17 +1470,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             tiptoe = math::damp(tiptoe, want, want > tiptoe ? 32.0f : 14.0f, dt);
             toe += tiptoe;
             foot = ankle(toe);
-            if (!hold.standing) {
-                const float clear = p.feet.y + kAnkle + 0.06f;
-                foot.y = std::min(foot.y, std::max(hip.y - 0.22f, clear)); // low down, up from a slide: no higher than the knee can follow
-                // Hips sunk by a landing or by braking come down on a foot that swings under them. The nearer the two get,
-                // the further the knee jumps for the same step, so the foot stays lower instead. A steady run is left as it is:
-                // there the knees and the gun have found room for each other.
-                const float least = 0.41f * (kThigh + b.shin), drop = hip.y - foot.y, apart = glm::length(foot - hip), room = apart - least;
-                const float wanted = least + 0.5f * (room + std::sqrt(room * room + 0.0016f)); // softly, it never stops at a limit
-                const float under = hip.y - std::sqrt(drop * drop + std::max(wanted * wanted - apart * apart, 0.0f));
-                foot.y = math::lerp(foot.y, std::max(under, std::min(foot.y, clear)), sunk * (1.0f - p.crouch)); // crouched, the legs are folded further anyway
-            }
+            if (!hold.standing) foot.y = std::min(foot.y, std::max(hip.y - 0.22f, p.feet.y + kAnkle + 0.06f)); // low down, up from a slide: no higher than the knee can follow
             knee = yawForward(hipsYaw + 0.6f * std::sin(hold.heading - hipsYaw)) + hipsR * (out * (0.12f + 0.25f * p.crouch));
         }
 
