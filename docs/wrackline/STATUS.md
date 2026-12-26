@@ -1,5 +1,15 @@
 # WRACKLINE: where it stands
 
+## Windows integration for Demo 9
+
+Character Studio is a separate target, `wrackline_viewer`, beside the game. It shares models and
+pose code. The gear inspector, searchable motion list, playback controls and pose adjustments
+write only the viewer preset. F2 shows bare hands and F3 restores the max rifle. See the game README.
+The raid side panels angle in toward the centre. Aim cues and the compass stay level.
+The Halyard follows a low carry into and out of sprint. The correction follows the trigger side.
+Windows review builds on MSVC 19.50 disable optimisation for PlayerModel.cpp after the compiler
+stalled on this translation unit. Other targets retain their normal flags.
+
 ## Uplands woodland review, 26 December 2026
 
 On `codex/forest`, the central climb has given way to offset shoulders, lower saddles
@@ -23,8 +33,7 @@ The ramp shows both survey charts. Pick a destination and deploy at standard dif
 Field reports are available on hover. The shoulder plates follow the corrected arm joint and
 the lowered rifle pose leaves room for the magazine. Demo 9 uses its own max character slot.
 Empty hands relax beside the thighs in the market and on foot. The idle pose reduces lateral
-weight shifts and omits rifle adjustments when unarmed. All three Uplands gates start open.
-Windows checks are pending.
+weight shifts and omits rifle adjustments when unarmed. All five Uplands routes start available. Neither terminal is required.
 
 ## Line gun removal on `codex/no-line`
 

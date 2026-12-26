@@ -3,6 +3,10 @@
 For a coordinator that hands each task to a thread of its own. [`STATUS.md`](STATUS.md) says what is done and what each branch holds.
 Written 25 December 2026. Tick off, change and add here in the pull request that changes it.
 
+**Character Studio** — Use F2 for the market, F3 for the max rifle and F4 for shoulder framing.
+Check trigger-side transitions in motion. Use Save or Copy JSON at a paused frame to record a problem.
+Recheck MSVC optimisation on compiler upgrades.
+
 **Next Windows checks** — Select and deploy to each destination, rotate between portrait and landscape,
 check market idle elbows and hands in shot 323, verify optional archive wording against the exit windows, and inspect the max rifle at rest and in motion.
 

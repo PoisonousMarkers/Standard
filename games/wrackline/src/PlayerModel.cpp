@@ -2839,8 +2839,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             lift += 0.9f * b.lift.at * onGun + handling * (trigger * works.shoulders.x + freeHand * works.shoulders.y), ahead += handling * freeHand * works.shoulders.z;
             lift = math::clamp(lift, -0.17f, 0.43f), ahead = math::clamp(ahead, -0.26f, 0.43f);
             // Keep the trigger shoulder ahead of the Halyard's rear magazine in low carry.
-            const bool rearGrip = held == kHalyard && trigger > 0.5f && offGun < 0.5f;
-            if (rearGrip) ahead += 0.18f * loose;
+            // Blend across shoulders instead of switching both elbows on at the midpoint.
+            const float rearGrip = held == kHalyard ? loose * (1.0f - offGun) * smooth(0.5f + 0.5f * out * p.side) : 0.0f;
+            ahead += 0.18f * rearGrip;
             if (adjust.shoulderLift != 0.0f) lift += math::radians(adjust.shoulderLift);
             if (adjust.shoulderForward != 0.0f) ahead += math::radians(adjust.shoulderForward);
             if (starting) b.shoulderUp[s].put(lift), b.shoulderForward[s].put(ahead);
@@ -2885,9 +2886,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             }
             if (adjust.elbowFlare != 0.0f) ask.elbow = glm::angleAxis(-out * math::radians(adjust.elbowFlare), armTo) * ask.elbow;
             if (solid) ask.solid = &gunsNow, ask.upperThick = b.upperThick[s], ask.foreThick = b.foreThick[s];
-            if (rearGrip) {
-                ask.elbow.x += out * 0.48f * loose;
-                ask.elbow.z += 0.30f * loose;
+            if (rearGrip > 0.0f) {
+                ask.elbow.x += out * 0.48f * rearGrip;
+                ask.elbow.z += 0.30f * rearGrip;
             }
             if (starting) b.arms[s].fresh = true;
             const ArmPose arm1 = solveArm(ask, b.arms[s], dt);
