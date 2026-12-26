@@ -66,3 +66,8 @@ if(TARGET Standard::Editor)
     target_compile_options(wrackline_viewer PRIVATE /utf-8 /permissive-)
   endif()
 endif()
+
+if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  # Bound optimisation time on the large procedural rig translation unit.
+  set_property(SOURCE src/PlayerModel.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:RelWithDebInfo>:/O1;/Ob1>")
+endif()
