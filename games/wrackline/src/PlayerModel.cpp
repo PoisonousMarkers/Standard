@@ -1795,6 +1795,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         Carry past = quick; // on its way into a roll and out of it
         if (g == kHalyard || g == kKeelson) // the magazine is behind the hand
             quick = {{0.184f, -0.217f, -0.187f}, {1.00f, 0.51f, 0.36f}}, past = {{0.219f, -0.157f, -0.192f}, {1.23f, -0.10f, 0.61f}};
+        // Bring the Halyard stock forward and inside the upper arm on the running beat.
+        if (g == kHalyard) quick.at += vec3(-0.038f, 0.0f, -0.045f);
         if (b.shapesOf) { // low down the thighs are where it hung
             const float low = p.crouch * ground;
             if (isPistol(g)) rest.at += vec3(0.0f, 0.05f, -0.02f) * low, rest.turn += vec3(0.0f, 0.16f, 0.0f) * low;

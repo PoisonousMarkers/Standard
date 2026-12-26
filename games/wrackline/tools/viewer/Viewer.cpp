@@ -35,7 +35,7 @@ struct Studio : Scene {
     int review = 0;
     int clip = 0, frame = -1, target = 0;
     bool playing = true, loop = true, original = false, rebuild = true, left = false;
-    float yaw = 0.35f, tilt = 0.08f, height = 1.0f, distance = 3.65f, pan = 0, pitch = 0;
+    float yaw = 0.35f, tilt = 0.08f, height = 0.84f, distance = 3.95f, pan = 0, pitch = 0;
     float speed = 1, accumulator = 0;
     int last() const { return std::max(1, static_cast<int>(std::round(clipDuration(clip, kit) * 60)) - 1); }
     void onEnter() override {
@@ -89,6 +89,7 @@ struct Studio : Scene {
     }
     void seek(int n) { playing = false; target = std::clamp(n, 0, last()); accumulator = 0; }
     void update(float dt) override {
+        app().setDebugOverlayVisible(false);
         if (sweep && dt > 0) {
             const int shots = clipCount() + kit.choices(1);
             if (review >= shots) {
@@ -248,7 +249,7 @@ struct Controls : AppLayer {
             if (ui::IsKeyPressed(ImGuiKey_F2,false)) { s.show(1); s.playing=true; }
             if (ui::IsKeyPressed(ImGuiKey_F3,false)) { s.kit.select(0,1); s.show(0); s.playing=true; }
             if (ui::IsKeyPressed(ImGuiKey_F4,false)) { s.distance=1.25f; s.height=1.45f; s.tilt=0.08f; s.pan=0; }
-            if (ui::IsKeyPressed(ImGuiKey_F5,false)) { s.distance=3.65f; s.height=1; s.tilt=0.08f; s.pan=0; }
+            if (ui::IsKeyPressed(ImGuiKey_F5,false)) { s.distance=3.95f; s.height=0.84f; s.tilt=0.08f; s.pan=0; }
             if (ui::IsKeyPressed(ImGuiKey_F6,false)) loadReview=true;
             if (ui::IsKeyPressed(ImGuiKey_Space,false)) s.playing = !s.playing;
             if (ui::IsKeyPressed(ImGuiKey_LeftArrow)) s.seek(s.target-1);
@@ -370,7 +371,7 @@ struct Controls : AppLayer {
                 if(ui::Button("Rear")) s.yaw=0;
                 ui::SameLine();
                 if(ui::Button("Side")) s.yaw=math::kPi*0.5f;
-                if(ui::Button("Full body")) { s.distance=3.65f; s.height=1; s.tilt=0.08f; s.pan=0; }
+                if(ui::Button("Full body")) { s.distance=3.95f; s.height=0.84f; s.tilt=0.08f; s.pan=0; }
                 if(ui::Button("Shoulders")) { s.distance=1.25f; s.height=1.45f; s.tilt=0.08f; s.pan=0; }
                 if(ui::Button("Feet")) { s.distance=1.2f; s.height=0.25f; s.tilt=0.18f; s.pan=0; }
                 ui::SeparatorText("Shortcuts");
