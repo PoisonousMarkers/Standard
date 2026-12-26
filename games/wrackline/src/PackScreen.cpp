@@ -304,14 +304,16 @@ struct PackScreen::Impl {
         takingAll = loot->searching(c);
         taken = c.searched;
         bool left = false;
+        std::string firstMoved; // One sound per transfer, even when collecting a whole case.
         act([&] {
             int n = 0;
             for (int i = 0; i < static_cast<int>(from->slots.size()); ++i) {
+                if (n == 0) firstMoved = loot->at({Where::Case, i}, index).item;
                 n += loot->moveAny({Where::Case, i}, Where::Pack, 1 << 20, index);
                 left |= !loot->at({Where::Case, i}, index).empty();
             }
             return n;
-        });
+        }, firstMoved);
         if (left) say(takingAll ? "Not all of it fits in the pack" : "The rest does not fit in the pack");
     }
     void leave() {
