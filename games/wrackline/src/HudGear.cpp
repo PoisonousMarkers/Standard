@@ -288,17 +288,28 @@ void HudGear::load(HudInk& ink, vec2 at) const {
     const float shown = m_loadShown * (1.0f - m_open); // the pack's page says it too
     if (shown <= 0.0f || m.loadMost <= 0.0f) return;
     const float before = std::exchange(ink.alpha, ink.alpha * shown);
-    ink.plate(at, {kTilesWide, kLoadHigh});
-    const float x = at.x + 16.0f, wide = kTilesWide - 32.0f, bar = at.y + 42.0f, high = 9.0f;
-    const auto along = [&](float kg) { return wide * math::saturate(kg / m.loadMost); };
     const bool over = m.load > m.loadMost + 0.005f;
     const std::string kg = number("%.1f", m_load);
     const float figures = ink.figuresWidth(kg, 27.0f);
+    const int slower = static_cast<int>(std::lround(100.0f * (1.0f - m.loadFactor)));
+    std::string penalty;
+    if (over) penalty = "Too much";
+    else if (slower > 0) penalty = std::to_string(slower) + "% slower";
+
+    // A wider face or the minimum text size can put the penalty on top of the units.
+    // Grow towards the middle, keeping clear of the gun on the right.
+    const float right = at.x + kTilesWide - 16.0f;
+    const float weight = figures + 5.0f + ink.measure("kg", kSmall).x;
+    const auto width = [&] { return std::max(kTilesWide - 32.0f, weight + 12.0f + ink.measure(penalty, kSmall).x); };
+    const float room = std::max(kTilesWide - 32.0f, right - kSideMargin - 16.0f);
+    if (!over && slower > 0 && width() > room) penalty = "-" + std::to_string(slower) + "%";
+    const float wide = std::min(width(), room), x = right - wide, bar = at.y + 42.0f, high = 9.0f;
+    ink.plate({x - 16.0f, at.y}, {wide + 32.0f, kLoadHigh});
     ink.figures(kg, {x, at.y + 22.0f}, 27.0f, kWhite);
     ink.line("kg", {x + figures + 5.0f, at.y + 24.0f}, kSmall, kSoft);
-    const int slower = static_cast<int>(std::lround(100.0f * (1.0f - m.loadFactor)));
-    if (over || slower > 0) ink.line(over ? "Too much" : std::to_string(slower) + "% slower", {x + wide, at.y + 24.0f}, kSmall, kWhite, HudInk::Right);
+    if (!penalty.empty()) ink.line(penalty, {right, at.y + 24.0f}, kSmall, kWhite, HudInk::Right);
 
+    const auto along = [&](float load) { return wide * math::saturate(load / m.loadMost); };
     ink.crisp({x, bar}, {wide, high}, fade(kSoft, 0.16f));
     const float was = along(std::min(m_loadWas, m_load)), now = along(m_load);
     ink.crisp({x, bar}, {was, high}, fade(kSoft, 0.72f));
@@ -312,8 +323,8 @@ void HudGear::load(HudInk& ink, vec2 at) const {
     if (kSlowFrom < m.loadMost) {
         const float tick = x + along(kSlowFrom), slow = ink.measure("slower", kSmall).x + 6.0f;
         ink.crisp({tick - 1.0f, bar - 4.0f}, {2.0f, high + 24.0f}, kWhite);
-        const bool right = tick + slow < end; // of the tick; or where there is no room, left of it
-        ink.line("slower", {right ? tick + 6.0f : tick - 6.0f, foot}, kSmall, kSoft, right ? HudInk::Left : HudInk::Right);
+        const bool onRight = tick + slow < end; // of the tick; or where there is no room, left of it
+        ink.line("slower", {onRight ? tick + 6.0f : tick - 6.0f, foot}, kSmall, kSoft, onRight ? HudInk::Left : HudInk::Right);
     }
     ink.alpha = before;
 }
