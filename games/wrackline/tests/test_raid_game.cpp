@@ -1096,113 +1096,48 @@ TEST_CASE("raid: one saved when there were three guns can still be gone on with"
     CHECK(b.game.sim().guns().ammo(kScupper) == a.game.sim().guns().ammo(kScupper));
 }
 
-// --- The line gun -----------------------------------------------------------------------------
-
-namespace {
-void withLineGun(Play& p) {
-    p.pack().kit.slots[Pack::kTool] = {"line_gun", 1};
-    p.step();
-}
-// Stands somewhere on the bay from where a line can be fixed that takes you up off the ground, and looks there.
-bool findsWay(Play& p) {
-    Sim& s = p.game.sim();
-    for (const RaidSite& site : RaidGround::sites())
-        for (const float x : {0.0f, 12.0f, -12.0f, 24.0f, -24.0f}) {
-            p.place(on(x, site.middle()));
-            if (s.motor().state() != MoveState::Ground || !p.game.prompt().empty()) continue;
-            for (float yaw = 0.0f; yaw < math::kTau; yaw += 0.15f)
-                for (const float pitch : {0.12f, 0.2f, 0.3f}) {
-                    s.setLook(yaw, pitch);
-                    if (const LineAim a = s.lineAim(); a.on == LineOn::Wall && a.metres > 9.0f && a.at.y > p.feet().y + 2.5f) return true;
-                }
-        }
-    return false;
-}
-bool fixesLine(Play& p) {
-    p.game.sim().lineInput.held = true;
-    p.run(0.1f);
-    p.game.sim().lineInput.held = false;
-    p.run(3.0f);
-    return p.game.sim().line().lines().size() == 1;
-}
-} // namespace
-
-TEST_CASE("raid: you have the line gun when it is in your Tool slot, and only then") {
+TEST_CASE("raid: the retired tool slot and its input cannot draw a line gun") {
     Play a(true);
     RaidProfile p = fresh();
     a.game.begin(p, RaidGame::Kit::Own, 21);
-    const LineGun& line = a.game.sim().line();
-    const auto aims = [&] {
-        a.game.sim().lineInput.held = true;
-        a.run(0.2f);
-        const bool yes = line.aiming();
-        a.game.sim().lineInput = {.cancel = true};
-        a.run(0.1f);
-        return yes;
-    };
-    CHECK_FALSE(aims());
-    Stack one{"line_gun", 1};
-    a.pack().bag.add(items(), one); // in the pack it is only a thing you carry
-    CHECK_FALSE(aims());
-    withLineGun(a);
-    CHECK(aims());
-    a.pack().kit.slots[Pack::kTool] = {};
-    a.step();
-    CHECK_FALSE(aims());
+    Sim& sim = a.game.sim();
+    const int gun = sim.guns().current();
+    REQUIRE(a.pack().kit.slots[Pack::kTool].empty());
+    a.pack().kit.slots[Pack::kTool] = {"line_gun", 1}; // even a stale in-memory loadout
+    sim.lineInput.held = true;
+    a.run(0.2f);
+    CHECK_FALSE(sim.line().has());
+    CHECK_FALSE(sim.line().aiming());
+    sim.lineInput.held = false;
+    a.run(0.2f);
+    CHECK_FALSE(sim.line().busy());
+    CHECK(sim.guns().current() == gun);
 }
 
-TEST_CASE("raid: quit with a line up, it hangs there again; quit while you hang on it, so do you") {
+TEST_CASE("raid: a retired line cannot restore a ride or spoil a checkpoint") {
     Play a(true);
     RaidProfile p = fresh();
     a.game.begin(p, RaidGame::Kit::Own, 22);
-    withLineGun(a);
-    REQUIRE(findsWay(a));
-    REQUIRE(fixesLine(a));
-    const FixedLine was = a.game.sim().line().lines().front();
+    a.run(0.2f);
+    RaidProfile kept = quit(p, a.game);
+    Json& game = kept.raid["parts"]["game"];
+    REQUIRE_FALSE(game.contains("line"));
+    SUBCASE("a checkpoint without a line") {}
+    SUBCASE("a fixed line") {
+        Json& line = game["line"];
+        line["lines"] = Json::array({{{"from", {0, 2, 0}}, {"to", {12, 6, 0}}, {"normal", {-1, 0, 0}}, {"stood", {0, 0, 0}}}});
+        SUBCASE("standing beside it") {}
+        SUBCASE("riding it") {
+            line["ride"] = {{"line", 0}, {"out", true}, {"at", 4}, {"speed", 1}, {"hang", 1.95}, {"slides", false}};
+        }
+    }
+    SUBCASE("damaged obsolete data") { game["line"] = "?"; }
+    Play b(true);
     std::string error;
-    SUBCASE("you stand beside it") {
-        const RaidProfile kept = quit(p, a.game);
-        Play b(true);
-        REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
-        CHECK(b.game.checkpoint() == a.game.checkpoint());
-        REQUIRE(b.game.sim().line().lines().size() == 1);
-        CHECK(glm::length(b.game.sim().line().lines().front().to - was.to) < 1.0e-3f);
-        b.run(0.2f);
-        REQUIRE(b.game.sim().line().endInReach(b.game.sim().lineHands()));
-        b.press();
-        CHECK(b.game.sim().line().riding()); // its end still takes you
-    }
-    SUBCASE("you hang on it") {
-        a.press();
-        a.run(1.5f);
-        REQUIRE(a.game.sim().motor().state() == MoveState::Hang);
-        quitAndCompare(a, p, true, 12.0f, [](Play&, int) {}, 0.05f);
-    }
-    SUBCASE("the hook in the air is left out, and nothing else") {
-        a.run(1.5f);
-        a.game.sim().lineInput.held = true;
-        a.run(0.1f);
-        a.game.sim().lineInput.held = false;
-        a.step();
-        REQUIRE(a.game.sim().line().state() == LineGun::State::Flying);
-        const RaidProfile kept = quit(p, a.game);
-        Play b(true);
-        REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
-        CHECK(b.game.sim().line().state() == LineGun::State::Away);
-        CHECK(b.game.sim().line().lines().size() == 1);
-    }
-    SUBCASE("a raid saved before there was a line gun goes on, without a line") {
-        RaidProfile kept = quit(p, a.game);
-        REQUIRE(kept.raid["parts"]["game"].erase("line") == 1);
-        Play b(true);
-        REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
-        CHECK(b.game.sim().line().lines().empty());
-    }
-    SUBCASE("a damaged one is refused") {
-        RaidProfile kept = quit(p, a.game);
-        kept.raid["parts"]["game"]["line"] = "?";
-        Play b(true);
-        CHECK_FALSE(b.game.resume(kept, &error));
-        CHECK_FALSE(error.empty());
-    }
+    REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+    CHECK_FALSE(b.game.sim().line().has());
+    CHECK_FALSE(b.game.sim().line().riding());
+    CHECK(b.game.sim().line().lines().empty());
+    CHECK(b.game.sim().motor().state() != MoveState::Hang);
+    CHECK(b.game.checkpoint() == a.game.checkpoint());
 }

@@ -3,6 +3,7 @@
 // The theme is that of the design's cover: pale ceramic plates with rivets and black intake bars, like the
 // machines, for what is chosen and for heads; dark glass for everything else; a picture for every item.
 #include "Pack.h"
+#include <algorithm>
 #include <memory>
 
 namespace sd {
@@ -20,6 +21,11 @@ inline const vec4 kCore = color::hex(kCoreGlow, 1.0f); // what only a robot has 
 inline const vec2 kSlot(116.0f, 100.0f); // units
 inline constexpr float kGap = 8.0f;
 inline constexpr float kDragStart = 6.0f; // units the mouse moves before a press becomes a drag
+
+// Keep save slot numbers stable while hiding the tool slot in catalogs without tools.
+inline bool hasTools(const LootData& data) {
+    return std::any_of(data.items.begin(), data.items.end(), [](const ItemDef& item) { return item.kind == ItemKind::Tool; });
+}
 
 // --- Pictures ---
 // All in assets/ui, made by tools/art/wrackline_ui. Each scene calls useArt once, before it builds a screen, and

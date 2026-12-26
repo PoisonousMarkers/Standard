@@ -134,7 +134,6 @@ private:
     void takeEvents();
     RaidHudState::Spot spot(const vec3& p) const; // for the compass and the mark over it
     void stage();                       // --raid-shot
-    void lineShot();                    // 32 and 33: the line gun
     void stageFirst(const std::function<void(float, bool)>& run, const std::function<void(const vec3&, float, float)>& stand); // 50 to 59
     void stageFlats();                  // 150 to 164: on the real Flats, with all that is on the screen
     void stageChart();                  // 60 and up: the map

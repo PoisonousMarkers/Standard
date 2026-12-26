@@ -98,13 +98,15 @@ struct Bench {
         });
         return out;
     }
-    size_t shown() { return slots().size() - Pack::kKitSlots - home.pack.bag.slots.size() - home.pack.pouch.slots.size(); }
+    static constexpr size_t kShownKit = Pack::kKitSlots - 1; // no tools in the shipped catalog
+    size_t shown() { return slots().size() - kShownKit - home.pack.bag.slots.size() - home.pack.pouch.slots.size(); }
     // For the storage, the place in the list as it is shown.
     UiNode* node(const Slot& s) {
         const auto all = slots();
         size_t at = static_cast<size_t>(s.index);
         if (s.where != Where::Storage) at += shown();
-        if (s.where == Where::Pack || s.where == Where::Pouch) at += Pack::kKitSlots;
+        if (s.where == Where::Pack || s.where == Where::Pouch) at += kShownKit;
+        if (s.where == Where::Kit && s.index > Pack::kTool) --at;
         if (s.where == Where::Pouch) at += home.pack.bag.slots.size();
         REQUIRE(at < all.size());
         return all[at];
@@ -163,6 +165,19 @@ struct Bench {
 const Slot kFirst{Where::Storage, 0}, kGun{Where::Kit, 0}, kSecondGun{Where::Kit, 1}, kBag{Where::Pack, 0}, kPouch{Where::Pouch, 0};
 
 } // namespace
+
+TEST_CASE("storage screen: only show the tool slot when there are tools") {
+    Bench b;
+    b.open();
+    const auto visible = b.slots().size();
+    CHECK(b.shown() == 1); // empty storage and one free place
+    wl::ItemDef radio;
+    radio.id = "radio";
+    radio.kind = ItemKind::Tool;
+    b.data.items.push_back(radio);
+    b.frame();
+    CHECK(b.slots().size() == visible + 1);
+}
 
 TEST_CASE("storage screen: opens with the focus on the first thing, and closes") {
     Bench b;
@@ -842,7 +857,7 @@ TEST_CASE("storage screen: fits inside another screen, with the longest comparis
             slots += std::string(n.typeName()) == "storage_slot";
         });
         CHECK(facts == 4);
-        CHECK(slots > 9 + 25 + 2);
+        CHECK(slots > 8 + 25 + 2);
         // The pouch is not pushed out by the pack.
         const auto low = b.slots().back()->screenRect();
         CHECK(low.max().y < room.max().y - 40.0f * b.ui().scale());

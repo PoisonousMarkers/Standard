@@ -135,7 +135,7 @@ struct Hud::Impl::Canvas : UiNode {
 HudKeys HudKeys::of(bool pad, int gadget) {
     HudKeys k;
     if (!pad) return k;
-    k = {.pad = true, .reload = "X", .bandage = "Down", .stim = "Hold Down", .use = "Hold X", .gadgets = {}, .line = "R3"};
+    k = {.pad = true, .reload = "X", .bandage = "Down", .stim = "Hold Down", .use = "Hold X", .gadgets = {}};
     if (gadget >= 0 && gadget < kGadgetCount) k.gadgets[static_cast<size_t>(gadget)] = "Right";
     return k;
 }

@@ -127,6 +127,14 @@ On `codex/realism`, compare Keelyard on approach and retreat, the port and town 
 and the Causeway refuge. Check the same views and ten benchmark stops on the same machine. Keep the original smoke and robot models.
 Both sites were regenerated with unchanged site data. Inspect the second tug from outside the sled, the new refuge drains and the cast duct mouths.
 
+## Line gun removal checks
+
+When integrating `codex/no-line`, remove the line gun control in RaidHud.cpp and update the game
+README, including yard shots 28–35, Flats shots 37–38, staged HUD examples and saved rides.
+After Demo 8 closes, run the WRACKLINE unit suite and yard and raid self-tests. Check F and R3
+with a gun drawn, F for splitting stacks, and the equipment layout with a controller. Open a Demo 8
+save with an equipped line gun and verify the rest of the kit and Winch room levels survive a restart.
+
 ## Working side by side
 
 - **A branch for each task,** `codex/<task>`, from the newest `main`, and a small pull request for each. To take over a `wip/…` branch, begin at `main` and merge it in.

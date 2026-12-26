@@ -441,8 +441,3 @@ TEST_CASE("display: the held exit preview labels only the usable marker closest 
     fourth.spot.at = r.exits[0].spot.at;
     CHECK(draw() == locked); // coincident badges never stack
 }
-
-TEST_CASE("display: the key of the line gun") {
-    CHECK(HudKeys::of(true).line == "R3");
-    CHECK(HudKeys::of(false).line == "F");
-}

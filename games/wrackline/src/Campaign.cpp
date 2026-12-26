@@ -140,9 +140,6 @@ TownHelp Campaign::help() const {
     if (town.number("Waiting Boat", 0.0f) > 0.0f) h.boat = boat;
     h.heavyPatrols = town.number("Heavy Patrols", 0.0f) > 0.0f;
     h.hearGantry = town.number("Hear Gantry", 0.0f) > 0.0f;
-    h.lineLength = town.number("Line Length", 0.0f);
-    h.winchTime = town.number("Winch Time", 0.0f);
-    h.lines = static_cast<int>(town.number("Lines", 0.0f));
     h.skills = skills.effects();
     h.practice = data.skills.rules;
     return h;

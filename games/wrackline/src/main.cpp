@@ -4,10 +4,10 @@
 //   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
 //   --game --first --selftest   the four raids that teach it, on foot and with real keys (FirstTest.h), with --screenshot FOLDER/ in pictures
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
-//   --shot N                    a staged moment for screenshots, 1..35 (with --frames / --capture), 0 = the menu
+//   --shot N                    a staged moment for screenshots, 1..27 (with --frames / --capture), 0 = the menu
 //   --beside DEG                with --shot or --raid-shot 32 and 33: the player seen from this far round them, 0 from behind
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
-//   --gadgets                   decoy bell, fog pot, limpet charge, the line gun, things to break, and the rules for what machines hear
+//   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 68), with what bullets hit drawn over it (FitScene.h)
 //   --model FILE [...]         any robot file by itself, before there is code that plays it (ModelScene.h)
@@ -40,7 +40,7 @@
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky, 32..35 the wrecks of 26..29 searched,
 //                               36 a part going on a gun, 40..42 marks and tracks, 50..53 what the ears hear, 54, 55 the end of a raid (with --skills),
-//                               with --flats 37 a slide down a line and 38 aiming the line gun, 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp),
+//                               with --flats 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp),
 //                               90..93 the ways out; 110..119 the first raids of a game: a hint of each at its place, 112 a report
 //                               150..165 you on the real ground, at each site, at a way out, a case, a machine, your lost pack
 //   --deal N                    --flats as raid N of a game is dealt: its own machines, loot, ways out and happenings (RaidDeal.h)
