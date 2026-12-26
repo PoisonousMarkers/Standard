@@ -87,6 +87,14 @@ The new instrument gallery and mill service level each have an optional circuit.
 the moving pivots and the corresponding grip targets. The last completed settings live in the security
 section of a checkpoint. Older Uplands checkpoints start with both circuits idle.
 [Design and review notes](uplands.md) include spoilers.
+## Industrial models on `codex/realism`
+
+The second pass at `ea89192` adds a continuous belt and running gear to both Causeway tugs, drainage and footings to the refuge,
+and chamfered sleeves to the Cable Halls stacks. Regenerated both site meshes without changing the site JSON. Causeway has
+233,079 triangles and Cable Halls 296,741, up 15,552 and 8,670 respectively. Both retain 21 materials.
+Run `python games/wrackline/tools/env/test_coastal_detail.py` and `python games/wrackline/tools/env/test_causeway.py`.
+All five checks passed. With the Demo 3 Windows executable and the replacement meshes, inspected the tug in raid shot 150
+and at close range. The second tug's camera was obstructed. No isolated timing result for these meshes.
 
 ## Third Windows review build
 
