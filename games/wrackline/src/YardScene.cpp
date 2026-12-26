@@ -159,7 +159,14 @@ void YardScene::onExit() {
 }
 
 void YardScene::buildMenus() {
+    // Look beside the executable once. Returning from a raid must reopen the same slot.
+    static const bool packaged = [] {
+        const char* base = SDL_GetBasePath();
+        SDL_PathInfo info{};
+        return base && SDL_GetPathInfo((std::string(base) + "wrackline-demo.txt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
+    }();
     MenuActions a;
+    a.demo = packaged && !Campaign::teaches && !m_options.selftest;
     a.resume = [this] { closeMenus(); };
     a.restart = [this] { play(m_sim->area()); };
     a.quit = [this] {
@@ -168,25 +175,28 @@ void YardScene::buildMenus() {
     };
     a.toMenu = [this] { openMenu(true); };
     a.go = [this](Area area) { play(area); };
-    a.game = [this]() -> MenuGame {
+    a.game = [this, demo = a.demo]() -> MenuGame {
         if (m_options.shot >= 0) return {}; // a picture is the same on every machine
         std::string note;
         if (!m_campaign) {
             Campaign::Data data;
             if (!data.load(&note)) throw std::runtime_error("the game's files: " + note);
-            m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data));
+            m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data), demo ? Campaign::kDemoSlot : Campaign::kSlot);
             m_campaign->seed = m_options.seed;
         }
         m_gameNote.clear();
         switch (m_campaign->open(&note)) {
         case Campaign::File::None: return {};
-        case Campaign::File::Refused: return {.there = true, .error = "Your game can't be read, and is left as it is: " + note + ". A new game puts it aside."};
+        case Campaign::File::Refused:
+            if (demo) return {.there = true, .error = "The demo save could not be read. A new demo keeps it aside. " + note};
+            return {.there = true, .error = "Your game can't be read, and is left as it is: " + note + ". A new game puts it aside."};
         default: m_gameNote = note; return {.there = true, .where = m_campaign->where()};
         }
     };
     a.goOn = [this] { enterGame(m_gameNote); };
-    a.newGame = [this] {
+    a.newGame = [this, demo = a.demo] {
         if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
+        if (demo) return enterGame("Max demo ready. Your regular game is saved separately.");
         if (!Campaign::teaches) {
             m_campaign->first.skip();
             if (std::string error; !m_campaign->save(&error)) return m_mainMenu.showError(error);
