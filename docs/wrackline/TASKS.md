@@ -90,11 +90,18 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 **On hold, by Mark-Ryan's word:** new sounds, and the Bulwark's new version (`archive/bulwark-v03`).
 
+
 ## High Staithe residents
 
 On `codex/town-people`, finish the original `folk_*.glb` files with `folk_finish.py` after the shared queue opens.
 Check the skeleton and clips, compare `--home-shot` 200 through 219 and the reverse views starting at 230,
 and watch the bench, seated, walking and talking poses in motion. Compare High frame rates at 1920 × 1080.
+
+## Armour collection review
+
+On `codex/cosmetics`, compare all five sets from the back in motion and from the front with a gun raised.
+Check the mirror, pack clearance, saved mixes and performance against the issued suit on Windows after the demo hold.
+
 
 ## Industrial coast review
 

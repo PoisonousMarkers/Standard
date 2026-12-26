@@ -20,6 +20,30 @@ struct Looking : Picture { // turned by pulling at it
     void pointerDrag(UiContext&, vec2 pixel) override { pulled += (pixel.x - last.x) / std::max(screenScale(), 0.01f), last = pixel; }
 };
 
+struct SetButton : UiButton {
+    const LookChoice& helmet;
+    std::array<vec3, kLookColours> palette{};
+    bool selected = false;
+    SetButton(const LookChoice& c, const LookData& data) : UiButton(c.name), helmet(c) {
+        for (size_t i = 0; i < palette.size(); ++i) {
+            const auto slot = static_cast<LookSlot>(i + kLookParts);
+            if (const LookChoice* dye = data.find(slot, c.id)) palette[i] = dye->shown;
+        }
+    }
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
+        UiButton::draw(ctx, list, p);
+        const float s = p.scale, width = p.rect.size.x - 16*s;
+        const vec2 start = p.rect.pos + vec2(8*s, p.rect.size.y - 11*s);
+        float x = 0;
+        for (size_t i = 0; i < palette.size(); ++i) {
+            const float share = i == 0 ? .50f : i == 1 ? .32f : .18f;
+            list.rect(start + vec2(x, 0), {width*share, 6*s}, vec4(palette[i], p.opacity), 0);
+            x += width*share;
+        }
+        if (selected) list.rect(p.rect.pos, p.rect.size, vec4(0.0f), 8*s, 3*s, {vec3(kCream), p.opacity});
+    }
+};
+
 // One part or colour. A ring round what you look at, a bar under what you have on.
 struct ChoiceButton : UiButton {
     const LookChoice* choice = nullptr;
@@ -50,7 +74,13 @@ struct LookScreen::Impl {
     LookMirror mirror;
     bool shown = false, wantFocus = false;
     const LookChoice* tried = nullptr;
+    std::optional<Dress> stagedMix;
+    UiButton* focusAfterLayout = nullptr;
 
+    bool collection = false, whole = false;
+    UiScrollView* pages[2]{};
+    UiButton* toggle = nullptr;
+    std::vector<SetButton*> sets;
     Looking* picture = nullptr;
     std::vector<ChoiceButton*> buttons;
     UiLabel *name = nullptr, *about = nullptr, *price = nullptr;
@@ -61,12 +91,40 @@ struct LookScreen::Impl {
             if (b->choice == c) return b;
         return nullptr;
     }
+    void page(bool setsPage) {
+        stagedMix.reset();
+        focusAfterLayout = nullptr;
+        collection = setsPage;
+        pages[collection]->setScroll(0);
+        pages[0]->setVisible(!collection);
+        pages[1]->setVisible(collection);
+        setText(*toggle, collection ? "Back to standard pieces" : "Explore sets");
+        tried = nullptr;
+        whole = false;
+        mirror.look(LookMirror::Near::All);
+    }
+    void preview(const LookChoice& c) {
+        stagedMix.reset();
+        tried = &c;
+        whole = true;
+        mirror.look(LookMirror::Near::All);
+    }
     void look(const LookChoice& c) {
+        stagedMix.reset();
+        whole = false;
         tried = &c;
         mirror.look(c.slot == LookSlot::Helmet ? LookMirror::Near::Head : c.slot == LookSlot::Arms ? LookMirror::Near::Arms : c.slot == LookSlot::Legs ? LookMirror::Near::Legs : LookMirror::Near::All);
     }
     void put() {
-        if (!tried || isOn(*tried)) return;
+        if (!tried || stagedMix) return;
+        if (whole) {
+            if (setOn(*tried)) return;
+            wardrobe->putSet(tried->collection);
+            if (screen->say) screen->say("You put on the " + tried->name + " set");
+            if (screen->changed) screen->changed();
+            return;
+        }
+        if (isOn(*tried)) return;
         const bool buys = !wardrobe->owns(*tried);
         if (const Can can = wardrobe->put(*tried, *town); !can) {
             if (screen->say) screen->say(can.why);
@@ -74,6 +132,11 @@ struct LookScreen::Impl {
         }
         if (screen->say) screen->say(buys ? tried->name + " is yours" : "You put on: " + tried->name);
         if (screen->changed) screen->changed();
+    }
+    bool setOn(const LookChoice& c) const {
+        for (size_t s = 0; s < kLookSlots; ++s)
+            if (wardrobe->worn(static_cast<LookSlot>(s)).collection != c.collection) return false;
+        return true;
     }
     bool isOn(const LookChoice& c) const { return &wardrobe->worn(c.slot) == &c; }
     // What you take along is what you see yourself in.
@@ -85,17 +148,24 @@ struct LookScreen::Impl {
         return w;
     }
     void refresh() {
-        for (ChoiceButton* b : buttons) b->chosen = b->choice == tried, b->on = isOn(*b->choice), b->yours = wardrobe->owns(*b->choice);
+        for (SetButton* b : sets) b->selected = whole && &b->helmet == tried;
+        for (ChoiceButton* b : buttons) b->chosen = !whole && b->choice == tried, b->on = isOn(*b->choice), b->yours = wardrobe->owns(*b->choice);
         const LookChoice& c = tried ? *tried : wardrobe->worn(LookSlot::Helmet);
-        const bool yours = wardrobe->owns(c), on = isOn(c);
-        setText(*name, std::string(lookSlotName(c.slot)) + ": " + c.name);
+        const bool yours = wardrobe->owns(c), on = whole ? setOn(c) : isOn(c);
+        setText(*name, std::string(whole ? "Set" : lookSlotName(c.slot)) + ": " + c.name);
         setText(*about, c.about);
         about->setVisible(!c.about.empty());
         const Can can = wardrobe->canPut(c, *town);
         setText(*price, on ? "You have it on." : yours ? "It is yours." : can ? "Yours for good, also when you go down." : can.why + ".");
-        setText(*act, on ? "On" : yours ? "Put on" : "Buy for " + town->coins(c.price));
+        setText(*act, on ? "On" : whole ? "Put on set" : yours ? "Put on" : "Buy for " + town->coins(c.price));
         act->style.normal.text = act->style.hover.text = act->style.focused.text = act->style.pressed.text = can && !on ? kInk : kInkSoft;
-        mirror.show(wardrobe->dress(c), wears());
+        if (stagedMix) {
+            setText(*name, "Mixed set");
+            about->setVisible(false);
+            setText(*price, "Preview only");
+            setText(*act, "Preview");
+            mirror.show(*stagedMix, wears());
+        } else mirror.show(whole ? wardrobe->previewSet(c.collection) : wardrobe->dress(c), wears());
         picture->image = mirror.picture();
     }
 
@@ -116,28 +186,58 @@ struct LookScreen::Impl {
         panelLook(right);
         UiLabel& what = label(right, "Looks change nothing about how you move, carry or get hurt. A blue dot: not yours yet.", 18.0f, kSoft);
         what.setWidth(fill());
-        UiScrollView& view = right.add<UiScrollView>();
-        flat(view, vec4(0.0f), 0.0f);
-        view.setHeight(fill()).setGap(8.0f);
-        for (size_t s = 0; s < kLookSlots; ++s) {
-            const LookSlot slot = static_cast<LookSlot>(s);
-            label(view, lookSlotName(slot), 20.0f, kCream, true);
-            UiNode& row = view.add<UiNode>();
-            row.row().setWrap().setGap(kGap + 2.0f).setPadding(UiEdges(4.0f, 0.0f, 4.0f, 8.0f));
-            for (const LookChoice* c : wardrobe->data().of(slot)) {
-                ChoiceButton& b = row.add<ChoiceButton>(*c);
-                if (s < kLookParts) buttonLook(b.style), b.setPadding(UiEdges(18.0f, 9.0f));
-                else b.setSize(px(kSwatch), px(kSwatch)).setTooltip(c->name);
-                b.setId(std::string("look_") + lookSlotId(slot) + "_" + c->id);
-                b.onFocus([this, c](bool on) {
-                    if (on) look(*c);
-                });
-                b.onClick([this, c] { // yours: on with it. Else one more press, on what says the price
-                    look(*c);
-                    if (wardrobe->owns(*c)) put();
-                    else ui->setFocus(act);
-                });
-                buttons.push_back(&b);
+        toggle = &button(left, "Explore sets", 20.0f);
+        buttonLook(toggle->style);
+        toggle->setId("look_collections");
+        toggle->onClick([this] {
+            page(!collection);
+            if (collection && !sets.empty()) focusAfterLayout = sets.front();
+            if (!collection && !buttons.empty()) focusAfterLayout = buttons.front();
+        });
+        for (int page = 0; page < 2; ++page) {
+            UiScrollView& view = right.add<UiScrollView>();
+            pages[page] = &view;
+            view.setVisible(page == 0);
+            flat(view, vec4(0.0f), 0.0f);
+            view.setHeight(fill()).setGap(8.0f);
+            if (page) {
+                label(view, "Preview a complete set", 20.0f, kCream, true);
+                UiNode& row = view.add<UiNode>();
+                row.row().setWrap().setGap(kGap).setPadding(UiEdges(4.0f));
+                for (const LookChoice* c : wardrobe->data().of(LookSlot::Helmet)) {
+                    if (c->collection == Trim::None) continue;
+                    SetButton& b = row.add<SetButton>(*c, wardrobe->data());
+                    b.setPadding(UiEdges(14.0f, 9.0f, 14.0f, 18.0f));
+                    b.style.fontSize = 20.0f;
+                    b.style.bold = true;
+                    ceramicLook(b.style);
+                    b.setId("look_set_" + c->id);
+                    b.onFocus([this, c](bool on) { if (on) preview(*c); });
+                    b.onClick([this, c] { preview(*c); ui->setFocus(act); });
+                    sets.push_back(&b);
+                }
+            }
+            for (size_t s = 0; s < kLookSlots; ++s) {
+                const LookSlot slot = static_cast<LookSlot>(s);
+                label(view, lookSlotName(slot), 20.0f, kCream, true);
+                UiNode& row = view.add<UiNode>();
+                row.row().setWrap().setGap(kGap + 2.0f).setPadding(UiEdges(4.0f, 0.0f, 4.0f, 8.0f));
+                for (const LookChoice* c : wardrobe->data().of(slot)) {
+                    if ((c->collection != Trim::None) != (page == 1)) continue;
+                    ChoiceButton& b = row.add<ChoiceButton>(*c);
+                    if (s < kLookParts) buttonLook(b.style), b.setPadding(UiEdges(18.0f, 9.0f));
+                    else b.setSize(px(kSwatch), px(kSwatch)).setTooltip(c->name);
+                    b.setId(std::string("look_") + lookSlotId(slot) + "_" + c->id);
+                    b.onFocus([this, c](bool on) {
+                        if (on) look(*c);
+                    });
+                    b.onClick([this, c] { // yours: on with it. Else one more press, on what says the price
+                        look(*c);
+                        if (wardrobe->owns(*c)) put();
+                        else ui->setFocus(act);
+                    });
+                    buttons.push_back(&b);
+                }
             }
         }
         UiNode& foot = right.add<UiNode>();
@@ -153,6 +253,13 @@ struct LookScreen::Impl {
         act->setWidth(px(250.0f)).setId("look_put");
         act->onClick([this] { put(); });
         act->onBack([this] { // a step back, to what it is about
+            if (whole && tried) {
+                for (SetButton* set : sets)
+                    if (&set->helmet == tried) {
+                        ui->setFocus(set);
+                        return true;
+                    }
+            }
             ChoiceButton* b = buttonOf(tried);
             if (b) ui->setFocus(b);
             return b != nullptr;
@@ -176,8 +283,26 @@ const LookChoice* LookScreen::tried() const { return m ? m->tried : nullptr; }
 void LookScreen::show(bool shown) {
     if (!m) return;
     m->shown = m->wantFocus = shown;
-    if (shown) m->tried = nullptr, m->mirror.look(LookMirror::Near::All), m->refresh();
-    else m->mirror.leave();
+    if (shown) {
+        m->page(m->wardrobe->worn(LookSlot::Helmet).collection != Trim::None);
+        m->refresh();
+    } else m->mirror.leave();
+}
+
+void LookScreen::previewSet(const std::string& spec) {
+    if (!m || !m->shown || !spec.starts_with("set=")) return;
+    const size_t end = spec.find(',');
+    const LookChoice* c = m->wardrobe->data().find(LookSlot::Helmet, spec.substr(4, end - 4));
+    if (!c || c->collection == Trim::None) return;
+    m->page(true);
+    m->wantFocus = false;
+    m->preview(*c);
+    if (end != std::string::npos) {
+        m->whole = false;
+        m->tried = nullptr;
+        m->stagedMix = dressFrom(m->wardrobe->data(), spec);
+    }
+    m->refresh();
 }
 
 void LookScreen::update(Input& in, float dt) {
@@ -192,9 +317,14 @@ void LookScreen::update(Input& in, float dt) {
     i.picture->fit = tall ? Picture::Fit::Cover : Picture::Fit::Whole;
     i.mirror.update(dt, tall ? room.x / room.y : 1.0f);
     i.picture->image = i.mirror.picture();
+    if (UiButton* b = std::exchange(i.focusAfterLayout, nullptr)) {
+        i.ui->setFocus(b);
+        i.pages[i.collection]->setScroll(0);
+    }
     if (std::exchange(i.wantFocus, false) && !i.buttons.empty()) {
         const LookChoice* first = &i.wardrobe->worn(LookSlot::Helmet);
         i.ui->setFocus(i.buttonOf(first));
+        i.whole = false;
         i.tried = nullptr, i.mirror.look(LookMirror::Near::All); // all of you, until you choose
     }
 }

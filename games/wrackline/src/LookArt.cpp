@@ -44,6 +44,10 @@ bool replaced(const std::string& piece, const std::string& joint, const Dress& d
 }
 } // namespace
 
+vec3 lookSrgb(vec3 linear) {
+    return vec3(toSrgb(linear.r), toSrgb(linear.g), toSrgb(linear.b)) / 255.0f;
+}
+
 void takePlates(ModelData& suit, const Dress& dress) {
     std::vector<uint8_t> off(suit.skeleton.joints.size());
     for (ModelData::Part& part : suit.parts) {
@@ -115,10 +119,13 @@ void dye(Image& sheet, const Image& mask, const Dress& dress) {
 }
 
 ModelEdit lookEdit(const Dress& dress, const std::string& model) {
-    const bool suit = model == "wracker", part = std::find(dress.parts.begin(), dress.parts.end(), model) != dress.parts.end();
+    const auto at = std::find(dress.parts.begin(), dress.parts.end(), model);
+    const bool suit = model == "wracker", part = at != dress.parts.end();
     const bool less = suit && std::any_of(dress.parts.begin(), dress.parts.end(), [](const std::string& p) { return !p.empty(); });
-    if (!less && !dress.dyed()) return {};
+    const Trim trim = part ? dress.trim[static_cast<size_t>(at - dress.parts.begin())] : Trim::None;
+    if (!less && !dress.dyed() && trim == Trim::None) return {};
     std::string name = "look";
+    if (trim != Trim::None) name += " trim" + std::to_string(static_cast<int>(trim));
     if (less)
         for (const std::string& p : dress.parts) name += p.empty() ? " ." : " x";
     for (const auto& c : dress.colours) {
@@ -127,12 +134,15 @@ ModelEdit lookEdit(const Dress& dress, const std::string& model) {
         name += text;
     }
     const std::string file = assets::path((part ? "models/looks/" : "models/stage-03/") + model + ".glb");
-    return {name, [dress, less, suit, file, own = "models/looks/" + model + "_mask.png"](ModelData& data) {
+    return {name, [dress, less, suit, file, model, own = "models/looks/" + model + "_mask.png"](ModelData& data) {
                 if (less) takePlates(data, dress);
+                fitArmour(data, dress, model);
                 if (!dress.dyed()) return;
-                if (dress.colours[2])
+                if (dress.colours[2]) {
+                    const vec3 mark = lookSrgb(*dress.colours[2]);
                     for (ModelData::Part& p : data.parts)
-                        if (glm::length(p.material.emissive) > 1.0e-3f) p.material.emissive = *dress.colours[2], p.material.color = vec4(*dress.colours[2], p.material.color.a);
+                        if (glm::length(p.material.emissive) > 1.0e-3f) p.material.emissive = mark, p.material.color = vec4(mark, p.material.color.a);
+                }
                 std::vector<uint8_t> done(data.images.size());
                 std::optional<ModelData> whole; // when what came was made ready for the card, which nobody can paint on
                 for (const ModelData::Part& p : data.parts) {

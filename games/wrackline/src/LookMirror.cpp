@@ -129,6 +129,7 @@ struct LookMirror::Impl {
             if (piece == now.pieces.end() || !piece->shapes.get()) continue;
             ModelData data = *piece->shapes.get();
             if (piece->name == "wracker") takePlates(data, now.dress);
+            fitArmour(data, now.dress, piece->name);
             if (data.parts.size() != m.model->parts.size()) continue;
             const mat4 root = at(e);
             std::vector<mat4> skin = m.pose(world, e, -1.0f);

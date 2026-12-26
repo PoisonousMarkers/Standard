@@ -696,6 +696,12 @@ Four other helmets, a light and a heavy set for the arms and for the legs, and c
 and lights, in any mixture. What you go over is tried on at once; what is not yours yet is paid for once with the town's money.
 Looks are not items: they take no room, and going down does not lose them.
 
+**Explore sets** opens five free outfits. Choose a name to preview the whole outfit and **Put on set** to wear it.
+The rows below let you change one part or dye at a time. **Back to standard pieces** keeps what you have on.
+Try `--home --home-shot 18 --looks set=caisson` in the mirror or `--fit 32 --looks set=tern,helmet=shale`
+for a mix. The other sets are `sounder` and `bobbin`. The fittings in `ArmourFittings.cpp` use the joints of the
+existing models. Their metal and rubber stay the same when the enamel and inlay change colour.
+
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
 | Try on | arrows, or click | stick or D-pad |

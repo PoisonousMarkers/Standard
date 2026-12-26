@@ -455,3 +455,125 @@ TEST_CASE("looks page: everything is on the screen, at every size and beside the
         }
     }
 }
+
+TEST_CASE("looks: complete sets preview freely, mix and survive a save") {
+    Purse p(0);
+    Wardrobe w(shippedLooks());
+    for (const char* id : {"caisson", "tern", "sounder", "shale", "bobbin"}) {
+        CAPTURE(id);
+        const Trim set = look(LookSlot::Helmet, id).collection;
+        REQUIRE(set != Trim::None);
+        for (const LookSlot slot : {LookSlot::Plates, LookSlot::Cloth, LookSlot::Marks}) {
+            const LookChoice& dye = look(slot, id);
+            REQUIRE(dye.colour);
+            CHECK(glm::length(lookSrgb(*dye.colour) - dye.shown) < .005f);
+        }
+        const Json before = w.save();
+        const Dress preview = w.previewSet(set);
+        CHECK(w.save() == before);
+        CHECK(preview == dressFrom(shippedLooks(), std::string("set=") + id));
+        ModelData head;
+        head.skeleton.joints.emplace_back().name = "head";
+        fitArmour(head, preview, preview.parts[0]);
+        REQUIRE(head.parts.size() == 4);
+        CHECK(glm::length(color::toLinear(vec3(head.parts[1].material.color)) - *preview.colours[0]) < .005f);
+        CHECK(glm::length(color::toLinear(vec3(head.parts[3].material.color)) - *preview.colours[2]) < .005f);
+        w.putSet(set);
+        CHECK(w.dress() == preview);
+        for (size_t s = 0; s < kLookSlots; ++s) {
+            const LookChoice& c = w.worn(static_cast<LookSlot>(s));
+            CHECK(c.id == id);
+            CHECK(w.owns(c));
+        }
+        REQUIRE(w.put(look(LookSlot::Legs, "regular"), p.town));
+        CHECK(w.dress().trim[2] == Trim::None);
+        Wardrobe again(shippedLooks());
+        REQUIRE(again.load(w.save()));
+        CHECK(again.dress() == dressFrom(shippedLooks(), std::string("set=") + id + ",legs=regular"));
+        CHECK(p.town.money() == 0);
+    }
+}
+
+TEST_CASE("looks: mirror and model have the same fitted pieces even without dyes") {
+    for (const LookChoice& c : shippedLooks().all) {
+        if (c.collection == Trim::None || c.model.empty()) continue;
+        CAPTURE(c.id);
+        CAPTURE(c.model);
+        const Dress d = Wardrobe(shippedLooks()).dress(c);
+        const auto edit = lookEdit(d, c.model);
+        REQUIRE(edit.apply);
+        Dress plain = d;
+        plain.trim = {};
+        CHECK(edit.name != lookEdit(plain, c.model).name);
+        auto loaded = gltf::parseFile(kLookFiles + c.model + ".glb", gltf::Images::None);
+        REQUIRE(loaded);
+        ModelData mirror = *loaded;
+        const size_t first = mirror.parts.size();
+        fitArmour(mirror, d, c.model);
+        edit.apply(*loaded);
+        REQUIRE(loaded->parts.size() == first + 4);
+        REQUIRE(mirror.parts.size() == loaded->parts.size());
+        size_t total = 0;
+        for (size_t i = first; i < mirror.parts.size(); ++i) {
+            const MeshData& m = mirror.parts[i].mesh;
+            REQUIRE(m.skinned());
+            CHECK(m.indices == loaded->parts[i].mesh.indices);
+            total += m.indices.size() / 3;
+            bool valid = true;
+            for (u32 v : m.indices) valid &= v < m.vertices.size();
+            for (size_t v = 0; v < m.vertices.size(); ++v) {
+                valid &= m.skin[v].joints[0] < loaded->skeleton.joints.size() && m.skin[v].weights[0] == 1;
+                valid &= std::abs(glm::length(m.vertices[v].normal) - 1.0f) < .001f;
+            }
+            CHECK(valid);
+        }
+        CHECK(total > 100);
+        CHECK(total < 10000);
+    }
+}
+
+TEST_CASE("looks page: a set waits for confirmation and changes all six slots together") {
+    LookBench b(0);
+    b.click("look_collections");
+    b.click("look_set_tern");
+    CHECK(b.put() == "Put on set");
+    CHECK(b.changed == 0);
+    CHECK(b.wardrobe.dress() == Dress{});
+    b.click("look_put");
+    CHECK(b.changed == 1);
+    CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern"));
+    b.click("look_helmet_shale");
+    CHECK(b.changed == 2);
+    CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern,helmet=shale"));
+    b.click("look_collections");
+    b.click("look_helmet_regular");
+    CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern,helmet=regular"));
+    CHECK(b.purse.town.money() == 0);
+}
+
+TEST_CASE("looks page: returning to sets restores the first preview and a pad can confirm it") {
+    LookBench b(0, {1280, 720});
+    for (int visit = 0; visit < 2; ++visit) {
+        b.click("look_collections");
+        b.frame();
+        CHECK(b.scene.ui().focused() == b.at("look_set_caisson"));
+        CHECK(b.at("look_set_caisson")->clipRect().size.y > 0);
+        if (!visit) {
+            b.scene.ui().setFocus(b.at("look_marks_bobbin"));
+            b.frame();
+            b.click("look_collections");
+            b.frame();
+        }
+    }
+    b.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    CHECK(b.scene.ui().focused() == b.at("look_set_tern"));
+    b.button(kA);
+    CHECK(b.changed == 0);
+    b.button(kA);
+    CHECK(b.changed == 1);
+    CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern"));
+    b.looks.previewSet("set=caisson,helmet=shale");
+    b.frame();
+    CHECK(b.put() == "Preview");
+    CHECK(b.wardrobe.dress() == dressFrom(shippedLooks(), "set=tern"));
+}

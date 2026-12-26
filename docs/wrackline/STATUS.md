@@ -6,6 +6,7 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+
 ## Sightline
 
 The section buttons and page tabs have a shared scale across the four sections. In Trade the depth
@@ -44,6 +45,13 @@ These are trial quantities. Magazine capacities, fire rates, prices and crafting
 On `codex/town-people`, the source pass for all 20 residents is in `games/wrackline/tools/town/folk_finish.py`.
 It fits work gear to the clothes, shapes the faces, sleeves and hair, and shades the existing five materials.
 The original models supply the skeleton and animation data. Asset generation and Windows review await the shared queue.
+
+## Armour collections
+
+Local source on `codex/cosmetics`. **Looks → Explore sets** previews Caisson, Tern, Sounder, Shale and Bobbin.
+The five free outfits share the existing six save slots. The mirror and player build the extra fittings on the same joints.
+Windows checks are pending the end of the Sightline demo hold. See [the design notes](armour-collections.md).
+
 
 ## Incoming damage
 
