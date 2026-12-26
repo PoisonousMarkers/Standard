@@ -695,12 +695,10 @@ TEST_CASE("uplands: a single hoist call survives a checkpoint and requires stepp
     const auto& e = first.raid.place(i);
     REQUIRE(e.kind == ExitKind::Hoist);
     REQUIRE(first.raid.open(i));
-    SUBCASE("last call") {
-        first.raid.step({e.at, true, true}, static_cast<float>(first.raid.window(i).to));
-        CHECK_FALSE(first.raid.open(i));
-        CHECK(first.raid.exit(i).state == Raid::ExitState::Idle);
-        return;
-    }
+    Run late;
+    late.raid.step({e.at, true, true}, static_cast<float>(late.raid.window(i).to));
+    CHECK_FALSE(late.raid.open(i));
+    CHECK(late.raid.exit(i).state == Raid::ExitState::Idle);
     first.raid.step({e.at, true, true}, 1);
     REQUIRE(first.raid.exit(i).state == Raid::ExitState::Coming);
     CHECK(first.raid.exit(i).comes == 1 + Raid::kHoistWait);
@@ -712,7 +710,7 @@ TEST_CASE("uplands: a single hoist call survives a checkpoint and requires stepp
     raid.step({e.board + vec3(1.05f, 0, 0)}, 1);
     REQUIRE_FALSE(raid.ended());
     SUBCASE("board") {
-        raid.step({e.board}, 1);
+        raid.step({e.board + vec3(0, 0, 1.28f)}, 1);
         REQUIRE(raid.ended());
         CHECK(raid.result().exit == e.name);
     }
@@ -749,4 +747,76 @@ TEST_CASE("uplands: a three-gate checkpoint restores only the original named gat
     exits[1]["state"] = static_cast<int>(Raid::ExitState::Here);
     CHECK_FALSE(next.raid.load(old));
     CHECK(next.raid.save() == before);
+}
+
+TEST_CASE("uplands: actual motor and use input leave by culvert or hoist from a fresh deployment") {
+    const auto land = hills();
+    World world;
+    PhysicsWorld physics(world);
+    Navigation nav(world, physics);
+    Tuning tuning;
+    RaidRules rules;
+    const auto items = shippedLoot();
+    Art art;
+    RaidGame game(world, physics, nav, tuning, rules, items, art, land);
+    RaidProfile profile;
+    game.plan({.posts = std::vector<Post>{}});
+    game.begin(profile, RaidGame::Kit::Free, 48);
+    Controls controls{game, physics};
+    const auto stand = [&](vec3 at) {
+        game.sim().motor().teleport(at + vec3(0, 0.03f, 0));
+        for (int n = 0; n < 16 && game.running(); ++n) controls.tick();
+    };
+    for (int n = 0; n < 60; ++n) controls.tick();
+    REQUIRE(game.running());
+    const Raid& raid = *game.raid();
+    CHECK_FALSE(raid.archived());
+    CHECK_FALSE(raid.linked());
+    SUBCASE("crouch and lift") {
+        const auto& e = raid.place(gate(raid, "West Culvert"));
+        stand(e.board);
+        REQUIRE(game.running());
+        REQUIRE_FALSE(game.prompt().empty());
+        controls.tick(true);
+        REQUIRE(game.running());
+        controls.tick(false, {.crouchPressed = true});
+        for (int n = 0; n < 16; ++n) controls.tick();
+        REQUIRE(game.sim().motor().crouched());
+        controls.tick(true);
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+    SUBCASE("call and board") {
+        const auto i = gate(raid, "North Hoist");
+        const auto& e = raid.place(i);
+        stand(e.at + vec3(-0.28f, 0, 0.59f));
+        REQUIRE_FALSE(game.prompt().empty());
+        controls.tick(true);
+        REQUIRE(raid.exit(i).state == Raid::ExitState::Coming);
+        game.skipAhead(12.25f);
+        REQUIRE(game.running());
+        REQUIRE(raid.exit(i).state == Raid::ExitState::Here);
+        stand(e.board + vec3(0, 0, 0.84f));
+        REQUIRE(raid.ended());
+        CHECK(raid.result().exit == e.name);
+    }
+}
+
+TEST_CASE("uplands: the hoist holds clear of someone under the cab") {
+    Run r;
+    auto& raid = r.raid;
+    const auto i = gate(raid, "North Hoist");
+    const auto& e = raid.place(i);
+    raid.step({e.at, true, true}, 0.1f);
+    raid.step({e.board}, 13);
+    REQUIRE_FALSE(raid.ended());
+    REQUIRE(raid.exit(i).state == Raid::ExitState::Coming);
+    CHECK(raid.exit(i).obstructed);
+    CHECK(raid.exit(i).comes - raid.seconds() > 1.7);
+    raid.step({e.at}, 2);
+    REQUIRE(raid.exit(i).state == Raid::ExitState::Here);
+    CHECK_FALSE(raid.exit(i).obstructed);
+    raid.step({e.board + vec3(0, 0, 1.45f)}, 0.1f);
+    REQUIRE(raid.ended());
+    CHECK(raid.result().exit == e.name);
 }

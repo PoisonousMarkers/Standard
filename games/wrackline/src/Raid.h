@@ -123,6 +123,7 @@ public:
         ExitState state = ExitState::Idle;
         double comes = 0.0, goes = 0.0, winch = 0.0; // times on the raid's clock
         bool test = false; // nobody called it
+        bool obstructed = false; // sampled from the landing each step
     };
     const ExitPlace& place(size_t exit) const { return m_map.exits[exit]; }
     const Exit& exit(size_t exit) const { return m_exits[exit]; }

@@ -24,7 +24,7 @@ void ExitMotion::breachPose(const ExitPlace& e, PlayerPose& p) const {
                       + right * std::clamp(glm::dot(start - brace, right), -0.19f, 0.19f);
 
     // Rise through the knees to lift the bar. Let go under the lintel as the weights take over.
-    p.crouch = 0.98f * ramp(0.02f, 0.48f) - 0.79f * ramp(0.53f, 1.00f) + 0.81f * ramp(1.00f, first);
+    p.crouch = 0.98f * (film ? ramp(0.02f, 0.48f) : 1.0f) - 0.79f * ramp(0.53f, 1.00f) + 0.81f * ramp(1.00f, first);
     if (left >= 0.0f && left < 1.02f) {
         p.search.kind = SearchView::Kind::Control;
         p.search.id = index;
