@@ -187,7 +187,7 @@ void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::ve
 
 void RaidGame::follow(bool jump) {
     const double now = m_raid ? m_raid->seconds() : 0.0;
-    m_sim.setTide(m_tide->clock(now), jump);
+    if (!m_map.lockdown) m_sim.setTide(m_tide->clock(now), jump);
 }
 
 void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed, const RaidDeal* deal) {

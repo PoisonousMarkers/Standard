@@ -24,6 +24,7 @@ struct RaidOptions {
     std::string robots = {}; // "skua,mantlet": these stand on the posts of the raid (Roster.h)
     std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
     std::string skills = {}; // to try them: "8,8,8" are the steps of Mobility, Tech and Combat
+    bool uplands = false;
     bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
     std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like
     std::string view = {}; // "x y z x y z fov minute, ...": such pictures from anywhere on the Flats, called view_1 and so on

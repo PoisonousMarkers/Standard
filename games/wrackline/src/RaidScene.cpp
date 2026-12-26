@@ -88,14 +88,15 @@ std::vector<SiteFile::Shot> viewsOf(const std::string& list, std::string& why) {
 Dress RaidScene::looks() const { return real() ? m_campaign->wardrobe.dress() : PackScene::looks(); }
 
 Sim& RaidScene::makeSim(u32) {
+    bool uplands = real() ? (m_campaign->out() ? m_campaign->profile.ground == kUplands : m_campaign->uplands) : m_how.uplands;
     bool flats = m_how.flats || !m_how.siteShot.empty() || !m_how.view.empty();
     if (real()) flats = m_campaign->out() ? m_campaign->profile.ground == kFlatsLand : !m_options.selftest;
     else if (m_raidShot <= 0 && !m_options.selftest && !m_how.setOut) {
         RaidProfile p; // what can't be read is told on the start page
-        if (RaidStore(app().saves()).read(p) && p.inRaid()) flats = p.ground == kFlatsLand;
+        if (RaidStore(app().saves()).read(p) && p.inRaid()) flats = p.ground == kFlatsLand, uplands = p.ground == kUplands;
     }
     std::shared_ptr<const FlatsLand> land;
-    if (flats) m_land = land = FlatsLand::load((std::filesystem::path(app().saves().pathOf(RaidStore::kSlot)).parent_path() / "flats").string());
+    if (uplands || flats) m_land = land = FlatsLand::load((std::filesystem::path(app().saves().pathOf(RaidStore::kSlot)).parent_path() / (uplands ? kUplands : kFlatsLand)).string(), uplands);
     else m_land = greyLand();
     if (!m_how.siteShot.empty() || !m_how.view.empty()) {
         std::string why;
@@ -131,7 +132,7 @@ Sim& RaidScene::makeSim(u32) {
     return m_game->sim();
 }
 
-bool RaidScene::elsewhere() const { return m_raidShot <= 0 && !m_options.selftest && (m_land->key() == std::string(kFlatsLand)) != m_how.flats; }
+bool RaidScene::elsewhere() const { return m_raidShot <= 0 && !m_options.selftest && ((m_land->key() == std::string(kFlatsLand)) != m_how.flats || (m_land->key() == std::string(kUplands)) != m_how.uplands); }
 
 void RaidScene::change(std::optional<RaidGame::Kit> setOut) {
     RaidOptions o = m_how;
@@ -503,7 +504,7 @@ void RaidScene::openEnd() {
     RaidEndInfo e;
     e.out = r.how == RaidEnd::Left;
     const std::string at = where(m_sim->motor().feet());
-    e.title = r.how == RaidEnd::Left ? "You got out" : r.how == RaidEnd::Down ? "You went down" : "The sea took you";
+    e.title = r.how == RaidEnd::Left ? "You got out" : r.how == RaidEnd::Locked ? "Perimeter sealed" : r.how == RaidEnd::Down ? "You went down" : "The sea took you";
     e.facts.push_back(r.how == RaidEnd::Left ? std::pair<std::string, std::string>{"Way out", r.exit} : std::pair<std::string, std::string>{"Where", at});
     e.facts.push_back({"Time", clockText(r.seconds) + " of " + clockText(r.lasts)});
     const std::optional<FirstRaids::Outcome>& first = m_report.first;
@@ -690,7 +691,8 @@ ChartState RaidScene::chartState() const {
     s.length = static_cast<double>(raid.times().length);
     s.slackFrom = static_cast<double>(raid.times().slackFrom);
     s.floodFrom = static_cast<double>(raid.times().floodFrom);
-    s.tide = &raid.tide();
+    if (raid.lockdown()) s.line = raid.objective();
+    else s.tide = &raid.tide();
     for (size_t i = 0; i < raid.exits(); ++i) {
         const ExitPlace& place = raid.place(i);
         const Raid::Window w = raid.window(i);
@@ -805,7 +807,7 @@ void RaidScene::updateHud(float dt) {
     s.error = m_saveError;
     if (m_page == Page::Ending) {
         if (m_motion.leaving()) return;
-        s.ending = m_result->how == RaidEnd::Down ? "You went down" : "The sea took you";
+        s.ending = m_result->how == RaidEnd::Locked ? "Perimeter sealed" : m_result->how == RaidEnd::Down ? "You went down" : "The sea took you";
         m_raidHud.update(s, dt);
         return;
     }
@@ -822,7 +824,11 @@ void RaidScene::updateHud(float dt) {
     s.heading = std::fmod(math::kTau - std::fmod(m_view.yaw, math::kTau), math::kTau);
     if (m_page == Page::Play && !m_screen.visible())
         for (const HeardMark& h : m_ears.marks()) s.heard.push_back({bearing(h.at), h});
-    if (m_task) {
+    if (raid.lockdown()) {
+        s.task = RaidHudState::Task{.title = "Perimeter lockdown", .line = raid.objective()};
+        if (!raid.archived()) s.task->where = spot(Raid::archive);
+        else if (!raid.linked()) s.task->where = spot(Raid::relay);
+    } else if (m_task) {
         s.task = m_task;
         if (m_taskAt) s.task->where = spot(*m_taskAt);
     }

@@ -106,14 +106,15 @@ std::shared_ptr<const WaterBed> groundUnder(const RaidLand& land, const RaidLand
 void RaidProps::build(World& world, const Art& art, const RaidMap& map, const RaidRules& rules, const RaidLand& land) {
     m_world = &world;
     m_map = map;
-    m_flats = land.key() == std::string(kFlatsLand);
+    m_flats = map.lockdown || land.key() == std::string(kFlatsLand);
     const RaidLand::Sea wide = land.sea();
-    m_low = rules.tide.start;
+    m_low = map.lockdown ? -1.0e9f : rules.tide.start;
     m_models = art.props;
     const MeshRef cube = art.cube, ball = art.sphere, tube = art.cylinder;
     constexpr float w = RaidGround::kHalfWidth, shore = RaidGround::kShore, barrage = RaidGround::kBarrage;
 
     m_water = m_world->create(Transform{{wide.middle.x, m_low, wide.middle.y}}, "Sea");
+    if (!map.lockdown) {
     WaterVolume sea;
     sea.size = wide.size;
     if (m_flats) { // it goes on to the horizon beyond the barrage, not only to the end of the ground
@@ -132,6 +133,7 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
     sea.look.foam = 0.5f;
     sea.bed = groundUnder(land, wide);
     m_world->add<WaterVolume>(m_water, sea);
+    }
 
     if (!m_flats) { // there it is in the land's model
         Prop cable = prop({RaidGround::kSkips, kCable, 0.5f * (shore + barrage)});
@@ -140,6 +142,7 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
 
     m_goes.assign(map.exits.size(), -10.0);
     for (const ExitPlace& e : map.exits) {
+        Gate& gate = m_gates.emplace_back();
         Prop thing, ride, winch;
         if (m_flats) flatsExit(e, art, thing, ride, winch);
         else switch (e.kind) {
@@ -149,12 +152,12 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
             piece(arch, cube, {0.05f, 2.1f, 0.0f}, {0.1f, 4.2f, 4.0f}, 0x1d2326);
             for (const float side : {-1.0f, 1.0f}) solid(vec3(-w, e.at.y, e.at.z) + vec3(0.5f, 2.1f, side * 2.35f), {1.0f, 4.2f, 0.7f});
             piece(arch, cube, {e.at.x + w, 0.01f, 0.0f}, {2.0f * e.half.x, 0.03f, 2.0f * e.half.y}, 0x6fae88);
-            m_gate = prop({-w + 0.5f, e.at.y, e.at.z}); // its front is -Z and has to look away from the wall
-            if (model(m_gate, "exit_gate", 0xffffff, glm::mat4_cast(glm::angleAxis(-0.5f * math::kPi, math::kUp)))) break;
+            gate.body = prop({-w + 0.5f, e.at.y, e.at.z}); // its front is -Z and has to look away from the wall
+            if (model(gate.body, "exit_gate", 0xffffff, glm::mat4_cast(glm::angleAxis(-0.5f * math::kPi, math::kUp)))) break;
             for (const float side : {-1.0f, 1.0f}) piece(arch, cube, {0.5f, 2.1f, side * 2.35f}, {1.0f, 4.2f, 0.7f}, 0x4f8f6a);
             piece(arch, cube, {0.5f, 4.6f, 0.0f}, {1.0f, 0.8f, 5.4f}, 0x4f8f6a);
-            m_gateLamp = prop({-w + 1.05f, e.at.y + 4.6f, e.at.z});
-            piece(m_gateLamp, cube, {}, {0.1f, 0.3f, 2.4f}, 0xffffff, true);
+            gate.lamp = prop({-w + 1.05f, e.at.y + 4.6f, e.at.z});
+            piece(gate.lamp, cube, {}, {0.1f, 0.3f, 2.4f}, 0xffffff, true);
             break;
         }
         case ExitKind::Skip: {
@@ -222,13 +225,13 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
         }
         if (e.kind == ExitKind::Gate) {
             // A telescoping grille sits behind the arch. The plate that trips it remains clear.
-            m_shutter = prop({});
-            m_plate = prop({});
-            piece(m_plate, cube, {0.0f, 0.0f, 0.10f}, {0.40f, 0.31f, 0.12f}, 0x283338);
-            piece(m_plate, cube, {0.0f, 0.0f, 0.04f}, {0.31f, 0.22f, 0.06f}, 0x748489);
-            piece(m_plate, cube, {}, {0.17f, 0.12f, 0.03f}, 0x92c5bc, true);
+            gate.shutter = prop({});
+            gate.plate = prop({});
+            piece(gate.plate, cube, {0.0f, 0.0f, 0.10f}, {0.40f, 0.31f, 0.12f}, 0x283338);
+            piece(gate.plate, cube, {0.0f, 0.0f, 0.04f}, {0.31f, 0.22f, 0.06f}, 0x748489);
+            piece(gate.plate, cube, {}, {0.17f, 0.12f, 0.03f}, 0x92c5bc, true);
             for (int n = 0; n < 12; ++n)
-                piece(m_shutter, cube, {}, {4.04f, 0.355f, 0.08f}, n == 0 ? 0x314341 : n % 2 == 0 ? 0x404944 : 0x3c4641);
+                piece(gate.shutter, cube, {}, {4.04f, 0.355f, 0.08f}, n == 0 ? 0x314341 : n % 2 == 0 ? 0x404944 : 0x3c4641);
         }
         m_exitProps.push_back(std::move(thing));
         m_rides.push_back(std::move(ride));
@@ -253,17 +256,18 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
         const ExitPlace& place = raid ? raid->place(i) : m_map.exits[i];
         const ExitMotion m = motion.index == static_cast<int>(i) ? motion : ExitMotion{};
         if (place.kind == ExitKind::Gate) {
-            const vec3 at = m_flats ? place.at : m_world->get<Transform>(m_gate.root).position;
+            Gate& gate = m_gates[i];
+            const vec3 at = m_flats ? place.at : m_world->get<Transform>(gate.body.root).position;
             const float yaw = m_flats ? place.yaw : -0.5f * math::kPi;
-            put(m_shutter, at, true, jump, yaw);
-            put(m_plate, m.gateButton(place), true, jump, yaw);
-            for (size_t n = 0; n < m_shutter.pieces.size(); ++n) {
+            put(gate.shutter, at, true, jump, yaw);
+            put(gate.plate, m.gateButton(place), true, jump, yaw);
+            for (size_t n = 0; n < gate.shutter.pieces.size(); ++n) {
                 const float h = 0.18f + 0.35f * static_cast<float>(n);
-                m_world->get<Transform>(m_shutter.pieces[n]).position = {0.0f, math::lerp(h, 4.19f, m.gate()), 0.35f + 0.009f * static_cast<float>(n)};
+                m_world->get<Transform>(gate.shutter.pieces[n]).position = {0.0f, math::lerp(h, 4.19f, m.gate()), 0.35f + 0.009f * static_cast<float>(n)};
             }
             const u32 lamp = !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a;
-            if (!m_gateLamp.pieces.empty()) paint(m_gateLamp.pieces[0], lamp);
-            for (const auto& [name, e] : m_gate.named)
+            if (!gate.lamp.pieces.empty()) paint(gate.lamp.pieces[0], lamp);
+            for (const auto& [name, e] : gate.body.named)
                 if (name == "lamp") {
                     shine(m_world->get<MeshRenderer>(e).material, lamp);
                     m_world->get<PointLightComponent>(e).color = vec3(color::hex(lamp, 1.0f));
@@ -324,6 +328,7 @@ void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
 bool RaidProps::rideThere(size_t exit) const { return m_rides[exit].root != kNullEntity && m_world->get<MeshRenderer>(m_rides[exit].pieces[0]).visible; }
 bool RaidProps::packThere() const { return m_world->get<MeshRenderer>(m_packProp.pieces[0]).visible; }
 void RaidProps::setWind(float speed) {
+    if (m_map.lockdown) return;
     WaterVolume& sea = m_world->get<WaterVolume>(m_water);
     sea.wind = std::clamp(speed, 1.0f, 12.0f);
     sea.waveHeight = 0.03f + 0.008f * sea.wind;

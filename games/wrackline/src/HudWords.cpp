@@ -35,6 +35,8 @@ Ahead lootAhead(const Loot& loot, const std::string& key) {
 }
 
 Ahead raidAhead(const Raid& raid, const RaidPlayer& player, const std::string& key, bool hatchKey) {
+    if (const auto at = raid.terminal(player.feet))
+        return {{.key = key, .verb = *at == Raid::archive ? "Copy" : "Link", .thing = *at == Raid::archive ? "Lab archive" : "Mill relay"}, *at + vec3(0, 1.5f, 0)};
     const Raid::Reach reach = raid.reach(player);
     if (reach.pack) return {{.key = key, .verb = "Take", .thing = "Your lost pack", .sign = "pack"}, raid.lostPack()->at + vec3(0.0f, 0.7f, 0.0f)};
     if (!reach.exit) return {};

@@ -49,6 +49,7 @@ bool FlatsGrowth::read(const std::vector<u8>& bytes, std::vector<Kind>& kinds, s
 }
 
 FlatsGrowth::FlatsGrowth(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world), m_renderer(renderer) {
+    if (land.chart() == kUplands) return;
     const std::optional<std::vector<u8>> bytes = assets::readBytes("sites/flats.plants");
     std::vector<Plant> plants;
     if (!bytes || !read(*bytes, m_kinds, plants)) {

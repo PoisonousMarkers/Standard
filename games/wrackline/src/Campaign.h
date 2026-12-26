@@ -29,7 +29,8 @@ public:
     static inline bool teaches = false; // a new game begins with the first four raids; off for now, the self-tests still play them
     // A file of its own: a raid of the test pages, or of an older build, is never gone on with here.
     static constexpr const char* kSlot = "wrackline-game";
-    static constexpr int kVersion = 1; // of what is in it
+    bool uplands = false; // choice at the ramp for the next raid
+    static constexpr int kVersion = 2; // of what is in it
 
     struct Data {
         LootData items;

@@ -34,6 +34,7 @@ struct RaidMap {
     std::vector<ExitPlace> exits;
     // Where the sea leaves a pack: on the wrack line (a height in metres) above the place you fell.
     std::function<vec3(const vec3& fell, float wrackLine)> wrack;
+    bool lockdown = false;
 };
 
 // What the raid has to know about the player in one step.
@@ -53,7 +54,7 @@ struct RaidEvent {
     std::string text;   // a line for the screen; may be empty
 };
 
-enum class RaidEnd { Left, Down, Sea };
+enum class RaidEnd { Left, Down, Sea, Locked };
 struct RaidResult {
     RaidEnd how = RaidEnd::Left;
     std::string exit;                 // Left: its name
@@ -88,8 +89,14 @@ public:
     Phase phase() const { return phaseAt(m_seconds); }
     Phase phaseAt(double seconds) const;
     float water() const { return waterAt(m_seconds); }
-    float waterAt(double seconds) const { return m_tide.height(seconds); }
+    float waterAt(double seconds) const { return lockdown() ? -1.0e9f : m_tide.height(seconds); }
     const RaidTide& tide() const { return m_tide; }
+    bool lockdown() const { return m_map.lockdown; }
+    bool archived() const { return m_archive; }
+    bool linked() const { return m_relay; }
+    static constexpr vec3 archive{105, 4.08f, -64.4f}, relay{-105, 4.06f, -70};
+    std::string objective() const;
+    std::optional<vec3> terminal(const vec3& feet) const;
     double untilFlooded(float ground) const; // seconds; 0 if it is under water now, kNever if it stays dry
     const RaidTimes& times() const { return m_t; }
     Difficulty difficulty() const { return m_difficulty; }
@@ -133,6 +140,7 @@ public:
     bool load(const Json& j); // into a raid made with the same rules and map; false, and unchanged, if it does not fit
 
 private:
+    bool m_archive = false, m_relay = false;
     bool sent(size_t exit) const { return m_sent == static_cast<int>(exit); }
     int usable(const vec3& feet) const; // index of the exit within reach, -1: none, -2: the lost pack
     void use(const vec3& feet);

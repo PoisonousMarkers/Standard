@@ -6,6 +6,8 @@
 namespace wl {
 
 namespace {
+// PLACEHOLDER fractions of raid duration before successive perimeter sectors seal.
+constexpr double kSouth = 0.65, kEast = 0.85;
 constexpr float kUpDown = 2.5f; // metres above or below a thing you can still use it from: a swimmer's feet hang low
 std::string secondsText(double s) { return std::to_string(static_cast<int>(std::ceil(std::max(s, 0.0) - 1.0e-6))) + " s"; }
 } // namespace
@@ -62,6 +64,7 @@ Phase Raid::phaseAt(double s) const {
 }
 
 double Raid::untilFlooded(float ground) const {
+    if (lockdown()) return kNever;
     if (water() > ground) return 0.0;
     const double at = m_tide.reaches(ground, m_seconds);
     return at >= kNever ? kNever : std::max(at - m_seconds, 0.0);
@@ -74,6 +77,12 @@ Raid::Window Raid::window(size_t i) const {
     const double length = static_cast<double>(m_t.length);
     Window w;
     if (p.shut) return w;
+    if (lockdown()) {
+        const bool south = p.name == "South Trail";
+        const double closes = length * (south ? kSouth : p.name == "East Service" ? kEast : 1.0);
+        if (!m_archive || (!south && !m_relay) || m_seconds >= closes) return {};
+        return {0.0, closes};
+    }
     switch (p.kind) {
     case ExitKind::Gate: w = {0.0, std::min(m_tide.reaches(p.at.y, m_seconds), length)}; break;
     case ExitKind::Skip:
@@ -103,6 +112,10 @@ std::string Raid::status(size_t i) const {
     if (e.state == ExitState::Used) return "Used";
     if (m_map.exits[i].shut) return "Out of order";
     const Window w = window(i);
+    if (lockdown()) {
+        if (!m_archive) return "Find the archive";
+        if (!m_relay && place(i).name != "South Trail") return "Restore mill relay";
+    }
     if (w.from >= kNever) return "Closed";
     if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
     if (m_map.exits[i].kind == ExitKind::Hatch) return m_carried.count(kHatchKey) > 0 ? "Open with your key" : "Needs a hatch key";
@@ -130,8 +143,22 @@ Raid::Reach Raid::reach(const RaidPlayer& player) const {
     return {false, static_cast<size_t>(at)};
 }
 
+std::string Raid::objective() const {
+    if (!m_archive) return "Copy the archive in Field Lab";
+    if (!m_relay) return m_seconds < kSouth * m_t.length ? "Use South Trail or link the mill relay" : "Link the relay in Rolling Mill";
+    return m_seconds < kEast * m_t.length ? "Leave through a service gate" : "Leave through West Service";
+}
+
+std::optional<vec3> Raid::terminal(const vec3& feet) const {
+    if (!lockdown() || ended()) return {};
+    if (!m_archive && glm::distance(feet, archive) <= m_t.reach) return archive;
+    if (!m_relay && glm::distance(feet, relay) <= m_t.reach) return relay;
+    return {};
+}
+
 std::string Raid::prompt(const RaidPlayer& player) const {
     if (!player.alive || ended()) return {};
+    if (const auto at = terminal(player.feet)) return *at == archive ? "Copy archive" : "Link relay";
     const int at = usable(player.feet);
     if (at == -2) return "Take your lost pack";
     if (at < 0) return {};
@@ -147,6 +174,12 @@ std::string Raid::prompt(const RaidPlayer& player) const {
 }
 
 void Raid::use(const vec3& feet) {
+    if (const auto at = terminal(feet)) {
+        if (*at == archive) m_archive = true;
+        else m_relay = true;
+        events.push_back({RaidFx::News, *at, 0.0f, objective()});
+        return;
+    }
     const int at = usable(feet);
     if (at == -2) {
         Json left = m_carried.add(m_pack->things);
@@ -221,6 +254,15 @@ void Raid::stepExit(size_t i, const vec3& feet) {
 // --- The clock --------------------------------------------------------------------------------
 
 void Raid::clock(double before) {
+    if (lockdown()) {
+        const auto warn = [&](double at, const char* text) {
+            if (before < at && m_seconds >= at) events.push_back({RaidFx::News, {}, 0.0f, text});
+        };
+        warn(kSouth * m_t.length, "Security sealed South Trail");
+        warn(kEast * m_t.length, "East Service sealed. West Service is the last way out");
+        warn(m_t.length - 60.0, "Perimeter lockdown in one minute");
+        return;
+    }
     const Phase was = phaseAt(before), now = phase();
     if (now != was && now != Phase::Over) events.push_back({RaidFx::PhaseBegins, vec3(0.0f), 0.0f, phaseName(now)});
     for (const float horn : {m_t.floodFrom, m_t.lastWaterFrom, m_t.lastHorn})
@@ -238,7 +280,7 @@ void Raid::step(const RaidPlayer& player, float dt) {
     }
     if (player.use) use(player.feet);
     for (size_t i = 0; i < m_exits.size() && !ended(); ++i) stepExit(i, player.feet);
-    if (!ended() && m_seconds >= static_cast<double>(m_t.length)) finish(RaidEnd::Sea, player.feet);
+    if (!ended() && m_seconds >= static_cast<double>(m_t.length)) finish(lockdown() ? RaidEnd::Locked : RaidEnd::Sea, player.feet);
 }
 
 void Raid::finish(RaidEnd how, const vec3& feet, const std::string& exit) {
@@ -255,7 +297,7 @@ void Raid::finish(RaidEnd how, const vec3& feet, const std::string& exit) {
     r.lost = m_carried.rest();
     const bool found = rule == WhenDown::OneRaidToFetch && (how != RaidEnd::Sea || m_t.seaLeavesPack);
     if (how != RaidEnd::Left && found && !r.lost.empty()) r.pack = LostPack{m_map.wrack ? m_map.wrack(feet, m_t.wrackLine) : feet, r.lost, m_number};
-    events.push_back({how == RaidEnd::Left ? RaidFx::Left : how == RaidEnd::Down ? RaidFx::Down : RaidFx::SeaTook, feet, 0.0f, {}});
+    events.push_back({how == RaidEnd::Left ? RaidFx::Left : how != RaidEnd::Sea ? RaidFx::Down : RaidFx::SeaTook, feet, 0.0f, {}});
     m_result = std::move(r);
 }
 
@@ -268,13 +310,15 @@ Json Raid::save() const {
         exits.push_back({{"name", m_map.exits[i].name}, {"state", static_cast<int>(e.state)}, {"comes", e.comes}, {"goes", e.goes}, {"winch", e.winch}});
         if (e.test) exits.back()["test"] = true;
     }
-    return {{"seconds", m_seconds},
+    Json saved = {{"seconds", m_seconds},
             {"difficulty", static_cast<int>(m_difficulty)},
             {"number", m_number},
             {"length", static_cast<double>(m_t.length)},
             {"exits", std::move(exits)},
             {"boat", m_sent >= 0 ? m_map.exits[static_cast<size_t>(m_sent)].name : std::string()},
             {"pack", m_pack ? toSave(*m_pack) : Json()}};
+    if (lockdown()) saved["security"] = {{"archive", m_archive}, {"relay", m_relay}};
+    return saved;
 }
 
 bool Raid::load(const Json& j) {
@@ -304,8 +348,12 @@ bool Raid::load(const Json& j) {
     if (seconds * k >= static_cast<double>(m_t.length)) return false;
     std::string boat; // not in the files of before
     if (j.contains("boat") && !fromSave(j, "boat", boat)) return false;
+    bool copied = false, linked = false;
+    if (lockdown() && (!j.contains("security") || !fromSave(j["security"], "archive", copied) || !fromSave(j["security"], "relay", linked))) return false;
     m_sent = -1;
     if (!boat.empty() && !sendBoat(boat)) return false;
+    m_archive = copied;
+    m_relay = linked;
     m_seconds = seconds * k;
     m_number = number;
     m_exits = std::move(next);

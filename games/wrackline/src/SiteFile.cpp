@@ -36,7 +36,12 @@ ExitKind exitFrom(const std::string& kind) {
 
 } // namespace
 
-const std::vector<SitePlan>& sitePlans() {
+const std::vector<SitePlan>& sitePlans(bool uplands) {
+    static const std::vector<SitePlan> hills{
+        {"rolling-mill", "cable_halls", {-105, 4, -60}}, {"field-lab", "pumphouse", {105, 4, -60}},
+        {"sawmill", "keelyard", {-130, 4, 95}}, {"nursery", "ponds", {130, 4, 95}},
+        {"lookout", "causeway", {0, 4, -155}}, {"uplands", "", {0, 0, 0}}};
+    if (uplands) return hills;
     static const std::vector<SitePlan> all{{"causeway", "causeway", mapPoint(450, 75, 5)},    {"marigold", "lightship", mapPoint(690, 215, 3)},
                                            {"pumphouse", "pumphouse", mapPoint(215, 290, 0)}, {"ponds", "ponds", mapPoint(520, 385, -2)},
                                            {"cable-halls", "cable_halls", mapPoint(280, 520, -4)}, {"keelyard", "keelyard", mapPoint(660, 590, -6)},
@@ -183,12 +188,12 @@ std::optional<SiteFile> readSite(const SitePlan& plan, const std::string& text, 
     return s;
 }
 
-std::vector<SiteFile> loadSites() {
+std::vector<SiteFile> loadSites(bool uplands) {
     std::vector<SiteFile> all;
     std::vector<std::string> ids;
     std::vector<Container> kinds;
     if (std::string error; !loadContainers(kinds, &error)) SD_ERROR("{}: the Flats have nothing to search", error);
-    for (const SitePlan& plan : sitePlans()) {
+    for (const SitePlan& plan : sitePlans(uplands)) {
         const std::string file = "sites/" + std::string(plan.key) + ".json";
         const std::optional<std::string> text = assets::readText(file);
         if (!text) {
