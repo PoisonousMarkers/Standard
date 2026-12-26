@@ -23,7 +23,7 @@ private:
         float stays() const { return what.rare > 0 ? 4.5f : 3.0f; }
     };
     bool low() const { return m.ammo * 4 <= m.magazine; }
-    void card(HudInk& ink, vec2 at) const;
+    void readout(HudInk& ink, vec2 at) const;
     void strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const;
     struct Tool {
         const char* item;
@@ -41,7 +41,7 @@ private:
     std::vector<Find> m_finds;               // the oldest first
     std::array<float, kGadgetCount> m_used{}; // seconds since one left the hand
     float m_swapped = 100.0f, m_chosen = 100.0f; // seconds since
-    float m_load = 0.0f, m_loadWas = 0.0f;   // kg: as it is drawn; before the last changes
+    float m_load = 0.0f;                   // kg, as shown
     float m_loadFor = 100.0f, m_loadShown = 0.0f, m_open = 0.0f; // seconds since it changed; opacity; the pack's page is open
     float m_away = 0.0f;                     // 1: something else than the gun is in your hands
 };

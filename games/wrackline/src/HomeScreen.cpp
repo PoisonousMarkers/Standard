@@ -52,7 +52,7 @@ UiScrollView& scrollView(UiNode& parent) {
 }
 // `off` only looks it: a disabled node can't have the focus, and pressing this one says what is missing.
 struct Button : SignButton {
-    enum class Kind { Plain, Strong, Dark }; // Strong: the one thing to do here. Dark: on a plate.
+    enum class Kind { Plain, Strong, Dark, Nav }; // Strong: the one thing to do here. Dark: on a plate.
     Kind kind = Kind::Plain;
     bool off = false, chosen = false;
     bool denies = true; // `off` means that pressing it does nothing, and it sounds like that
@@ -66,6 +66,13 @@ struct Button : SignButton {
     void applyTheme(const UiTheme& theme) override {
         SignButton::applyTheme(theme);
         look();
+    }
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
+        SignButton::draw(ctx, list, p);
+        if (kind == Kind::Nav && chosen) {
+            const float line = 2.0f * p.scale;
+            list.rect(p.rect.pos + vec2(0, p.rect.size.y - line), {p.rect.size.x, line}, vec4(1, 1, 1, p.opacity));
+        }
     }
     void be(Kind k) {
         kind = k;
@@ -81,6 +88,17 @@ struct Button : SignButton {
 
 protected:
     virtual void look() {
+        if (kind == Kind::Nav) {
+            style = {};
+            style.fontSize = size;
+            style.bold = chosen;
+            style.clickSound = uiSound("ui_click");
+            style.normal.text = chosen ? vec4(1.0f) : color::hex(0xcad4d8, 1.0f);
+            style.hover.text = style.focused.text = style.pressed.text = vec4(1.0f);
+            style.hover.background = style.focused.background = vec4(1, 1, 1, 0.13f);
+            style.pressed.background = vec4(1, 1, 1, 0.24f);
+            return;
+        }
         if (chosen || (kind == Kind::Strong && !off)) ceramicLook(style);
         else if (kind == Kind::Dark) darkLook(style);
         else buttonLook(style);
@@ -355,7 +373,16 @@ struct HomeScreen::Impl {
             layout.absolute = true;
             setSize(percent(100), percent(100)).setModal(true).setBlocksInput(true);
         }
+        TextureRef edge = art("fade.png");
         const char* typeName() const override { return "home_page"; }
+        void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
+            UiNode::draw(ctx, list, p);
+            if (!edge) return;
+            const vec4 tint(0.025f, 0.045f, 0.065f, 0.97f * p.opacity);
+            const auto size = p.rect.size;
+            list.image(edge.get(), p.rect.pos, {size.x, size.y * 0.31f}, tint, {0, 1}, {1, 0}, 0.0f);
+            list.image(edge.get(), p.rect.pos + vec2(0, size.y * 0.57f), {size.x, size.y * 0.43f}, tint);
+        }
     };
 
     // From nothing on its left to the ink on its right.
@@ -384,29 +411,49 @@ struct HomeScreen::Impl {
     UiNode* want = nullptr; // gets the focus once the layout knows where it is
 
     Root* root = nullptr;
-    Coupled* column = nullptr;                    // all of it
-    UiNode *dim = nullptr, *dimEdge = nullptr;    // with Actions::back only
-    // Units on the left that are left to the place behind the pages.
+    UiNode *column = nullptr, *vendor = nullptr, *facts = nullptr;
+    UiLabel *seller = nullptr, *role = nullptr, *description = nullptr;
+    UiNode *dim = nullptr, *dimEdge = nullptr;
+    bool trading() const { return current < tabs.size() && tabs[current].page.name == "Trade"; }
     float beside() const {
-        const float over = ui->size().x - kBeside * kSmaller;
-        return actions.back && over >= kLeast ? over : 0.0f;
+        const float wide = ui->size().x;
+        if (!actions.back) return 0.0f;
+        if (trading()) return std::clamp(wide - 1150.0f, 0.0f, wide * 0.54f);
+        const float over = wide - kBeside * kSmaller;
+        return over >= kLeast ? over : 0.0f;
     }
     void makeRoom() {
-        if (!dim) return;
-        constexpr float kSoft = 150.0f;
+        const bool shop = trading();
         const float x = beside(), wide = ui->size().x, high = ui->size().y;
-        const float s = x > 0.0f ? kSmaller : 1.0f;
-        const vec2 size = vec2(wide - x, high) / s;
-        column->scale = s; // about its middle
-        column->anchorTo(anchor::TopLeft, vec2(x, 0.0f) - 0.5f * (1.0f - s) * size).setSize(px(size.x), px(size.y));
-        dim->anchorTo(anchor::TopLeft, vec2(x, 0.0f)).setSize(px(wide - x), percent(100));
-        dimEdge->anchorTo(anchor::TopLeft, vec2(x - kSoft, 0.0f)).setSize(px(kSoft), percent(100)).setVisible(x > 0.0f);
+        const float s = shop ? std::min(1.0f, wide / 1560.0f) : x > 0 ? kSmaller : std::min(1.0f, wide / kBeside);
+        const vec2 size = vec2(wide, high) / s;
+        column->scale = s;
+        column->anchorTo(anchor::TopLeft, -0.5f * (1.0f - s) * size).setSize(px(size.x), px(size.y));
+        const float inset = shop ? 66.0f : kMargin;
+        column->setPadding(UiEdges(inset, 20.0f));
+        pages->setPadding(UiEdges(std::max(x / s - inset, 0.0f), shop ? 20.0f : 0.0f, 0, 0));
+        facts->setVisible(!shop || !actions.back);
+        if (!dim) return;
+        const float start = shop ? std::max(0.0f, x - 12.0f) : x;
+        const float soft = shop ? std::min(start, wide * 0.255f) : 150.0f;
+        dim->anchorTo(anchor::TopLeft, vec2(start, 0.0f)).setSize(px(wide - start), percent(100));
+        dimEdge->anchorTo(anchor::TopLeft, vec2(start - soft, 0.0f)).setSize(px(soft), percent(100)).setVisible(start > 0.0f);
+        dim->opacity = dimEdge->opacity = shop ? 1.0f : 0.79f;
+        const Trader* t = shop ? town->data().trader(trade.trader()) : nullptr;
+        vendor->setVisible(t && x > 350.0f);
+        if (t && x > 350.0f) {
+            const auto person = actions.nameOf ? actions.nameOf(t->id) : "";
+            setText(*seller, person.empty() ? t->name : person);
+            setText(*role, person.empty() ? "" : t->name);
+            setText(*description, t->about);
+            vendor->setWidth(px(x - 112.0f)).anchorTo(anchor::BottomLeft, {66.0f, -148.0f});
+        }
     }
     UiNode *tabRow = nullptr, *pages = nullptr;
     UiNode *moraleBox = nullptr;
     UiLabel *money = nullptr, *morale = nullptr, *raids = nullptr, *messageLine = nullptr;
     UiNode* hints = nullptr;
-    KeyHints *turnLeft = nullptr, *turnRight = nullptr;
+    KeyHints *turnLeft = nullptr, *turnRight = nullptr, *menuKey = nullptr;
     Button* out = nullptr;
 
     // --- Names and lines ---
@@ -1318,6 +1365,8 @@ struct HomeScreen::Impl {
                         {.say = [this](const std::string& text) { say(text); },
                          .acted = [this] { acted(); },
                          .wantedFor = [this](const std::string& item) { return wantedFor(item); },
+                         .goOut = [this] { want = out; askedOut = true; },
+                         .showsTrader = [this] { return beside() > 350.0f; },
                          .focus = [this](UiNode* n) { want = n; }});
         };
         t.page.show = [this](bool shown) { trade.show(shown); };
@@ -1377,8 +1426,8 @@ struct HomeScreen::Impl {
                 return n;
             };
             dim = &absolute(); // dark behind the pages, and soft towards the place
-            flat(*dim, vec4(vec3(kInk), 0.72f), 0.0f);
-            dimEdge = &root->add<Fade>(0.72f);
+            flat(*dim, vec4(0.038f, 0.070f, 0.090f, 0.94f), 0.0f);
+            dimEdge = &root->add<Fade>(0.94f);
             dimEdge->layout.absolute = true;
         } else {
             flat(*root, kBack, 0.0f);
@@ -1389,57 +1438,32 @@ struct HomeScreen::Impl {
         }
         root->onBack([this] { return back(); });
 
-        Coupled& all = *(column = &root->add<Coupled>()); // the margin is in here, so the dialog darkens the edges too
-        all.setPadding(UiEdges(kMargin, 26.0f)).setGap(14.0f).setHeight(fill());
+        vendor = &root->add<UiNode>();
+        vendor->layout.absolute = true;
+        vendor->setVisible(false).setGap(6.0f);
+        role = &label(*vendor, "", 19.0f, kSoft, true);
+        seller = &label(*vendor, "", 44.0f, kCream, true);
+        description = &label(*vendor, "", 20.0f, kCream);
 
-        UiPanel& head = all.add<UiPanel>();
-        plateLook(head);
-        head.row().setAlign(UiAlign::Center).setGap(24.0f).setPadding(UiEdges(44.0f, 6.0f, 40.0f, 6.0f)).setHeight(px(72.0f));
-        vents(head, 42.0f);
-        seam(head, 60.0f);
-        title(head, "High Staithe", 40.0f, kInk);
-        if (actions.back) {
-            head.setGap(15.0f);
-            Button& walk = mouseButton(head, "Walk around", [this] { walkAround(); }, 21.0f);
-            walk.be(Button::Kind::Dark);
-            walk.setId("home_walk");
-        }
-        Rule& scale = head.add<Rule>();
-        scale.colour = kInkSoft;
-        seam(head, 60.0f);
-        const auto fact = [&](const char* icon, float size, vec4 colour, bool bold) -> UiLabel& {
-            UiNode& box = head.add<UiNode>();
-            box.row().setAlign(UiAlign::Center).setGap(9.0f);
-            picture(box, sign(icon), vec2(size * 1.2f), colour);
-            UiLabel& l = label(box, "", size, colour, bold);
-            l.wrap = false;
-            return l;
-        };
-        money = &fact("chits", 27.0f, kInk, true);
-        morale = &fact("morale", 20.0f, kInkSoft, false);
-        raids = &fact("raids", 20.0f, kInkSoft, false);
-        moraleBox = morale->parent();
-        seam(head, 60.0f);
-        head.add<Lamp>();
-        out = &button(head, "Go out", [this] { goOut(); }, 24.0f);
-        out->be(Button::Kind::Dark);
-        out->setSign("raid");
-        out->setPadding(UiEdges(62.0f, 9.0f, 28.0f, 9.0f)).setId("home_out");
-
+        UiNode& all = *(column = &root->add<UiNode>());
+        all.setGap(16.0f);
         tabRow = &all.add<UiNode>();
-        tabRow->row().setAlign(UiAlign::Center).setGap(8.0f);
+        tabRow->row().setAlign(UiAlign::Center).setGap(12.0f).setHeight(px(72.0f));
+        picture(*tabRow, sign("staithe"), vec2(38.0f), kCream);
+        label(*tabRow, "High Staithe", 29.0f, kCream, true).setWidth(fill());
         turnLeft = &tabRow->add<KeyHints>();
         for (size_t i = 0; i < tabs.size(); ++i) {
-            tabs[i].button = &mouseButton(*tabRow, tabs[i].page.name, [this, i] { showPage(i); }, 22.0f);
-            std::string icon = tabs[i].page.name;
-            icon[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(icon[0])));
-            tabs[i].button->setSign(icon);
-            tabs[i].button->be(Button::Kind::Dark); // there is sky behind them
-            const bool many = tabs.size() > 8; // they end before the couplings of the head, also beside a place
-            tabs[i].button->setPadding(UiEdges(tabs[i].button->icon ? (many ? 50.0f : 56.0f) : 26.0f, 9.0f, many ? 16.0f : 26.0f, 9.0f));
+            Button& b = mouseButton(*tabRow, tabs[i].page.name, [this, i] { showPage(i); }, 21.0f);
+            b.be(Button::Kind::Nav);
+            b.setPadding(UiEdges(12.0f, 10.0f)).setHeight(px(67.0f));
+            tabs[i].button = &b;
         }
         turnRight = &tabRow->add<KeyHints>();
-
+        facts = &all.add<UiNode>();
+        facts->row().setJustify(UiJustify::End).setAlign(UiAlign::Center).setGap(26.0f);
+        money = &label(*facts, "", 22.0f, kCream, true);
+        moraleBox = morale = &label(*facts, "", 20.0f, kSoft);
+        raids = &label(*facts, "", 20.0f, kSoft);
         pages = &all.add<UiNode>();
         pages->setHeight(fill());
         for (Tab& t : tabs) {
@@ -1449,15 +1473,23 @@ struct HomeScreen::Impl {
             t.body->setVisible(false);
         }
 
-        all.links = {{&head, pages, 0.955f, true}, {&head, pages, 0.975f, true}};
-
-        UiPanel& foot = all.add<UiPanel>();
-        stripLook(foot);
-        foot.row().setAlign(UiAlign::Center).setGap(20.0f).setPadding(UiEdges(kInset, 5.0f, 8.0f, 5.0f));
+        UiNode& foot = all.add<UiNode>();
+        foot.row().setAlign(UiAlign::Center).setGap(15.0f).setHeight(px(64.0f));
+        if (actions.back) {
+            Button& walk = mouseButton(foot, "Walk around", [this] { walkAround(); }, 21.0f);
+            walk.be(Button::Kind::Nav);
+            walk.setId("home_walk");
+            menuKey = &foot.add<KeyHints>();
+        }
+        Button& close = mouseButton(foot, actions.leave, [this] { leave(); }, 19.0f);
+        close.be(Button::Kind::Nav);
+        close.setId("home_close");
         messageLine = &label(foot, "", 20.0f, kCream, true);
         messageLine->setWidth(fill());
         hints = &foot.add<KeyHints>();
-        mouseButton(foot, actions.leave, [this] { leave(); }, 18.0f).setPadding(UiEdges(16.0f, 5.0f)).setId("home_close"); // so the mouse alone can leave
+        out = &button(foot, "Go out", [this] { goOut(); }, 22.0f);
+        out->be(Button::Kind::Nav);
+        out->setId("home_out");
 
         buildDialog();
     }
@@ -1467,6 +1499,7 @@ struct HomeScreen::Impl {
         setText(*morale, town->moraleName().empty() ? "" : "Town morale: " + town->moraleName());
         moraleBox->setVisible(!town->moraleName().empty());
         setText(*raids, town->raids() == 0 ? "No raids yet" : std::to_string(town->raids()) + (town->raids() == 1 ? " raid" : " raids") + " behind you");
+        if (menuKey) setText(*menuKey, pad ? "Menu" : "M");
         setText(*turnLeft, pad ? "LT" : "Q");
         setText(*turnRight, pad ? "RT" : "W");
         setText(*messageLine, messageLeft > 0.0f ? message : "");
@@ -1483,8 +1516,9 @@ struct HomeScreen::Impl {
         if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");
         if (actions.back && !dialog->visible()) {
             if (line.ends_with("  close")) line.replace(line.size() - 5, 5, "walk around");
-            line += pad ? "     Menu  " : "     M  "; // the button beside it
         }
+        if (trading() && actions.back && !dialog->visible() && ui->focused() != out)
+            line = pad ? "RB  Trade     X  Trader     RS  Details     View" : "E  Trade     X  Trader     D  Details     G";
         setText(*hints, line);
     }
 

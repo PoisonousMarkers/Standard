@@ -10,7 +10,7 @@ namespace wl {
 namespace {
 
 constexpr float kStep = 1.0f / 60.0f;
-constexpr int kLast = 73;
+constexpr int kLast = 74;
 // 1 calm: slack water, walking on                     2 aiming, hits of every kind one after another
 // 3 low health, broken vest, the last water          4 exit guide while V is held
 // 5 a thing to pick up, things just picked up        6 the magazine empties and is changed
@@ -36,6 +36,7 @@ constexpr int kLast = 73;
 // The top: 71 a raid's goal, its place wanders out of the picture and behind you
 // 72 V held from 1 s to 2.5 s     73 low health, a flood here and the last minute at once
 
+// 74 the Sightline reference at the Causeway
 HudState body(int n, float t, vec2 screen) {
     HudState s;
     s.screen = screen;
@@ -56,6 +57,7 @@ HudState body(int n, float t, vec2 screen) {
     }
     if (n == 3) s.health = 22.0f - 10.0f * math::saturate(t - 1.5f), s.vest = 0, s.bandages = 1, s.stims = 0, s.ammo = 5, s.reserve = 11;
     if (n == 73) s.health = 24;
+    if (n == 74) s.health = 92, s.vest = 42, s.level = 1, s.spreadPixels = 13.0f * px.y;
     if (n == 4) s.health = 91;
     if (n == 5) s.prompt = {.key = "E", .verb = "Take", .thing = "Copper cable", .more = "6.0 kg", .item = "copper_cable", .count = 3, .at = vec2(1180, 640) * px}, s.load = 12.4f + (t > 0.5f ? 6.0f : 0.0f);
     if (n == 6) {
@@ -151,6 +153,7 @@ RaidHudState raid(int n, float t, vec2 screen) {
     const vec2 px = screen / vec2(1920.0f, 1080.0f);
     s.length = 1500.0;
     s.seconds = (n == 3 || n == 73 ? 1500.0 - 74.0 : n == 37 ? 1500.0 - 62.0 : n == 33 ? 1500.0 - 122.0 : n == 32 ? 1210.0 : 402.0) + t;
+    if (n == 74) s.seconds = 1081.0;
     const double left = s.length - s.seconds;
     s.place = n == 3 || n == 37 || n == 73 ? "Settling Ponds" : n == 39 ? "Between Pumphouse Nine and the Keelyard" : "Causeway";
     if (n == 31 || n == 32 || n == 35) s.hazard = std::make_shared<Storm>(static_cast<float>(s.seconds / s.length), n == 32 ? 41.0 - t : 512.0 - t, n == 32);
@@ -163,11 +166,13 @@ RaidHudState raid(int n, float t, vec2 screen) {
         const bool last = n == 3 || n == 37 || n == 73;
         h.phase = last ? "Sea coming in" : "Low tide", h.last = last, h.way = last ? 1 : 0;
         h.water = last ? 3.1f : -9.0f, h.ground = last ? 3.6f : 5.0f, h.floods = last ? 31.0 - t : 939.0 - t;
+        if (n == 74) h.phase = "Tide rising", h.way = 1, h.water = -1.0f, h.floods = 263.0;
         const auto tide = std::make_shared<HudTide>();
         tide->set(h, 0.0f);
         s.hazard = tide;
     }
     s.heading = math::radians(n == 14 ? 40.0f * t : 128.0f + 6.0f * std::sin(0.7f * t));
+    if (n == 74) s.heading = math::kPi;
     s.all = n == 4 || n == 34 || n == 35;
     const auto spot = [&](float bearing, float metres, float rise, float up) { // where it is for one who looks along the heading
         RaidHudState::Spot p{std::remainder(math::radians(bearing) - s.heading, hud::kTurn), metres, rise, {}};
@@ -194,6 +199,14 @@ RaidHudState raid(int n, float t, vec2 screen) {
         if (n == 38 && w.kind == ExitKind::Gate) e.distance = 24.0f;
         e.spot = spot(w.bearing, e.distance, w.kind == ExitKind::Skip ? 6.0f : 0.0f, w.kind == ExitKind::Skip ? 120.0f : 40.0f);
         s.exits.push_back(e);
+    }
+    if (n == 74) {
+        s.exits.resize(1);
+        auto& gate = s.exits.front();
+        gate.distance = 50.0f;
+        gate.spot = spot(225.0f, gate.distance, 0.0f, 40.0f);
+        gate.closes = 259.0;
+        gate.status = "Closes in 4:19";
     }
     if (n == 11 || n == 4 || n == 39 || n == 5) s.lostPack = true, s.packSpot = spot(141, 38, -1.0f, 10), s.packDistance = 38, s.packAngle = s.packSpot.angle;
     if (n == 10) s.task = RaidHudState::Task{"First raid", "Ring the bell at the buoy", t > 2.5f ? "E" : "", 1, 3, spot(133, t > 2.5f ? 2.0f : 27.0f, 0, 0), false};

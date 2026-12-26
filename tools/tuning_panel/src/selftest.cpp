@@ -40,7 +40,7 @@ void check(bool ok, const char* what) {
 
 class TestScene final : public Scene {
 public:
-    Values values;
+    Values values, preview;
     TuningPanel* panel = nullptr;
     std::string file;
     bool second = false;
@@ -80,6 +80,7 @@ public:
         if (second) { // a new start with the file of the first
             if (m_frame != 3) return;
             check(values.speed == 9.0f, "the next start puts the saved value back");
+            check(preview.speed == 2.0f, "a session-only preview ignores saved settings");
             check(values.written == 5.0f, "a field that was left out keeps the game's value");
             app().quit();
             return;
@@ -152,6 +153,7 @@ int runOnce(int argc, char** argv, const std::string& file, bool second) {
     if (second) s->values.written = 5.0f;
     auto panel = std::make_unique<TuningPanel>(TuningPanel::Config{.file = file});
     panel->add({.name = "Feel", .info = &valuesInfo(), .object = [s] { return &s->values; }, .except = {"Written"}, .open = true});
+    if (second) panel->add({.name = "Preview", .info = &valuesInfo(), .object = [s] { return &s->preview; }, .sessionOnly = true});
     s->panel = panel.get();
     app.setScene(std::move(scene));
     app.attachLayer(std::move(panel));
@@ -168,7 +170,7 @@ int main(int argc, char** argv) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
     int code = runOnce(argc, argv, file, false);
-    std::ofstream(path) << R"({"Feel": {"Speed": 9, "Written": 7}})";
+    std::ofstream(path) << R"({"Feel": {"Speed": 9, "Written": 7}, "Preview": {"Speed": 8}})";
     if (code == 0) code = runOnce(argc, argv, file, true);
     std::filesystem::remove(path, ec);
     return code != 0 ? code : g_ok ? 0 : 1;

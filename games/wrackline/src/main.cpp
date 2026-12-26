@@ -62,6 +62,7 @@
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                focus down the sight and behind menus
+//   --dof-percent N             depth of field strength, 0 to 100
 //   --motion-blur               use motion vectors to blur moving objects
 //   --no-robot-shade            omit robot undersides from ambient occlusion
 //   --screen NAME               a screen effect held for a picture: hit, low, down, under, wet or blast (with --shot or --raid-shot)
@@ -118,9 +119,45 @@
 #if WL_TUNING_PANEL
 namespace {
 
-// Sliders for every number, over the running game. What you change is kept in tuning.json in the
-// player's folder and put back over the data files at the next start.
-std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppConfig& game, bool open) {
+// A frame's weather and screen effects replace the scene's settings just before
+// rendering. Apply the preview to the final copy. Never bind a campaign's Tuning.
+void addPicturePreview(sd::TuningPanel& panel, wl::LookSwitch& looks) {
+    struct Preview {
+        bool enabled = true;
+        float exposure = 0, contrast = 1, saturation = 1, temperature = 0;
+        float bloom = 0, vignette = 0, grain = 0, sharpen = 0;
+    };
+    static const sd::ComponentInfo info = [] {
+        sd::ComponentInfo i;
+        i.name = "Picture preview";
+        sd::ComponentBuilder<Preview>(i)
+            .field("Enabled", &Preview::enabled)
+            .field("Exposure (EV)", &Preview::exposure, {.min = -3, .max = 3})
+            .field("Contrast scale", &Preview::contrast, {.min = 0.5f, .max = 2})
+            .field("Saturation scale", &Preview::saturation, {.min = 0, .max = 2})
+            .field("Temperature offset", &Preview::temperature, {.min = -1, .max = 1})
+            .field("Bloom offset", &Preview::bloom, {.min = -0.5f, .max = 0.5f})
+            .field("Vignette offset", &Preview::vignette, {.min = -1, .max = 1})
+            .field("Film grain offset", &Preview::grain, {.min = -0.1f, .max = 0.1f})
+            .field("Sharpen offset", &Preview::sharpen, {.min = -1, .max = 1});
+        return i;
+    }();
+    auto v = std::make_shared<Preview>();
+    panel.add({.name = "Picture (this session)", .info = &info, .object = [v] { return v.get(); }, .open = true, .sessionOnly = true});
+    looks.preview = [v](sd::PostProcess& p) {
+        if (!v->enabled) return;
+        p.exposure += v->exposure;
+        p.contrast *= v->contrast;
+        p.saturation *= v->saturation;
+        if (v->temperature != 0) p.temperature = std::clamp(p.temperature + v->temperature, -1.0f, 1.0f);
+        if (v->bloom != 0) p.bloomIntensity = std::clamp(p.bloomIntensity + v->bloom, 0.0f, 2.0f);
+        if (v->vignette != 0) p.vignette = std::clamp(p.vignette + v->vignette, 0.0f, 1.0f);
+        if (v->grain != 0) p.filmGrain = std::clamp(p.filmGrain + v->grain, 0.0f, 1.0f);
+        if (v->sharpen != 0) p.sharpen = std::clamp(p.sharpen + v->sharpen, 0.0f, 2.0f);
+    };
+}
+
+std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppConfig& game, bool open, wl::LookSwitch* looks) {
     sd::TuningPanel::Config cfg;
     cfg.visible = open;
     if (char* pref = SDL_GetPrefPath(game.orgName.c_str(), game.appName.c_str())) {
@@ -128,8 +165,12 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
         SDL_free(pref);
     }
     const auto scene = [&app] { return dynamic_cast<wl::YardScene*>(app.scene()); };
-    cfg.gameWantsMouse = [scene] { return scene() && scene()->wantsMouse(); };
+    cfg.gameWantsMouse = [&app, scene] {
+        if (auto* home = dynamic_cast<wl::HomeScene*>(app.scene())) return home->walking();
+        return scene() && scene()->wantsMouse();
+    };
     auto panel = std::make_unique<sd::TuningPanel>(std::move(cfg));
+    if (looks) addPicturePreview(*panel, *looks);
     wl::Tuning names;
     const auto sections = wl::tuningSections(names);
     for (size_t i = 0; i < sections.size(); ++i) {
@@ -180,7 +221,8 @@ int main(int argc, char** argv) {
     int benchStops = 0;
     std::string benchAt;
     float scale = 0.0f;
-    bool focusBlur = false, motionBlur = false, robotShade = true;
+    float focusBlur = -1.0f;
+    bool motionBlur = false, robotShade = true;
     bool openings = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
@@ -300,7 +342,8 @@ int main(int argc, char** argv) {
             opt.graphics = wl::withQuality({}, *q);
             benchHow.qualities = {*q};
         } else if (!std::strcmp(a, "--scale") && more) scale = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.5f, 1.0f);
-        else if (!std::strcmp(a, "--focus-blur")) focusBlur = true;
+        else if (!std::strcmp(a, "--focus-blur")) focusBlur = 1.0f;
+        else if (!std::strcmp(a, "--dof-percent") && more) focusBlur = std::clamp(std::atoi(argv[++i]), 0, 100) / 100.0f;
         else if (!std::strcmp(a, "--motion-blur")) motionBlur = true;
         else if (!std::strcmp(a, "--no-robot-shade")) robotShade = false;
         else if (!std::strcmp(a, "--screen") && more) opt.screen = argv[++i];
@@ -327,10 +370,10 @@ int main(int argc, char** argv) {
             cfg.window.height = std::atoi(argv[++i]);
         }
     }
-    if (scale > 0.0f || focusBlur || motionBlur) {
+    if (scale > 0.0f || focusBlur >= 0.0f || motionBlur) {
         if (!opt.graphics) opt.graphics.emplace();
         if (scale > 0.0f) opt.graphics->renderScale = scale;
-        opt.graphics->focusBlur = focusBlur;
+        if (focusBlur >= 0.0f) opt.graphics->focusBlur = focusBlur;
         opt.graphics->motionBlur = motionBlur;
     }
     if (bench) {
@@ -386,7 +429,7 @@ int main(int argc, char** argv) {
     if (flatsBench) cfg.appName = "Wrackline-bench";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && hud.situation == 0 && !bench && !flatsBench && !filming)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && hud.situation == 0 && !bench && !flatsBench && !filming));
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
@@ -403,8 +446,10 @@ int main(int argc, char** argv) {
     try {
         sd::Application app(cfg, argc, argv);
         if (!robotShade) app.renderer().setSettingsOverride([](sd::RenderSettings& s) { s.undersideShade = false; });
+        [[maybe_unused]] wl::LookSwitch* picture = nullptr;
         if (!tide) { // whose own L is something else
             auto& looks = static_cast<wl::LookSwitch&>(*app.attachLayer(std::make_unique<wl::LookSwitch>(look, fontNamed || lookNamed || (everyLook.empty() && cfg.capturePath.empty() && picturesTo.empty()))));
+            picture = &looks;
             if (lookNamed) looks.show(look);
             looks.startFonts(font, font < 0 && !scripted && !logPath.empty() && cfg.capturePath.empty() && picturesTo.empty(), fontNamed);
             if (!everyLook.empty()) looks.takeAll(everyLook);
@@ -453,7 +498,7 @@ int main(int argc, char** argv) {
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
-        if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));
+        if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel, picture));
 #endif
         const int code = app.run();
         if (test) return test->finish();

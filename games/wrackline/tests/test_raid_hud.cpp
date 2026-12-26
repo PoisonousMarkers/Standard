@@ -138,7 +138,7 @@ TEST_CASE("the tide says how long a place stays dry") {
     s.curve = {1.0f, 0.0f, 0.5f};
     s.phase = "Low tide", s.water = -9.0f, s.ground = 5.0f, s.floods = 939.0;
     tide.set(s, 0.0f);
-    CHECK(tide.here().words == "Floods here in");
+    CHECK(tide.here().words == "Flood in");
     CHECK(tide.here().time == "15:39");
     CHECK_FALSE(tide.here().soon);
     CHECK(tide.more() == "Water is 14 m below you");
@@ -150,12 +150,12 @@ TEST_CASE("the tide says how long a place stays dry") {
     CHECK(tide.here().soon);
     s.floods = 0.0, s.water = 5.8f;
     tide.set(s, 0.1f);
-    CHECK(tide.here().words == "The sea is 0.8 m deep here");
+    CHECK(tide.here().words == "0.8 m deep");
     CHECK(tide.more() == "The water is at its lowest");
     CHECK(tide.here().time.empty());
     s.floods = kNever;
     tide.set(s, 0.1f);
-    CHECK(tide.here().words == "Stays dry here to the end");
+    CHECK(tide.here().words == "Stays dry");
     CHECK_FALSE(tide.here().soon);
 }
 

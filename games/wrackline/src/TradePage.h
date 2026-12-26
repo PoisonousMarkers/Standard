@@ -1,6 +1,6 @@
 #pragma once
-// Trading over a counter. Their goods stand on the left, yours on the right, each with a price on it, and between them is
-// a table: what you want and what you give for it are put there, piece by piece, and changed hands in one go.
+// Buy and sell share a shelf. The counter holds an order from both sides, exchanged in one go.
+// With no order staged, the action quotes and trades a single unit of the selected item.
 // The rules are in Town (Counter, Exchange); this shows them.
 #include "Compare.h"
 #include "Home.h"
@@ -28,6 +28,8 @@ public:
         std::function<void(const std::string&)> say;                    // a line that stays a few seconds
         std::function<void()> acted;                                    // the town has changed
         std::function<std::string(const std::string&)> wantedFor;       // who still asks for a thing, a line each
+        std::function<void()> goOut;                                   // move focus from the first row to Go out
+        std::function<bool()> showsTrader;                               // the host already supplies the trader caption
         std::function<void(UiNode*)> focus;                             // once the layout knows where it is
     };
     void build(UiContext& ui, UiNode& body, Town& town, const TradeGear& gear, Host host);

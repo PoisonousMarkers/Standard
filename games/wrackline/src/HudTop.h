@@ -20,8 +20,7 @@ private:
     using Exit = RaidHudState::Exit;
     using Spot = RaidHudState::Spot;
     void compass(HudInk& ink, float half) const;
-    void clock(HudInk& ink, float half) const;
-    void place(HudInk& ink, float half) const;
+    float readings(HudInk& ink, float half) const;
     float ways(HudInk& ink, float top) const;
     float lostPack(HudInk& ink, float y) const;
     float news(HudInk& ink, float y) const;
@@ -42,7 +41,7 @@ private:
     std::vector<size_t> m_near;
     std::string m_taskLine;
     float m_age = 0.0f;                      // since the raid began
-    float m_all = 0.0f, m_now = 0.0f;        // 0 to 1: preview held; one is on its way or here
+    float m_all = 0.0f;                      // 0 to 1: preview held
     float m_hurry = 0.0f, m_soon = 0.0f;     // seconds since it is time to go, since you can't stay here
     // In a fight all but the compass, the time and what is urgent steps back, and comes again a while after it. A part that has
     // something new to say comes forward for that long.

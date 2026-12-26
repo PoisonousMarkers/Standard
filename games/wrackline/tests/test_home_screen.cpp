@@ -19,8 +19,8 @@ std::string file(const char* name) {
 
 constexpr u32 kPad = 5;
 constexpr GamepadButton kA = SDL_GAMEPAD_BUTTON_SOUTH, kB = SDL_GAMEPAD_BUTTON_EAST;
-// Of the traders' page, for list() and rowOf().
-constexpr size_t kTheirs = 0, kTake = 1, kGive = 2, kOurs = 3;
+// One active shelf (buy or sell), followed by the buy and sell lines of a mixed order.
+constexpr size_t kTheirs = 0, kTake = 1, kGive = 2, kOurs = 0;
 const std::vector<vec2> kSizes = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1080}};
 
 struct HomeBench {
@@ -403,7 +403,7 @@ TEST_CASE("home screen: buying over the table") {
         b.click("-1");
         b.click("+1");
         b.click("+1");
-        n = std::max(std::min(12, stock) - 10, 0) - (std::min(12, stock) > 10 ? 1 : 0) + 2;
+        n = 3; // reducing the order to zero returns to the single-item offer, then two more
         CHECK(b.reads("Buy for " + b.town->coins(static_cast<i64>(n) * price)));
         b.click(b.ui().find("home_deal"));
     }
@@ -426,12 +426,14 @@ TEST_CASE("home screen: buying over the table") {
         b.focus(bolts);
         CHECK(b.reads("Bolts"));
         CHECK(b.reads("Scrap"));
+        b.key(SDL_SCANCODE_D);
         CHECK(b.reads("They ask " + b.town->coins(price)));
+        b.key(SDL_SCANCODE_D);
         for (int i = 0; i < 4; ++i) b.key(SDL_SCANCODE_RETURN);
         b.key(SDL_SCANCODE_R);
         CHECK(b.ui().focused() == bolts); // you stay where you are
         CHECK(b.have("bolts") == 0);
-        CHECK(b.reads("You pay " + b.town->coins(3 * price)));
+        CHECK(b.reads("After purchase   " + b.town->coins(money - 3 * price)));
         b.key(SDL_SCANCODE_E);
     }
     SUBCASE("pad, all there is") {
@@ -452,7 +454,23 @@ TEST_CASE("home screen: buying over the table") {
     CHECK(b.changed == 1);
     CHECK(b.reads("Bought Bolts" + std::string(n > 1 ? " x" + std::to_string(n) : "") + " for " + b.town->coins(static_cast<i64>(n) * price)));
     CHECK(b.list(kTake).empty());
+    b.key(SDL_SCANCODE_RIGHT);
     CHECK(b.rowOf(kOurs, "Bolts") != nullptr); // and it can be sold again
+}
+
+TEST_CASE("home screen: an empty order buys or sells the selected single item") {
+    HomeBench b;
+    b.town->earn(1000);
+    b.open();
+    b.focus(b.rowOf(kTheirs, "Bolts"));
+    CHECK(b.screen.trade().counter().empty());
+    b.click(b.ui().find("home_deal"));
+    CHECK(b.have("bolts") == 1);
+    b.key(SDL_SCANCODE_RIGHT);
+    b.focus(b.rowOf(kOurs, "Bolts"));
+    b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    CHECK(b.have("bolts") == 0);
+    CHECK(b.changed == 2);
 }
 
 TEST_CASE("home screen: buying without money says so and changes nothing") {
@@ -482,16 +500,17 @@ TEST_CASE("home screen: selling, with prices that fall") {
     b.open();
     const Deal three = b.town->quoteSell("breaker", "power_cell", 3);
     const i64 money = b.town->money();
+    b.click("Sell");
     UiNode* cells = b.rowOf(kOurs, "Power cell");
     REQUIRE(cells);
 
     SUBCASE("keyboard") {
         b.focus(b.rowOf(kOurs, "Battery"));
-        b.key(SDL_SCANCODE_RIGHT);
+        b.key(SDL_SCANCODE_DOWN);
         CHECK(b.focusName() == "Power cell");
         for (int i = 0; i < 3; ++i) b.key(SDL_SCANCODE_RETURN);
         CHECK(b.reads("Sell for " + b.town->coins(three.money)));
-        CHECK(b.reads("You get " + b.town->coins(three.money)));
+        CHECK(b.reads("After sale   " + b.town->coins(money + three.money)));
         b.key(SDL_SCANCODE_E);
     }
     SUBCASE("mouse") {
@@ -521,6 +540,7 @@ TEST_CASE("home screen: selling, with prices that fall") {
     b.key(SDL_SCANCODE_RETURN);
     b.key(SDL_SCANCODE_E);
     CHECK(b.have("battery") == 0);
+    b.click("Sell");
     CHECK(b.reads("You own nothing that they buy here."));
     CHECK(b.ui().focused() == b.list(kTheirs).front()); // across, when the whole shelf is empty
 }
@@ -537,6 +557,7 @@ TEST_CASE("home screen: things for things, with an empty purse") {
     b.key(SDL_SCANCODE_RETURN);
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.reads("You need " + b.town->coins(2 * price) + " more"));
+    b.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     b.focus(b.rowOf(kOurs, "Power cell"));
     b.key(SDL_SCANCODE_RETURN);
     REQUIRE(b.rowOf(kTake, "Bolts"));
@@ -553,16 +574,16 @@ TEST_CASE("home screen: things for things, with an empty purse") {
     }
     SUBCASE("or cleared") {
         b.click(b.ui().find("trade_clear"));
-        CHECK(b.reads("Nothing on the table"));
+        CHECK(b.screen.trade().counter().empty());
     }
     SUBCASE("another trader finds nothing there") {
         b.key(SDL_SCANCODE_X);
-        CHECK(b.reads("Nothing on the table"));
+        CHECK(b.screen.trade().counter().empty());
     }
     SUBCASE("nor whoever comes back to it") {
         b.key(SDL_SCANCODE_W);
         b.key(SDL_SCANCODE_Q);
-        CHECK(b.reads("Nothing on the table"));
+        CHECK(b.screen.trade().counter().empty());
     }
     if (b.changed == 0) CHECK(b.have("power_cell") == 1);
 }
@@ -572,13 +593,18 @@ TEST_CASE("home screen: nobody buys rounds, and a low price never falls to nothi
     b.give("bolts", 50);
     b.give("bodkin_round", 20);
     b.open();
+    b.click("Sell");
     CHECK(b.rowOf(kOurs, "Pistol rounds") == nullptr);
     b.focus(b.rowOf(kOurs, "Bolts"));
     for (int i = 0; i < 49; ++i) b.key(SDL_SCANCODE_RETURN);
     b.key(SDL_SCANCODE_E);
     CHECK(b.have("bolts") == 1);
+    b.click("Details");
     CHECK(b.reads("They pay 1 chit"));
+    b.give("bodkin", 1); // the Gunsmith will buy the gun alone
     b.click("Gunsmith");
+    b.click("Sell");
+    REQUIRE(b.list(kOurs).size() == 1);
     CHECK(b.rowOf(kOurs, "Pistol rounds") == nullptr);
 }
 
@@ -600,6 +626,7 @@ TEST_CASE("home screen: choosing the trader") {
     SUBCASE("mouse") { b.click("Ship's chandler"); }
     CHECK(b.reads("Sells what you need on the Flats"));
     CHECK(b.rowOf(0, "Bandage"));
+    b.click("Sell");
     CHECK(b.rowOf(kOurs, "Medicine"));
     b.key(SDL_SCANCODE_X);
     CHECK(b.reads("Takes machines apart"));
@@ -611,6 +638,8 @@ TEST_CASE("home screen: says what an item is still wanted for") {
     b.give("bolts", 1);
     b.give("tools", 1);
     b.open();
+    b.click("Sell");
+    b.click("Details");
     b.focus(b.rowOf(kOurs, "Bolts"));
     CHECK(b.reads("Contract \"Deck repairs\" needs 10"));
     CHECK(b.reads("Gun bench level 2 needs 10"));
@@ -618,6 +647,8 @@ TEST_CASE("home screen: says what an item is still wanted for") {
     CHECK(b.reads("Scupper shotgun 8"));
     CHECK_FALSE(b.reads("Short barrel, Scupper")); // not learned yet
     b.click("Ship's chandler");
+    b.click("Sell");
+    b.click("Details");
     b.focus(b.rowOf(kOurs, "Tools"));
     CHECK(b.reads("Net loft level 1 needs 1"));
     CHECK_FALSE(b.reads("Contract \"")); // the carpenter's isn't up
@@ -628,6 +659,8 @@ TEST_CASE("home screen: a core says where it comes from and which levels want it
     b.contracts({"stern_ramp"});
     b.give("drover_core", 1);
     b.open();
+    b.click("Sell");
+    b.click("Details");
     b.focus(b.rowOf(kOurs, "Drover core"));
     CHECK(b.reads("Robot core"));
     CHECK(b.reads("1.8 kg"));
@@ -1153,6 +1186,7 @@ TEST_CASE("home screen: long lists keep the focus in view") {
 
     // Everything sold from the end on: each time the one that is last then.
     b.open("Trade");
+    b.click("Sell");
     b.focus(b.list(kOurs).back());
     while (b.list(kOurs).size() > 1) {
         const size_t before = b.list(kOurs).size();
@@ -1171,6 +1205,7 @@ TEST_CASE("home screen: the lists follow what happens elsewhere") {
     b.give("battery", 2);
     b.give("power_cell", 2);
     b.open();
+    b.click("Sell");
     b.focus(b.rowOf(kOurs, "Power cell"));
     b.key(SDL_SCANCODE_F);
     // Something new above it: the focus stays with the power cells.
@@ -1180,7 +1215,7 @@ TEST_CASE("home screen: the lists follow what happens elsewhere") {
     CHECK(b.reads("Sell for "));
     CHECK(b.holdings->take("power_cell", 2)); // from under the table, too
     b.frame();
-    CHECK(b.reads("Nothing on the table"));
+    CHECK(b.screen.trade().counter().empty());
     CHECK(b.focusName() == "Battery");
     b.town->raidOver();
     b.frame();

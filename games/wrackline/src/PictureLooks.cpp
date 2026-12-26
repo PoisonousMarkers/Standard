@@ -201,6 +201,7 @@ void LookSwitch::onAttach(Application& app) {
     m_app = &app;
     app.renderer().setPostFilter([this](PostProcess& p) {
         if (const PictureLook& l = pictureLook(m_at); l.on) l.on(p);
+        if (preview) preview(p);
     });
 }
 void LookSwitch::onDetach() {
@@ -221,7 +222,7 @@ void LookSwitch::startFonts(int first, bool remember, bool named) {
             }
         }
     }
-    selectUiFont(std::max(0, first));
+    selectUiFont(first < 0 ? uiFontOf("Inter") : first);
     if (named) m_fontCard = true, m_since = 0.0f;
 }
 

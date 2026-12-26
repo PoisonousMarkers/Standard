@@ -34,6 +34,7 @@ struct TuningSection {
     std::vector<std::string> only = {};   // these fields, in this order; empty = all of them
     std::vector<std::string> except = {}; // left out: fields the game itself writes every frame
     bool open = false;                    // unfolded at the start
+    bool sessionOnly = false;             // live preview: include in clipboard, never read or write to disk
 };
 
 class TuningPanel final : public AppLayer {
@@ -70,7 +71,7 @@ private:
     bool drawHeading(const Section& section);
     void drawSection(Section& section);
     void resetAll();
-    std::string changedJson() const;
+    std::string changedJson(bool forFile = false) const;
     void load();
     void save();
 

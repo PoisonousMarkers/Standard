@@ -37,10 +37,16 @@ struct Hud::Impl::Canvas : UiNode {
 
     Impl* h;
     HudInk ink;
+    TextureRef edge = art("fade.png");
 
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& paint) override {
         if (!h->started) return;
         ink.begin(ctx, list, paint, h->time);
+        if (!h->s.packOpen) {
+            const vec4 tint(0.025f, 0.055f, 0.08f, 0.82f);
+            ink.stretched(edge, {0, 0}, {ink.size.x, 235.0f}, tint, {0, 1}, {1, 0});
+            ink.stretched(edge, {0, ink.size.y - 222.0f}, {ink.size.x, 222.0f}, tint);
+        }
         if (h->s.alive) {
             h->aim.draw(ink);
             labels();
@@ -135,7 +141,7 @@ HudKeys HudKeys::of(bool pad, int gadget) {
 }
 
 namespace {
-int family = 0;
+int family = uiFontOf("Inter");
 
 void setFonts(UiTheme& theme, const std::filesystem::path& fonts) {
     const UiFamily& f = kUiFamilies[family];

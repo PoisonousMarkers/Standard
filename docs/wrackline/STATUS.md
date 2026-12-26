@@ -6,6 +6,17 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Sightline
+
+The raid uses slim health and armour bars, numeric ammo and a shared compass and tide readout.
+In Trade the two lists share a single column. Left and Right switch sides. D or right stick click opens
+details. E or RB submits the staged order or trades one selected item when the order is empty.
+Test with `--home-shot 319`, `--home-shot 320` for walking, and `--hud 74` for a quiet raid.
+
+Graphics saves depth of field as a fraction. Older switches map to zero or full strength. Compare
+`--shot 2 --dof-percent 45` against 0 and 100. F1 in editor-enabled Windows builds offers a session-only
+picture preview in town and on raids. Practice tuning and campaign difficulty stay separate.
+
 ## Incoming damage
 
 A short arc indicates where the hit came from. Check the vest with `--shot 26`, turning with `--hud 44`

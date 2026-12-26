@@ -183,6 +183,24 @@ TEST_CASE("screen: coming up leaves water on the glass that runs off") {
     CHECK(a.p.lensWater == 0.0f);
 }
 
+TEST_CASE("screen: intermediate depth of field survives restart and leaves the subject at the same distance") {
+    auto g = readGraphics(R"({"Graphics":{"Focus Blur":true}})");
+    CHECK(g.focusBlur == 1.0f);
+    CHECK(readGraphics(R"({"Graphics":{"Focus Blur":false}})").focusBlur == 0.0f);
+    CHECK(readGraphics(R"({"Graphics":{"Focus Blur":1.5}})").focusBlur == 0.0f);
+    g.focusBlur = 0.35f;
+    Json file;
+    file["Graphics"] = writeGraphics(g);
+    Picture_ p(readGraphics(file.dump()));
+    p.s.shoulder = true;
+    p.run(0.1f);
+    CHECK(p.p.focusBlur == doctest::Approx(0.35f));
+    CHECK(p.p.focusDistance == 9.0f);
+    p.s.playing = false;
+    p.run(0.1f);
+    CHECK(p.p.focusBlur == doctest::Approx(0.35f));
+}
+
 TEST_CASE("screen: field focus softens only the distance and only from the shoulder when enabled") {
     GraphicsSettings g;
     g.focusBlur = true;
@@ -319,7 +337,7 @@ TEST_CASE("screen: camera turns smear less than moving objects") {
 TEST_CASE("graphics: the settings come back from the file as they were") {
     GraphicsSettings g;
     g.quality = Quality::Ultra, g.renderScale = 0.85f, g.effects = 0.3f;
-    g.bloom = false, g.motionBlur = g.focusBlur = g.grain = true, g.lightShafts = g.weather = g.screenEffects = false, g.dlss = g.rayTracing = true;
+    g.bloom = false, g.focusBlur = 0.45f, g.motionBlur = g.grain = true, g.lightShafts = g.weather = g.screenEffects = false, g.dlss = g.rayTracing = true;
     Json file;
     file["Controls"]["Volume"] = 0.5;
     file["Graphics"] = writeGraphics(g);
@@ -371,7 +389,7 @@ TEST_CASE("graphics: what each quality means") {
 
 TEST_CASE("graphics: the switches, and what the card has not") {
     GraphicsSettings g;
-    g.bloom = g.lightShafts = false, g.motionBlur = g.focusBlur = g.grain = g.dlss = g.rayTracing = true, g.renderScale = 0.67f;
+    g.bloom = g.lightShafts = false, g.focusBlur = 1.0f, g.motionBlur = g.grain = g.dlss = g.rayTracing = true, g.renderScale = 0.67f;
     RenderSettings s = renderSettings(g, {});
     CHECK_FALSE(s.bloom);
     CHECK_FALSE(s.volumetricFog);
@@ -406,6 +424,23 @@ TEST_CASE("graphics: the page shows what is set, and sets it") {
     CHECK(now == withQuality({}, Quality::Low));
     CHECK(page.find("graphics/size")->value() == doctest::Approx(0.75f));
     CHECK(page.find("graphics/effects")->value() == doctest::Approx(0.4f));
+    UiNode* dof = page.find("graphics/focus");
+    REQUIRE(dof);
+    CHECK(dof->value() == 0.0f);
+    Input input;
+    ui.layout({1920, 1080});
+    ui.setFocus(dof);
+    const auto move = [&](Key key) {
+        for (bool down : {true, false}) {
+            input.beginFrame();
+            input.onKey(key, down);
+            ui.update(input, {1920, 1080}, 1.0f / 60.0f);
+        }
+    };
+    move(SDL_SCANCODE_RIGHT);
+    CHECK(now.focusBlur == doctest::Approx(0.05f));
+    move(SDL_SCANCODE_LEFT);
+    CHECK_FALSE(renderSettings(now, {}).depthOfField);
     // Built again, with a card that can do more.
     a.support = [] { return GraphicsSupport{true, true}; };
     CHECK(&graphicsPage(page, a) != nullptr);
