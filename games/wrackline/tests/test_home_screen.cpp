@@ -748,7 +748,7 @@ TEST_CASE("home screen: building offers only what there is room for") {
     b.key(SDL_SCANCODE_F);
     const std::string text = b.column(b.list(0).front(), 1);
     REQUIRE(text.starts_with("Can build "));
-    const int most = std::stoi(text.substr(10));
+    const int most = std::stoi(text.substr(10)) / 240; // tiles show units, controls select batches
     CHECK(b.town->canBuild("bodkin_round", most));
     CHECK_FALSE(b.town->canBuild("bodkin_round", most + 1));
     CHECK(most < 25); // what the parts would do for
@@ -870,6 +870,31 @@ TEST_CASE("home screen: a level that uses up a drawing asks once") {
     CHECK(b.ui().focused() != nullptr);
 }
 
+TEST_CASE("home screen: ready recipes come first and update after spending the last materials") {
+    HomeBench b;
+    b.give("bolts", 8);
+    b.give("copper_cable", 2);
+    b.open("Build");
+    CHECK(b.node("1 of 4 ready"));
+    REQUIRE(b.list(0).size() == 4);
+    CHECK(b.column(b.list(0).front(), 1) == "Can build 28");
+    CHECK(b.column(b.list(0)[1], 1) == "Missing materials");
+    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.node("0 of 4 ready"));
+    CHECK(b.have("halyard_round") == 28);
+    CHECK(b.have("bolts") == 0);
+    b.key(SDL_SCANCODE_ESCAPE);
+    CHECK(b.ui().focused() == b.list(0)[2]); // same recipe in its usual spot
+    b.click(b.ui().find("home_shelf_7"));
+    CHECK(b.node("No drawings in storage"));
+    CHECK(b.list(0).empty());
+    b.button(SDL_GAMEPAD_BUTTON_DPAD_UP);
+    b.button(kA);
+    CHECK_FALSE(b.list(0).empty());
+    CHECK(b.ui().focused() == b.list(0).front());
+}
+
 TEST_CASE("home screen: building") {
     HomeBench b;
     b.give("bolts", 14);
@@ -880,7 +905,7 @@ TEST_CASE("home screen: building") {
     CHECK_FALSE(b.rowOf(0, "Halyard rifle"));
     UiNode* rounds = b.list(0).front();
     CHECK(HomeBench::nameOf(rounds) == "Pistol rounds");
-    CHECK(b.column(rounds, 1) == "Can build 3");
+    CHECK(b.column(rounds, 1) == "Can build 72");
     CHECK(b.reads("Makes 24 at a time in the Gun bench"));
     CHECK(b.node("14 / 4"));
 

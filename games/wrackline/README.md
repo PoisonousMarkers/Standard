@@ -581,6 +581,7 @@ and two in three come home. Then the traders restock and new contracts come up.
 | Open what is in front of you; the pages from anywhere | E; Tab or Esc | A; View |
 | Page to the left, to the right | Q, W, or click | LT, RT |
 | Choose | arrows, Enter, or click | stick or D-pad, A |
+| Build: from the left column to categories, choose one, open it | Left, Up Down, Enter | D-pad, A |
 | Build: one more or less, ten; the most | Left Right, Up Down; F | the same; Y |
 | Trade: one onto the table, or off it | Enter, or click it | A |
 | Trade: all of it onto the table, or off it | F, right click, or drag it | Y |

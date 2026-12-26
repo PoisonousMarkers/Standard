@@ -1039,12 +1039,12 @@ struct HomeScreen::Impl {
         }
         if (b.shelf == Drawings && keys.empty() && isDrawingKey(b.key)) {
             openShelf(Ammo); // used the last one
-            return;
+            return refreshBuild();
         }
         for (size_t i = 0; i < ShelfCount; ++i) {
             const auto& c = b.categories[i];
             c.pick->set(false, i == b.shelf);
-            const bool light = i == b.shelf && art("well.png");
+            const bool light = i == b.shelf;
             c.name->color = light ? kInk : kCream;
             c.count->color = light ? kInk : available[i] ? kReady : kSoft;
             setText(*c.count, std::to_string(available[i]));
@@ -1075,7 +1075,12 @@ struct HomeScreen::Impl {
             if (levelMissing(r)) state = "Needs level " + std::to_string(r.level);
             if (!town->knows(r)) state = state.empty() ? "Needs a drawing" : "Level " + std::to_string(r.level) + " + drawing";
             const bool ready = i < static_cast<size_t>(available[b.shelf]);
-            if (state.empty()) state = ready ? "Can build " + std::to_string(mostTimes(r)) : partsFor(r) > 0 ? "Storage full" : "Missing materials";
+            if (ready) {
+                const int units = mostTimes(r) * r.makes.count;
+                state = "Can build " + std::to_string(units);
+            } else if (state.empty()) {
+                state = partsFor(r) > 0 ? "Storage full" : r.money > town->money() ? "Short of chits" : "Missing materials";
+            }
             row.show(thing(r.makes.item), itemName(r.makes.item), state, "", !ready, key == b.key);
             if (ready && !(row.chosen && row.well)) row.a->color = kReady;
         }
