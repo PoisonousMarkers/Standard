@@ -1,5 +1,6 @@
 #include "SiteView.h"
 #include "core/Profile.h"
+#include "scene/SurfaceMotion.h"
 #include "SiteMesh.h"
 #include <algorithm>
 #include <cmath>
@@ -185,6 +186,7 @@ void SiteView::place(const Loading& l) {
         if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;
         r.visible = false; // until update() has seen where you are
         m_world.add<NoInterpolation>(e);
+        m_world.add<WorldSurface>(e);
         const AABB& b = part.mesh->bounds();
         Part p{e, vec3(1.0e9f), vec3(-1.0e9f), l.from, kNear};
         for (int i = 0; i < 8; ++i) {
