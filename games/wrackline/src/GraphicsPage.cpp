@@ -100,7 +100,7 @@ UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
     toggle("Rain and wet ground", "The sky changes either way", &GraphicsSettings::weather);
     toggle("Hits and water on the picture", "What being hit, close to death or under water does to the picture", &GraphicsSettings::screenEffects);
     toggle("Motion blur", "Of what moves fast, and a little when the view turns", &GraphicsSettings::motionBlur);
-    toggle("Depth of field", "Softens distant scenery. Keeps you and your aim clear. Blurs the world behind menus.", &GraphicsSettings::focusBlur);
+    toggle("Depth of field", "Keeps you and your target sharp. Softens other distances and the world behind menus.", &GraphicsSettings::focusBlur);
     toggle("Film grain", "", &GraphicsSettings::grain);
     if (there.dlss) toggle("DLSS", "Enlarges a smaller picture with the graphics card's help", &GraphicsSettings::dlss);
     if (there.rayTracing) toggle("Ray tracing", "Takes a lot of the graphics card", &GraphicsSettings::rayTracing);

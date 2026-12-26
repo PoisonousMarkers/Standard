@@ -11,6 +11,7 @@ public:
     void start(const RaidHudState& s);
     void update(const RaidHudState& s, const std::vector<size_t>& near, float dt); // near: the ways out that show
     void draw(HudInk& ink, const RaidSays& says) const;
+    size_t waysShown() const;
 
 private:
     using Exit = RaidHudState::Exit;

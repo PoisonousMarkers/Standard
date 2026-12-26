@@ -207,24 +207,28 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
         UiNode& front = *m->front;
         m->error = &label(front, "", 20.0f, kInk, true);
         m->error->setWidth(fill());
-        SceneButton& goOn = place(front, "Continue", "play", "", "scenes/ferry.jpg", {0.62f, 0.52f});
+        const bool demo = m->actions.demo;
+        SceneButton& goOn = place(front, demo ? "Continue demo" : "Continue", "play", "", "scenes/ferry.jpg", {0.62f, 0.52f});
         goOn.setId("menu_continue");
         goOn.onClick([self, run] { run(self->actions.goOn); });
         m->where = &label(goOn, "", 20.0f, kCream);
         m->where->setWidth(px(440.0f));
         m->goOn = &goOn;
-        SceneButton& fresh = place(front, "New game", "raid", "From the first day in High Staithe, with the free kit and a little money.", "scenes/flats.jpg", {0.66f, 0.52f});
+        SceneButton& fresh = place(front, demo ? "New max demo" : "New game", "raid",
+                                   demo ? "All guns and upgrades. A separate save." : "From the first day in High Staithe, with the free kit and a little money.",
+                                   "scenes/flats.jpg", {0.66f, 0.52f});
         fresh.setId("menu_new");
         fresh.onClick([self, run] { self->game.there ? self->turn(self->ask) : run(self->actions.newGame); });
         m->fresh = &fresh;
 
-        title(*m->ask, "Start a new game?", 36.0f, kInk);
-        label(*m->ask, "There is only one game at a time. The one you have, with all you own in it, is given up.", 21.0f, kInkSoft).setWidth(fill());
-        UiButton& keep = button(*m->ask, "Keep the game I have", "staithe", true);
+        title(*m->ask, demo ? "Reset the demo?" : "Start a new game?", 36.0f, kInk);
+        label(*m->ask, demo ? "This replaces your demo progress and restocks everything. Your regular game stays as it is."
+                            : "There is only one game at a time. The one you have, with all you own in it, is given up.", 21.0f, kInkSoft).setWidth(fill());
+        UiButton& keep = button(*m->ask, demo ? "Keep my demo" : "Keep the game I have", "staithe", true);
         keep.setId("menu_keep");
         keep.onClick([self] { self->turn(self->front); });
         m->keep = &keep;
-        UiButton& sure = button(*m->ask, "Give it up and start a new one", "raid");
+        UiButton& sure = button(*m->ask, demo ? "Reset and restock" : "Give it up and start a new one", "raid");
         sure.setId("menu_sure");
         sure.onClick([self, run] { run(self->actions.newGame); });
 

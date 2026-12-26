@@ -159,7 +159,16 @@ void YardScene::onExit() {
 }
 
 void YardScene::buildMenus() {
+    // Look beside the executable once. Returning from a raid must reopen the same slot.
+    static const bool packaged = [] {
+        const char* base = SDL_GetBasePath();
+        SDL_PathInfo info{};
+        return base && SDL_GetPathInfo((std::string(base) + "wrackline-demo.txt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
+    }();
     MenuActions a;
+    // The whole-game tests send input to ordinary scenes with selftest off,
+    // but use their own save directory and expect the ordinary starting kit.
+    a.demo = packaged && app().config().appName == "Wrackline";
     a.resume = [this] { closeMenus(); };
     a.restart = [this] { play(m_sim->area()); };
     a.quit = [this] {
@@ -168,25 +177,28 @@ void YardScene::buildMenus() {
     };
     a.toMenu = [this] { openMenu(true); };
     a.go = [this](Area area) { play(area); };
-    a.game = [this]() -> MenuGame {
+    a.game = [this, demo = a.demo]() -> MenuGame {
         if (m_options.shot >= 0) return {}; // a picture is the same on every machine
         std::string note;
         if (!m_campaign) {
             Campaign::Data data;
             if (!data.load(&note)) throw std::runtime_error("the game's files: " + note);
-            m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data));
+            m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data), demo ? Campaign::kDemoSlot : Campaign::kSlot);
             m_campaign->seed = m_options.seed;
         }
         m_gameNote.clear();
         switch (m_campaign->open(&note)) {
         case Campaign::File::None: return {};
-        case Campaign::File::Refused: return {.there = true, .error = "Your game can't be read, and is left as it is: " + note + ". A new game puts it aside."};
+        case Campaign::File::Refused:
+            if (demo) return {.there = true, .error = "The demo save could not be read. A new demo keeps it aside. " + note};
+            return {.there = true, .error = "Your game can't be read, and is left as it is: " + note + ". A new game puts it aside."};
         default: m_gameNote = note; return {.there = true, .where = m_campaign->where()};
         }
     };
     a.goOn = [this] { enterGame(m_gameNote); };
-    a.newGame = [this] {
+    a.newGame = [this, demo = a.demo] {
         if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
+        if (demo) return enterGame("Max demo ready. Your regular game is saved separately.");
         if (!Campaign::teaches) {
             m_campaign->first.skip();
             if (std::string error; !m_campaign->save(&error)) return m_mainMenu.showError(error);
@@ -703,7 +715,6 @@ void YardScene::updateHud(float dt) {
     s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
-    if (!aim.nothing) s.aimMetres = glm::length(aim.point - m_view.feet - vec3(0.0f, 1.4f, 0.0f)); // from your shoulder
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
     s.weapon = guns.bare() ? guns.next() : guns.current(); // out of empty hands there is only the one that comes
@@ -851,7 +862,8 @@ void YardScene::render(Renderer& renderer, float alpha) {
         s.underWater = std::max(m_sim->waterAt(camera.position) - camera.position.y, 0.0f);
         s.aim = m_sim->guns().aimBlend();
         s.shoulder = camera.position == m_view.eye; // a detached camera has no shoulder in front of it
-        s.aimDistance = glm::length(m_sim->aim(m_view.alpha).point - camera.position);
+        const auto aim = m_sim->aim(m_view.alpha);
+        s.aimDistance = aim.nothing ? 0.0f : glm::length(aim.point - camera.position);
         m_screenFx.update(*this, s, dt);
     }
     {

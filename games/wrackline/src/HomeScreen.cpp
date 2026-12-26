@@ -19,6 +19,7 @@ constexpr float kBeside = 1600.0f, kSmaller = 0.84f; // units, and times that
 constexpr float kLeast = 300.0f;                     // units of the place that are worth showing
 constexpr float kNumber = 78.0f; // a column of numbers in a list
 constexpr float kRowPicture = 42.0f, kBillPicture = 34.0f, kWanted = 118.0f; // units, of things in a list, a bill, and on a contract
+const vec4 kReady = color::hex(0x8edbc2, 1.0f);
 constexpr int kCardsInRow = 3;
 constexpr float kMessageTime = 5.0f; // s
 constexpr float kPulled = 0.5f; // of a trigger, to count as a press
@@ -125,6 +126,7 @@ struct Row : Button {
     TextureRef image; // of the thing, at the left end
     std::string of;
     bool core = false;
+    float picture = kRowPicture;
     Row() {
         row().setAlign(UiAlign::Center).setPadding(UiEdges(12.0f + kRowPicture + 12.0f, 5.0f, 14.0f, 5.0f)).setGap(10.0f);
         layout.minSize.y = kRowPicture + 6.0f;
@@ -138,7 +140,7 @@ struct Row : Button {
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
         Button::draw(ctx, list, p);
         const float s = p.scale;
-        const UiRect tray = {p.rect.pos + vec2(9.0f * s, 0.5f * (p.rect.size.y - kRowPicture * s)), vec2(kRowPicture * s)};
+        const UiRect tray = {p.rect.pos + vec2(9.0f * s, 0.5f * (p.rect.size.y - picture * s)), vec2(picture * s)};
         if ((image || core) && well) list.nineSlice(well.get(), glm::round(tray.pos), glm::round(tray.size), vec4(14.0f), {1.0f, 1.0f, 1.0f, p.opacity}, 0.5f * s);
         if (core) {
             drawCore(list, image, tray, p.opacity * name->opacity);
@@ -175,6 +177,7 @@ protected:
 // Rows by key. They stay and only show something else, so nothing is deleted while a click runs in it.
 struct List {
     UiScrollView* view = nullptr;
+    UiNode* grid = nullptr; // optional wrapping container inside the scroll view
     UiLabel* nothing = nullptr; // what stands there when it is empty
     std::vector<std::string> keys;
     std::vector<Row*> rows;
@@ -200,7 +203,7 @@ struct List {
         const std::string key = had >= 0 && had < static_cast<int>(keys.size()) ? keys[static_cast<size_t>(had)] : "";
         keys = std::move(now);
         while (rows.size() < keys.size()) {
-            UiNode& holder = view->add<UiNode>();
+            UiNode& holder = (grid ? grid : view)->add<UiNode>();
             holder.setGap(5.0f);
             UiLabel& heading = label(holder, "", 18.0f, kSoft, true);
             heading.setMargin(UiEdges(2.0f, 10.0f, 0.0f, 0.0f));
@@ -418,7 +421,7 @@ struct HomeScreen::Impl {
     }
     std::string kindLine(const std::string& id) const {
         const ItemDef* d = town->items().find(id);
-        return d ? std::string(kindName(d->kind)) + ", " + kilos(d->kg) + " each. You own " + std::to_string(town->holdings().count(id)) + "." : "";
+        return d ? std::string(kindName(d->kind)) + ", " + kilos(d->kg) + " each. In storage: " + std::to_string(town->holdings().stored(id)) : "";
     }
     static int in(const Bill& bill, const std::string& item) {
         for (const Amount& a : bill)
@@ -544,13 +547,14 @@ struct HomeScreen::Impl {
                 return true;
             }
         }
-        if (const auto f = actions.back) {
-            shut();
-            f();
-            return true;
-        }
-        leave();
+        if (actions.back) walkAround();
+        else leave();
         return true;
+    }
+    void walkAround() {
+        const auto resume = actions.back;
+        shut();
+        resume();
     }
     UiNode* begin() {
         Tab* t = tab();
@@ -870,7 +874,33 @@ struct HomeScreen::Impl {
     }
 
     // --- Build ---
+    enum Shelf : size_t { Ammo, Guns, Gear, Supplies, Barrels, Magazines, Fittings, Drawings, ShelfCount };
+    static constexpr std::array<const char*, ShelfCount> shelfNames = {
+        "Ammo", "Guns", "Gear", "Supplies", "Barrels", "Magazines", "Sights & stocks", "Drawings"
+    };
+    static Shelf shelfOf(const ItemDef& d) {
+        switch (d.kind) {
+        case ItemKind::Ammo: return Ammo;
+        case ItemKind::Gun: return Guns;
+        case ItemKind::Pack:
+        case ItemKind::Wear: return Gear;
+        case ItemKind::Mod:
+            if (d.part == "barrel") return Barrels;
+            if (d.part == "magazine") return Magazines;
+            return Fittings;
+        default: return Supplies;
+        }
+    }
     struct Building {
+        Shelf shelf = Ammo;
+        bool entering = false, sortOnOpen = true;
+        bool cameFromRight = false;
+        struct Category {
+            Button* pick = nullptr;
+            UiLabel *name = nullptr, *count = nullptr;
+        };
+        std::array<Category, ShelfCount> categories;
+        UiLabel *title = nullptr, *summary = nullptr;
         std::string key; // "recipe id", or "?item" for a drawing
         int index = 0;
         List things, lessons;
@@ -923,10 +953,13 @@ struct HomeScreen::Impl {
         if (const Recipe* now = recipe(); now && familyOf(*now) == family) return *now;
         if (const auto it = making.tierOf.find(family); it != making.tierOf.end())
             if (const Recipe* r = town->data().recipe(it->second)) return *r;
-        const Recipe* best = &first;
-        for (const Recipe& r : town->data().recipes)
-            if (familyOf(r) == family && town->knows(r) && !levelMissing(r)) best = &r;
-        return *best;
+        const Recipe *unlocked = nullptr, *ready = nullptr;
+        for (const Recipe& r : town->data().recipes) {
+            if (familyOf(r) != family || !town->knows(r) || levelMissing(r)) continue;
+            unlocked = &r;
+            if (town->canBuild(r.id, 1)) ready = &r;
+        }
+        return ready ? *ready : unlocked ? *unlocked : first;
     }
     const Recipe* tierOf(const Recipe& r, int tier) const { // of the same part; null: there is none
         const std::string& family = familyOf(r);
@@ -934,7 +967,17 @@ struct HomeScreen::Impl {
             if (!family.empty() && familyOf(o) == family && town->items().find(o.makes.item)->tier == tier) return &o;
         return nullptr;
     }
-    UiNode* makingStart() { return making.things.at(making.things.find(making.key)); }
+    UiNode* makingStart() {
+        if (Row* r = making.things.at(making.things.find(making.key))) return r;
+        return making.categories[making.shelf].pick;
+    }
+    void openShelf(Shelf shelf) {
+        making.shelf = shelf;
+        making.index = 0;
+        making.entering = making.sortOnOpen = true;
+        making.cameFromRight = false;
+        making.things.view->setScroll(0.0f);
+    }
     void chooseThing(const std::string& key) {
         if (making.key == key) return;
         making.key = key;
@@ -972,25 +1015,61 @@ struct HomeScreen::Impl {
     void refreshBuild() {
         Building& b = making;
         const TownData& data = town->data();
-        std::vector<std::string> keys, heads;
-        for (const ItemDef& d : town->items().items) {
-            const bool teaches = std::any_of(data.recipes.begin(), data.recipes.end(), [&](const Recipe& r) { return r.drawing == d.id; });
-            if ((d.kind != ItemKind::Plan && !teaches) || town->holdings().count(d.id) <= 0) continue;
-            keys.push_back("?" + d.id);
-            heads.push_back(keys.size() == 1 ? "Drawings you own" : "");
-        }
-        for (const Workshop& w : data.workshops) {
-            bool first = true;
-            std::set<std::string> listed;
-            for (const Recipe& r : data.recipes) {
-                if (r.workshop != w.id) continue;
-                const std::string& family = familyOf(r);
-                if (!family.empty() && !listed.insert(family).second) continue;
-                keys.push_back(family.empty() ? r.id : lineOf(family, r).id);
-                heads.push_back(first ? w.name + (town->level(w.id) > 0 ? ", level " + std::to_string(town->level(w.id)) : ", not built yet") : "");
-                first = false;
+        // Count visible recipes, not the three tiers of the same fitting. Always keep
+        // locked recipes reachable, with the reason in the detail panel.
+        std::array<int, ShelfCount> available{};
+        std::vector<std::string> keys, shortOfParts, locked;
+        std::set<std::string> listed;
+        for (const Recipe& first : data.recipes) {
+            const std::string& family = familyOf(first);
+            if (!family.empty() && !listed.insert(family).second) continue;
+            const Recipe& r = family.empty() ? first : lineOf(family, first);
+            const Shelf shelf = shelfOf(*thing(r.makes.item));
+            if (town->canBuild(r.id, 1)) {
+                ++available[shelf];
+                if (shelf == b.shelf) keys.push_back(r.id);
+            } else if (shelf == b.shelf) {
+                (levelMissing(r) || !town->knows(r) ? locked : shortOfParts).push_back(r.id);
             }
         }
+        const std::set<std::string> readyKeys(keys.begin(), keys.end());
+        keys.insert(keys.end(), shortOfParts.begin(), shortOfParts.end());
+        keys.insert(keys.end(), locked.begin(), locked.end());
+        // Sort once on entry. A purchase changes the count on a tile, not its place
+        // under the pointer. Tier changes replace the same family's tile in place.
+        if (!std::exchange(b.sortOnOpen, false) && b.shelf != Drawings && keys.size() == b.things.keys.size()) {
+            for (size_t i = 0; i < keys.size(); ++i) {
+                const std::string& old = b.things.keys[i];
+                const Recipe* was = data.recipe(old);
+                if (!was) continue;
+                const auto& family = familyOf(*was);
+                const auto same = std::find_if(keys.begin() + i, keys.end(), [&](const std::string& key) {
+                    return key == old || (!family.empty() && familyOf(*data.recipe(key)) == family);
+                });
+                if (same != keys.end()) std::swap(keys[i], *same);
+            }
+        }
+        for (const ItemDef& d : town->items().items) {
+            if (d.kind != ItemKind::Plan && std::none_of(data.recipes.begin(), data.recipes.end(), [&](const Recipe& r) { return r.drawing == d.id; })) continue;
+            if (town->holdings().count(d.id) <= 0) continue;
+            ++available[Drawings];
+            if (b.shelf == Drawings) keys.push_back("?" + d.id);
+        }
+        if (b.shelf == Drawings && keys.empty() && isDrawingKey(b.key)) {
+            openShelf(Ammo); // used the last one
+            return refreshBuild();
+        }
+        for (size_t i = 0; i < ShelfCount; ++i) {
+            const auto& c = b.categories[i];
+            c.pick->set(false, i == b.shelf);
+            const bool light = i == b.shelf;
+            c.name->color = light ? kInk : kCream;
+            c.count->color = light ? kInk : available[i] ? kReady : kSoft;
+            setText(*c.count, std::to_string(available[i]));
+        }
+        setText(*b.title, b.shelf == Drawings ? "Drawings you own" : shelfNames[b.shelf]);
+        setText(*b.summary, b.shelf == Drawings ? "" : std::to_string(available[b.shelf]) + " of " + std::to_string(keys.size()) + " ready");
+        setText(*b.things.nothing, b.shelf == Drawings ? "No drawings in storage" : "No recipes here");
         const bool inside = ui->focused() && within(ui->focused(), b.some);
         b.things.set(std::move(keys), ui->focused(), want);
         if (b.things.find(b.key) < 0) {
@@ -999,24 +1078,36 @@ struct HomeScreen::Impl {
             if (inside) want = makingStart();
         }
         b.index = std::max(b.things.find(b.key), 0);
+        if (std::exchange(b.entering, false)) want = makingStart();
         for (size_t i = 0; i < b.things.keys.size(); ++i) {
             const std::string& key = b.things.keys[i];
             Row& row = *b.things.rows[i];
-            setLine(*row.heading, heads[i]);
             if (isDrawingKey(key)) {
                 const std::string item = key.substr(1);
                 const size_t n = town->teaches(item).size();
-                row.show(thing(item), itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : forLevels(item) ? "Wanted for the workshops" : "Nothing to learn", std::to_string(town->holdings().count(item)), n == 0 && !forLevels(item), key == b.key);
+                row.show(thing(item), itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : forLevels(item) ? "For workshop upgrades" : "Nothing to learn", "", n == 0 && !forLevels(item), key == b.key);
                 continue;
             }
             const Recipe& r = *data.recipe(key);
             std::string state;
             if (levelMissing(r)) state = "Needs level " + std::to_string(r.level);
-            if (!town->knows(r)) state += state.empty() ? "Needs a drawing" : " and a drawing";
-            const bool locked = !state.empty();
-            const int most = mostTimes(r);
-            if (!locked) state = most > 0 ? "Can build " + std::to_string(most) : partsFor(r) > 0 ? "No room for it" : "Not enough yet";
-            row.show(thing(r.makes.item), itemName(r.makes.item), state, std::to_string(town->holdings().count(r.makes.item)), locked || most == 0, key == b.key);
+            if (!town->knows(r)) state = state.empty() ? "Needs a drawing" : "Level " + std::to_string(r.level) + " + drawing";
+            const bool ready = readyKeys.contains(key);
+            if (ready) {
+                const int units = mostTimes(r) * r.makes.count;
+                state = "Can build " + std::to_string(units);
+            } else if (state.empty()) {
+                state = "Storage full";
+                if (r.money > town->money()) state = "Short of chits";
+                for (const Amount& part : r.cost) {
+                    const int missing = part.count - town->holdings().count(part.item);
+                    if (missing <= 0) continue;
+                    state = "Need " + std::to_string(missing) + " " + itemName(part.item);
+                    break;
+                }
+            }
+            row.show(thing(r.makes.item), itemName(r.makes.item), state, "", !ready, key == b.key);
+            if (ready && !(row.chosen && row.well)) row.a->color = kReady;
         }
 
         b.some->setVisible(!b.key.empty());
@@ -1033,7 +1124,12 @@ struct HomeScreen::Impl {
             const int n = b.amount.value;
             const i64 count = static_cast<i64>(r->makes.count) * n;
             const int level = town->lostLevel(r->makes.item);
-            setText(*b.makes, level > 1 ? std::string(count > 1 ? "The first comes" : "Comes") + " back at level " + levelName(level) + ". It takes:" : r->makes.count > 1 ? "Makes " + std::to_string(r->makes.count) + " at a time in the " + workshopName(r->workshop) + ". It takes:" : "Made in the " + workshopName(r->workshop) + ". It takes:");
+            if (level > 1) {
+                setText(*b.makes, std::string(count > 1 ? "The first comes" : "Comes") + " back at level " + levelName(level));
+            } else {
+                const std::string batch = r->makes.count > 1 ? "    " + std::to_string(r->makes.count) + " per batch" : "";
+                setText(*b.makes, workshopName(r->workshop) + batch);
+            }
             b.bill.show(*town, r->cost, r->money, n);
             std::string lock;
             if (!town->knows(*r)) lock = "Needs a " + itemName(r->drawing) + " to learn it from";
@@ -1070,14 +1166,66 @@ struct HomeScreen::Impl {
         Building& b = making;
         UiNode& row = body.add<Coupled>();
         row.row().setGap(kSpace).setHeight(fill());
+        UiPanel& rail = panel(row);
+        rail.setWidth(px(272.0f));
+        numberLabel(section(rail, "", "Category", 21.0f), "Ready", 17.0f, kSoft, 60.0f);
+        for (size_t i = 0; i < ShelfCount; ++i) {
+            if (i == Barrels || i == Drawings) {
+                UiNode& group = section(rail, "", i == Barrels ? "Gun parts" : "Plans", 19.0f);
+                group.setMargin(UiEdges(0.0f, 12.0f, 0.0f, 0.0f));
+                if (i == Drawings) numberLabel(group, "Owned", 17.0f, kSoft, 65.0f);
+            }
+            auto& c = b.categories[i];
+            c.pick = &button(rail, "", [this, i] { openShelf(static_cast<Shelf>(i)); });
+            c.pick->setId("home_shelf_" + std::to_string(i));
+            c.pick->row().setPadding(UiEdges(14.0f, 8.0f)).setHeight(px(54.0f)).setAlign(UiAlign::Center);
+            c.name = &label(*c.pick, shelfNames[i], 20.0f, kCream, true);
+            c.name->setWidth(fill());
+            c.count = &numberLabel(*c.pick, "", 20.0f, kReady, 32.0f);
+            c.pick->steps = [this, i](int dx, int dy) {
+                if (dx > 0) openShelf(static_cast<Shelf>(i));
+                else if (dy != 0) {
+                    const int next = std::clamp(static_cast<int>(i) + dy, 0, static_cast<int>(ShelfCount) - 1);
+                    ui->setFocus(making.categories[static_cast<size_t>(next)].pick);
+                }
+                return true;
+            };
+        }
         UiPanel& left = panel(row);
         left.setWidth(fill());
-        UiNode& head = section(left, "build", "What you can build");
-        head.setPadding(UiEdges(0.0f, 0.0f, 30.0f, 0.0f));
-        numberLabel(head, "You have", 17.0f, kSoft, kNumber);
+        UiNode& head = left.add<UiNode>();
+        head.row().setAlign(UiAlign::Center).setGap(12.0f);
+        roundel(head, "build", 36.0f);
+        b.title = &label(head, "", 26.0f, kCream, true);
+        head.add<Rule>();
+        b.summary = &label(head, "", 19.0f, kReady);
         startList(b.things, left, "");
+        b.things.grid = &b.things.view->add<UiNode>();
+        b.things.grid->row().setWrap().setGap(10.0f);
         b.things.made = [this](Row& r, size_t i) {
-            r.a->setWidth(px(290.0f));
+            r.holder->setWidth(percent(49.0f));
+            r.picture = 76.0f;
+            r.column().setAlign(UiAlign::Stretch).setHeight(px(108.0f)).setGap(3.0f);
+            r.setPadding(UiEdges(96.0f, 9.0f, 10.0f, 10.0f));
+            r.name->wrap = r.name->bold = r.name->centerVertically = true;
+            r.name->setFontSize(19.0f).setHeight(fill());
+            r.a->setAlign(TextAlign::Left).setFontSize(17.0f).setWidth(fill());
+            r.b->setVisible(false);
+            r.steps = [this, i](int dx, int dy) {
+                if (dx < 0 && i % 2 == 0) ui->setFocus(making.categories[making.shelf].pick);
+                else if (dx > 0 && (i % 2 == 1 || i + 1 == making.things.keys.size())) enterThing();
+                else {
+                    int next = static_cast<int>(i) + dx + 2 * dy;
+                    const bool lone = dy > 0 && next == static_cast<int>(making.things.keys.size()) && i % 2 == 1;
+                    if (lone) --next;
+                    if (dy < 0 && making.cameFromRight && i + 1 == making.things.keys.size()) ++next;
+                    if (Row* to = making.things.at(next)) {
+                        ui->setFocus(to);
+                        making.cameFromRight = lone;
+                    }
+                }
+                return true;
+            };
             r.onFocus([this, &r, i](bool on) {
                 if (on && i < making.things.keys.size()) chooseThing(making.things.keys[i]), making.things.showHeading(r);
             });
@@ -1103,7 +1251,11 @@ struct HomeScreen::Impl {
             b.tier[i]->denies = false; // one that is locked can still be looked at
             b.tier[i]->setId("home_tier_" + std::to_string(i + 1));
         }
-        b.makes = &label(*b.recipe, "", 19.0f, kCream);
+        UiNode& billHead = b.recipe->add<UiNode>();
+        billHead.row().setAlign(UiAlign::Center).setGap(8.0f);
+        b.makes = &label(billHead, "", 19.0f, kCream, true);
+        b.makes->setWidth(fill());
+        numberLabel(billHead, "Have / Need", 17.0f, kSoft, 116.0f);
         b.bill.build(*b.recipe);
         b.lock = &label(*b.recipe, "", 19.0f, kCream, true);
         b.lock->setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
@@ -1194,14 +1346,17 @@ struct HomeScreen::Impl {
         t = {};
         t.page.name = "Build";
         t.page.build = [this](UiNode& n) { buildBuild(n); };
+        t.page.show = [this](bool on) { if (on) making.sortOnOpen = true; };
         t.page.update = [most = keys(making.amount, &Impl::canMake, making.act)](Input& in, float) { most(in); };
         t.refresh = [this] { refreshBuild(); };
         t.start = [this] { return makingStart(); };
         t.back = [this] { return !drawing().empty() ? stepBack(within(ui->focused(), making.some) ? ui->focused() : nullptr, makingStart()) : stepBack(making.act, makingStart()); };
         t.hints = [this](bool p) -> std::string {
+            for (const auto& c : making.categories)
+                if (ui->focused() == c.pick) return p ? "Up Down  category     A  open" : "Up Down  category     Enter  open";
             if (ui->focused() == making.act) return p ? "Left Right  one     Up Down  ten     Y  most     A  build     B  back" : "Left Right  one     Up Down  ten     F  most     Enter  build     Esc  back";
             if (!drawing().empty()) return within(ui->focused(), making.some) ? (p ? "A  learn     B  back" : "Enter  learn     Esc  back") : (p ? "A  study" : "Enter  study");
-            return p ? "A  how many     Y  most" : "Enter  how many     F  most";
+            return p ? "Left  categories     A  how many     Y  most" : "Left  categories     Enter  how many     F  most";
         };
         tabs.push_back(t);
     }
@@ -1243,6 +1398,12 @@ struct HomeScreen::Impl {
         vents(head, 42.0f);
         seam(head, 60.0f);
         title(head, "High Staithe", 40.0f, kInk);
+        if (actions.back) {
+            head.setGap(15.0f);
+            Button& walk = mouseButton(head, "Walk around", [this] { walkAround(); }, 21.0f);
+            walk.be(Button::Kind::Dark);
+            walk.setId("home_walk");
+        }
         Rule& scale = head.add<Rule>();
         scale.colour = kInkSoft;
         seam(head, 60.0f);
@@ -1320,7 +1481,10 @@ struct HomeScreen::Impl {
         }
         // With the mouse there is no step back, see back().
         if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");
-        if (actions.back && !dialog->visible()) line += pad ? "     Menu  " : "     M  "; // the button beside it
+        if (actions.back && !dialog->visible()) {
+            if (line.ends_with("  close")) line.replace(line.size() - 5, 5, "walk around");
+            line += pad ? "     Menu  " : "     M  "; // the button beside it
+        }
         setText(*hints, line);
     }
 

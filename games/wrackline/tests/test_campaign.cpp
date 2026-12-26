@@ -160,6 +160,39 @@ TEST_CASE("campaign: a new game is the town's first day, in a file of its own") 
     for (const char* other : {RaidStore::kSlot, "home-test", "storage-test"}) CHECK_FALSE(b.saves.exists(other));
 }
 
+TEST_CASE("campaign: a max demo has its own save and restocks only on a new game") {
+    Folder d("demo");
+    Start regular(d);
+    outfit(regular.game);
+    const auto original = d.text(d.file());
+    const auto backup = d.text(d.file() + ".bak");
+    auto all = shipped();
+    std::string error;
+    REQUIRE_MESSAGE(all.firsts.parse(dataText("first_raids.json"), all.items, &error), error);
+    REQUIRE_MESSAGE(all.looks.parse(dataText("looks.json"), &error), error);
+    int stock = 0;
+    {
+        Campaign demo(regular.saves, all, Campaign::kDemoSlot);
+        REQUIRE(demo.open() == Campaign::File::None);
+        REQUIRE_MESSAGE(demo.startNew(&error), error);
+        CHECK_FALSE(demo.first.due());
+        CHECK(demo.town.money() > regular.game.town.money());
+        stock = demo.home.count("bolts");
+        REQUIRE(stock > 0);
+        REQUIRE(demo.home.take("bolts", 1));
+        REQUIRE_MESSAGE(demo.save(&error), error);
+    }
+    Campaign again(regular.saves, all, Campaign::kDemoSlot);
+    REQUIRE_MESSAGE(again.open(&error) == Campaign::File::Read, error);
+    CHECK_FALSE(again.first.due());
+    CHECK(again.where() == "High Staithe, " + again.town.coins(again.town.money()));
+    CHECK(again.home.count("bolts") == stock - 1);
+    REQUIRE_MESSAGE(again.startNew(&error), error);
+    CHECK(again.home.count("bolts") == stock);
+    CHECK(d.text(d.file()) == original);
+    CHECK(d.text(d.file() + ".bak") == backup);
+}
+
 TEST_CASE("campaign: stopped at any moment, everything is there once") {
     Folder d("crash");
     Start a(d);

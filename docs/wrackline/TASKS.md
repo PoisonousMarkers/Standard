@@ -5,6 +5,7 @@ Written 25 December 2026. Tick off, change and add here in the pull request that
 
 **Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
 The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
+The fourth review build groups recipes and offers a separate maxed campaign in the local package.
 The third review build separates the simplified raid HUD from the field depth-of-field change. See the review routes in STATUS.md.
 The second local pass covers prop detail transitions, field focus, plants, the raid HUD, typeface cycling, unarmed movement and kicking.
 See [STATUS.md](STATUS.md) for controls and capture commands. Continue the model review on `codex/realism`.
@@ -71,6 +72,12 @@ since. [Notes](notes/loot-matters/NOTE.md).
 **10 CI.** Windows takes 45 to 90 minutes, its Debug job three hours. No compiler cache, and every job builds the editor and every game. Never by dropping tests. PR 22 is an older try that does.
 
 **On hold, by Mark-Ryan's word:** new sounds, and the Bulwark's new version (`archive/bulwark-v03`).
+
+## Industrial coast review
+
+On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths
+and the Causeway refuge. Check the same views and ten benchmark stops on the same machine. Keep the original smoke and robot models.
+The first pass is independent of the two model generators. Those edits need separate regeneration and checks of site data.
 
 ## Working side by side
 

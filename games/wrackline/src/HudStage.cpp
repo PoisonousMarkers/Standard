@@ -45,7 +45,6 @@ HudState body(int n, float t, vec2 screen) {
     s.weapon = kHalyard, s.level = 2, s.ammo = 28, s.magazine = 28, s.reserve = 152, s.gunKey = 1, s.automatic = true;
     s.others = {{kScupper, 1, 6, 6, 48, 2}, {kBodkin, 1, 12, 12, 36, 3}};
     s.spreadPixels = 48.0f * px.y;
-    s.aimMetres = 84.0f;
     s.vest = 50.0f, s.maxVest = 75.0f;
     s.bandages = 5, s.stims = 2;
     s.load = 12.4f, s.loadMost = 45.0f;
@@ -54,7 +53,6 @@ HudState body(int n, float t, vec2 screen) {
     if (n == 1 || n == 14) s.health = 100, s.noise = 14.0f;
     if (n == 2) {
         s.aimBlend = 1.0f, s.spreadPixels = (16.0f + 10.0f * std::abs(std::sin(9.0f * t))) * px.y, s.ammo = 28 - static_cast<int>(t * 6.0f) % 20, s.health = 82, s.vest = 31, s.noise = 180;
-        s.aimMetres = 38.0f;
     }
     if (n == 3) s.health = 22.0f - 10.0f * math::saturate(t - 1.5f), s.vest = 0, s.bandages = 1, s.stims = 0, s.ammo = 5, s.reserve = 11;
     if (n == 73) s.health = 24;
@@ -95,7 +93,7 @@ HudState body(int n, float t, vec2 screen) {
     if (n == 42) s.prompt = {.key = "Hold E", .verb = "Open", .thing = "Breaker's locker", .more = "4 s", .sign = "lock", .held = 0.5f, .at = vec2(1240, 610) * px};
     if (n == 43) s.prompt = {.verb = "Take", .thing = "Pump casing", .more = "Too heavy, 18.0 kg", .item = "pump_casing", .at = vec2(1240, 610) * px};
     if (n == 44) s.heading = math::radians(70.0f) * std::max(t - 0.5f, 0.0f), s.health = 74;
-    if (n == 45) s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.ammo = 28 - static_cast<int>(10.0f * t) % 28, s.aimMetres = 57.0f;
+    if (n == 45) s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.ammo = 28 - static_cast<int>(10.0f * t) % 28;
     if (n == 46) s.keys = HudKeys::of(true, 1), s.gadget = 1, s.ammo = 0, s.prompt = {.key = "Hold X", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = vec2(1240, 610) * px};
     if (n == 55) {
         const float u = std::fmod(t, 3.0f);

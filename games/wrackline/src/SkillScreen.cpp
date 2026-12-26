@@ -195,7 +195,7 @@ struct SkillScreen::Impl {
     std::array<Column, kSkills> columns;
     Picture* emblem = nullptr;
     Title* head = nullptr;
-    UiLabel *state = nullptr, *fresh = nullptr, *with = nullptr, *before = nullptr, *raid = nullptr, *ways = nullptr, *most = nullptr;
+    UiLabel *state = nullptr, *fresh = nullptr, *with = nullptr, *before = nullptr, *raid = nullptr, *rules = nullptr, *ways = nullptr, *most = nullptr;
     UiNode *freshBox = nullptr, *changeBox = nullptr, *wayBox = nullptr, *waysHead = nullptr, *sample = nullptr;
     UiLabel *ends = nullptr, *key = nullptr, *more = nullptr;
     UiNode* moreRow = nullptr;
@@ -244,8 +244,35 @@ struct SkillScreen::Impl {
         setText(*head, of.name);
         const std::string where = "Step " + std::to_string(step) + " of " + data().line(skill).name;
         const auto points = [](float p) { return pointsText(p) + (pointsText(p) == "1" ? " point" : " points"); };
-        setText(*state, where + (step <= has ? ", yours" : step == has + 1 ? ", " + points(std::ceil(std::max(skills->needed(skill) - skills->points(skill), 0.0f))) + " to go"
-                                                          : ", " + points(data().needs[static_cast<size_t>(step - 1)]) + " after step " + std::to_string(step - 1)));
+        const SkillReport& last = skills->last();
+        const SkillReport::Line& got = last.line(skill);
+        const bool gained = last.any && got.after > got.before;
+        const bool all = has >= kSkillSteps;
+        std::string status;
+        if (gained && step > got.before && step <= got.after) status = "applies next raid";
+        else if (step <= has) status = "unlocked";
+        else if (step == has + 1) {
+            const float left = skills->needed(skill) - skills->points(skill);
+            status = left <= 0.0f ? "unlocks after next raid" : points(std::ceil(left)) + " to go";
+        } else {
+            status = points(data().needs[static_cast<size_t>(step - 1)]) + " after step " + std::to_string(step - 1);
+        }
+        setText(*state, where + ", " + status);
+        // A carried balance can unlock a step even if this raid earned nothing.
+        std::string summary;
+        if (gained || (last.any && !all && got.points > 0.0f)) {
+            summary = "Last raid: ";
+            if (got.points > 0.0f) summary += points(got.points) + (gained ? " and " : "");
+            if (gained) summary += "step " + std::to_string(got.after);
+            if (got.points == 0.0f) summary += " from saved points";
+        }
+        if (all) summary += (summary.empty() ? "" : "\n") + data().line(skill).name + " complete";
+        else if (last.any && got.held) {
+            summary += "\n" + points(skills->points(skill)) + " saved.";
+            if (step != has + 1) summary += " Step " + std::to_string(has + 1) + " unlocks after next raid.";
+        }
+        raid->setVisible(!summary.empty());
+        setText(*raid, summary);
         freshBox->setVisible(!of.fresh.empty());
         setText(*fresh, of.fresh);
 
@@ -305,8 +332,7 @@ struct SkillScreen::Impl {
                       : gives("hears cores") ? "On the compass: violet for a core you left behind"
                                              : "On the compass in a raid");
 
-        const SkillReport& last = skills->last();
-        setText(*ways, "How to improve " + data().line(skill).name);
+        setText(*ways, "Earn " + data().line(skill).name + " points");
         setText(*most, last.any ? "Done / most" : "In a raid");
         size_t n = 0;
         for (size_t d = 0; d < kDeeds; ++d) {
@@ -330,23 +356,13 @@ struct SkillScreen::Impl {
         }
         for (; n < earns.size(); ++n) earns[n].row->setVisible(false);
 
-        const SkillReport::Line& got = last.line(skill);
-        const bool all = has >= kSkillSteps, bonus = last.any && last.out && data().rules.gotOut > 1.0f && got.points > 0.0f;
+        const bool bonus = last.any && last.out && data().rules.gotOut > 1.0f && got.points > 0.0f;
         const std::string quarter = std::abs(data().rules.gotOut - 1.25f) < 0.001f ? "a quarter" : number("%.0f%%", 100.0 * (data().rules.gotOut - 1.0f));
         waysHead->setVisible(!all), wayBox->setVisible(!all), moreRow->setVisible(!all && bonus);
         setText(*more, "+" + pointsText(got.points - std::floor(got.points / data().rules.gotOut + 0.001f)));
-        std::string text;
-        if (last.any && got.points > 0.0f) {
-            text = "Last raid: " + points(got.points) + (got.after > got.before ? " and step " + std::to_string(got.after) : "") + ".\n";
-            if (got.held) text += "One step a raid is the most, so the next one comes with the next raid.\n";
-        }
-        if (all) text += "All eight steps of " + data().line(skill).name + " are yours.";
-        else {
-            text += "Going down costs no points. Getting out adds " + quarter + ".\n";
-            if (!got.held) text += "One step a raid is the most. ";
-            text += "Near means within " + number("%.0f m", data().rules.near) + ".";
-        }
-        setText(*raid, text);
+        rules->setVisible(!all);
+        setText(*rules, "Going down costs no points. Getting out adds " + quarter + ".\n"
+                        "One step a raid is the most. Near means within " + number("%.0f m", data().rules.near) + ".");
     }
 
     void refresh() {
@@ -403,6 +419,8 @@ struct SkillScreen::Impl {
         head = &title(says, "", 31.0f, kCream);
         state = &label(says, "", 19.0f, kSoft);
 
+        raid = &label(right, "", 20.0f, kCream, true);
+        raid->setWidth(percent(100));
         freshBox = &right.add<UiNode>();
         plateLook(*freshBox, false);
         freshBox->setPadding(UiEdges(16.0f, 10.0f)).setGap(2.0f);
@@ -443,8 +461,8 @@ struct SkillScreen::Impl {
         moreRow->row().setAlign(UiAlign::Center).setGap(10.0f);
         label(*moreRow, "Got out of the raid", 20.5f, kCream).setWidth(fill());
         more = &column(*moreRow, 20.5f, kCream, true, 92.0f);
-        raid = &label(right, "", 19.5f, kSoft);
-        raid->setWidth(fill());
+        rules = &label(right, "", 19.5f, kSoft);
+        rules->setWidth(percent(100));
     }
 };
 

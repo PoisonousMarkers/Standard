@@ -13,6 +13,8 @@ class Holdings {
 public:
     virtual ~Holdings() = default;
     virtual int count(const std::string& item) const = 0;
+    // Storage display only. Fitted and upgraded guns cannot pay a bill, but still belong on the shelf.
+    virtual int stored(const std::string& item) const { return count(item); }
     virtual int room(const std::string& item, int count) const = 0; // how many of them would go in
     virtual bool take(const std::string& item, int count) = 0;      // all of them or none
     virtual int add(const std::string& item, int count) = 0;        // gives how many went in
@@ -28,6 +30,7 @@ class HomeHoldings : public Holdings {
 public:
     explicit HomeHoldings(Home& home) : m_home(home) {}
     int count(const std::string& item) const override { return m_home.count(item); }
+    int stored(const std::string& item) const override { return m_home.storage.count(item); }
     int room(const std::string& item, int count) const override { return m_home.room(item, count); }
     bool take(const std::string& item, int count) override { return m_home.take(item, count); }
     int add(const std::string& item, int count) override { return m_home.add(item, count); }

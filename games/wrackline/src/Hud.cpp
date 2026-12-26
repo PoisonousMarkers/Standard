@@ -44,7 +44,7 @@ struct Hud::Impl::Canvas : UiNode {
         if (h->s.alive) {
             h->aim.draw(ink);
             labels();
-            h->prompt.draw(ink);
+            h->prompt.draw(ink, h->aim.reloadCue() == HudAim::ReloadCue::Prompt);
         }
         h->body.draw(ink);
         if (!h->s.packOpen) h->gear.draw(ink); // the page has the weight and all you carry
