@@ -56,9 +56,12 @@ const Part kParts[] = {
     // --reel <folder> --part 30 reproduces the Keelson knee-contact run from test_contact.cpp.
     // These five seconds have their own camera and are left out of the normal reel.
     {"Keelson, jog to sprint", 5.0f, {0, 1}},
+    // Matching runs from the shoulder. Add --side to watch the feet and hands pass each other.
+    {"Empty hands", 5.0f, {0, 1}},
+    {"Armed", 5.0f, {0, 1}},
 };
-constexpr int kKeelsonRun = 30;
-static_assert(std::size(kParts) == kKeelsonRun + 1);
+constexpr int kKeelsonRun = 30, kEmptyRun = 31, kArmedRun = 32;
+static_assert(std::size(kParts) == kArmedRun + 1);
 
 // The reloads. Each part starts afresh, with the gun in the hands and so many rounds left in it.
 struct ReloadPart {
@@ -167,8 +170,13 @@ void ReelScene::begin(size_t part) {
     if (m_reloads) return beginReload(part);
     const Part& p = kParts[part];
     SD_INFO("reel: {:6.2f} s  {}", static_cast<double>(m_pictures) / 60.0, p.name);
-    if (part > 0 && !p.ramp && part != kKeelsonRun) return;
+    if (part > 0 && !p.ramp && part < kKeelsonRun) return;
     m_sim->start(Area::Course);
+    if (part == kEmptyRun) {
+        Sim::Supplies supplies = m_sim->supplies();
+        supplies.guns.guns.fill(false);
+        m_sim->supply(supplies);
+    }
     // All of it lies in the course's area, where no robot is awake.
     const vec3 at = p.ramp ? vec3(17.6f, 0, 29) : vec3(-50, 0, part == kKeelsonRun ? 8 : 9);
     m_sim->motor().teleport(at);
@@ -201,6 +209,10 @@ void ReelScene::fixedUpdate(float dt) {
                 m_input.selectWeapon = kKeelson;
             }
             m_input.sprint = m_step > 30;
+        }
+        if (m_part == kEmptyRun || m_part == kArmedRun) {
+            m_input.sprint = m_step >= 75 && m_step < 150;
+            if (m_step >= 150) m_input.move = {m_step < 192 ? 1.0f : 0.0f, m_step >= 192 && m_step < 258 ? -1.0f : 0.0f};
         }
         m_input.aim = p.keys & kAim;
         m_input.jumpHeld = p.keys & kJump;
