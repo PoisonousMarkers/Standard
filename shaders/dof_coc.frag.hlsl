@@ -31,6 +31,8 @@ float main(PSInput input) : SV_Target0 {
             nearestUv = uv;
         }
     }
+    // Protect the sharp side of a silhouette from jitter and old background history.
+    if (DepthOfField.w > 2.5 && low <= 0.0) return 0.0;
     const float current = sum / total;
     if (Temporal.x < 0.5) return current;
     // Follow the nearest surface around, so that an outline moves with its object.

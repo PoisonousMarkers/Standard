@@ -187,6 +187,10 @@ struct RenderSettings {
     }
 };
 
+// Which side of the focus plane may blur. A third-person camera can keep the whole
+// character sharp without having to segment their equipment or transparent details.
+enum class FocusRange { Both, Near, Far };
+
 // Per-scene look. All defaults give a neutral, physically plausible image.
 struct PostProcess {
     // --- Exposure ---
@@ -232,7 +236,7 @@ struct PostProcess {
     float aperture = 2.8f;          // f-stop; smaller = blurrier background
     float focalLength = 35.0f;      // mm, for the DoF circle of confusion
     float focusBlur = 1.0f;         // 0 none (its passes are left out) .. 1 as the lens above has it
-    bool focusNearOnly = false;     // blur only what is nearer than the focus distance, never what is behind it
+    FocusRange focusRange = FocusRange::Both;
 
     // --- For a moment ---
     // For games to move while something happens. All 0 by default, and nothing is sampled for them then.

@@ -15,17 +15,17 @@ public:
 private:
     using Exit = RaidHudState::Exit;
     using Spot = RaidHudState::Spot;
-    void compass(HudInk& ink) const;
-    void clock(HudInk& ink) const;
-    float place(HudInk& ink) const;          // these three: the height of their lower edge
-    float ways(HudInk& ink) const;
+    void compass(HudInk& ink, float half) const;
+    void clock(HudInk& ink, float half) const;
+    void place(HudInk& ink, float half) const;
+    float ways(HudInk& ink, float top) const;
     float lostPack(HudInk& ink, float y) const;
     float news(HudInk& ink, float y) const;
     float task(HudInk& ink, float y) const;
     bool lowHere() const;                    // of the two plates that can turn pale here only one does, and none beside a low health
     bool lowTime() const;
     float loudness(int part, bool words = false) const; // the opacity of a part, and of what is written on it
-    void said(HudInk& ink, const RaidSays& says) const;
+    void said(HudInk& ink, const RaidSays& says, float top) const;
     void world(HudInk& ink) const;
 
     struct Told {                            // what happens, as its plate comes and goes

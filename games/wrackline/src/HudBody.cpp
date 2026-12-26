@@ -10,36 +10,15 @@ using namespace hud;
 
 namespace {
 
-// The shell, units: eight sides, cut at 45 degrees. hud_body.py makes the pictures from the same measures.
-constexpr float kReach = 76.0f, kLane = 53.5f, kLaneWide = 8.0f;
-constexpr int kCells = 20;                   // of the track, 1 4 3 4 3 4 1 to a side: a quarter ends at a corner
-constexpr float kCell = kLane / 4.1213203f, kTile = 24.0f, kGapWide = 1.7f;
-constexpr float kBreathLane = 43.4f;
+constexpr float kBarWidth = 204.0f, kBarHeight = 12.0f;
+constexpr float kPad = 16.0f, kRow = 58.0f, kNumbers = 34.0f;
 constexpr float kFine = kLowHealth + 0.04f, kCritical = 0.25f; // low from kLowHealth (Hud.h) down; fine again a little over it, or it would flicker
 constexpr float kQuiet = 6.0f;              // m: standing or creeping, nothing to say
 constexpr float kLoud = 28.0f;              // m: a run, and more
 constexpr float kPlatePoints = 25.0f, kBreaks = 0.55f;
 constexpr float kSlabHigh = 27.0f, kLean = 9.0f; // a plate of the vest: its picture, and how far it leans
 
-constexpr float kConsoleWide = 296.0f, kInset = 84.0f; // the console starts behind the shell; its things lie right of that
-constexpr float kBoot = 0.95f, kBeat = 1.5f; // s: until every cell is lit; one slow beat when there is little left
-
-// The corners of the track, `away` from the middle, from its start in the lower left clockwise to its end.
-std::array<vec2, 8> corners(float away) {
-    const float half = 2.0f * kCell + (away - kLane) * 0.41421356f, foot = kCell * 0.70710678f + (away - kLane) * 0.29289322f;
-    return {vec2(foot - away, half + foot), {-away, half}, {-away, -half}, {-half, -away}, {half, -away}, {away, -half}, {away, half}, {away - foot, half + foot}};
-}
-struct Stretch {
-    vec2 a, b;
-};
-Stretch cell(int i) { // the middle line of one
-    static constexpr int kMany[] = {1, 4, 3, 4, 3, 4, 1};
-    const std::array<vec2, 8> c = corners(kLane);
-    size_t s = 0;
-    while (i >= kMany[s]) i -= kMany[s++];
-    const vec2 step = (c[s + 1] - c[s]) / static_cast<float>(kMany[s]);
-    return {c[s] + step * static_cast<float>(i), c[s] + step * static_cast<float>(i + 1)};
-}
+constexpr float kBeat = 1.5f; // s, one slow beat at critical health
 
 } // namespace
 
@@ -68,7 +47,7 @@ void HudBody::update(const HudState& s, float dt) {
     const float lost = m.health - s.health, vestLost = otherVest ? 0.0f : m.vest - s.vest;
     m = s;
     m_age += dt;
-    // Down at once, up as a needle climbs. What was lost stays hatched for a moment and then runs off.
+    // Down at once, up as a needle climbs. What was lost stays red for a moment and then runs off.
     if (lost > 0.0f) m_ghost = std::max(m_ghost, m_health);
     if (lost > 1.5f) m_ghostWaits = 0.35f, m_knock = std::max(m_knock, 0.4f); // not for what trickles away
     m_health = s.health < m_health ? s.health : math::damp(m_health, s.health, 7.0f, dt);
@@ -109,101 +88,50 @@ void HudBody::update(const HudState& s, float dt) {
 void HudBody::draw(HudInk& ink) const {
     const float before = ink.alpha;
     ink.alpha *= math::saturate(m_age / 0.22f);
-    const vec2 centre(kSideMargin + kReach, ink.size.y - kTopMargin - kReach);
-    const float foot = ink.size.y - kTopMargin - 6.0f;
+    const vec2 at(kSideMargin, ink.size.y - kTopMargin - kRow);
+    const float mid = at.y + 0.5f * kRow;
+    // Reserve the same width as the numbers count down, including with a wider typeface.
+    const float left = 40.0f + ink.figuresWidth("000", kNumbers, HudInk::Bold) + kPad;
+    const float right = left + kBarWidth;
     const bool plates = vestPlates() > 0;
-    const float high = plates ? 100.0f : 58.0f;
-    // The console comes out from behind the gauge.
-    const float out = ease((m_age - 0.20f) / 0.32f);
-    const vec2 at(centre.x, foot - high);
-    const float wide = kInset + (kConsoleWide - kInset) * out;
-    if (out > 0.0f) ink.box(at, {wide, high}, fade(kGraphite, 0.80f), 5.0f);
-    if (out > 0.92f) {
-        const float then = std::exchange(ink.alpha, ink.alpha * math::saturate((m_age - 0.30f) / 0.15f));
-        const float x = at.x + kInset, room = kConsoleWide - kInset - 14.0f;
-        if (plates) vest(ink, {x, at.y + 13.0f}, room);
-        const float y = foot - 29.0f;
-        const bool busy = m.bandage < 1.0f || m.stim < 1.0f;
-        aid(ink, {x, y}, "bandage", m.bandages, !busy && m.health < 0.65f * m.maxHealth, m.keys.bandage, m.bandage < 1.0f);
-        if (m.stims >= 0) aid(ink, {x + 0.5f * (room + 8.0f), y}, "stim", m.stims, !busy && (m.exhausted || m.stamina < 0.35f * m.maxStamina), m.keys.stim, m.stim < 1.0f);
-        ink.alpha = then;
-    }
-    if (m_noiseSeen > 0.0f) noise(ink, {at.x + kConsoleWide + 8.0f, foot - 58.0f});
-    gauge(ink, centre);
-    ink.alpha = before;
-}
+    const float above = plates ? kSlabHigh + 8.0f : 0.0f;
+    const float heard = ease(2.0f * m_noiseSeen);
+    const float extra = 40.0f + ink.figuresWidth("000 m", kText, HudInk::Bold);
+    ink.box(at - vec2(0, above), {right + kPad + extra * heard, kRow + above}, fade(kGraphite, 0.82f), 5.0f);
+    if (plates) vest(ink, at + vec2(left, -kSlabHigh), kBarWidth);
 
-void HudBody::gauge(HudInk& ink, vec2 c) const {
-    const float most = std::max(m.maxHealth, 1.0f);
-    const float t = math::saturate(m_age / kBoot);
-    const float share = math::saturate(m_health / most) * ease(t); // at the start the cells light up one after the other
-    if (m_knock > 0.0f) c += vec2(1.6f * std::sin(m_age * 71.0f), 1.2f * std::cos(m_age * 83.0f)) * m_knock;
-
-    ink.glow(c - vec2(kReach - 5.0f) + vec2(0.0f, 3.0f), vec2(2.0f * kReach - 10.0f), vec4(0.0f, 0.0f, 0.0f, 0.42f), 30.0f, 12.0f);
-    if (const TextureRef shell = art("hud/body_shell.png")) ink.stretched(shell, c - vec2(kReach), vec2(2.0f * kReach));
-    else ink.box(c - vec2(kReach), vec2(2.0f * kReach), kGraphite, 30.0f, 10.0f, kCeramic);
-
-    // What you have: cells of 5 points. The last one is as long as what is left in it.
-    const TextureRef cells = art("hud/body_cells.png");
-    const auto part = [&](float from, float to, vec4 colour) { // of the track, in cells
-        for (int i = std::max(static_cast<int>(from), 0); i < std::min(static_cast<int>(std::ceil(to)), kCells); ++i) {
-            const float f = std::max(from - static_cast<float>(i), 0.0f), g = std::min(to - static_cast<float>(i), 1.0f);
-            const Stretch b = cell(i);
-            if (cells && f <= 0.0f && g >= 1.0f) {
-                const vec2 at(static_cast<float>(i % 5), static_cast<float>(i / 5));
-                ink.stretched(cells, c + 0.5f * (b.a + b.b) - vec2(0.5f * kTile), vec2(kTile), colour, at / vec2(5.0f, 4.0f), (at + 1.0f) / vec2(5.0f, 4.0f));
-                continue;
-            }
-            const float edge = 0.5f * kGapWide / kCell, u = std::max(f, edge), v = std::min(g, 1.0f - edge);
-            if (v - u > 0.02f) ink.stroke(c + glm::mix(b.a, b.b, u), c + glm::mix(b.a, b.b, v), colour, kLaneWide);
-        }
-    };
-    const auto hatched = [&](float from, float to, vec4 colour) { // stands still while its ends move
-        for (float at = (std::floor(from * 3.0f) + 1.0f) / 3.0f - 1.0f / 6.0f; at < to; at += 1.0f / 3.0f) {
-            if (at < from + 0.05f) continue;
-            const Stretch b = cell(std::min(static_cast<int>(at), kCells - 1));
-            const vec2 d = (b.b - b.a) / kCell, out(d.y, -d.x), mid = c + glm::mix(b.a, b.b, at - std::floor(at));
-            ink.stroke(mid - out * 0.5f * kLaneWide - d * 1.8f, mid + out * 0.5f * kLaneWide + d * 1.8f, colour, 1.7f);
-        }
-    };
-    const float lit = share * static_cast<float>(kCells);
-    // Low: what is left is red, and where the rest was too, only faintly. When there is very little it beats slowly, and always
-    // up, to a lighter red: it is never weaker than at rest.
     const vec4 red = glm::mix(kRed, vec4(1.0f, 0.80f, 0.74f, 1.0f), 0.45f * m_critical * (0.5f - 0.5f * std::cos(kTurn * m_beat)));
-    const vec4 alarm = glm::mix(vec4(1.0f), red, m_low);
-    if (m_low > 0.0f) part(lit, static_cast<float>(kCells), fade(kRed, 0.15f * m_low));
-    if (m_ghost > m_health + 0.2f && t >= 1.0f) part(lit, m_ghost / most * static_cast<float>(kCells), fade(kRed, m_ghostWaits > 0.0f ? 1.0f : 0.80f)); // just lost
-    if (m.bandage < 1.0f && t >= 1.0f) {
-        const float to = std::min((m_health + m.bandageGives) / most, 1.0f) * static_cast<float>(kCells), now = math::lerp(lit, to, math::saturate(m.bandage));
-        part(lit, now, fade(kWhite, 0.34f));
-        hatched(lit, to, fade(kWhite, 0.55f));
-    }
-    part(0.0f, lit, alarm);
-
-    // Breath, on a track of its own inside the other, while you use it or get it back.
-    if (m_breath > 0.0f) {
-        const std::array<vec2, 8> p = corners(kBreathLane);
-        float all = 0.0f;
-        for (size_t i = 0; i < 7; ++i) all += glm::length(p[i + 1] - p[i]);
-        const auto run = [&](float from, float to, vec4 colour) { // units along it
-            float at = 0.0f;
-            for (size_t i = 0; i < 7; ++i) {
-                const float n = glm::length(p[i + 1] - p[i]), f = std::max(from - at, 1.1f), g = std::min(to - at, n - 1.1f);
-                if (g > f) ink.stroke(c + glm::mix(p[i], p[i + 1], f / n), c + glm::mix(p[i], p[i + 1], g / n), colour, 3.6f);
-                at += n;
-            }
-        };
-        const float has = math::saturate(m.stamina / std::max(m.maxStamina, 1.0f)) * all;
-        run(0.0f, all, fade(kBreath, 0.22f * m_breath));
-        if (!m.exhausted) run(0.0f, has, fade(kBreath, m_breath));
-        else { // out of breath: in pieces, and it breathes until there is enough again
-            const float deep = 0.75f + 0.25f * std::sin(ink.time * 5.0f);
-            for (float a = 0.0f; a < has; a += 8.0f) run(a, std::min(a + 4.8f, has), fade(kBreath, deep * m_breath));
-        }
-    }
-
+    const vec4 health = glm::mix(kWhite, red, m_low);
+    const vec2 cross(at.x + 23.0f, mid);
+    const vec4 hit = glm::mix(health, kRed, m_knock);
+    ink.crisp(cross - vec2(8, 2), {16, 4}, hit);
+    ink.crisp(cross - vec2(2, 8), {4, 16}, hit);
     const std::string points = std::to_string(static_cast<int>(std::ceil(std::max(m.health, 0.0f))));
-    ink.line(points, c - vec2(0.0f, 1.0f), 48.0f, glm::mix(kWhite, red, m_low), HudInk::Middle, HudInk::Bold);
+    ink.figures(points, {at.x + left - kPad, mid}, kNumbers, health, HudInk::Right, HudInk::Bold);
+
+    const vec2 bar(at.x + left, mid - 0.5f * kBarHeight);
+    const float most = std::max(m.maxHealth, 1.0f);
+    const float lit = kBarWidth * math::saturate(m_health / most), lost = kBarWidth * math::saturate(m_ghost / most) - lit;
+    ink.crisp(bar, {kBarWidth, kBarHeight}, glm::mix(kFaint, fade(kRed, 0.24f), m_low));
+    if (lost > 0.0f) ink.crisp(bar + vec2(lit, 0), {lost, kBarHeight}, fade(kRed, 0.78f));
+    if (lit > 0.0f) ink.crisp(bar, {lit, kBarHeight}, health);
+
+    if (m_breath > 0.0f) {
+        const vec2 breath = bar + vec2(0, kBarHeight + 6.0f);
+        const float has = kBarWidth * math::saturate(m.stamina / std::max(m.maxStamina, 1.0f));
+        ink.crisp(breath, {kBarWidth, 4}, fade(kBreath, 0.22f * m_breath));
+        if (m.exhausted) {
+            const float deep = 0.75f + 0.25f * std::sin(ink.time * 5.0f);
+            for (float x = 0.0f; x < has; x += 8.0f)
+                ink.crisp(breath + vec2(x, 0), {std::min(4.8f, has - x), 4}, fade(kBreath, deep * m_breath));
+        } else if (has > 0.0f) ink.crisp(breath, {has, 4}, fade(kBreath, m_breath));
+    }
+
+    if (m_noiseSeen > 0.5f) {
+        ink.alpha *= 2.0f * m_noiseSeen - 1.0f;
+        noise(ink, {at.x + right + kPad, mid});
+    }
+    ink.alpha = before;
 }
 
 // One plate for each 25 points. They lean, so what is left of one ends in a slanted line too.
@@ -275,68 +203,14 @@ void HudBody::vest(HudInk& ink, vec2 at, float wide) const {
     }
 }
 
-// One of them, how many are left, and its key: bright once you could do with one.
-void HudBody::aid(HudInk& ink, vec2 at, const char* item, int left, bool helps, const std::string& key, bool inHand) const {
-    const float before = ink.alpha;
-    helps = helps && left > 0 && m.alive;
-    if (left == 0) ink.alpha *= 0.42f;
-    ink.picture(pictureOf(item), at - vec2(6.0f, 21.0f), vec2(42.0f), vec4(1.0f, 1.0f, 1.0f, helps || inHand ? 1.0f : 0.82f));
-    ink.figures(std::to_string(left), at + vec2(40.0f, 0.0f), 25.0f, helps || inHand ? kWhite : kSoft, HudInk::Left, HudInk::Bold);
-    if (left > 0) {
-        const float then = ink.alpha;
-        if (inHand) ink.alpha *= 0.35f;
-        const vec2 cap = at + vec2(63.0f, -13.0f);
-        const bool hold = key.starts_with("Hold ");
-        const std::string name = hold ? key.substr(5) : key;
-        constexpr float kHigh = 27.0f;
-        static constexpr std::array<const char*, 4> kCross = {"Up", "Right", "Down", "Left"};
-        const auto arm = std::find(kCross.begin(), kCross.end(), name);
-        const vec4 print = helps ? kInk : kSoft; // graphite while you don't need it, so the bright one is seen
-        const float wide = arm != kCross.end() ? kHigh : std::max(ink.measure(name, 18.0f, HudInk::Bold).x + 13.0f, kHigh);
-        ink.sliced("hud/key.png", 24.0f, 0.42f * kHigh / 30.0f, cap, {wide, kHigh}, helps ? vec4(1.0f) : vec4(0.33f, 0.36f, 0.38f, 1.0f), helps ? kCeramic : fade(kSoft, 0.3f));
-        const vec2 middle = cap + vec2(0.5f * wide, 12.7f);
-        if (arm == kCross.end()) ink.line(name, middle, 18.0f, print, HudInk::Middle, HudInk::Bold);
-        else {
-            ink.box(middle - vec2(2.9f), vec2(5.8f), fade(print, 0.34f));
-            for (size_t i = 0; i < 4; ++i) { // the cross of a pad, with the arm to press
-                const vec2 d = toward(static_cast<float>(i) * 0.25f * kTurn), to = glm::round(d);
-                const bool lit = i == static_cast<size_t>(arm - kCross.begin());
-                ink.box(middle + to * (lit ? 6.3f : 5.8f) - vec2(lit ? 3.4f : 2.9f), vec2(lit ? 6.8f : 5.8f), fade(print, lit ? 1.0f : 0.34f));
-            }
-        }
-        if (hold) ink.box(cap - vec2(2.5f), {wide + 5.0f, kHigh + 5.0f}, vec4(0.0f), 7.0f, 1.6f, fade(kSoft, helps ? 0.9f : 0.5f)); // a rim: hold it
-        ink.alpha = then;
-    }
-    ink.alpha = before;
-}
-
-// Your own noise: you, the waves that go out from you to both sides, and how far they carry.
 void HudBody::noise(HudInk& ink, vec2 at) const {
-    constexpr float kFar[] = {8.0f, 26.0f, 70.0f};
-    const float seen = ease(m_noiseSeen), before = std::exchange(ink.alpha, ink.alpha * seen * ease((m_age - 0.6f) / 0.3f));
-    const bool loud = m_noise >= kLoud; // a run and more
-    const vec4 light = loud ? kWhite : kSoft;
-    at.y += 6.0f * (1.0f - seen); // it sinks when you are still
-    const vec2 e(146.0f, 58.0f);
-    ink.plate(at, e);
-    const vec2 you = at + vec2(39.0f, 0.0f);
-    if (const TextureRef bust = art("hud/body_you.png")) ink.stretched(bust, you + vec2(-12.0f, 16.0f), vec2(24.0f), light);
-    for (int i = 0; i < 3; ++i) {
-        const float last = i == 0 ? 0.0f : kFar[i - 1], on = math::saturate((m_noise - last) / (kFar[i] - last));
-        const float r = 15.0f + 6.0f * static_cast<float>(i), half = 3.0f + 3.2f * static_cast<float>(i), slant = 3.0f + 1.6f * static_cast<float>(i);
-        const vec4 colour = on > 0.02f ? fade(light, 0.40f + 0.60f * on) : fade(kSoft, 0.20f);
-        for (const float side : {-1.0f, 1.0f}) { // bent at 45 degrees, as everything here
-            const vec2 a = you + vec2(side * r, 29.0f - half), b = you + vec2(side * r, 29.0f + half);
-            ink.stroke(a, b, colour, 2.3f);
-            ink.stroke(a + vec2(-0.6f * side, -0.8f), a + vec2(-side * slant, -slant - 0.4f), colour, 2.3f);
-            ink.stroke(b + vec2(-0.6f * side, 0.8f), b + vec2(-side * slant, slant + 0.4f), colour, 2.3f);
-        }
+    const vec4 light = m_noise >= kLoud ? kWhite : kSoft;
+    constexpr float heights[] = {6, 14, 22, 12, 6};
+    for (int i = 0; i < 5; ++i) {
+        const float h = heights[i];
+        ink.crisp(at + vec2(5.0f * static_cast<float>(i), -0.5f * h), {3, h}, light);
     }
-    const float right = at.x + e.x - 12.0f;
-    ink.line("NOISE", {right, at.y + 17.0f}, 17.0f, fade(kSoft, 0.85f), HudInk::Right, HudInk::Engraved);
-    ink.figures(std::to_string(static_cast<int>(std::lround(m_noise))), {right - 20.0f, at.y + 38.5f}, 25.0f, light, HudInk::Right, HudInk::Bold);
-    ink.line("m", {right, at.y + 40.0f}, 19.0f, fade(kSoft, 0.8f), HudInk::Right);
-    ink.alpha = before;
+    ink.figures(metres(m_noise), at + vec2(31, 0), kText, light, HudInk::Left, HudInk::Bold);
 }
 
 } // namespace wl

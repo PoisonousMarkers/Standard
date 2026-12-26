@@ -111,6 +111,45 @@ TEST_CASE("display: a wide face at small sizes with three-digit ammunition and e
     CHECK(screen.draw(body, &raid) > 0);
 }
 
+TEST_CASE("display: raid health and noise stay visible without supply counters or a row of cartridges") {
+    // Draw fresh screens at the same instant so damage and reload animation cannot mask a change.
+    const auto picture = [](const HudState& state, bool left) {
+        Screen screen;
+        const auto raid = calm();
+        screen.draw(state, &raid, 120);
+        UiDrawList list;
+        screen.scene.ui().draw(list, screen.size);
+        std::vector<vec4> vertices;
+        for (const UiVertex& v : list.vertices()) {
+            if (v.position.y < 0.70f * screen.size.y || (v.position.x < 0.5f * screen.size.x) != left) continue;
+            vertices.emplace_back(v.position, v.uv);
+            vertices.push_back(v.color);
+        }
+        return vertices;
+    };
+    HudState body;
+    body.area = wl::Area::Raid;
+    body.health = 62.0f, body.stamina = 25.0f;
+    body.stims = body.bandages = 0;
+    const auto empty = picture(body, true);
+    REQUIRE_FALSE(empty.empty());
+    body.stims = 12, body.bandages = 25;
+    CHECK(picture(body, true) == empty);
+    body.health = 18.0f;
+    const auto hurt = picture(body, true);
+    CHECK(hurt != empty);
+    body.noise = 15.0f;
+    CHECK(picture(body, true) != hurt);
+
+    body.ammo = 17, body.reserve = 48, body.magazine = 20;
+    const auto loaded = picture(body, false);
+    REQUIRE_FALSE(loaded.empty());
+    body.magazine = 30; // identical counts and warning state, different capacity
+    CHECK(picture(body, false) == loaded);
+    body.ammo = 0;
+    CHECK(picture(body, false) != loaded);
+}
+
 TEST_CASE("display: every state of the body, the guns and the hands") {
     Screen screen;
     const RaidHudState raid = calm();

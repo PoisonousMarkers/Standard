@@ -2,6 +2,7 @@
 // (dof_gather.frag.hlsl makes the blurred image). Either can be off.
 // The gathering is McGuire et al., "A Reconstruction Filter for Plausible Motion Blur".
 #include "motionblur.hlsli"
+#include "dof.hlsli"
 #include "post.hlsli"
 
 SD_TEXTURE2D(Color, 2);
@@ -49,6 +50,14 @@ float4 main(PSInput input) : SV_Target0 {
         float4 blurred = 0.0;
         [unroll] for (int i = 0; i < 4; ++i)
             blurred += Blurred.SampleLevel(BlurredSampler, uv + (float2(i & 1, i >> 1) * 2.0 - 1.0) * RenderSize.zw, 0) * 0.25;
+        if (DepthOfField.w > 2.5) {
+            // The half-resolution tent straddles the player's outline. Limit its
+            // coverage with the current pixel's own depth, after motion blur.
+            const float depth = SceneDepth.SampleLevel(SceneDepthSampler, uv + Jitter.xy, 0).r;
+            const float coverage = smoothstep(0.4, 2.0, circleOfConfusion(depth));
+            blurred.rgb /= max(blurred.a, 1e-4);
+            blurred.a = min(blurred.a, coverage);
+        }
         color = lerp(color, blurred.rgb, blurred.a);
     }
     return float4(color, 1.0);
