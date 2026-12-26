@@ -7,7 +7,7 @@ namespace wl {
 namespace {
 float smooth(float t) { return t * t * (3.0f - 2.0f * t); }
 float toward(float from, float to, float amount) { return from < to ? std::min(from + amount, to) : std::max(from - amount, to); }
-constexpr float kDipSharpness = 18.0f; // deepest after 2 / this: 0.11 s
+constexpr float kDipSharpness = 20.0f; // peak at 100 ms, before the last of the vertical follow settles
 } // namespace
 
 void Ease::step(float goal, float sharpness, float dt) {
@@ -142,7 +142,11 @@ void CameraRig::stepFluid(PhysicsWorld& physics, const PlayerMotor& motor, float
         m_speed = math::damp(m_speed, going - m_now.behind * (0.25f * grip), grip, dt);
         m_now.behind += (m_speed - going) * dt;
         const bool onFeet = state == MoveState::Ground || state == MoveState::Slide || state == MoveState::Roll;
-        const float quick = (onFeet ? 2.0f * t.stepSmoothing : 50.0f) * (1.0f + aimBlend);
+        // Soften the faster takeoff without slowing the response to a step or a climb.
+        const float airborne = state == MoveState::Air && moved.y > 0.0f ? 45.0f : 50.0f;
+        // Let the view finish its descent in time for the dip, then ease back to stair following.
+        const float landing = t.landDip > 0.0f ? math::saturate(-m_dip.at / t.landDip) : 0.0f;
+        const float quick = (onFeet ? (2.0f + 0.5f * landing) * t.stepSmoothing : airborne) * (1.0f + aimBlend);
         const float from = m_now.stairs - moved.y, c = m_rise + quick * from, k = std::exp(-quick * dt);
         m_now.stairs = k * (from + c * dt);
         m_rise = k * (c - quick * (from + c * dt));
