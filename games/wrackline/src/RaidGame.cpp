@@ -222,8 +222,7 @@ void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal) 
         if (m_data.find(t.item)) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
         else SD_WARN("raid: \"{}\" lies about, but is not an item", t.item);
     }
-    // A pack lost on other ground: the sea has brought it here, to where you set out.
-    if (p.pack && p.ground != m_land->key()) p.pack->at = m_map.wrack(m_land->start().position, m_rules.times.wrackLine);
+    if (auto at = p.packAt(*m_land, m_rules)) p.pack->at = *at;
     p.ground = m_land->key();
     m_loot.pack = std::move(pack);
     std::optional<LostPack> lost = p.begin(m_carried);

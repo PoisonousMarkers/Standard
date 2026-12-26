@@ -128,7 +128,6 @@ private:
 };
 
 std::string difficultyText(const DifficultyRules& d, bool dry = false);
-inline constexpr const char* kSecurityNames[]{"Light security", "Standard security", "High security"}; // what a setting changes, from its numbers
 
 struct RaidStartInfo {
     int goOn = 0;           // number of the raid you are in, 0 = at home

@@ -329,6 +329,31 @@ TEST_CASE("uplands: a version 1 campaign still opens with its storage and Flats 
     CHECK_FALSE(campaign.deal(*hills()));
     REQUIRE(campaign.save());
     CHECK(saves.gameVersion() == 0);
+    Run active;
+    campaign.profile.raid = saveCheckpoint(active.raid, active.pack, {});
+    campaign.profile.ground = kUplands;
+    CHECK(campaign.where().find("Uplands, Standard security") != std::string::npos);
+    CHECK(campaign.where().find("Tide") == std::string::npos);
+    campaign.profile.ground = kFlatsLand;
+    CHECK(campaign.where().find("security") == std::string::npos);
+}
+
+TEST_CASE("uplands: previewing another destination projects the lost pack without moving the original") {
+    const auto hillsLand = hills();
+    const auto flats = FlatsLand::load();
+    RaidRules rules;
+    RaidProfile p;
+    CHECK_FALSE(p.packAt(*hillsLand, rules));
+    const vec3 fell{111, 4, -43};
+    p.pack = LostPack{fell, Json::array(), 1};
+    p.ground = kFlatsLand;
+    CHECK(p.packAt(*hillsLand, rules) == hillsLand->start().position);
+    CHECK(p.packAt(*flats, rules) == fell);
+    p.ground = kUplands;
+    const auto shore = flats->map().wrack(flats->start().position, rules.times.wrackLine);
+    CHECK(p.packAt(*flats, rules) == shore);
+    CHECK(p.packAt(*hillsLand, rules) == fell);
+    CHECK(p.pack->at == fell);
 }
 
 TEST_CASE("uplands: each control can only be used on its floor and from the working side") {
