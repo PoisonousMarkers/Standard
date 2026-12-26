@@ -46,7 +46,7 @@ struct MotorEvents {
     bool jumped = false, landed = false, slideStarted = false, climbStarted = false, rolled = false;
     bool footstep = false, stroke = false;
     bool footLift = false;   // a boot comes free of the ground
-    float landSpeed = 0.0f;  // m/s downward
+    float landSpeed = 0.0f;  // equivalent m/s at 1 g for landing feedback
     float fallDamage = 0.0f; // health lost to a fall
     float noise = 0.0f;      // metres: the loudest thing this step (0 = silent)
 };
