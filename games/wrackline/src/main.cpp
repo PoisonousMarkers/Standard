@@ -224,6 +224,7 @@ int main(int argc, char** argv) {
     float focusBlur = -1.0f;
     bool motionBlur = false, robotShade = true;
     bool openings = false;
+    bool windowReview = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE";
@@ -233,6 +234,7 @@ int main(int argc, char** argv) {
         const char* a = argv[i];
         const bool more = i + 1 < argc;
         if (!std::strcmp(a, "--selftest")) opt.selftest = true;
+        else if (!std::strcmp(a, "--window-review")) windowReview = true;
         else if (!std::strcmp(a, "--panel")) openPanel = true;
         else if (!std::strcmp(a, "--tide")) tide = true;
         else if (!std::strcmp(a, "--tide-creeks")) tideOptions.creeksFirst = true;
@@ -426,6 +428,7 @@ int main(int argc, char** argv) {
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
     if (walk) cfg.appName = firsts ? "Wrackline-first-selftest" : "Wrackline-flats-selftest";
+    if (windowReview) cfg.appName = "Wrackline-window-review"; // isolated preferences for interactive F11 checks
     if (flatsBench) cfg.appName = "Wrackline-bench";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
