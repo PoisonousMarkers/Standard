@@ -850,13 +850,11 @@ void TerrainRenderer::addRtInstances(std::vector<RtInstance>& out) {
                     mesh.vertices.push_back({vec3(p.x, data.sampleHeight(x * step, z * step), p.y), data.normal(p.x, p.y),
                                              (vec2(static_cast<float>(x), static_cast<float>(z)) + 0.5f) / static_cast<float>(side)});
                 }
-            // Same diagonal as the regular cells in terrain::patchIndices and Jolt.
-            auto vertex = [&](int x, int z) { return static_cast<u32>(z * side + x); };
-            mesh.indices.reserve(static_cast<size_t>(side) * static_cast<size_t>(side) * 6);
+            // Match the height field and the unstitched raster grid.
             for (int z = 0; z + 1 < side; ++z)
                 for (int x = 0; x + 1 < side; ++x) {
-                    const u32 v00 = vertex(x, z), v01 = vertex(x, z + 1), v11 = vertex(x + 1, z + 1), v10 = vertex(x + 1, z);
-                    mesh.indices.insert(mesh.indices.end(), {v00, v01, v11, v00, v11, v10});
+                    const u32 a = static_cast<u32>(z * side + x), b = a + static_cast<u32>(side);
+                    mesh.indices.insert(mesh.indices.end(), {a, b, b + 1, a, b + 1, a + 1});
                 }
             gpu.rtMesh = m_renderer.createMesh(mesh);
             gpu.rtLayout = data.layoutRevision();
