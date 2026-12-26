@@ -40,6 +40,13 @@ The order inside the table is the order of worth. "Waits for" means: start only 
 
 **Available after the local demo:** 1c, 1d, 1e, 5, 6a, 6b, 6c, 7 and 10. Then 8 and 9.
 
+## Windows regression routes
+
+Retain the stationary slope test, 60 and 144 Hz camera and reload checks, and the 540-frame Halyard IV
+run with a vest. Check E over both inventories while search is incomplete, including a full bag.
+Use a fresh player to assess Uplands clue readability without a walkthrough. Include the return wheel
+upstairs, archive interruptions, checkpoint recovery and all three gates.
+
 ## Uplands review
 
 On `codex/uplands`, review the timing of the south and east closures, whether the mill detour pays for itself,

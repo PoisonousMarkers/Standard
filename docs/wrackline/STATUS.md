@@ -7,6 +7,25 @@ the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels 
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
 
+## Windows review · Demo 8
+
+Select the destination at the High Staithe ramp to switch between Long Flats and Uplands. A fresh max
+demo has 300 rifle rounds and 120 pistol rounds in four bag slots. Stack limits are 120 rifle or pistol,
+48 shells and 60 long rounds. Round weight and cache quantities are unchanged.
+
+E in an open case takes everything that fits, including later search reveals. R moves one stack.
+Use --loot-shot 10 for the transfer. F11 toggles borderless desktop fullscreen. With --window-review
+the preference and save files are isolated. The interactive F11 check restored the original 1280 × 720
+window after a fullscreen restart. Capture and automated runs leave the window mode alone.
+
+The faster player jump keeps the apex and shortens airtime by about a fifth. Feedback still uses drop
+height. The camera, leg timing and gun compression follow the shorter arc. The arm solver now uses
+the drawn rifle pose and limits inward shoulder motion. Review --flats --raid-shot 173 for 540 frames.
+
+On Uplands the lab gallery and upper mill deck have matching navigation. The normal and close cameras
+for --uplands --raid-shot 180 and 181 run for 1,404 frames each at 30 fps. These staged interactions
+omit patrols. The route test clears nearby guards and the damage cancellation test covers interruptions.
+
 ## Sightline
 
 F11 switches between windowed and borderless fullscreen. It updates both the main and pause menu switches when one page is hidden.
