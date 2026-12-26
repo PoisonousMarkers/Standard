@@ -33,6 +33,7 @@
 //                               "all", with --screenshot FOLDER/, where they are called cable-halls_yard.png and so on
 //   --view "X Y Z X Y Z FOV MINUTE"  such a picture from anywhere on the Flats: the eye, what it looks at, degrees, and the minute
 //                               of the raid; several with commas between. --drawn N draws the last N frames of each (2), for smooth edges
+//   --view-speed MPS           with --view: move horizontally along the view at this many metres per second (60 frames/s)
 //   --fx-at "shell, splash"     with either of those: plays these moments where the picture looks, with pictures 1, 3, 6 ... 240 frames
 //                               later, called view_1_shell_003.png: shell, rocket, shots, splash, fall, steps, fog, land
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
@@ -151,6 +152,7 @@ int main(int argc, char** argv) {
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
+    float viewSpeed = 0.0f;
     int look = 0;
     bool lookNamed = false;
     std::string everyLook;
@@ -206,6 +208,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--deal") && more) raid = flats = setOut = true, deal = std::max(std::atoi(argv[++i]), 1);
         else if (!std::strcmp(a, "--site-shot") && more) raid = true, raidShot = 1, siteShot = argv[++i];
         else if (!std::strcmp(a, "--view") && more) raid = true, raidShot = 1, views = argv[++i];
+        else if (!std::strcmp(a, "--view-speed") && more) viewSpeed = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--fx-at") && more) fxAt = argv[++i];
         else if ((!std::strcmp(a, "--picture-look") || !std::strcmp(a, "--picture-look-named")) && more) {
             lookNamed = a[14] != '\0';
@@ -420,9 +423,16 @@ int main(int argc, char** argv) {
         else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
-        else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming ? 1u : 0u}));
-        else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
+        else if (raid) {
+            const bool movingView = viewSpeed != 0.0f && !views.empty();
+            auto scene = std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .skills = skills, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .looks = opt.looks, .graphicsPage = opt.graphicsPage, .deal = deal, .seed = flatsBench || filming || movingView ? 1u : 0u});
+            if (movingView) scene->watch = [&app, viewSpeed](sd::Camera& camera) {
+                auto ahead = camera.forward();
+                ahead.y = 0.0f;
+                if (glm::length(ahead) > 1.0e-4f) camera.position += glm::normalize(ahead) * (viewSpeed * static_cast<float>(app.timing().frameIndex) / 60.0f);
+            };
+            app.setScene(std::move(scene));
+        } else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
