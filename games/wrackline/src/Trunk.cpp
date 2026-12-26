@@ -174,7 +174,9 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
         m_lookYaw = m_lookPitch = m_settleYaw = m_settlePitch = 0.0f;
         m_leg = in.stands; // the one further back takes it first
     }
-    m_over.to(m_leg * rest, 3.6f, 0.85f, dt);
+    // Empty hands need only a slight shift of weight, with no rifle adjustment.
+    const float armed = 1.0f - in.emptyHands;
+    m_over.to(m_leg * rest * (1.0f - 0.78f * in.emptyHands), 3.6f, 0.85f, dt);
     m_chestOver.to(m_over.at, 5.0f, 0.75f, dt);
     const float over = m_over.at;
     const float quiet = in.still * in.ground * (1.0f - 0.8f * in.aim);
@@ -192,8 +194,8 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     m_settle.to(m_settleYaw, 7.0f, 0.6f, dt), m_settleNod.to(m_settlePitch, 6.0f, 0.55f, dt);
     o.head.y += glance * (m_glance.at + 0.015f * wander(6, 0.7f));
     o.head.x += glance * (m_nod.at + 0.012f * wander(7, 0.6f));
-    o.chest.y += glance * (0.30f * m_chestGlance.at + m_settle.at);
-    o.chest.x += glance * m_settleNod.at;
+    o.chest.y += glance * (0.30f * m_chestGlance.at + armed * m_settle.at);
+    o.chest.x += glance * armed * m_settleNod.at;
     o.height -= 0.004f * rest;
     // The gun is up: a little lower and over it. Walking so, the knees stay bent and take up the steps.
     const float ready = in.ground * upright * (1.0f - in.loose) * (1.0f - in.sprint);

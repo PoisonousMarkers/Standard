@@ -12,7 +12,9 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 The ramp shows both survey charts. Pick a destination and deploy at standard difficulty.
 Field reports are available on hover. The shoulder plates follow the corrected arm joint and
 the lowered rifle pose leaves room for the magazine. Demo 9 uses its own max character slot.
-Windows checks remain pending while Demo 8 is running.
+Empty hands relax beside the thighs in the market and on foot. The idle pose reduces lateral
+weight shifts and omits rifle adjustments when unarmed. All three Uplands gates start open.
+Windows checks are pending.
 
 ## Line gun removal on `codex/no-line`
 

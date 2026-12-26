@@ -4,7 +4,7 @@ For a coordinator that hands each task to a thread of its own. [`STATUS.md`](STA
 Written 25 December 2026. Tick off, change and add here in the pull request that changes it.
 
 **Next Windows checks** — Select and deploy to each destination, rotate between portrait and landscape,
-check optional archive wording against the exit windows, and inspect the max rifle at rest and in motion.
+check market idle elbows and hands in shot 323, verify optional archive wording against the exit windows, and inspect the max rifle at rest and in motion.
 
 **Local Windows demo on `codex/next`** · 1a, 1b, 2, 3 and 4a are joined. The requested parts of 4b are joined.
 The experimental edge and terrain shaders are still on hold. See [STATUS.md](STATUS.md) for measurements and outstanding checks.
