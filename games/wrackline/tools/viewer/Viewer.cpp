@@ -49,6 +49,7 @@ struct Studio : Scene {
         art.dress = kit.appearance();
         art.loadModels(r, false);
         camera.fovY = math::radians(37.0f);
+        camera.nearPlane = 0.025f;
         environment.sky = false;
         environment.sun = environment.sunShadows = true;
         environment.sunIntensity = 2.7f;
@@ -68,7 +69,9 @@ struct Studio : Scene {
         Material floor;
         floor.color = color::hex(0x475661, 1);
         floor.roughness = 0.95f;
-        world().add<MeshRenderer>(world().create(Transform{{0,-0.05f,0},quat(1,0,0,0),{400,0.1f,400}}), art.cube, floor);
+        // Hatch and boat poses travel below the waterline.
+        const float ground = std::string(clipGroup(clip)) == "Exits" || std::string(clipName(clip)) == "Swim" ? -6.0f : -0.05f;
+        world().add<MeshRenderer>(world().create(Transform{{0,ground,0},quat(1,0,0,0),{400,0.1f,400}}), art.cube, floor);
         player = PlayerModel{};
         player.build(world(), art);
         kit.bind(world(), art, player);

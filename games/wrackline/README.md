@@ -774,3 +774,19 @@ those); run it before and after changing a gun's or the player's model. `--reel 
 
 `ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_raid`, `gameplay: wrackline_loot`,
 `gameplay: wrackline_storage` and `gameplay: wrackline_home` are the self-tests (need `SD_RENDER_TESTS`).
+
+## Character Studio
+
+Build the Windows target `wrackline_viewer` with the editor enabled. Start `wrackline_viewer.exe`
+beside `wrackline_assets` and `fonts`. To inspect the max rifle, keep the Max Halyard preset,
+choose a motion, pause on the affected frame, then select **Shoulders** under **View**.
+
+- Drag to orbit, right drag to pan, scroll to zoom. **H** toggles the panels.
+- **Space** plays or pauses. The arrows step at 60 ticks per second. Drag the timeline to seek.
+- **Gear** selects the kit and appearance. Choose **Market idle** for the unarmed town stance.
+- **Pose** adjusts arms, plates, weapon and idle sway. **Compare original** bypasses the offsets.
+- **Save** and **Load** use `%APPDATA%/Standard/WracklineViewer/pose.json`. **Copy JSON** shares the settings.
+  These offsets are previews and never change a campaign.
+- **View** switches shoulder, aim and framing. Interaction clips show the character in isolation.
+  Scenes, interactable props, projectiles and NPCs are omitted.
+- `--sweep` visits each clip midpoint and each primary choice, then quits.
