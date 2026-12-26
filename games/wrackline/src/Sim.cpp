@@ -10,6 +10,13 @@ namespace wl {
 
 namespace {
 constexpr float kReach = 300.0f; // how far the dot looks
+// PLACEHOLDER: a last resort against a small machine, with time to draw the foot back.
+struct KickTuning {
+    float duration = 0.60f, contact = 0.40f; // seconds, fraction of the motion
+    float reach = 1.12f, height = 0.61f, width = 0.18f, rise = 0.28f;
+    float damage = 24.0f, heard = 9.0f;
+};
+constexpr KickTuning kKick;
 constexpr u32 kShootable = kLayerWorld | kLayerRobotPart;
 
 // Shortest distance between two segments, and where on the first one.
@@ -224,6 +231,7 @@ void Sim::start(Area area) {
     m_yaw = s.yaw;
     m_pitch = 0.0f;
     m_health = m_t.health.health;
+    m_meleeBefore = m_melee = 1.0f;
     m_bandages = m_t.health.bandagesAtStart;
     m_bandageTime = m_stimTime = -1.0f;
     m_sinceTending = 10.0f;
@@ -659,7 +667,7 @@ Hands Sim::hands() const {
     h.eye = c.eye + h.forward * std::max(glm::dot(h.grip - c.eye, h.forward), 0.0f);
     h.chest = m_motor->feet() + vec3(0.0f, 0.65f * (m_motor->crouched() ? m_t.move.crouchHeight : m_t.move.standHeight), 0.0f);
     h.velocity = m_motor->velocity();
-    h.free = alive() && !tending() && !m_motor->gunLowered() && body != MoveState::Climb && body != MoveState::Roll;
+    h.free = alive() && m_melee >= 1.0f && !tending() && !m_motor->gunLowered() && body != MoveState::Climb && body != MoveState::Roll;
     return h;
 }
 
@@ -814,6 +822,25 @@ void Sim::refreshContext() {
     m_context.playerThen = m_past[m_past.size() - 1 - std::min(ago, m_past.size() - 1)];
 }
 
+void Sim::kick() {
+    // Sample the sole centre first. Every ray starts at the leg so a wall blocks the swing.
+    const vec3 from = m_motor->feet() + vec3(0, kKick.height, 0);
+    const vec3 ahead = yawForward(m_yaw), right = yawRight(m_yaw);
+    for (float side : {0.0f, kKick.width, -kKick.width}) {
+        for (float up : {0.0f, -kKick.rise, kKick.rise}) {
+            const vec3 way = glm::normalize(kKick.reach * ahead + side * right + vec3(0, up, 0));
+            const RayHit hit = m_physics.raycast(Ray{from, way}, kKick.reach, kShootable);
+            const HitShape* shape = hit ? m_world.tryGet<HitShape>(hit.entity) : nullptr;
+            if (!shape) continue;
+            Robot* r = find(shape->robot);
+            if (!r || r->dead()) continue;
+            struck(*r, hit.entity, shape->part, kKick.damage, hit.point, way);
+            m_hearing.make(Sound::Body, hit.point, kKick.heard);
+            return; // exactly one piece of one machine
+        }
+    }
+}
+
 void Sim::step(PlayerInput in, float dt) {
     SD_PROFILE_SCOPE("Sim");
     m_time += dt;
@@ -826,6 +853,19 @@ void Sim::step(PlayerInput in, float dt) {
 
     if (std::exchange(m_crouchAgain, false)) in.crouchPressed = true;
 
+    const bool standing = alive() && m_motor->state() == MoveState::Ground;
+    if (!standing) m_melee = 1.0f;
+    if (in.melee && standing && m_melee >= 1.0f && !tending() && !m_change.active() && !stepUp.active() &&
+        !m_line.busy() && !m_gadgets.busy() && !m_guns->reloading() && !m_guns->swapping()) m_melee = 0.0f;
+    m_meleeBefore = m_melee;
+    if (m_melee < 1.0f) {
+        m_melee = std::min(m_melee + dt / kKick.duration, 1.0f);
+        in.move = vec2(0.0f);
+        in.sprint = in.jumpHeld = in.jumpPressed = in.rollPressed = in.crouchPressed = false;
+        in.healPressed = in.stimPressed = in.firePressed = in.fireHeld = in.reloadPressed = in.aim = false;
+        in.selectWeapon = -1;
+        in.cycleWeapon = 0;
+    }
     stepBandage(in, dt);
     stepStim(in, dt);
     if (m_gadgets.busy()) { // a gadget in the hand: the gun is down
@@ -869,6 +909,7 @@ void Sim::step(PlayerInput in, float dt) {
 
     // --- Gun: aimed and fired from where the body is now ---
     const vec3 hands = gun(1.0f).grip;
+    if (m_meleeBefore < kKick.contact && m_melee >= kKick.contact && alive() && m_motor->state() == MoveState::Ground) kick();
     if (g.fired) fire(g);
     if (g.dryClick) emit(Fx::DryClick, hands, {0, 1, 0}, g.weapon);
     const bool fresh = m_t.reload.fresh;

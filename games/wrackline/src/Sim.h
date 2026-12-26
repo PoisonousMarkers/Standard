@@ -104,6 +104,7 @@ public:
 
     // Every frame, before the steps: turns the view (degrees, mouse or stick) and applies recoil.
     void look(vec2 degrees, bool triggerHeld, float dt);
+    float melee(float alpha) const { return math::lerp(m_meleeBefore, m_melee, alpha); } // 1 at rest
     void swapShoulder() { m_camera.swapShoulder(); }
     void step(PlayerInput in, float dt); // yaw and pitch are filled in here
 
@@ -256,6 +257,8 @@ private:
     float m_view = 0.0f, m_viewBefore = 0.0f; // degrees the sight adds to the aimed view
     std::unique_ptr<GunRack> m_guns;
     Recoil m_recoil;
+    float m_melee = 1.0f, m_meleeBefore = 1.0f;
+    void kick();
     CameraRig m_camera;
     RobotContext m_context;
     std::vector<std::unique_ptr<Robot>> m_robots;

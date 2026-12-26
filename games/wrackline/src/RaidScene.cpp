@@ -24,6 +24,7 @@ namespace {
 constexpr float kSeeTheEnd = 2.0f; // seconds
 constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of the sky is missing in the rooms of the sites
 constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the first raids of the real game
+constexpr int kKickShot = 166, kBareKickShot = 167;
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
 constexpr int kSiteShot = 99; // as a --raid-shot
@@ -600,6 +601,7 @@ void RaidScene::fixedUpdate(float dt) {
     if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
     busyHands();
     if (m_raidShot == kLineShot || m_raidShot == kLineAims) lineShot();
+    if (m_raidShot == kKickShot || m_raidShot == kBareKickShot) m_input.melee = (m_actionStep++ % 48 == 16);
     m_game->step(m_input, {std::exchange(m_use, false), !covered(), m_screen.openCase()}, dt);
     m_input.walkOnly = false;
     stepped();
@@ -1242,7 +1244,7 @@ void RaidScene::stage() {
 
 // Over the yard of Pumphouse Nine on a line: 37 shoots it and slides down it, 38 keeps aiming. In steps, so that it can be filmed.
 void RaidScene::lineShot() {
-    const int t = m_lineStep++;
+    const int t = m_actionStep++;
     m_sim->setHealth(100.0f);
     if (t < 20 || m_raidShot == kLineAims) {
         const vec3 d = glm::normalize(vec3(-234.05f, 3.82f, -169.90f) - m_sim->camera(1.0f).eye);
@@ -1252,7 +1254,7 @@ void RaidScene::lineShot() {
     m_use = t == 100;
 }
 
-// --flats --raid-shot 150 to 165: you on the real ground, for judging the display there.
+// --flats --raid-shot 150 to 167: you on the real ground, for judging the display there.
 void RaidScene::stageFlats() {
     constexpr float dt = 1.0f / 60.0f;
     const auto* land = dynamic_cast<const FlatsLand*>(m_land.get());
@@ -1294,7 +1296,19 @@ void RaidScene::stageFlats() {
         m_profile.pack = LostPack{m_game->map().wrack(fell, m_rules.times.wrackLine), toJson(lost), 2};
     }
     setOut(RaidGame::Kit::Own);
-    if (n < static_cast<int>(std::size(kPlaces))) {
+    if (m_raidShot == kKickShot || m_raidShot == kBareKickShot) {
+        Pack& pack = m_loot->pack;
+        for (int g = 0; g < kWeaponCount; ++g)
+            if (const ItemDef* rounds = m_data.ammoFor(weaponItem(g))) pack.useUp(rounds->id, pack.count(rounds->id));
+        if (m_raidShot == kBareKickShot) pack.kit.slots[Pack::kGuns] = pack.kit.slots[Pack::kGuns + 1] = Stack{};
+        run(0.6f);
+        const vec3 feet = m_sim->motor().feet();
+        const float yaw = m_sim->yaw();
+        const vec3 at = feet + yawForward(yaw) * 1.28f;
+        const vec2 p(at.x, at.z);
+        m_sim->arrive({"kick", RobotKind::Picker, {at, yaw + math::kPi}, {p - vec2(6.0f), p + vec2(6.0f)}, {at}});
+        look(at + vec3(0, 0.85f, 0));
+    } else if (n < static_cast<int>(std::size(kPlaces))) {
         std::string why;
         const auto pictures = land->pictures(kPlaces[n], &why);
         if (pictures.empty()) throw std::runtime_error(why);

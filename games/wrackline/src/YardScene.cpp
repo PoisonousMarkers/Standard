@@ -437,7 +437,10 @@ void YardScene::gather() {
 
     m_input.jumpHeld = in.held(SDL_SCANCODE_SPACE) || in.held(SDL_GAMEPAD_BUTTON_SOUTH);
     m_input.jumpPressed |= tapped(SDL_SCANCODE_SPACE) || tapped(SDL_GAMEPAD_BUTTON_SOUTH);
-    m_input.rollPressed |= tapped(SDL_SCANCODE_LALT) || tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    const bool bumper = tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    const bool kick = bumper && in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    m_input.rollPressed |= tapped(SDL_SCANCODE_LALT) || (bumper && !kick);
+    m_input.melee |= tapped(SDL_SCANCODE_X) || kick;
     const bool crouch = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_input.crouchHeld = crouch;
     m_input.holdToCrouch = c.crouchHold;
@@ -512,7 +515,7 @@ void YardScene::fixedUpdate(float dt) {
 void YardScene::stepped() {
     if (m_options.shot <= 0)
         m_input.jumpPressed = m_input.crouchPressed = m_input.rollPressed = m_input.firePressed = m_input.reloadPressed = false;
-    m_input.healPressed = m_input.stimPressed = false;
+    m_input.melee = m_input.healPressed = m_input.stimPressed = false;
     m_input.selectWeapon = -1;
     m_input.cycleWeapon = 0;
     if (!m_sim->notice.empty()) m_notice = std::exchange(m_sim->notice, std::string());
