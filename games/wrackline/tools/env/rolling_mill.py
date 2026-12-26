@@ -5,6 +5,7 @@ from dress import conduit, junction, look
 from kit import PLAIN
 from place import Site
 from props import put
+import mill_services
 
 DECK = .06
 STACKS = ((-39, -29, 34), (-27, -29, 26))
@@ -39,16 +40,17 @@ def layout():
             s.at("mill_column", "hull", x, z, .8, .85, 9.65)
         s.at("mill_truss", "thin", x, 0, .36, 39.4, .38, 9.55)
 
-    # High ground reached by either ramp, with a gap in the rail over the relay.
+    # Both original ramps now open into the control booth.
     s.box("walkway", "walk", -9, 9, -19.7, -14.5, 3.26, 3.5)
     for side in (-1, 1):
         a, b = sorted((side * 9, side * 17))
         s.ramp("mill_ramp", a, b, -18.9, -15.2, *((DECK, 3.5) if side < 0 else (3.5, DECK)), "x")
-        s.at("walk_rail", "thin", 5.25 * side, -14.53, 7.5, .1, 1, 3.5)
+
         s.at("mill_column", "hull", 6 * side, -15, .8, .85, 3.26)
         s.at("mill_switch", "hull", side * 2.1, -10.65, 2.4, 1.3, 2.45, DECK)
+    mill_services.layout(s, DECK)
     s.at("mill_relay", "hull", 0, -10.65, 1.8, 1.3, 2.54, DECK)
-    s.lamp(0, 2.41, -9.91, 4, 6, mount="none", down=False)
+    s.lamp(0, 2.3, -9.65, 4, 6, mount="none", down=False)
 
     # A missing table leaves a direct approach to the relay.
     for x in STANDS:
@@ -57,7 +59,7 @@ def layout():
         s.at("mill_table", "hull", x, 0, w, 3.6, 1.2, DECK)
     s.at("mill_bridge", "hull", 13, 0, 3, 38.5, 1.2, 8)
     s.at("mill_hoist", "hull", 13, 6, 2.2, 2.6, 1.1, 6.9)
-    for x, z in ((-12, 13), (6, 15), (26, -8), (-27, 13)):
+    for x, z in ((-10, 17.4), (6, 15), (26, -8), (-27, 13)):
         s.at("mill_stock", "hull", x, z, 6, 2.2, 1.25, DECK)
     for x, z, h in STACKS:
         s.at("mill_stack_base", "concrete", x, z, 6, 6, 4)
@@ -89,7 +91,7 @@ def layout():
     s.shot("freight", (49, 3, 37), (-7, 9, -3), 67)
     s.shot("line", (26, 2, 7), (-5, 3, -2))
     s.shot("relay", (1.5, 1.67, -6.8), (0, 1.45, -10))
-    s.shot("gallery", (4, 5.1, -16), (0, 2.8, 0))
+    s.shot("gallery", (4, 5.1, -16.65), (0, 2.8, 0))
     return s
 
 
@@ -266,18 +268,14 @@ def switchgear(m, lo, hi, q):
             m.tube([(a, 2.4, -10.72), (a, 2.98, -10.72), (a, 3.15, -10.89), (a, 3.15, -14.6)], .074)
         return
 
-    # Dial faces, transfer lever and the player's blue inlaid connection mark.
+    # The game adds the moving transfer lever over the dark panel.
     plate(m, (-.77, .95, -9.97), (.77, 2.16, -9.91), "seal", .018)
     for i in (-1, 0, 1):
         c = i * .45
         m.lathe((c, 1.88, -9.91), "z", [(0, .193), (.045, .193), (.045, .16)], 16)
         m.lathe((c, 1.88, -9.91), "z", [(.04, .161), (.04, .001)], 16, "mill_bone")
         m.tube([(c, 1.8, -9.863), (c + .069 * (i - .2), 1.97, -9.863)], .008, mat="seal", near=True)
-    for side in (-1, 1):
-        a = side * .35
-        plate(m, (a - .11, 1.08, -9.92), (a + .11, 1.51, -9.87), edge=.025)
-        m.tube([(a, 1.2, -9.88), (a, 1.4, -9.75)], .035, mat="steel")
-    m.lathe((0, 1.4, -9.75), "x", [(-.45, .01), (-.45, .066), (.45, .066), (.45, .01)], 10, "blue")
+    plate(m, (-.4, 1.09, -9.92), (.4, 1.65, -9.905), "mill_green")
     plate(m, (-.77, 2.32, -10), (.77, 2.45, -9.86), edge=.015)
     plate(m, (-.68, 2.3, -9.94), (.68, 2.33, -9.88), "lamp")
     plate(m, (-.32, 2.59, -10.67), (.32, 3.27, -10.55), "blue", .022)
@@ -287,6 +285,7 @@ def switchgear(m, lo, hi, q):
 
 
 def extras(s, m):
+    mill_services.finish(m)
     for w in s.mill_walls:
         m.wall(w["axis"], w["at"], w["t"], w["a0"], w["a1"], 0, 10, w["holes"],
                style="clean", frame="steel", rows=(3, 6, 8.5))
@@ -310,7 +309,7 @@ def extras(s, m):
             if z != -10 or abs(x) >= 8:
                 m.tube([(x, 9.76, z + .25), (x, 11.93, z + 3), (x, 9.68, z + 6), (x, 10.5, z + 8)], .1, mat="steel")
     for lamp in s.lamps:
-        if lamp["mount"] == "ceiling":
+        if lamp["mount"] == "ceiling" and lamp["at"][1] < 6:
             x, y, z = lamp["at"]
             for d in (-.5, .5):
                 m.tube([(x + d, y + .1, z), (x, 9.65, z)], .026, mat="steel")
