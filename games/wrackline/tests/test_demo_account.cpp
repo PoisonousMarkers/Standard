@@ -45,7 +45,7 @@ TEST_CASE("demo: a stocked account can craft every recipe and keeps the kit and 
     }
 
     const Store& storage = game.home.storage;
-    for (const ItemDef& item : data.items.items) {
+    for (const wl::ItemDef& item : data.items.items) {
         CAPTURE(item.id);
         if (item.kind == ItemKind::Gun)
             CHECK(std::any_of(storage.slots.begin(), storage.slots.end(), [&](const Stack& s) { return s.item == item.id && s.level == kMostLevel; }));
@@ -63,7 +63,7 @@ TEST_CASE("demo: a stocked account can craft every recipe and keeps the kit and 
     for (int i = 0; i < Pack::kTool; ++i) {
         const Stack& gun = pack.kit.slots[static_cast<size_t>(i)];
         CHECK(gun.level == kMostLevel);
-        const ItemDef* ammo = data.items.ammoFor(gun.item);
+        const wl::ItemDef* ammo = data.items.ammoFor(gun.item);
         REQUIRE(ammo);
         CHECK(pack.count(ammo->id) >= ammo->stack);
     }
