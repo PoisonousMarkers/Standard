@@ -257,7 +257,7 @@ void controls(UiNode& parent, bool tests, const std::vector<std::string>& only =
         {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "View, then X on a gun"},   {"Bandage", "H", "D-pad down"},     {"Stim", "J", "Hold D-pad down"},
         {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"}, {"Line gun", "Hold F, let go", "Hold R3"},
         {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Map", "M", "Hold View"},        {"All ways out", "Hold V", "Hold LB"}, {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
-        {"Another look", "L, O back", "None"},
+        {"UI font", "L, O back", "None"},
     };
     UiNode& list = parent.add<UiNode>();
     list.setGap(4.0f);

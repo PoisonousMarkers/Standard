@@ -65,7 +65,11 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
-| Another look for the whole picture (29 of them, `PictureLooks.cpp`); back; the game's own | L; O; hold L | |
+| Next UI font; previous; reset to Barlow | L; O; hold L | |
+
+L and O cycle through Barlow, Inter, Jost and Routed Gothic in the HUD and menus. The game keeps the last choice in
+`ui-font.txt` beside the settings. For a single run use `--ui-font 1` through `--ui-font 4` or `--ui-font-named 2` to
+show the name as well. The old filters are still available with `--picture-look` and `--every-look`.
 
 ## The line gun
 

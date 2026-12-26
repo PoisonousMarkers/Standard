@@ -1,4 +1,5 @@
 #include "Hud.h"
+#include "UiFonts.h"
 #include "HudAim.h"
 #include "HudBody.h"
 #include "HudGear.h"
@@ -133,11 +134,30 @@ HudKeys HudKeys::of(bool pad, int gadget) {
     return k;
 }
 
+namespace {
+int family = 0;
+
+void setFonts(UiTheme& theme, const std::filesystem::path& fonts) {
+    const UiFamily& f = kUiFamilies[family];
+    theme.font = Font::load((fonts / f.plain).generic_string());
+    theme.bold = std::string_view(f.plain) == f.bold ? theme.font : Font::load((fonts / f.bold).generic_string());
+}
+} // namespace
+
+int uiFont() { return family; }
+
+void selectUiFont(int index, UiContext* ui) {
+    family = wrapUiFont(index);
+    if (!ui) return; // before the first scene
+    UiTheme theme = ui->theme();
+    setFonts(theme, "fonts");
+    ui->setTheme(theme, false); // keep the individual widget styles
+}
+
 void applyUiLook(UiContext& ui, const std::filesystem::path& fonts) {
     ui.setReferenceResolution({1920.0f, 1080.0f}, 0.5f, 1.0f); // see uiScale
     UiTheme theme = ui.theme();
-    theme.font = Font::load((fonts / "Barlow-Medium.ttf").generic_string());
-    theme.bold = Font::load((fonts / "Barlow-SemiBold.ttf").generic_string());
+    setFonts(theme, fonts);
     theme.accent = theme.focusRing = color::hex(0xece9e2, 1.0f); // cream; amber is for weak points
     ui.setTheme(theme);
 }

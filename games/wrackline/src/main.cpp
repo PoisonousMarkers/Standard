@@ -71,7 +71,8 @@
 //                               --bench-stops N for only the first N places, --bench-at NAME for only that one ("Fight")
 //   --bake-ways FOLDER          writes the machines' ways over the Flats as the assets have them now, for assets/sites/ways
 //                               (ENVIRONMENTS.md); shows nothing
-//   --picture-look N or NAME    starts with one of the looks that L goes through (PictureLooks.h); --picture-look-named
+//   --ui-font N                 Barlow, Inter, Jost, Routed Gothic (1..4); --ui-font-named includes the card
+//   --picture-look N or NAME    starts with a picture filter (PictureLooks.h); --picture-look-named
 //                               shows its name too, also in a picture
 //   --every-look FOLDER         with --shot, --raid-shot, --view and the like: a picture of that in every look
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
@@ -93,6 +94,7 @@
 #include "ModelScene.h"
 #include "OpeningReel.h"
 #include "PictureLooks.h"
+#include "UiFonts.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "HudStage.h"
@@ -153,6 +155,8 @@ int main(int argc, char** argv) {
     bool flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
     float viewSpeed = 0.0f;
+    int font = -1;
+    bool fontNamed = false;
     int look = 0;
     bool lookNamed = false;
     std::string everyLook;
@@ -210,7 +214,13 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--view") && more) raid = true, raidShot = 1, views = argv[++i];
         else if (!std::strcmp(a, "--view-speed") && more) viewSpeed = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--fx-at") && more) fxAt = argv[++i];
-        else if ((!std::strcmp(a, "--picture-look") || !std::strcmp(a, "--picture-look-named")) && more) {
+        else if (!std::strcmp(a, "--ui-font") || !std::strcmp(a, "--ui-font-named")) {
+            fontNamed = !std::strcmp(a, "--ui-font-named");
+            if (!more || (font = wl::uiFontOf(argv[++i])) < 0) {
+                std::fprintf(stderr, "%s needs a font from 1 to %d\n", a, wl::kUiFamilyCount);
+                return 2;
+            }
+        } else if ((!std::strcmp(a, "--picture-look") || !std::strcmp(a, "--picture-look-named")) && more) {
             lookNamed = a[14] != '\0';
             if (look = wl::pictureLookOf(argv[++i]); look < 0) {
                 std::fprintf(stderr, "%s: '%s' is none of these:\n", a, argv[i]);
@@ -391,8 +401,9 @@ int main(int argc, char** argv) {
         sd::Application app(cfg, argc, argv);
         if (!robotShade) app.renderer().setSettingsOverride([](sd::RenderSettings& s) { s.undersideShade = false; });
         if (!tide) { // whose own L is something else
-            auto& looks = static_cast<wl::LookSwitch&>(*app.attachLayer(std::make_unique<wl::LookSwitch>(look, lookNamed || (everyLook.empty() && cfg.capturePath.empty() && picturesTo.empty()))));
+            auto& looks = static_cast<wl::LookSwitch&>(*app.attachLayer(std::make_unique<wl::LookSwitch>(look, fontNamed || lookNamed || (everyLook.empty() && cfg.capturePath.empty() && picturesTo.empty()))));
             if (lookNamed) looks.show(look);
+            looks.startFonts(font, font < 0 && !scripted && !logPath.empty() && cfg.capturePath.empty() && picturesTo.empty(), fontNamed);
             if (!everyLook.empty()) looks.takeAll(everyLook);
         }
         wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
