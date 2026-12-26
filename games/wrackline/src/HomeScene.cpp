@@ -2,7 +2,6 @@
 #include <SDL3/SDL_timer.h>
 #include "DemoAccount.h"
 #include "PretendRaid.h"
-#include "RaidSea.h"
 #include "RaidScene.h"
 #include "SettingsPage.h"
 #include <SDL3/SDL_events.h>
@@ -193,14 +192,10 @@ void HomeScene::onEnter() {
     if (real()) {
         RaidPageActions a;
         a.real = true;
-        a.choose = [this](Difficulty d) {
-            m_homeOptions.game->profile.difficulty = d;
-            save();
-            openOut(RaidOutFocus::Difficulty);
-        };
-        a.destination = [this] {
+        a.destination = [this](bool uplands) {
             Campaign& g = *m_homeOptions.game;
-            g.uplands = !g.uplands;
+            if (g.uplands == uplands) return;
+            g.uplands = uplands;
             openOut(RaidOutFocus::Destination);
         };
         a.boat = [this](const std::string& at) {
@@ -221,14 +216,7 @@ void HomeScene::onEnter() {
             m_screen.open(m_screen.page());
         };
         a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_homeOptions.game})); };
-        a.chart = [this] { openChart(); };
         m_out.build(*this, std::move(a), "the Long Flats");
-        m_chart.build(*this, m_notes, {}, [this] {
-            Json& kept = m_homeOptions.game->profile.chart;
-            if (!kept.is_object()) kept = Json::object();
-            kept[m_land->key()] = m_notes.save();
-            save();
-        });
     }
 
     papers();
@@ -311,12 +299,14 @@ void HomeScene::save() {
 }
 
 void HomeScene::openOut(RaidOutFocus from) {
-    const Campaign& g = *m_homeOptions.game;
-    const bool changed = !m_written || (m_written->chart() == kUplands) != g.uplands;
-    if (changed) m_written = FlatsLand::load("", g.uplands);
-    const std::optional<RaidDeal> today = g.deal(*m_written);
-    m_land = today ? dealtLand(m_written, *today) : m_written;
-    const RaidLand& land = *m_land;
+    Campaign& g = *m_homeOptions.game;
+    // Older profiles could carry a different difficulty into the next raid.
+    if (!g.first.due()) g.profile.difficulty = Difficulty::Fair;
+    LandRef& written = g.uplands ? m_uplands : m_flats;
+    if (!written) written = FlatsLand::load("", g.uplands);
+    const std::optional<RaidDeal> today = g.deal(*written);
+    const LandRef destination = today ? dealtLand(written, *today) : written;
+    const RaidLand& land = *destination;
     const RaidRules rules = g.rules();
     const TownHelp help = g.help();
     Pack pack = g.ready();
@@ -324,8 +314,6 @@ void HomeScene::openOut(RaidOutFocus from) {
     RaidOutInfo o;
     o.uplands = g.uplands;
     o.raid = g.profile.raids + 1;
-    for (size_t i = 0; i < kDifficulties; ++i) o.difficulties[i] = {g.uplands ? kSecurityNames[i] : rules.difficulties[i].name, difficultyText(rules.difficulties[i], g.uplands)};
-    o.chosen = g.profile.difficulty;
     o.take = carried.lines(toJson(pack.all()));
     o.freeKit = m_home->pack.empty();
     if (const FirstRaid* f = g.first.due()) {
@@ -413,65 +401,11 @@ void HomeScene::openOut(RaidOutFocus from) {
     if (g.town.number("Waiting Boat", 0.0f) > 0.0f)
         for (const ExitPlace& e : land.map().exits)
             if (e.kind == ExitKind::Boat) o.boats.push_back(e.name);
-    if (!o.boats.empty() && std::find(o.boats.begin(), o.boats.end(), g.boat) == o.boats.end()) m_homeOptions.game->boat = o.boats.front();
+    if (!o.boats.empty() && std::find(o.boats.begin(), o.boats.end(), g.boat) == o.boats.end()) g.boat = o.boats.front();
     o.boat = g.boat;
     if (!m_out.visible()) m_outFromPages = m_screen.visible();
     m_screen.close();
     m_out.out(o, from);
-    m_tide = g.uplands ? nullptr : std::make_unique<RealTide>(rules, g.profile.difficulty);
-    if (changed || !m_chart.ready()) {
-        std::string why;
-        m_chart.prepare(ChartSheet::load(land.chart(), &why), app().renderer());
-        if (!m_chart.ready()) SD_WARN("no map: {}", why);
-    }
-}
-
-// --- The map ----------------------------------------------------------------------------------
-
-void HomeScene::openChart(bool atOnce) {
-    const Json& kept = m_homeOptions.game->profile.chart;
-    m_notes.load(kept.is_object() && kept.contains(m_land->key()) ? kept[m_land->key()] : Json());
-    m_chart.preview({});
-    m_chart.open(atOnce);
-}
-
-// It knows no more than you do: the times are those of the forecast.
-ChartState HomeScene::chartState() const {
-    const Campaign& g = *m_homeOptions.game;
-    const RaidRules rules = g.rules();
-    const Forecast f = g.uplands ? Forecast{} : forecast(*m_land, rules, g.profile.difficulty);
-    const std::vector<ExitPlace> exits = m_land->map().exits;
-    const vec3 start = m_land->start().position;
-    ChartState s;
-    s.head = m_land->about();
-    if (s.head.starts_with("the ")) s.head = s.head.substr(4);
-    s.line = "Raid " + std::to_string(g.profile.raids + 1) + ", " + rules.rules(g.profile.difficulty).name + ", " + clockText(f.length);
-    s.you = {start.x, start.z};
-    s.length = f.length;
-    s.slackFrom = f.lowFrom;
-    s.floodFrom = f.lowTo;
-    s.tide = m_tide.get();
-    if (g.uplands) {
-        s.length = rules.timesFor(g.profile.difficulty).length;
-        s.line = "Perimeter lockdown in " + clockText(s.length);
-        s.security = ChartState::Security{};
-        for (const auto& e : exits)
-            s.ways.push_back({e.name, e.name == "South Trail" ? "Footpath" : "Powered gate", e.kind, {e.at.x, e.at.z}, 0.0, s.length * (e.name == "South Trail" ? Raid::kSouth : e.name == "East Service" ? Raid::kEast : 1.0)});
-    }
-    s.times = g.uplands || g.town.number("Forecast", 0.0f) > 0.0f;
-    s.untimed = "A Radio room would tell you the times.";
-    for (size_t i = 0; i < f.exits.size() && i < exits.size(); ++i) {
-        const Forecast::Exit& e = f.exits[i];
-        const bool waits = g.boat == e.name && g.town.number("Waiting Boat", 0.0f) > 0.0f;
-        const std::string when = exits[i].shut ? "Out of order" : e.from >= kNever ? "Closed" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until " + clockText(std::round(e.to)) : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to));
-        const std::string how = exits[i].shut ? "Out of order" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until high water" : e.kind == ExitKind::Boat ? "At high water" : "At low water";
-        s.ways.push_back({e.name, waits ? s.times ? "Boat, " + when : "Your boat, at high water" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
-    }
-    for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
-    if (auto at = g.profile.packAt(*m_land, rules)) s.pack = vec2(at->x, at->z);
-    if (g.help().heavyPatrols)
-        for (const HeavyPatrol& h : heavyPatrols(*m_land)) s.machines.push_back({h.machine, {h.at.x, h.at.z}});
-    return s;
 }
 
 void HomeScene::goOut() {
@@ -563,13 +497,7 @@ void HomeScene::update(float dt) {
     }
     const StaitheFile::Place* near = m_staithe.near();
     m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : near && near->page != "Contracts" ? near->page : walking() ? "Trade" : "", m_screen.goingOut() || m_out.visible() || (near && near->page == "Out"), m_tuning.controls.volume, dt);
-    if (real() && m_chart.visible()) {
-        if (in.pressed(SDL_SCANCODE_M)) m_chart.close();
-        else m_chart.update(in, chartState(), dt);
-    } else if (real() && m_out.visible()) {
-        if (in.pressed(SDL_SCANCODE_M) && m_chart.ready()) openChart();
-        else m_out.update();
-    }
+    if (real() && m_out.visible()) m_out.update();
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
@@ -789,7 +717,7 @@ void HomeScene::stage() {
         return openOut();
     }
     if (n == kWalkShot) return m_staithe.finish(app().renderer());
-    if (n >= kFirstShot && n <= kLastFirstShot) { // what it is about, in place of difficulty and forecast
+    if (n >= kFirstShot && n <= kLastFirstShot) { // first raid instructions
         m_staithe.finish(app().renderer());
         return openOut();
     }
@@ -841,27 +769,12 @@ void HomeScene::stage() {
         m_screen.open("Upgrades");
         keys({SDL_SCANCODE_RIGHT});
         break;
-    case 16: // the map, before there is a Radio room
-    case 17: { // and with one, and marks from the raids before
-        Campaign& g = *m_homeOptions.game;
-        ChartNotes notes;
-        if (n == 17) {
-            for (const Workshop& w : m_market->workshops)
-                while (const WorkshopLevel* next = m_town->next(w.id)) {
-                    for (const Amount& a : next->cost) m_home->add(a.item, a.count);
-                    m_town->earn(next->money);
-                    if (!m_town->upgrade(w.id)) break;
-                }
-            g.profile.raids = 11;
-            g.profile.pack = LostPack{{88.0f, 7.0f, -404.0f}, toJson(Things{{{Where::Pack, 0}, {"scupper_round", 24, 24}}}), 11};
-            for (const auto& [sign, at] : {std::pair(Sign::Case, vec2(-170.0f, 84.0f)), {Sign::Cross, vec2(-236.0f, -168.0f)}, {Sign::Danger, vec2(190.0f, 118.0f)}, {Sign::Course, vec2(60.0f, -62.0f)}}) notes.add(sign, at);
-        }
-        g.profile.chart = Json{{kFlatsLand, notes.save()}};
+    case 16: // a stocked pack and all workshops on either destination
+    case 17:
+        stockDemoAccount(*m_homeOptions.game);
+        m_homeOptions.game->uplands = n == 17;
         openOut();
-        openChart(true);
-        if (n == 17) m_chart.preview(13.0 * 60.0);
         break;
-    }
     case 18:
         m_screen.open("Looks");
         if (m_options.looks.starts_with("set=")) m_looks.previewSet(m_options.looks);

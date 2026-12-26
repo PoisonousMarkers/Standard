@@ -263,7 +263,8 @@ void FirstTest::script() {
     });
     then("and now G", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
     then("opens the page of a usual raid", key(SDL_SCANCODE_RETURN), [focused] { return focused("out_go"); }, [this] {
-        check(m_app->scene()->ui().root().find("out_difficulty_1") != nullptr, "with a difficulty to choose");
+        UiNode& root = m_app->scene()->ui().root();
+        check(root.find("out_flats") && root.find("out_uplands"), "both destinations are available after the first raids");
         const auto d = disk();
         check(!d->first.due() && d->home.count("bodkin") + d->home.pack.count("bodkin") == 1, "and the Bodkin is yours");
     });
