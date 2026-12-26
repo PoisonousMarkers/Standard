@@ -135,16 +135,62 @@ def fir(index, far):
     return m
 
 
+def _hazel_shoot(m, start, tip, heading, size, rng, far):
+    """Alternate broad blades along a shoot. At distance a wider blade covers two."""
+    from kit import unit
+    p, normals, uv, triangles = [], [], [], []
+    for j in range(8):
+        angle = heading + (-1 if j % 2 else 1) * rng.uniform(.58, 1.46)
+        out = axis(angle)
+        length = size * rng.uniform(.17, .26)
+        tilt = rng.uniform(-.68, .48) + .06 * j
+        roll = rng.uniform(-.64, .64)
+        u, v = rng.random(2)
+        if far and j not in (0, 3, 4, 7):
+            continue
+        root = start + (tip - start) * (.11 + .127 * j)
+        side = np.cross(out, UP)
+        across = unit(side + roll * UP)
+        n = unit(UP - .55 * tilt * out - .48 * roll * side + .22 * out)
+        k = len(p)
+        ray = length * (out + tilt * UP)
+        p.extend((root, root + ray))
+        normals.extend((n, unit(n + .45 * out)))
+        uv.extend(((u, v), (u, v + .2)))
+        # Rounded shoulders, narrow point and an arch along the vein.
+        sections = ((.44, .79),) if far else ((.21, .36), (.59, .4))
+        for t, width in sections:
+            mid = root + t * ray + length * t * (1 - t) * .67 * UP
+            edge = length * width * across
+            p.extend((mid - edge, mid + edge))
+            normals.extend((unit(n - .32 * side), unit(n + .32 * side)))
+            uv.extend(((u - .08, v + .2 * t), (u + .08, v + .2 * t)))
+        faces = [(0, 3, 2), (2, 3, 1)] if far else [(0, 3, 2), (2, 3, 4), (4, 3, 5), (4, 5, 1)]
+        for a, b, c in faces:
+            triangles.extend((k + a, k + b, k + c, k + c, k + b, k + a))
+    m.raw(p, normals, uv, triangles, HAZEL)
+
+
 def hazel(index, far):
     m = Mesh()
     rng = np.random.default_rng(941 + index)
-    h = (.89, 1.42, 1.93)[index]
-    for i in range(9):
-        out = axis(i * 2.4)
-        mid = h * (.89 - .05 * i) * UP + (.18 + i * .118) * out
-        if not far:
-            m.tube([-.4 * UP, .48 * mid, mid], .031, 4, BARK)
-        spray(m, mid, out, .68, .53, h * .41, rng, HAZEL, far, False)
+    h, reach = ((.87, .71), (1.39, 1.03), (1.87, .94))[index]
+    # Coppice stems lean apart from a common stool, with shorter ones on the outside.
+    for i in range(6):
+        a = 2.4 * i + rng.uniform(-.37, .37)
+        out = axis(a)
+        foot = .085 * out - .28 * UP
+        spread = .14 + .13 * i
+        crown = reach * spread * out + h * (.82 - .065 * i + rng.uniform(-.07, .07)) * UP
+        bend = .48 * crown + .085 * axis(a + 1.35)
+        m.tube([foot, bend, crown], .023, 3, BARK)
+        for j, sign in enumerate((-1, 1, 0)):
+            angle = a + sign * rng.uniform(.65, 1.27)
+            start = bend + (.16 + .42 * j) * (crown - bend)
+            tip = start + axis(angle) * rng.uniform(.22, .42) + UP * h * rng.uniform(.09, .24)
+            if not far:
+                m.tube([start, tip], .009, 3, BARK)
+            _hazel_shoot(m, start, tip, angle, .94 + .07 * index, rng, far)
     return m
 
 

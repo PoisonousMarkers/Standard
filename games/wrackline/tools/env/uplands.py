@@ -107,23 +107,37 @@ def height(x, z):
 
 
 def understory(l):
-    """Patchy windblown grass and tiny ground cover, rooted by the same runtime height sampler."""
+    """Grass on the hill, low sprawling leaves in the shade, broken drifts along the woodland edge."""
     import growth
+    import uplands_landscape
     rng = np.random.default_rng(24071)
     plants = {k: np.empty((0, 6)) for k in growth.KINDS}
-    for kind, spacing in (("marram", .91), ("purslane", 1.23), ("lavender", 1.5), ("cobbles", 1.8)):
+    # Nearby clumps share vigour and colour. Leave bare seams between the drifts.
+    patch = smooth(.43 + .79 * noise(93, 5) + .44 * noise(94, 1.8))
+    flush = smooth(.48 + noise(95, 11))
+    for kind, spacing in (("marram", .94), ("cordgrass", .82), ("purslane", .84),
+                          ("lavender", 1.42), ("cobbles", 1.65)):
         cells = np.mgrid[-198:199:spacing, -213:214:spacing].reshape(2, -1)
         x, z = cells + rng.uniform(-.45, .45, cells.shape) * spacing
         i, j = np.rint((np.array([x, z]) + HALF) / STEP).astype(int)
         ground, litter, stone, _ = l["layers"][j, i].T
-        patches = smooth(.5 + noise(93, 4)[j, i])
-        rate = {"marram": .95 * ground, "purslane": .74 * litter, "lavender": .22 * ground,
-                "cobbles": .06 + .86 * stone}[kind]
+        shade, tuft, green = l["wood"][j, i], patch[j, i], flush[j, i]
+        edge = 4 * shade * (1 - shade)
+        rate = {
+            "marram": ground * (.19 + .81 * tuft) * (1 - .65 * edge),
+            "cordgrass": (.71 * edge + .24 * shade) * (.12 + .88 * green) * (1 - stone),
+            "purslane": litter * (.14 + .86 * tuft) + .36 * edge * (1 - green),
+            "lavender": .4 * ground * green * (1 - tuft),
+            "cobbles": (.08 + .84 * stone) * (1 - .8 * tuft),
+        }[kind]
         keep = ((l["road"][j, i] > 3.3) & (l["trail"][j, i] > 1.25) &
-                (l["away"][j, i] > .5) & (rng.random(x.size) < rate * (.18 + .82 * patches)))
+                (l["away"][j, i] > .5) & (rng.random(x.size) < rate))
+        keep[keep] = uplands_landscape.margin(x[keep], z[keep]) > .3
         n = keep.sum()
+        size = (.66 + .49 * rate[keep]) * rng.uniform(.79, 1.18, n)
+        tone = np.clip(.39 + .29 * green[keep] - .18 * shade[keep] + rng.normal(0, .12, n), 0, 1)
         plants[kind] = np.column_stack((x[keep] + HALF, z[keep] + HALF, rng.uniform(0, math.tau, n),
-                                        rng.uniform(.54, 1.17, n), rng.uniform(.28, .88, n), rng.integers(4, size=n)))
+                                        size, tone, rng.integers(3, size=n)))
     growth.write(plants, "uplands")
 
 
