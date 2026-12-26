@@ -67,7 +67,7 @@ if(TARGET Standard::Editor)
   endif()
 endif()
 
-if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  # Bound optimisation time on the large procedural rig translation unit.
-  set_property(SOURCE src/PlayerModel.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:RelWithDebInfo>:/O1;/Ob1>")
+if(MSVC_VERSION EQUAL 1950 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  # Avoid the MSVC 14.50 optimiser stall on the procedural rig in local review builds.
+  set_property(SOURCE src/PlayerModel.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:RelWithDebInfo>:/Od;/Ob0>")
 endif()
