@@ -90,6 +90,12 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 **On hold, by Mark-Ryan's word:** new sounds, and the Bulwark's new version (`archive/bulwark-v03`).
 
+## High Staithe residents
+
+On `codex/town-people`, finish the original `folk_*.glb` files with `folk_finish.py` after the shared queue opens.
+Check the skeleton and clips, compare `--home-shot` 200 through 219 and the reverse views starting at 230,
+and watch the bench, seated, walking and talking poses in motion. Compare High frame rates at 1920 × 1080.
+
 ## Industrial coast review
 
 On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths

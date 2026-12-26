@@ -3,6 +3,7 @@
 Writes assets/models/town/folk_<name>.glb: a body, its clothes, a skeleton of 20 joints and the clips the town uses.
 The body is MakeHuman's (makehumancommunity.org, CC0): set HUMAN_DATA to its folder data/mpfb2, with 3dobjs, targets and
 rigs in it. The clothes are offsets of that body, so they fit whoever wears them; the clips are worked out in code.
+folk_finish.py fits the outer kit and hair, and finishes the material sheets after export.
 Over them come collars, soles, plates and belts, cast on to what is there; the cloth's seams and panels are drawn. What clothes cover is taken away. Look at the result with folk_look.py: it finds holes and bare skin in every clip.
 
 Here: metres, Z up, facing -Y, their left at +X. In the file: Y up, facing +Z.
@@ -947,7 +948,14 @@ def make(name):
     p.dress()
     if L["clips"][0].startswith("sit"): L["rump"] = 0; L["rump"] = L.get("stool", .46 if L["clips"][0] == "sit" else .45) - p.lowest(clips(p.b, L)[L["clips"][0]][1](0.0)) - .012      # clothes and all they rest on the seat, and a little in it
     if "-v" in sys.argv: import collections; k = collections.Counter(); [k.update({q[5]: len(q[1])}) for q in p.parts]; print(k)
-    out = GAME / f"assets/models/town/folk_{name}.glb"; write(out, p, L["clips"]); return f"{name:10s} {sum(len(q[1]) for q in p.parts):6d} triangles  {out.stat().st_size // 1024:5d} KB"
+    from folk_finish import finish
+    from tempfile import TemporaryDirectory
+    out = GAME / f"assets/models/town/folk_{name}.glb"
+    with TemporaryDirectory() as folder:
+        base = Path(folder) / out.name
+        write(base, p, L["clips"])
+        triangles = finish(base, out, name)
+    return f"{name:10s} {triangles:6d} triangles  {out.stat().st_size // 1024:5d} KB"
 
 
 if __name__ == "__main__":
