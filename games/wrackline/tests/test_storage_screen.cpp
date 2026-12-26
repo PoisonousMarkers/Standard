@@ -423,7 +423,7 @@ TEST_CASE("storage screen: mouse") {
 
 TEST_CASE("storage screen: Pack ammo draws only matching rounds from storage") {
     Bench b;
-    b.home.add("halyard_round", 80);
+    b.home.add("halyard_round", 140);
     b.home.add("bodkin_round", 20);
     b.home.add("scupper_round", 24);
     b.open();
@@ -435,12 +435,12 @@ TEST_CASE("storage screen: Pack ammo draws only matching rounds from storage") {
     const int rifles = b.home.pack.count("halyard_round");
     const int pistols = b.home.pack.count("bodkin_round");
     b.click(b.at("storage_pack_ammo"));
-    CHECK(b.home.pack.count("halyard_round") == rifles + 60);
+    CHECK(b.home.pack.count("halyard_round") == rifles + 120);
     CHECK(b.home.pack.count("bodkin_round") == pistols + 20);
     CHECK(b.home.pack.count("scupper_round") == 0);
     CHECK(b.owned() == before);
     b.press("storage_pack_ammo");
-    CHECK(b.home.pack.count("halyard_round") == rifles + 80);
+    CHECK(b.home.pack.count("halyard_round") == rifles + 140);
     const int changes = b.changed;
     b.press("storage_pack_ammo");
     CHECK(b.changed == changes);
@@ -455,13 +455,13 @@ TEST_CASE("storage screen: Pack ammo shares a calibre and respects full pockets"
         b.home.add(gun, 1);
         b.home.packUp(gun, 1);
     }
-    b.home.add("halyard_round", 300);
+    b.home.add("halyard_round", 600);
     const auto before = b.owned();
     b.open();
     b.press("storage_pack_ammo");
-    CHECK(b.home.pack.count("halyard_round") == 60);
+    CHECK(b.home.pack.count("halyard_round") == 120);
     for (int i = 0; i < 4; ++i) b.press("storage_pack_ammo");
-    CHECK(b.home.pack.count("halyard_round") == 240);
+    CHECK(b.home.pack.count("halyard_round") == 480);
     CHECK(b.reads("No room for ammo"));
     CHECK(b.owned() == before);
 }

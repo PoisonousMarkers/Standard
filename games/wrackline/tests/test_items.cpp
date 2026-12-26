@@ -2,6 +2,7 @@
 #include "LootFiles.h"
 #include "Pack.h"
 #include <algorithm>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <set>
 
@@ -54,7 +55,6 @@ TEST_CASE("items: every weight lies in the range for its kind") {
             CHECK(i.kg <= r.most + 1.0e-4f);
             CHECK_FALSE(i.name.empty());
             CHECK(i.foundMax <= i.stack);
-            if (i.kind == ItemKind::Ammo) CHECK(i.foundMin * 2 >= i.stack);
             CHECK(i.kg * static_cast<float>(i.stack) <= d.rules.packKg); // a full stack can be carried
         }
         INFO(kindName(r.kind));
@@ -267,6 +267,24 @@ TEST_CASE("dice: even, inside its limits, and a stream of its own for each name"
 }
 
 // --- The pack ----------------------------------------------------------------------------------
+
+TEST_CASE("pack: ammunition tops up an old half stack before using another slot") {
+    const LootData d = shippedLoot();
+    struct Ammo { const char* id; int limit, low, high; };
+    for (const auto& [id, limit, low, high] : {Ammo{"halyard_round", 120, 36, 60}, Ammo{"bodkin_round", 120, 30, 45},
+                                               Ammo{"scupper_round", 48, 12, 18}, Ammo{"longshore_round", 60, 15, 20}}) {
+        CAPTURE(id);
+        const ItemDef* ammo = d.find(id);
+        REQUIRE(ammo);
+        CHECK(ammo->foundMin == low);
+        CHECK(ammo->foundMax == high);
+        Pack p = emptyPack(d);
+        p.bag.slots[0] = Stack{id, limit / 2};
+        REQUIRE(p.bag.add(d, id, limit / 2 + 1) == limit / 2 + 1);
+        CHECK(p.bag.slots[0] == Stack{id, limit});
+        CHECK(p.bag.slots[1] == Stack{id, 1});
+    }
+}
 
 TEST_CASE("pack: fills stacks before slots, and stops at the slot, the stack and the weight") {
     const LootData d = shippedLoot();

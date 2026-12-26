@@ -8,7 +8,7 @@ namespace {
 // PLACEHOLDER: a choice of every attachment and spares of things consumed in raids and at the benches.
 int stacksOf(ItemKind kind) {
     switch (kind) {
-    case ItemKind::Ammo: return 20;
+    case ItemKind::Ammo: return 10; // preserve the reserve when doubling rounds per slot
     case ItemKind::Scrap:
     case ItemKind::Part:
     case ItemKind::Core:

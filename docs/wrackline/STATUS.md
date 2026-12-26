@@ -30,7 +30,8 @@ picture preview in town and on raids. Practice tuning and campaign difficulty st
 
 In Gear, open Storage and choose **Pack ammo**. Each press takes up to one stack of each calibre
 your equipped guns use from storage, within pack limits. Existing saves keep their current packs.
-A new max demo carries 300 rifle and 120 pistol rounds, with 20 spare stacks per calibre at home.
+A new max demo carries 300 rifle and 120 pistol rounds, with 10 spare stacks per calibre at home.
+One slot holds 120 rifle or pistol rounds, 48 shells or 60 long rounds. The weight per round is unchanged.
 The free kit carries 120 rifle and 60 pistol rounds. Gunsmith restocks and ammunition caches are larger.
 These are trial quantities. Magazine capacities, fire rates, prices and crafting costs stay the same.
 

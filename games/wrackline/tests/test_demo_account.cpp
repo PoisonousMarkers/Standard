@@ -70,6 +70,9 @@ TEST_CASE("demo: a stocked account can craft every recipe and keeps the kit and 
     CHECK(game.town.stock("gunsmith", "halyard_round") >= 180);
     CHECK(game.town.stock("gunsmith", "bodkin_round") >= 120);
     CHECK(game.town.stock("gunsmith", "scupper_round") >= 36);
+    CHECK(std::count_if(pack.bag.slots.begin(), pack.bag.slots.end(), [](const Stack& s) {
+        return s.item == "halyard_round" || s.item == "bodkin_round";
+    }) == 4);
     CHECK(pack.count("halyard_round") == 300);
     CHECK(pack.count("bodkin_round") == 120);
     CHECK(storage.count("halyard_round") >= 1200);
