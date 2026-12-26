@@ -398,6 +398,20 @@ void HudTop::place(HudInk& ink, float half) const {
     std::string name = m.place;
     const float full = ink.measure(name, 24.0f, HudInk::Bold).x;
     const float points = full > room ? std::max(kSmall, 24.0f * room / full) : 24.0f;
+    // On a boundary keep both landmarks in view before trimming the name.
+    if (name.starts_with("Between ") && ink.measure(name, points, HudInk::Bold).x > room) {
+        const auto split = name.find(" and ", 8);
+        if (split != std::string::npos) {
+            std::string first = name.substr(8, split - 8), second = name.substr(split + 5);
+            if (second.starts_with("the ")) second.erase(0, 4);
+            name = first + " / " + second;
+            if (ink.measure(name, points, HudInk::Bold).x > room) {
+                first = first.substr(0, first.find(' '));
+                name = first + " / " + second;
+                if (ink.measure(name, points, HudInk::Bold).x > room) name = first + "/" + second;
+            }
+        }
+    }
     while (!compact && ink.measure(name, points, HudInk::Bold).x > room) {
         const auto space = name.rfind(' ');
         if (space == std::string::npos) break;
@@ -419,13 +433,15 @@ void HudTop::place(HudInk& ink, float half) const {
 float HudTop::lostPack(HudInk& ink, float y) const {
     if (m_pack <= 0.0f) return y;
     const float before = std::exchange(ink.alpha, ink.alpha * m_pack * loudness(Place));
-    const vec2 at(kSideMargin, y), extent(kLeftWide, 56.0f);
+    const std::string distance = metres(m.packDistance);
+    const float needed = 66.0f + ink.measure("Your lost pack", 22.0f, HudInk::Bold).x + 16.0f + ink.measure(distance, 23.0f, HudInk::Bold).x + 48.0f;
+    const vec2 at(kSideMargin, y), extent(std::max(kLeftWide, needed), 56.0f);
     ink.plate(at + vec2(5.0f, 0.0f), extent - vec2(5.0f, 0.0f)); // as the cards under it
     ink.ceramic(at + vec2(0.0f, 5.0f), {7.0f, extent.y - 10.0f});
     ink.alpha = before * m_pack * loudness(Place, true);
     badge(ink, at + vec2(37.0f, 28.0f), 16.0f, sign("pack"), kCream, true);
     ink.line("Your lost pack", at + vec2(66.0f, 27.5f), 22.0f, kWhite, HudInk::Left, HudInk::Bold);
-    ink.line(metres(m.packDistance), at + vec2(extent.x - 48.0f, 27.5f), 23.0f, kWhite, HudInk::Right, HudInk::Bold);
+    ink.line(distance, at + vec2(extent.x - 48.0f, 27.5f), 23.0f, kWhite, HudInk::Right, HudInk::Bold);
     compassArrow(ink, at + vec2(extent.x - 26.0f, 28.0f), m.packAngle, kCream);
     ink.alpha = before;
     return y + (extent.y + 12.0f) * ease(m_pack);
@@ -484,7 +500,9 @@ float HudTop::ways(HudInk& ink, float top) const {
     }
     // In a fight only the first of them stays, on one line.
     const float loud = m.all ? 1.0f : ease(m_loud[Ways]), before = std::exchange(ink.alpha, ink.alpha * loudness(Ways)), strong = before * loudness(Ways, true);
-    const float row = m.all ? 36.0f : math::lerp(40.0f, 51.0f, loud), head = 35.0f * loud, pad = math::lerp(2.0f, 6.0f, loud);
+    // Keep a full line between the exit name and its closing time at the text size floor.
+    const float spacing = std::max(23.0f, ink.sized(kSmall) + 3.0f);
+    const float row = m.all ? 36.0f : math::lerp(40.0f, 2.0f * spacing + 5.0f, loud), head = 35.0f * loud, pad = math::lerp(2.0f, 6.0f, loud);
     size_t opened = 0; // of all of them: those that can be used now. The others have a line of their own over them
     while (m.all && opened < rows.size() && usable(m.exits[rows[opened]])) ++opened;
     const float between = m.all && opened > 0 && opened < rows.size() ? 27.0f : 0.0f;
@@ -529,7 +547,8 @@ float HudTop::ways(HudInk& ink, float top) const {
         badge(ink, {at.x + 35.0f, mid}, r, sign(signOf(e.kind)), on ? kPlayer : kSoft, on, e.now ? 1.0f : 0.0f);
         const float tx = at.x + 64.0f;
         // Far or behind doors that are shut: the arrow steps back with the row.
-        const float nameY = m.all ? mid : mid - 10.0f * loud;
+        const float nameY = m.all ? mid : mid - 0.5f * spacing * loud;
+        const float statusY = mid + 0.5f * spacing;
         compassArrow(ink, {right - 9.0f, nameY}, e.spot.angle, on ? kPlayer : fade(kSoft, 0.55f));
         const float far = right - 28.0f;
         ink.line(metres(e.distance), {far, nameY}, m.all ? 20.0f : math::lerp(21.0f, 24.0f, loud), words, HudInk::Right, HudInk::Bold);
@@ -545,14 +564,14 @@ float HudTop::ways(HudInk& ink, float top) const {
         } else {
             ink.line(e.name, {tx, nameY}, math::lerp(21.0f, 22.0f, loud), words, HudInk::Left, HudInk::Bold);
             ink.alpha *= headed;
-            const float w = ink.figures(e.status, {tx, mid + 13.0f}, kSmall, e.now ? kPlayer : soon ? kWhite : kSoft, HudInk::Left, e.now || soon ? HudInk::Bold : HudInk::Plain);
+            const float w = ink.figures(e.status, {tx, statusY}, kSmall, e.now ? kPlayer : soon ? kWhite : kSoft, HudInk::Left, e.now || soon ? HudInk::Bold : HudInk::Plain);
             if (std::abs(e.spot.rise) > 3.0f && ink.alpha > 0.0f) { // it is above you, or below
                 const bool up = e.spot.rise > 0.0f;
                 std::string by = std::to_string(static_cast<int>(std::lround(std::abs(e.spot.rise)))) + " m";
                 if (const std::string all = by + (up ? " up" : " down"); tx + w + 40.0f + ink.measure(all, kSmall).x < right - 6.0f) by = all; // else the arrow says it
-                ink.crisp({tx + w + 11.0f, mid + 7.0f}, {1.0f, 13.0f}, fade(kSoft, 0.4f));
-                ink.chevron({tx + w + 28.0f, mid + 13.0f + (up ? -4.0f : 4.0f)}, up ? 0.0f : 0.5f * kTurn, 5.5f, kSoft, 2.0f);
-                ink.line(by, {tx + w + 40.0f, mid + 13.0f}, kSmall, kSoft);
+                ink.crisp({tx + w + 11.0f, statusY - 6.0f}, {1.0f, 13.0f}, fade(kSoft, 0.4f));
+                ink.chevron({tx + w + 28.0f, statusY + (up ? -4.0f : 4.0f)}, up ? 0.0f : 0.5f * kTurn, 5.5f, kSoft, 2.0f);
+                ink.line(by, {tx + w + 40.0f, statusY}, kSmall, kSoft);
             }
         }
         y += row;
