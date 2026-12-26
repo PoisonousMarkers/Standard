@@ -1,6 +1,7 @@
 """Field Lab. Local zero is the approach road at (105, 4, -60). Build with build.py field-lab."""
 import math
 import dress
+import lab_gallery
 from kit import PLAIN, at_random
 from place import Site
 
@@ -24,10 +25,10 @@ def layout():
         s.wall("lab_shell", x, x, -15.7, 15.7, 5,
                [(0, 3.6, 3.4), *[(z, 5, 4.15, 1.25) for z in (-10, 10)]], foot=-6)
     for x in (-9, 9):
-        s.wall("partition", x, x, -15.7, 15.7, 5, [(0, 4, 3.6), (-12, 3, 3), (11, 3, 3)],
+        s.wall("partition", x, x, -15.7, 15.7, 5, [(0, 4, 3.6), (-12, 3, 3)] + ([(11, 3, 3)] if x < 0 else []),
                t=.35, foot=-6)
     # Open central light well above the approach, with the archive under shelter.
-    for a, b, c, d in [(-25, -4, -17, 17), (4, 25, -17, 17), (-4, 4, -17, 2), (-4, 4, 10, 17)]:
+    for a, b, c, d in lab_gallery.ROOF:
         s.box("roof", "roof", a, b, c, d, 5, 5.45)
     for z in (3, 6, 9):
         s.at("transom", "thin", 0, z, 8, .14, .25, 5.12)
@@ -49,8 +50,8 @@ def layout():
     for x, z in STACKS:
         s.at("tape_bank", "thin", x, z, 1.24, 3.6, 2.3, FLOOR)
     s.at("reader", "thin", 0, -5, 2.8, 1.2, 1.94, FLOOR)
-    for x in (-4.5, 4.5):
-        s.at("assay", "thin", x, 7, 6, 1.36, .97, FLOOR)
+    lab_gallery.plan(s, FLOOR)
+    s.at("assay", "thin", 4.5, 7, 6, 1.36, .97, FLOOR)
     for x, name in [(-16, "Specimen room"), (0, "Archive"), (16, "Instrumentation")]:
         s.room(name, x - 7, x + 7, -15.7, 15.7, FLOOR, 5, "dim")
         for z in (-6, 8):
@@ -70,7 +71,7 @@ def layout():
            route=[(3, -2), (3, -14), (-3, -14)])
     s.post("field lab assay", "Picker", -21, 0, FLOOR, route=[(-11, 0), (-11, -13), (-21, -13)])
     s.post("field lab patrol", "Drover", -28, -19, yaw=180,
-           route=[(-28, 24.5), (28, 24.5), (28, -19)])
+           route=[(-28, 24.5), (41, 24.5), (41, -19)])
     s.loot("medicine_box", -12, 15.59, FLOOR, tier=2, label="medicine")
     s.loot("chart_drawers", 7.7, -15.325, FLOOR, yaw=180, tier=2, label="ledger")
     s.loot("sealed_case", 16, -11, FLOOR, tier=3, label="optics")
@@ -150,7 +151,8 @@ STROKES = {
     "A": ("c315e", "68"), "B": ("0c", "01576", "67bdc"),
     "C": ("2139de",), "D": ("0c", "015bdc"), "E": ("20ce", "67"), "F": ("20c", "67"),
     "H": ("0c", "2e", "68"), "I": ("02", "1d", "ce"), "L": ("0ce",), "R": ("c01", "1576", "7e"),
-    "V": ("09db2",)
+    "V": ("09db2",), "O": ("15bd931",), "P": ("c01576",), "T": ("02", "1d"),
+    "S": ("2037bdc",), "U": ("09db2",), "N": ("c0e2",), "M": ("c042e",),
 }
 
 
@@ -170,7 +172,13 @@ def archive(m, lo, hi, q):
     x, _, z = (lo + hi) / 2
     m.push(x, FLOOR, z)
     part(m, 0, .1, 0, 2.65, .2, 1.1, "rubber")
-    part(m, 0, 1.02, -.09, 2.8, 1.84, 1.02, "lab_enamel", .075)
+    # The runtime cartridge seats in the opening beneath the keyboard.
+    part(m, 0, 1.02, -.175, 2.8, 1.84, .85, "lab_enamel", .075)
+    for side in (-1, 1):
+        part(m, side*.975, 1.02, .334, .85, 1.82, .172, "lab_enamel")
+    for y, h in ((.30, .34), (1.4, 1.14)):
+        part(m, 0, y, .335, 1.1, h, .17, "lab_enamel")
+    part(m, 0, .65, .26, 1.1, .36, .02, "seal")
     part(m, 0, 1.39, .425, 2.64, .89, .08, "seal")
     # Twin removable spools, porcelain hubs and the luminous index between them.
     for sign in (-1, 1):
@@ -223,6 +231,7 @@ def extras(s, m):
                  lab_glass=dict(color=(.012, .046, .034), rough=.19),
                  lab_index=dict(color=(.65, .91, .75), rough=.36, glow=(.46, .86, .58), strength=1.7))
     observatory(m)
+    lab_gallery.finish(m, part, legend)
     part(m, 0, 4.16, 22.75, 10.6, 1.32, .19, "lab_enamel")
     legend(m, "FIELD LAB", 0, 4.18, 22.88, .94)
     # Continuous sunshades over the empty ribbon windows, broken in one bay.
