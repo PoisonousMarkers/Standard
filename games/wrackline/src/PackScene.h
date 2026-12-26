@@ -32,6 +32,7 @@ protected:
     void closePack(); // and back to the game
     void handsBack(); // the second half of that
     void lootEvents();         // after a step of the loot: sounds, and a case that is open
+    void reportFinds();        // include moves since the last step, then show the total once the pack closes
     void updatePack(float dt); // every frame
     void fillHud(HudState& s) override; // the weight, and what lies ahead
     bool useTaken() const override { return m_loot && m_loot->target().type != Loot::Target::Type::None; }

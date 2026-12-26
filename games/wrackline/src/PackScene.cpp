@@ -102,6 +102,8 @@ void PackScene::openParts() {
 
 void PackScene::closePack() {
     m_screen.close();
+    // Tab can close the pack in a fixed step, before the frame update.
+    reportFinds();
     handsBack();
 }
 
@@ -125,12 +127,20 @@ void PackScene::lootEvents() {
     for (const LootEvent& e : m_loot->events)
         if (e.type == LootEvent::Type::CaseOpened || e.type == LootEvent::Type::CaseLooked) openPack(e.index);
     m_loot->events.clear();
+}
+
+void PackScene::reportFinds() {
+    // The last move in the pack can happen between two steps of the loot.
     for (const Stack& s : m_loot->came) {
         const auto same = std::find_if(m_came.begin(), m_came.end(), [&](const Stack& c) { return c.item == s.item; });
         if (same == m_came.end()) m_came.push_back(s);
         else same->count += s.count; // put back again, it did not come
     }
     m_loot->came.clear();
+    if (m_screen.visible()) return; // its page lies over the display
+    for (const Stack& s : m_came)
+        if (const ItemDef* d = m_loot->data().find(s.item); d && s.count > 0) m_hud.took({s.item, d->name, s.count, m_loot->data().kg(s.item) * static_cast<float>(s.count), rareOf(*d, prices().worthOf(s.item))});
+    m_came.clear();
 }
 
 void PackScene::updatePack(float dt) {
@@ -139,10 +149,7 @@ void PackScene::updatePack(float dt) {
     // The pack shows a refusal itself; otherwise it goes where the game's own notices go.
     if (!m_loot->notice.empty() && !m_screen.visible()) m_notice = m_loot->notice;
     m_loot->notice.clear();
-    if (m_screen.visible()) return; // its page lies over the display
-    for (const Stack& s : m_came)
-        if (const ItemDef* d = m_loot->data().find(s.item); d && s.count > 0) m_hud.took({s.item, d->name, s.count, m_loot->data().kg(s.item) * static_cast<float>(s.count), rareOf(*d, prices().worthOf(s.item))});
-    m_came.clear();
+    reportFinds();
 }
 
 const TownData& PackScene::prices() {
