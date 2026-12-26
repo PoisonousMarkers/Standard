@@ -75,26 +75,31 @@ def land():
     for x, z, w, d in PADS:
         away = np.minimum(away, np.hypot(np.maximum(abs(X - x) - w, 0), np.maximum(abs(Z - z) - d, 0)))
 
-    ridge = np.hypot((X - 8 - .18 * Z) / 72, (Z - 33) / 96)
-    edge = np.maximum(abs(X) - 200, abs(Z) - 215)
-    hill = 10.4 * np.exp(-1.65 * ridge ** 2)
     wind, gullies, clumps = noise(18, 44), noise(19, 19), noise(20, 6)
+    edge = np.maximum(abs(X) - 200, abs(Z) - 215)
+    # The main track crosses a saddle. A series of oblique spurs hides the next
+    # stretch of each approach, leaving alternate views from the higher shoulder.
+    from uplands_relief import relief
+    hills, drainage, glade = relief(X, Z, wind, gullies)
     rough = smooth((np.minimum(road - 2, trail) + .5) / 6)
-    soil = 1.58 * wind + .62 * gullies + rough * (.22 * clumps + .045 * noise(21, 2.5))
+    soil = .92 * wind + .48 * gullies + rough * (.16 * clumps + .035 * noise(21, 2.5))
     horizon = smooth((edge - 5) / 58) * (7 + 3.2 * noise(27, 53))
-    h = np.clip(4 + (hill + soil + horizon) * smooth((away - 2) / 20), 1.1, 15.9)
-    # The crest stays clear, with dense stands in the sheltered gullies below.
-    wood = smooth(.6 + .75 * wind - .58 * gullies + .28 * clumps) * smooth((ridge - .71) / .40)
+    h = 4 + (hills - drainage + soil + horizon) * smooth((away - 1) / 23)
+    h = np.clip(h, .35, 15.9)
+    # Stand edges follow moisture and aspect rather than a circle around the summit.
+    wood = smooth(.69 + .51 * wind - .37 * gullies + .21 * clumps + .11 * drainage)
+    wood *= smooth((glade - .46 + .19 * gullies) / .61)
     wood *= smooth((away - 1) / 9) * smooth((road - 3) / 3) * smooth((trail - 1) / 2.5)
     slope = np.hypot(*np.gradient(h, STEP))
-    stone = smooth((slope + .08 * clumps - .16) / .16)
+    stone = smooth((slope + .065 * clumps - .23) / .21)
+    stone = np.maximum(stone, .65 * smooth((drainage + .29 * clumps - 1.65) / 1.4))
     dirt = smooth((1.55 + .33 * clumps - trail) / 1.1)
     track = smooth((3.65 + .32 * clumps - road) / 1.35)
     track *= .86 + .14 * smooth((road - .45) / .7)
     # Bare loading aprons beside the buildings give way to rough verges.
     yard = (1 - smooth(away / 6)) * smooth(.6 + .63 * clumps + .32 * gullies + .33 * noise(84, 2))
     stone = np.maximum(stone, .79 * yard)
-    litter = np.maximum(dirt, np.maximum(.85 * wood, .48 * yard))
+    litter = np.maximum(dirt, np.maximum((.55 + .19 * clumps) * wood, .48 * yard))
     layers = np.stack([(1 - litter) * (1 - stone), litter * (1 - stone), stone, track], axis=-1)
     layers[..., :3] *= (1 - track[..., None])
     return dict(h=h, layers=layers, road=road, trail=trail, away=away, wood=wood, slope=slope)
