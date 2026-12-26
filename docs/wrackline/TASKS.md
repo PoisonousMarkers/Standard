@@ -1,5 +1,26 @@
 # WRACKLINE: open work, cut into tasks
 
+## Demo 9 release checks
+
+- All Windows WRACKLINE unit and gameplay checks and the Studio sweep passed at `c52ab77`.
+- Recheck the 12-second hoist arrival and 20-second boarding window in live play.
+  Try the culvert with both slung weapons and check the grille clearance.
+- Investigate variable woodland frame times under controlled GPU load. The current
+  runs do not isolate the cost of the MSVC optimisation workaround.
+- The package manifest, six navigation files and demo marker passed inspection.
+  Check the first interactive launch and profile selection during play review.
+
+### Before general release
+
+An old Uplands lost pack can remain more than 2.5 m above or below pickup range
+after the terrain changed. Gear expires after the recovery raid. Check deployment
+from home and three-exit checkpoint recovery. Keep valid raised floors and pack
+contents intact. Test partial pickup and make sure recovery cannot duplicate gear.
+Use separate fixtures and leave existing campaigns untouched.
+
+The numbered briefs below are historical. Check the integrated code before
+assigning work from them.
+
 For a coordinator that hands each task to a thread of its own. [`STATUS.md`](STATUS.md) says what is done and what each branch holds.
 Written 25 December 2026. Tick off, change and add here in the pull request that changes it.
 
@@ -141,9 +162,7 @@ Both sites were regenerated with unchanged site data. Inspect the second tug fro
 
 ## Line gun removal checks
 
-When integrating `codex/no-line`, remove the line gun control in RaidHud.cpp and update the game
-README, including yard shots 28–35, Flats shots 37–38, staged HUD examples and saved rides.
-After Demo 8 closes, run the WRACKLINE unit suite and yard and raid self-tests. Check F and R3
+The HUD and game README now reflect the line gun removal. Check F and R3
 with a gun drawn, F for splitting stacks, and the equipment layout with a controller. Open a Demo 8
 save with an equipped line gun and verify the rest of the kit and Winch room levels survive a restart.
 

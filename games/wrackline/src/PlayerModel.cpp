@@ -428,6 +428,7 @@ struct PlayerModel::Impl {
 
     // Eased between frames.
     float speed = 0.0f, forwardSpeed = 0.0f, sideSpeed = 0.0f;
+    float pace = 0.0f;                  // m/s ahead, as the trunk feels it
     Spring hips, chest;                 // yaw
     Spring push, lean;                  // forward and sideways, from speeding up and slowing down
     Spring nearer;                      // how much nearer a gun lies on the back than on the standard pack
@@ -1044,6 +1045,11 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     vec3 gain = b.fresh || dt <= 0.0f ? vec3(0.0f) : (flat - b.velocity) / per;
     if (const float g = glm::length(gain); g > 25.0f) gain *= 25.0f / g;
     b.velocity = flat;
+    // A wall stops the body from one picture to the next. The hips ride lower the faster it goes, and would jump up by
+    // 4 cm. No brake of the legs is as hard as this, so whatever slows down by itself is felt as it is.
+    const float lets = 60.0f * dt;
+    const bool sudden = !b.fresh && st == MoveState::Ground && std::abs(ahead) < std::abs(b.pace) && std::abs(ahead - b.pace) > lets;
+    b.pace = sudden ? b.pace + std::copysign(lets, ahead - b.pace) : ahead;
     const float onFeet = st == MoveState::Ground ? 1.0f : fluid && st == MoveState::Slide ? 0.7f : 0.0f;
     // The body goes up a step of half a metre in one go; the hips take a moment longer.
     const float up = b.fresh ? 0.0f : p.feet.y - b.feetY, slope = (0.7f * speed + 0.5f) * dt;
@@ -1211,7 +1217,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         in.fresh = starting;
         in.phase = phase, in.share = b.steps.share();
         in.effort = effort, in.walk = walk, in.forwards = forwards;
-        in.ahead = ahead, in.across = b.sideSpeed;
+        in.ahead = b.pace, in.across = b.sideSpeed;
         in.emptyHands = emptyHands, in.alongStride = armLead;
         in.gain = {glm::dot(gain, lookF), glm::dot(gain, lookR)};
         in.yaw = p.yaw, in.turning = turning;
@@ -1240,7 +1246,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     const float quick = math::saturate((b.speed - 3.0f) / 4.5f), shaken = fluid ? quick * (0.55f * std::sin(b.clock * 31.0f) + 0.30f * std::sin(b.clock * 47.0f + 1.0f) + 0.20f * std::sin(b.clock * 67.0f)) : 0.0f;
     const float rocks = fluid ? std::sqrt(quick) * (std::sin(b.slid * 13.0f - 0.6f) + 0.45f * std::sin(b.slid * 21.0f + 1.3f)) : 0.0f; // over the unevenness of the ground, slower than the shaking
     const float getsUp = !fluid ? 0.0f : st != MoveState::Slide ? 1.0f : smooth((4.75f - b.speed) / 1.7f);
-    const ThighSlide lie = fluid && b.slide > 0.0f ? thighSlide(b.slid, quick, b.getUp.to(getsUp, 26.0f, 1.0f, dt), b.sit.at - b.slide) : ThighSlide{};
+    // Off an edge there is nothing to push up from: the back comes up only as fast as the slide itself lets go.
+    // Any faster and it throws the shoulders, and both arms with them.
+    const float upBy = st == MoveState::Air ? 17.0f : 26.0f;
+    const ThighSlide lie = fluid && b.slide > 0.0f ? thighSlide(b.slid, quick, b.getUp.to(getsUp, upBy, 1.0f, dt), b.sit.at - b.slide) : ThighSlide{};
     if (b.slide < 0.01f) b.getUp.put(0.0f);
     const float hipsLie = std::pow(b.slide, st == MoveState::Slide ? 1.6f : 1.2f), legLies = 1.0f - std::pow(1.0f - b.slide, 1.5f);
     height = math::lerp(height, fluid ? lie.hips + 0.007f * shaken + 0.009f * rocks : 0.30f, fluid ? hipsLie : b.slide);
@@ -2341,7 +2350,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const Yield asked = gives;
                     // In a run every knee knocks against it; the hands soften that.
                     const float running1 = std::max(smooth(b.sprint), smooth(math::saturate((b.speed - 1.5f) / 2.0f)) * ground);
-                    const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at)));
+                    // As the gun returns to low carry, let it shed the push it needed in the sprint pose.
+                    const float sprintWeight = math::saturate(b.sprint);
+                    const float braking = st == MoveState::Ground && !p.sprinting ? 4.0f * sprintWeight * (1.0f - sprintWeight) : 0.0f;
+                    const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at))) * (1.0f - braking);
                     if (soft > 0.0f) { // in two stages: it sets off as softly as it arrives
                         const float by = 1.0f - std::exp(-50.0f * dt);
                         b.softly = {math::lerp(b.softly.move, asked.move, by), math::lerp(b.softly.turn, asked.turn, by)};

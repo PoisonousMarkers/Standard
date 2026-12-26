@@ -2,6 +2,7 @@
 #include "Machine.h"
 #include "Gantry.h"
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <utility>
 
@@ -57,6 +58,55 @@ bool gear(ItemKind k) { // what you set out with; the rest is to sell and build 
     case ItemKind::Wear: return true;
     default: return false;
     }
+}
+
+// --- Uplands saves from when there were three ways out: the hills have changed since ---
+
+// The other two ways out came together with the new hills, so their number tells which ones a save stood on.
+bool onOlderHills(const Json& checkpoint, const RaidMap& map) {
+    if (!map.lockdown || map.exits.size() != 5 || !checkpoint["raid"].contains("exits")) return false;
+    const Json& exits = checkpoint["raid"]["exits"];
+    return exits.is_array() && exits.size() == 3;
+}
+
+// Where feet put down at `at` come to rest, up to a step higher or lower. Nothing: no floor there, or no room.
+std::optional<vec3> restsAt(const Sim& sim, const RaidLand& land, const vec3& at, float tall, bool saved) {
+    constexpr float kOver = 0.03f; // m: set down, not into the floor
+    constexpr float kRound = 0.28f, kStep = 0.5f; // m: a little slimmer than the body, so a wall it leans on is not in the way
+    if (at.y < land.height(at.x, at.z) - 0.35f) return {}; // in the ground: what is under it is no floor
+    const vec3 middle = at + vec3(0.0f, kStep + kRound, 0.0f);
+    const RayHit floor = sim.physics().sphereCast(middle, kRound, -math::kUp, 2.0f * kStep, kLayerWorld);
+    if (!floor || floor.distance <= 0.0f) return {};
+    const float ground = middle.y - floor.distance - kRound;
+    const float up = ground - at.y;
+    const float feet = saved && up > -0.1f && up < kOver ? at.y : ground + kOver;
+    // The floor cast covers the lower body. Check the rest up to the head at the final placement.
+    const float head = feet + tall - kRound - middle.y;
+    if (head > 0.0f && sim.physics().sphereCast(middle, kRound, math::kUp, head, kLayerWorld)) return {};
+    return vec3(at.x, feet, at.z);
+}
+
+// The same place if one can still stand there, else the nearest open ground with a way to it from the start.
+vec3 standAgain(Sim& sim, const RaidLand& land, const vec3& saved, float tall, const vec3& start) {
+    if (const auto rests = restsAt(sim, land, saved, tall, true)) return *rests;
+    const Navigation* nav = sim.context().nav;
+    const float standing = sim.context().tuning->move.standHeight;
+    constexpr int kRings = 32, kWays = 16;
+    constexpr float kApart = 0.75f; // m
+    for (int ring = 0; ring <= kRings; ++ring)
+        for (int way = 0; way < (ring ? kWays : 1); ++way) {
+            const float angle = math::kTau * static_cast<float>(way) / static_cast<float>(kWays), out = kApart * static_cast<float>(ring);
+            vec3 at = saved + vec3(out * std::cos(angle), 0.0f, out * std::sin(angle));
+            at.y = land.height(at.x, at.z);
+            const auto rests = restsAt(sim, land, at, standing, false);
+            if (!rests) continue;
+            if (nav && nav->hasNavMesh()) {
+                const auto on = nav->nearestPoint(*rests, vec3(0.3f, 1.0f, 0.3f));
+                if (!on || !nav->isReachable(start, *on)) continue;
+            }
+            return *rests;
+        }
+    return start;
 }
 } // namespace
 
@@ -293,7 +343,20 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     m_happenings = std::move(happened);
     follow();
     m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), m_tide ? static_cast<const RaidTide&>(*m_tide) : kDry, m_map, m_carried, p.raids);
-    if (loadCheckpoint(j, *m_raid, m_carried, parts(), error)) return true;
+    std::vector<RaidPart> all = parts();
+    if (onOlderHills(j, m_map))
+        for (RaidPart& part : all) {
+            if (part.name != "game") continue;
+            part.load = [this, load = part.load](const Json& saved) { // after the loot, which can be in the way
+                Json game = saved;
+                vec3 feet;
+                bool crouched = false;
+                if (game.is_object() && fromSave(game, "feet", feet) && fromSave(game, "crouched", crouched) && std::isfinite(feet.x + feet.y + feet.z))
+                    game["feet"] = toSave(standAgain(m_sim, *m_land, feet, crouched ? m_tuning.move.crouchHeight : m_tuning.move.standHeight, start().position));
+                return load(game);
+            };
+        }
+    if (loadCheckpoint(j, *m_raid, m_carried, all, error)) return true;
     m_control.reset();
     m_settle.reset();
     m_raid.reset();

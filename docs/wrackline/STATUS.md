@@ -1,5 +1,35 @@
 # WRACKLINE: where it stands
 
+## Demo 9 integration check, 26 December 2026
+
+The Windows candidate `c52ab77` passed all 1,388 WRACKLINE unit tests in
+RelWithDebInfo, all seven gameplay runs and the Character Studio sweep of 67 clips
+and 13 primary equipment choices. The 121 focused checks include both slide rates, head recoil,
+sprint and braking clearance, and knee jitter. The original limits are intact.
+When a wall stops the body, the swinging foot now loses the excess forward speed.
+The Halyard sheds its sprint offset as it returns to low carry.
+
+Three-exit Uplands checkpoints now check the floor and headroom at the saved
+position. If the hills moved, the player can resume on safe ground. The regression
+uses a reconstructed checkpoint. It does not cover lost packs on changed terrain.
+The separately packaged Demo 9 uses `wrackline-max-demo-9`. Both executable
+hashes and all 3,322 copied files matched the manifest or source. The profile marker
+and revision were checked separately. The packaged game was not launched.
+
+### Windows visual and performance checks
+
+Shot 150 on the RTX 4060 at 1080p High, Direct3D 12, RT and DLSS off, averaged
+92.8 and 87.4 FPS with 1% lows of 68.6 and 53.1. Each run measured eight seconds
+after warm-up. A separate run with `--window-review` measured 62.5 and 38.3.
+The earlier woodland result was 95.2 and 67.2. The cause of the variation is unknown.
+
+Shot 158 fit 1280x720, 1920x1080 and 3440x1440. The rifle sprint, braking,
+market idle, both Uplands exit films and woodland camera moves were inspected
+in sampled frames. Bright gear trails slightly at the culvert. Some fir tips
+look flat edge-on. The scripted films do not test player input or exit timing.
+Two private Studio camera captures using the game library showed both shoulder
+transitions with Vest75 and a large pack. Close framing obscures some hand contact.
+
 ## Windows integration for Demo 9
 
 Character Studio is a separate target, `wrackline_viewer`, beside the game. It shares models and

@@ -749,6 +749,112 @@ TEST_CASE("uplands: a three-gate checkpoint restores only the original named gat
     CHECK(next.raid.save() == before);
 }
 
+TEST_CASE("uplands: a three-gate checkpoint goes on standing on the hills as they are now") {
+    const auto land = hills();
+    World world;
+    PhysicsWorld physics(world);
+    Navigation nav(world, physics);
+    Tuning tuning;
+    RaidRules rules;
+    const auto items = shippedLoot();
+    Art art;
+    RaidGame game(world, physics, nav, tuning, rules, items, art, land);
+    RaidProfile profile;
+    game.plan({.posts = std::vector<Post>{}});
+    game.begin(profile, RaidGame::Kit::Free, 48);
+    Controls controls{game, physics};
+    controls.operate(Device::Intake);
+    controls.arrive(Device::Single); // on the lab's gallery, which is where it was
+    profile.raid = game.checkpoint();
+    const vec3 gallery = game.sim().motor().feet();
+    REQUIRE(gallery.y > land->height(gallery.x, gallery.z) + 4);
+
+    const auto resume = [&](const vec3& feet, bool threeGates = true) {
+        auto& exits = profile.raid["raid"]["exits"];
+        REQUIRE(exits.size() == 5);
+        if (threeGates) exits.erase(4), exits.erase(3);
+        profile.raid["parts"]["game"]["feet"] = toSave(feet);
+        profile.raid["parts"]["game"]["health"] = 30.0f; // a fall of 7 m would be the end
+        SaveSystem saves((ownTemp() / "uplands-three-gates").string());
+        RaidStore store(saves);
+        REQUIRE(store.write(profile));
+        RaidProfile read;
+        REQUIRE(store.read(read));
+        std::string why;
+        REQUIRE_MESSAGE(game.resume(read, &why), why);
+        const Json now = game.checkpoint();
+        CHECK(now["raid"]["exits"].size() == 5);
+        CHECK(now["raid"]["seconds"] == read.raid["raid"]["seconds"]);
+        CHECK(now["raid"]["security"] == read.raid["raid"]["security"]);
+        CHECK(now["carried"] == read.raid["carried"]);
+        CHECK(now["parts"]["loot"] == read.raid["parts"]["loot"]);
+        CHECK(game.raid()->control(Device::Intake).before == 1);
+    };
+    const auto settles = [&] {
+        const vec3 from = game.sim().motor().feet();
+        for (int i = 0; i < 90; ++i) controls.tick();
+        const vec3 feet = game.sim().motor().feet();
+        CHECK(game.running());
+        CHECK(game.sim().motor().state() == MoveState::Ground);
+        CHECK(game.sim().health() == 30.0f);
+        CHECK(glm::distance(from, feet) < 0.3f);
+        CHECK(feet.y > land->height(feet.x, feet.z) - 0.1f);
+    };
+    SUBCASE("under a hill that rose, or over one that was cut away") {
+        vec3 old{0.0f};
+        SUBCASE("rose") { old = {151.171875f, 2.7f, 21.09375f}; }
+        SUBCASE("fell") { old = {3.515625f, 12.064f, 73.828125f}; }
+        CAPTURE(old.x);
+        REQUIRE(std::abs(land->height(old.x, old.z) - old.y) > 6);
+        resume(old);
+        const vec3 feet = game.sim().motor().feet();
+        CHECK(feet.x == doctest::Approx(old.x));
+        CHECK(feet.z == doctest::Approx(old.z));
+        CHECK(std::abs(feet.y - land->height(old.x, old.z)) < 0.1f);
+        settles();
+    }
+    SUBCASE("where a tree stands now") {
+        vec3 old{-178.96f, 0, 67.13f};
+        old.y = land->height(old.x, old.z) + 0.02f;
+        REQUIRE_FALSE(game.sim().motor().roomAt(old, 1.8f));
+        resume(old);
+        const vec3 feet = game.sim().motor().feet();
+        CHECK(glm::distance(feet, old) < 4);
+        CHECK(game.sim().motor().roomAt(feet + vec3(0, 0.15f, 0), 1.6f));
+        settles();
+    }
+    SUBCASE("stepping up to the gallery must leave headroom for the placement offset") {
+        const vec3 old = gallery - vec3(0, 0.25f, 0);
+        const vec3 middle = old + vec3(0, 0.78f, 0);
+        const RayHit floor = physics.sphereCast(middle, 0.28f, -math::kUp, 1.0f, kLayerWorld);
+        REQUIRE(floor);
+        const float deck = middle.y - floor.distance - 0.28f;
+        REQUIRE(deck > old.y + 0.1f);
+        // Standing on the deck would fit. Setting the feet 3 cm above it would not.
+        const float ceiling = deck + tuning.move.standHeight + 0.015f;
+        const Entity beam = world.create(Transform{{old.x, ceiling + 0.05f, old.z}, quat(1, 0, 0, 0), {1, 0.1f, 1}});
+        world.add<RigidBody>(beam, RigidBody::fixed());
+        world.add<CollisionShape>(beam, CollisionShape::box(vec3(0.5f)));
+        physics.sync();
+        profile.raid["parts"]["game"]["crouched"] = false;
+        resume(old);
+        const vec3 feet = game.sim().motor().feet();
+        const bool underBeam = std::abs(feet.x - old.x) < 0.5f && std::abs(feet.z - old.z) < 0.5f;
+        const bool hitsBeam = underBeam && feet.y + tuning.move.standHeight > ceiling && feet.y < ceiling + 0.1f;
+        CHECK_FALSE(hitsBeam);
+    }
+    SUBCASE("a floor that is still there is left exactly as saved") {
+        resume(gallery);
+        CHECK(game.sim().motor().feet() == gallery);
+        settles();
+    }
+    SUBCASE("a checkpoint of today is never moved") {
+        const vec3 up = land->start().position + vec3(0, 2, 0);
+        resume(up, false);
+        CHECK(game.sim().motor().feet() == up);
+    }
+}
+
 TEST_CASE("uplands: actual motor and use input leave by culvert or hoist from a fresh deployment") {
     const auto land = hills();
     World world;
