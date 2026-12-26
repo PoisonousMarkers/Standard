@@ -8,9 +8,23 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 ## High Staithe residents
 
-On `codex/town-people`, the source pass for all 20 residents is in `games/wrackline/tools/town/folk_finish.py`.
-It fits work gear to the clothes, shapes the faces, sleeves and hair, and shades the existing five materials.
-The original models supply the skeleton and animation data. Asset generation and Windows review await the shared queue.
+On `codex/town-people`, all 20 residents have new faces, hair, fitted work layers and personal equipment.
+`games/wrackline/tools/town/folk.py` calls `folk_finish.py` on export. For the same original bodies and clips
+without MakeHuman, use the `folk_*.glb` files from `93c6173a` as input to `python folk_finish.py INPUT_DIR OUTPUT_DIR`.
+Use an empty output directory. The 20 files grew from 30.2 to 39.9 MB in total.
+
+The skeletons, original vertex weights and animation tracks matched the originals. The clothing scan
+reported no holes or exposed skin above threshold in 1,840 views of 23 clips for either set.
+All 61 focused unit tests passed. Compared all 20 residents in the game at close range and ten in motion.
+A temporary camera in the local review build looked past workshop fittings. Several faces remain strongly backlit.
+The Windows Direct3D 12 benchmarks below used 1920 × 1080 High, VSync off, no ray tracing or DLSS,
+with six measured seconds per shot. Small changes can be run-to-run variation.
+
+| Home shot | Original FPS | Revised FPS | Original 1% low | Revised 1% low |
+|---|---:|---:|---:|---:|
+| 204, Breaker | 135.9 | 137.3 | 118.6 | 121.4 |
+| 210, carrier | 121.9 | 123.1 | 105.7 | 108.3 |
+| 270, talking to the carrier | 121.1 | 121.3 | 108.3 | 110.7 |
 
 ## Incoming damage
 

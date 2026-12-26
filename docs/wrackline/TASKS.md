@@ -79,9 +79,9 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 ## High Staithe residents
 
-On `codex/town-people`, finish the original `folk_*.glb` files with `folk_finish.py` after the shared queue opens.
-Check the skeleton and clips, compare `--home-shot` 200 through 219 and the reverse views starting at 230,
-and watch the bench, seated, walking and talking poses in motion. Compare High frame rates at 1920 × 1080.
+All 20 models on `codex/town-people` have passed the rig and clothing checks. See STATUS.md for timings.
+The fixed two-metre camera in shots 200, 201 and 205–207 can be blocked by workshop fittings.
+For future lighting review, check the backlit faces at the Radio room, Gun bench, Net loft, Winch room and Boathouse.
 
 ## Industrial coast review
 

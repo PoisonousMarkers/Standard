@@ -15,7 +15,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
-from folk import FOLK, Gear, rgb, unit
+from folk import FOLK, rgb, unit
 
 
 class Model:
@@ -190,7 +190,9 @@ def complexion(model, name, rng):
     # The face chart also carries hands at top left and the nape along its bottom edge.
     face = np.clip((95 - abs(x)) / 20, 0, 1) * np.clip((142 + y) / 26, 0, 1)
     shade = tone * [.58, .49, .47]
-    wash(.31 * spot(separation, 10, 21, 10), shade)
+    wash(.36 * spot(separation, 10, 21, 10), shade)
+    crease = y - 10 + .021 * dx**2
+    wash(.30 * np.exp(-(crease/1.35)**2 - (dx/14)**4), shade)
     wash(.18 * spot(10, -40, 5, 4) + .26 * spot(0, -88, 16, 5), shade)
     wash(.21 * spot(39, -25, 18, 10) + .19 * spot(0, -26, 5, 15), tone * [1.18, 1.12, 1.04])
     wash(.24 * spot(52, -55, 19, 16) + .35 * spot(0, -119, 54, 14), shade)
@@ -225,7 +227,7 @@ def complexion(model, name, rng):
     a *= (1 + ring * (fibres - .7 * y) - .32 * np.clip(-y * 3, 0, 1))[..., None]
     shine = np.exp(-((x + .076)**2 + (y + .084)**2) / .00057)
     model.image(slot, a + (243 - a) * shine[..., None])
-    iris["roughnessFactor"] = .24
+    iris["roughnessFactor"] = .37
 
 
 def strands(model, name, eye, rng):
@@ -251,18 +253,25 @@ def strands(model, name, eye, rng):
     center = eye + [0, .032, -.077]
     style = look["hair_style"]
     short = style == "short"
-    count = 24 if short else 30
+    # Use the source silhouette for volume. Small, unequal locks break up its reflection.
+    count = {"short": 24, "bun": 32, "long": 34, "full": 28}[style]
+    part = side * (.35 if style == "bun" else .17)
     start = .43 if look.get("hat") else 1.33
     for i in range(count):
-        a = i * 2 * np.pi / count
+        a = (i + rng.uniform(-.31, .31)) * 2 * np.pi / count
         if look.get("hat") and np.cos(a) > .55:
             continue
-        if "headset" in look["kit"] and abs(np.cos(a)) < .28:
+        if "headset" in look.get("kit", "") and abs(np.cos(a)) < .28:
             continue
         finish = np.interp(np.cos(a), [-1, -.4, .16, .55, 1], [-.94, -.69, -.15, .23, .23])
-        u = np.linspace(0, 1, 10)
-        lat = start + (finish - start) * u
-        lon = a + side * (.55 * (1 - u)**2 + .06 * np.sin(u * np.pi * 2 + a))
+        finish += rng.uniform(-.135, .065)
+        u = np.linspace(0, 1, 13)
+        lat = finish + (start + rng.uniform(-.17, .13) - finish) * (1-u)
+        sweep = side * {"short": .28, "full": .81, "long": .66, "bun": .48}[style]
+        if style in ("bun", "long"):
+            sweep -= .68 * np.tanh(4 * np.sin(a - part))
+        lon = a + (sweep + rng.uniform(-.09, .09)) * (1-u)**1.5
+        lon += .075 * np.sin(2*np.pi*u + a + rng.uniform(-.8, .8))
         direction = np.c_[np.sin(lon) * np.cos(lat), np.sin(lat), np.cos(lon) * np.cos(lat)]
         path, kept, bindings = [], [], []
         for j, d in enumerate(direction):
@@ -283,8 +292,9 @@ def strands(model, name, eye, rng):
         d = direction[kept]
         across = unit(np.cross(d, np.gradient(path, axis=0)))
         t = np.linspace(0, 1, len(path))
-        width = (.008 if short else .013) * (.12 + np.sin(t * np.pi)**.55)
-        height = width * (.28 if look.get("hat") else .53)
+        width = (.007 if short else .011) * rng.uniform(.65, 1.27) * (.08 + np.sin(t*np.pi)**.72)
+        height = width * (.22 if look.get("hat") else .37)
+        path -= d * (.0032 * (1 - np.sin(t * np.pi))**2)[:, None]
         arc = np.linspace(0, 2 * np.pi, 6, endpoint=False)
         v = (path[:, None] + across[:, None] * (width[:, None] * np.cos(arc))[..., None]
              + d[:, None] * (height[:, None] * np.sin(arc) - .001)[..., None])
@@ -335,6 +345,9 @@ def finish_materials(model, rng):
     mat = model.material["gear"]["pbrMetallicRoughness"]
     slot, factors = mat["baseColorTexture"], mat["metallicRoughnessTexture"]
     albedo, mr = model.image(slot), model.image(factors)
+    # The source packs one 32 px factor tile per 128 px paint tile.
+    scale = len(albedo) // len(mr)
+    mr = mr.repeat(scale, axis=0).repeat(scale, axis=1)
     # Match player-armour/src/style_c.py and armour.py. Keep the existing markings.
     c = len(albedo) // 4
     for i, colour, rough, metal in (
@@ -343,7 +356,7 @@ def finish_materials(model, rng):
         (GRAPHITE, "#2e3032", .50, 0), (STEEL, "#888b89", .39, .84),
         (RUBBER, "#232426", .72, 0), (GLASS, "#06080b", .10, 0),
         (RIM, "#777975", .48, .35), (GREEN, "#5e6a55", .58, 0),
-        (WEB, "#1c1d1e", .90, 0), (HIDE, "#76533c", .66, 0)):
+        (WEB, "#1c1d1e", .90, 0), (HIDE, "#563c2b", .66, 0)):
         y, x = divmod(i, 4)
         area = np.s_[y*c:y*c+c, x*c:x*c+c]
         tile = albedo[area]
@@ -360,6 +373,11 @@ def finish_materials(model, rng):
     mr[..., 1] += 9 * grain + 18 * chips
     model.image(slot, albedo, 95)
     model.image(factors, mr, 93)
+
+
+def gear_uv(uv, cell):
+    # Keep the full worn surface on small fittings too.
+    return (np.array([cell % 4, cell // 4]) + .06 + .88 * np.asarray(uv)) / 4
 
 
 class Mount:
@@ -391,7 +409,7 @@ class Mount:
         rings = []
         for depth, shrink in ((z, 0), (z + thickness - inset, 0), (z + thickness, inset)):
             q = shape * (1 - shrink / span)
-            u, v = q @ np.array([[a, b], [-b, a]])
+            u, v = (q @ np.array([[a, b], [-b, a]])).T
             rings.append(self.at + ((x + u[:, None]) * self.right + (y + v[:, None]) * self.up
                                      + depth * self.forward) * .001)
         n = len(shape)
@@ -399,7 +417,7 @@ class Mount:
         sides = strip(3, n)
         # Split the broad face from the chamfer for a flat reflection.
         t = np.vstack((sides, fan[:, ::-1] + 3*n, fan + 4*n))
-        uv = Gear.uv(.5 + shape / span * [.5, -.5], cell)
+        uv = gear_uv(.5 + shape / span * [.5, -.5], cell)
         self.gear.add(np.vstack([*rings, rings[0], rings[-1]]), t, np.tile(uv, (5, 1)), self.binding)
 
     def box(self, x, y, z, w, h, depth, cell, tilt=0, corner=5):
@@ -417,36 +435,55 @@ def shoulder_strap(model, x, width, cell):
     """Webbing over the shoulder. Bind both edges independently where the clavicle turns."""
     center = model.joints["chest"] + [x * .001, .009, 0]
     cloth = model.mesh["cloth"]
-    angles = np.linspace(-.54, np.pi + .51, 29)
+    angles = np.linspace(-.54, np.pi + .51, 49)
     points, bindings, uv = [], [], []
     for i, a in enumerate(angles):
         d = np.array([0, np.sin(a), np.cos(a)])
         for k, (fraction, rise) in enumerate(((-.5, -.004), (-.5, .004), (-.4, .006),
                                               (.4, .006), (.5, .004), (.5, -.004))):
-            origin = center + [fraction * width * .001, 0, 0]
+            flare = np.sign(x) * .015 * max(d[1], 0)**6
+            origin = center + [fraction * width * .001 + flare, 0, 0]
             limit = (model.joints["neck"][1] - center[1] + .01) / max(d[1], .01)
             hit = surface(cloth, origin, d, limit)
             if hit is None:
-                return
+                raise ValueError(f"Unfitted shoulder strap at {x} mm, row {i}, edge {k}")
+            if i in (0, len(angles)-1):
+                rise -= .008
+            elif rise > 0:
+                rise += .003 * max(d[1], 0)**6
             points.append(origin + (hit[0] + rise) * d)
             bindings.append(hit[1])
             uv.append([fraction + .5, i / (len(angles)-1)])
     # A section runs from the underside up the left edge and down the right edge.
     j, w = map(np.array, zip(*bindings))
-    model.mesh["gear"].add(np.array(points), strip(len(angles), 6), Gear.uv(uv, cell), (j, w))
+    cap = np.array([[0, k, k+1] for k in range(1, 5)])
+    triangles = np.vstack([strip(len(angles), 6), cap[:, ::-1], cap + 6*(len(angles)-1)])
+    model.mesh["gear"].add(np.array(points), triangles, gear_uv(uv, cell), (j, w))
+
+
+def slider(model, x, y, width, trim):
+    fitting = Mount(model, x, y)
+    fitting.box(0, 0, 3, width+10, 32, 10, trim, corner=6)
+    fitting.box(0, 0, 13, width, 23, 3, WEB)
+    fitting.box(0, 0, 16, width+3, 6, 3, RIM)
 
 
 def equipment(model, name):
+    # The ribcage joint sits low. Measure from there to the collar on this particular build.
+    chest = (model.joints["neck"][1] - model.joints["chest"][1]) * 1000
     if name in ("breaker", "gunsmith", "smith", "cook"):
-        for x in (-79, 79):
+        for x in (-84, 84):
             shoulder_strap(model, x, 24, HIDE if name != "cook" else BONE)
+            slider(model, x, chest * .56, 24, STEEL)
     if name in ("carrier", "boatman"):
         for x in (-93, 93):
             shoulder_strap(model, x, 42, GRAPHITE)
     if name in ("sweeper", "girl", "sitter", "lad"):
-        shoulder_strap(model, 91 if name != "sitter" else -91, 31, GREEN)
+        x = 91 if name != "sitter" else -91
+        shoulder_strap(model, x, 31, GREEN if name in ("girl", "lad") else HIDE)
+        slider(model, x, chest * .62, 31, GRAPHITE if name == "lad" else STEEL)
     if name == "carrier":
-        p = Mount(model, 0, 34, back=True)
+        p = Mount(model, 0, chest*.31, back=True)
         p.box(0, 0, -9, 232, 255, 63, GRAPHITE, corner=28)
         p.box(0, 24, 53, 211, 172, 24, PANEL, corner=27)
         p.box(0, -78, 51, 196, 55, 22, GREEN)
@@ -456,14 +493,14 @@ def equipment(model, name):
             p.box(x, -52, 87, 24, 14, 3, RUBBER)
     elif name == "boatman":
         for x in (-91, 91):
-            p = Mount(model, x, 10)
+            p = Mount(model, x, chest*.31)
             p.box(0, 0, -12, 92, 203, 44, GREEN, corner=28)
             p.box(0, 16, 31, 80, 139, 10, CALM, corner=20)
             p.box(0, -31, 41, 83, 25, 6, WEB)
             p.box(0, -31, 47, 35, 19, 5, STEEL)
     elif name in ("winchman", "operator"):
         # Winch pendant and radio speaker share a sealed case.
-        p = Mount(model, 85, -23)
+        p = Mount(model, 85, chest*.44)
         p.box(0, 0, -8, 66, 109, 28, GRAPHITE, corner=10)
         p.box(0, 3, 20, 57, 88, 5, CALM)
         if name == "operator":
@@ -476,7 +513,7 @@ def equipment(model, name):
                 p.disc(0, y, 25, 16, 5, STEEL)
                 p.disc(0, y, 30, 12, 6, GREEN if y > 0 else GRAPHITE)
     elif name in ("gunsmith", "smith", "breaker", "cook"):
-        p = Mount(model, 0, -58)
+        p = Mount(model, 0, -80 if name == "breaker" else chest*.23)
         p.box(0, -8, -10, 131, 96, 19, HIDE if name != "cook" else GREEN)
         if name == "gunsmith":
             for x in range(-44, 45, 22):
@@ -494,7 +531,7 @@ def equipment(model, name):
             p.box(-21, 21, 8, 12, 124, 7, STEEL)
             for y in (48, 74):
                 p.box(1, y, 15, 58, 9, 7, RIM)
-                p.box(25, y+5, 15, 9, 18, 7, STEEL)
+                p.box(25, y+5, 15, 9, 18, 8, STEEL)
             p.box(0, -10, 20, 116, 44, 6, GRAPHITE)
         else:
             for x in (-22, 22):
@@ -506,7 +543,7 @@ def equipment(model, name):
             p.disc(x, -41, 9, 4, 3, STEEL)
 
     elif name == "netmaker":
-        p = Mount(model, -78, -18)
+        p = Mount(model, -78, chest*.31)
         # Wound netting shuttle with a forked end.
         p.box(0, 0, -7, 49, 143, 15, HIDE)
         p.box(0, 0, 8, 29, 128, 8, BONE)
@@ -516,14 +553,14 @@ def equipment(model, name):
             p.box(0, y, 16, 36, 7, 5, GREEN, -9)
         p.box(0, -27, 21, 52, 21, 4, WEB)
     elif name in ("chandler", "oldman", "ames", "girl"):
-        p = Mount(model, -76 if name in ("chandler", "oldman") else 75, -16)
+        p = Mount(model, -76 if name in ("chandler", "oldman") else 75, chest*.32)
         # Tally book, chalk, duplicate inventory slips and the apprentice's punches.
         w = 73 if name == "oldman" else 91
         p.box(0, 0, -7, w, 94, 16, GRAPHITE)
         if name == "girl":
             for i in range(3):
                 p.box(i*22-22, 20, 9, 12, 84-i*9, 10, STEEL)
-                p.box(i*22-22, 61-i*4.5, 9, 16, 8, 10, RIM)
+                p.box(i*22-22, 61-i*4.5, 9, 16, 8, 12, RIM)
         elif name == "oldman":
             for x in (-15, 0, 15):
                 p.box(x, 19, 9, 10, 63+x*.65, 8, BONE)
@@ -531,11 +568,11 @@ def equipment(model, name):
             for i in range(3):
                 p.box(0, 22-i*7, 9+i*3, 72, 82, 3, BONE if i != 1 else RIM, 4-i*4)
             if name == "chandler":
-                p.box(-32, 21, 18, 9, 98, 6, GREEN)
+                p.box(-32, 21, 15, 9, 98, 7, GREEN)
         p.box(0, -11, 18, w, 69, 6, HIDE if name != "ames" else GRAPHITE)
         p.box(0, 17, 24, w-6, 7, 3, WEB)
     elif name == "sweeper":
-        p = Mount(model, 90, -20)
+        p = Mount(model, 90, chest*.26)
         p.box(0, 0, -9, 80, 112, 23, GRAPHITE)
         for i in range(5):
             p.box(i*12-24, 28, 14, 11, 53, 11, BONE, 6-i*3)
@@ -543,7 +580,7 @@ def equipment(model, name):
         p.box(0, -34, 15, 28, 41, 13, HIDE)
         p.box(0, -20, 32, 72, 16, 4, STEEL)
     elif name in ("singer", "sitter2"):
-        p = Mount(model, -70, -11)
+        p = Mount(model, -70, chest*.33)
         if name == "singer":
             # Tuning fork, caught under two loops.
             p.box(0, 0, -6, 49, 111, 12, WEB)
@@ -559,7 +596,7 @@ def equipment(model, name):
         for y in (-29, 14):
             p.box(0, y, 12, 48, 11, 8, GREEN)
     elif name in ("cass", "mother", "lad", "sitter"):
-        p = Mount(model, -65 if name == "lad" else 66, -7)
+        p = Mount(model, -65 if name == "lad" else 66, chest*.34)
         if name == "cass":
             # A folded boat to match PERHAPS.
             p.piece([(-28, 0), (28, 0), (16, 14), (-16, 14)], 0, 0, -6, 13, GREEN, tilt=180)
