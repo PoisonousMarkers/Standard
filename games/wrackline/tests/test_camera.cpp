@@ -135,6 +135,10 @@ TEST_CASE("camera: version 3 is still there, to the millimetre") {
     struct Was { int frame; vec3 eye; float fov, side, dip; };
     Film f;
     f.tuning.motion.fluid = false;
+    // Replay the recorded motor path too. Cancel the faster player gravity and its half-tick takeoff correction.
+    constexpr float scale = 1.25f * 1.25f;
+    f.physics.setGravity({0.0f, -9.81f / scale, 0.0f});
+    f.tuning.move.jumpSpeed = 5.0f + 0.5f * 9.81f * (1.0f - scale) / 60.0f;
     const auto& s = f.run(kOpen, kEast, 60.0f, 4.5f, [&](float t) { medley(f, t); });
     for (const Was& w : std::initializer_list<Was>{
              {20, {-51.5295f, 1.5500f, 8.4500f}, 59.408f, 1.0000f, 0.0000f},
@@ -244,7 +248,7 @@ TEST_CASE("camera: a landing is a hit, not a jolt") {
         }
         CHECK(s[deepest].time - s[down].time < 0.125f);
         CHECK(s[lowest].time - s[down].time < 0.125f);
-        CHECK(s[deepest].dip == doctest::Approx(-0.06f).epsilon(0.05)); // CameraTuning::landDip, from a jump of 5 m/s
+        CHECK(s[deepest].dip == doctest::Approx(-0.06f).epsilon(0.05)); // CameraTuning::landDip, from the same 1.27 m drop
         CHECK(height(s[lowest]) == doctest::Approx(1.55f - 0.06f).epsilon(0.005));
         for (const Shot& x : s) REQUIRE(std::abs(height(x) - 1.55f) < 0.2f);
         CHECK(height(s.back()) == doctest::Approx(1.55f).epsilon(0.001));
