@@ -230,3 +230,34 @@ TEST_CASE("arm: rifle contact cannot pull either shoulder out of its socket acro
         }
     }
 }
+
+TEST_CASE("arms: empty hands settle beside the thighs before and after walking") {
+    Drawn f;
+    std::array<vec3, 2> first{};
+    f.run(kOpen, kEast, 60.0f, 5.0f, [&](float t) {
+        if (once(t, 0)) {
+            Sim::Supplies supplies = f.sim->supplies();
+            supplies.guns.guns.fill(false);
+            f.sim->supply(supplies);
+        }
+        f.in.move = {0, t >= 1.5f && t < 3.0f ? 1.0f : 0.0f};
+        if (t < 1.0f || (t >= 1.5f && t < 4.0f)) return;
+        REQUIRE(f.sim->guns().bare());
+        const auto j = f.at();
+        const Transform& chest = j.at("chest");
+        for (size_t i = 0; i < 2; ++i) {
+            const std::string side = i ? "_R" : "_L";
+            CAPTURE(t);
+            CAPTURE(side);
+            const Transform& hand = j.at("hand" + side);
+            const vec3 elbow = glm::inverse(chest.rotation) * (j.at("fore" + side).position - chest.position);
+            if (once(t, 1)) first[i] = elbow;
+            CHECK(std::abs(elbow.x) < 0.315f);
+            CHECK(glm::length(elbow - first[i]) < 0.035f);
+            CHECK(glm::length(hand.position - j.at("arm" + side).position) > 0.55f);
+            // The first knuckle is slightly curled, well short of the weapon grip.
+            const quat curl = glm::inverse(hand.rotation) * j.at("grip1" + side).rotation;
+            CHECK(glm::degrees(glm::angle(curl.w < 0.0f ? -curl : curl)) < 18.0f);
+        }
+    });
+}

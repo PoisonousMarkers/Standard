@@ -2691,16 +2691,22 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             const float freeRun = std::max(offGun, isPistol(held) ? smooth(b.sprint) * freeHand * (1.0f - reloadTilt) : 0.0f);
             const RunningArm runs = runningArm(out, arm, b.sprint, math::lerp(1.55f, 1.84f, b.sprint));
             vec3 relaxed = math::lerp(vec3(out * 0.275f, -0.60f, -0.055f - 0.09f * arm), runs.hand, smooth(running));
+            // Keep the walking arm's hinge as the stride dies away. A high hand and
+            // an outward pole otherwise leave the elbow free to swing around the wrist.
             const float strides = emptyHands * walk * smooth(b.speed / 1.4f);
+            const float resting = (emptyHands - strides) * (1.0f - brace);
+            const float naturalArm = strides + resting;
             vec3 elbowDrive = runs.elbow;
-            if (strides > 0.0f) {
+            if (naturalArm > 0.0f) {
                 const RunningArm natural = freeArm(out, b.speed, armLead, wristLead);
-                relaxed = math::lerp(relaxed, natural.hand, strides);
-                elbowDrive = math::lerp(elbowDrive, natural.elbow, strides);
+                relaxed = math::lerp(relaxed, natural.hand, naturalArm);
+                relaxed.y -= 0.015f * resting; // follow the dropped shoulder
+                elbowDrive = math::lerp(elbowDrive, natural.elbow, naturalArm);
             }
             instead({chest.point(relaxed),
                      inChest({0.0f, -1.0f, -0.3f}), inChest({-out, 0.0f, 0.15f}), 1.0f},
                     {0.30f + 0.38f * running, 0.22f + 0.38f * running, 0.35f + 0.15f * running}, freeRun);
+            shaped({0.16f, 0.11f, 0.18f}, resting * freeRun);
             // The line gun: at its grip as on a long gun, the other round the grip in front of its drum.
             if (b.toolAway < 1.0f) {
                 instead(placed(mirrored(gunGrasps(kScupper).grip, out), tool.at, tool.turn), {0.70f, p.toolOut ? 0.44f : 0.10f, 0.62f}, std::max(toolHeld, (1.0f - math::saturate(b.toolFrees.at)) * smooth(b.hang)) * trigger);
@@ -2844,7 +2850,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             ask.elbow = math::lerp(ask.elbow, vec3(out * 0.08f, -1.0f, 0.12f), shoulderedNow * trigger * level), ask.hang += 7.0f * shoulderedNow * trigger * level; // under the gun
             if (!isPistol(held)) ask.elbow = math::lerp(ask.elbow, vec3(out, -1.0f - 0.12f * swing * out, 0.30f), smooth(b.sprint) * trigger * onGun);
             else ask.elbow = math::lerp(ask.elbow, runningArm(out, 0.55f * arm, b.sprint, 1.52f).elbow, smooth(b.sprint) * trigger * onGun * (1.0f - handling)); // in one hand it runs with the arm, close to the ribs
-            const float drive = freeRun * math::lerp(running, 1.0f, strides);
+            const float drive = freeRun * math::lerp(running, 1.0f, naturalArm);
             ask.elbow = math::lerp(ask.elbow, elbowDrive, drive), ask.hang += 3.0f * drive; // it drives back, not out to the side
             ask.elbow += vec3(0.5f * out, 0.0f, 0.0f) * std::max(b.air, 0.0f);
             ask.elbow = math::lerp(ask.elbow, glm::inverse(chest.turn) * (lookTurn * vec3(out * 0.22f, -0.7f, 0.65f)), balances);
