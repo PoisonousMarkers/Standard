@@ -15,7 +15,7 @@ constexpr float kLeastScale = 0.5f, kLeastEffects = 0.25f;
 
 // The switches by the names they have in the file.
 template <typename F> void switches(F&& f) {
-    f("Bloom", &GraphicsSettings::bloom), f("Motion Blur", &GraphicsSettings::motionBlur), f("Focus Blur", &GraphicsSettings::focusBlur);
+    f("Bloom", &GraphicsSettings::bloom), f("Motion Blur", &GraphicsSettings::motionBlur);
     f("Film Grain", &GraphicsSettings::grain), f("Light Shafts", &GraphicsSettings::lightShafts), f("Weather", &GraphicsSettings::weather);
     f("Screen Effects", &GraphicsSettings::screenEffects), f("DLSS", &GraphicsSettings::dlss), f("Ray Tracing", &GraphicsSettings::rayTracing);
 }
@@ -47,7 +47,7 @@ RenderSettings renderSettings(const GraphicsSettings& g, const GraphicsSupport& 
     s.skyMapSize = g.quality >= Quality::High ? 2048 : 1024; // half the picture is sky, on wide screens too
     s.bloom = g.bloom;
     s.motionBlur = g.motionBlur;
-    s.depthOfField = g.focusBlur; // ScreenFx says when there is any
+    s.depthOfField = g.focusBlur > 0.0f; // ScreenFx says when there is any
     s.filmGrain = g.grain;
     s.volumetricFog = g.lightShafts;
     if (g.dlss && there.dlss) { // it enlarges by itself, in fixed steps: the one nearest to the chosen size
@@ -96,6 +96,10 @@ GraphicsSettings readGraphics(const std::string& text, std::string* problem) {
     };
     share("Picture Size", g.renderScale, kLeastScale);
     share("Effects", g.effects, kLeastEffects);
+    // Previous builds stored a switch here.
+    if (auto old = part->find("Focus Blur"); old != part->end() && old->is_boolean())
+        g.focusBlur = old->get<bool>() ? 1.0f : 0.0f;
+    else share("Focus Blur", g.focusBlur, 0.0f);
     switches([&](const char* name, bool GraphicsSettings::*field) {
         const auto v = part->find(name);
         if (v == part->end()) return;
@@ -111,6 +115,7 @@ Json writeGraphics(const GraphicsSettings& g) {
     const auto hundredths = [](float v) { return std::round(static_cast<double>(v) * 100.0) / 100.0; }; // 0.85, not 0.850000023
     j["Picture Size"] = hundredths(g.renderScale);
     j["Effects"] = hundredths(g.effects);
+    j["Focus Blur"] = hundredths(g.focusBlur);
     switches([&](const char* name, bool GraphicsSettings::*field) { j[name] = g.*field; });
     return j;
 }

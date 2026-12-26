@@ -56,7 +56,8 @@ float follow(float at, float to, float speed, float dt) {
 } // namespace
 
 struct ScreenFx::Impl {
-    bool on = true, grain = false, focus = false;
+    bool on = true, grain = false;
+    float focus = 0.0f;
     float sharpen = kSharpFull;
     float focusRatio = 1.0f; // field distance divided by the current focus distance
 
@@ -109,7 +110,7 @@ void ScreenFx::setGraphics(const GraphicsSettings& g) {
     if (!m) m = std::make_shared<Impl>();
     m->on = g.screenEffects;
     m->grain = g.grain;
-    m->focus = g.focusBlur;
+    m->focus = math::saturate(g.focusBlur);
     m->sharpen = math::lerp(kSharpHalf, kSharpFull, math::saturate((g.renderScale - 0.5f) / 0.5f));
 }
 
@@ -165,7 +166,7 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
     const float ratio = math::lerp(1.0f, kFieldFocus / distance, aim);
     // See further immediately. Briefly crossing a post should not throw the background out of focus.
     i.focusRatio = target ? std::min(ratio, follow(i.focusRatio, ratio, kFocusReturn, dt)) : 1.0f;
-    p.focusBlur = field || behindMenu ? 1.0f : 0.0f;
+    p.focusBlur = field || behindMenu ? i.focus : 0.0f;
     p.focusRange = behindMenu ? sd::FocusRange::Both : sd::FocusRange::Far;
     p.autoFocus = false;
     p.focusDistance = behindMenu ? kMenuFocus : kFieldFocus / i.focusRatio;
