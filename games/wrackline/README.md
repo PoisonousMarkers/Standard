@@ -354,6 +354,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--home` | High Staithe between raids, the test town, see below |
 | `--skills M,T,C` | with `--raid` or `--flats`: these steps of Mobility, Tech and Combat |
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 29; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the town, 22 and 23 the parts of a gun, 24 to 29 the skills; 30 and on in front of each place, 50 and on its page. 100 is the ledger of a new game, 101 and on each of its sheets, 140 to 142 the last one, 143 to 145 the contracts of the story, 150, 160 and 170 and on the endings, step by step; 200 and on each of the people of the town from 2 m, 230 and on from behind, 260 and on you in front of them and what they say; who comes in a later act is there too; 300 to 303 the pages of the first four raids |
+| `--home-shot 305` to `318` | 305 opens Build in a fresh town. 306 to 313 visit each category with the demo supplies, 314 makes rounds, 315 to 318 open Storage, Upgrades, Skills and Workshops. Use `--frames 96` to let the key presses finish. These pictures use a temporary campaign and never save it. |
 | `--skills L,H,E` | with `--raid` or `--flats`: these steps of legs, hands and ears |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 

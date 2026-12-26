@@ -1,5 +1,6 @@
 #include "HomeScene.h"
 #include <SDL3/SDL_timer.h>
+#include "DemoAccount.h"
 #include "PretendRaid.h"
 #include "RaidSea.h"
 #include "RaidScene.h"
@@ -24,6 +25,7 @@ constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
 constexpr int kFirstShot = 300, kLastFirstShot = 303; // the pages before the four first raids
 constexpr int kWalkShot = 304; // --home-shot 304, along the hall at both speeds
+constexpr int kFreshBuildShot = 305, kDemoBuildShot = 306, kMakeRoundsShot = 314, kLastDemoShot = 318;
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
@@ -98,6 +100,8 @@ void HomeScene::onEnter() {
         FirstRaids& first = m_homeOptions.game->first;
         if (m_homeOptions.shot < kFirstShot || m_homeOptions.shot > kLastFirstShot) {
             first.skip();
+            if (m_homeOptions.shot >= kDemoBuildShot && m_homeOptions.shot <= kLastDemoShot)
+                stockDemoAccount(*m_homeOptions.game);
         } else {
             Json j = first.save();
             j["next"] = m_homeOptions.game->data.firsts.raids.at(static_cast<size_t>(m_homeOptions.shot - kFirstShot)).id;
@@ -707,7 +711,26 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
+    const auto category = [this](int row) {
+        m_screen.open("Build");
+        if (row == 0) return;
+        m_keys.push_back(SDL_SCANCODE_LEFT);
+        m_keys.insert(m_keys.end(), static_cast<size_t>(row), SDL_SCANCODE_DOWN);
+        m_keys.push_back(SDL_SCANCODE_RETURN);
+    };
     const int n = m_homeOptions.shot;
+    if (n >= kFreshBuildShot && n <= kLastDemoShot) {
+        m_staithe.finish(app().renderer());
+        if (n > kMakeRoundsShot) {
+            constexpr const char* pages[] = {"Storage", "Upgrades", "Skills", "Workshops"};
+            return m_screen.open(pages[n - kMakeRoundsShot - 1]);
+        }
+        standAt("gun_bench");
+        if (n == kFreshBuildShot) return category(0);
+        if (n < kMakeRoundsShot) return category(n - kDemoBuildShot);
+        category(0);
+        return keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN});
+    }
     if (n == kWalkShot) return m_staithe.finish(app().renderer());
     if (n >= kFirstShot && n <= kLastFirstShot) { // what it is about, in place of difficulty and forecast
         m_staithe.finish(app().renderer());
@@ -724,11 +747,11 @@ void HomeScene::stage() {
     case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_X, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN}); break;
     case 5: m_screen.open("Contracts"); break;
     case 6: m_screen.open("Workshops"); keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break;
-    case 7: m_screen.open("Build"); keys({SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_F}); break;
-    case 8: m_screen.open("Build"); break; // a drawing
-    case 9: m_screen.open("Build"); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN}); break; // and the question
+    case 7: category(0); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_F}); break; // as many rounds as possible
+    case 8: category(7); break; // a drawing
+    case 9: category(7); m_keys.insert(m_keys.end(), 2, SDL_SCANCODE_RETURN); break; // and the question
     case 10: goOut(); break;
-    case 11: m_screen.open("Build"), m_keys.assign(18, SDL_SCANCODE_DOWN); break; // a gun part and its tiers
+    case 11: category(4); break; // a barrel and its tiers
     case 12: openOut(); break; // before the first raid: the free kit, and no forecast
     case 13: { // before a later one: everything there is to say
         Campaign& g = *m_homeOptions.game;
