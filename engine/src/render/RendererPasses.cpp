@@ -1212,8 +1212,19 @@ void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
     const FocusRange range = m_env.post.focusRange;
     fc.depthOfField.w = !dof ? 0.0f : range == FocusRange::Far ? 3.0f : range == FocusRange::Near ? 2.0f : 1.0f;
     if (dof) {
-        // Background blur can never exceed the radius at infinity. Keep gather taps inside that disc.
-        if (range == FocusRange::Far) fc.depthOfField.z = std::min(fc.depthOfField.z, fc.depthOfField.y / fc.depthOfField.x);
+        if (range == FocusRange::Far) {
+            const auto& band = m_env.post.focusBand;
+            if (band.radius > 0.0f) {
+                // Only these camera passes see this copy. A positive CoC on either side of the
+                // band uses the same full-resolution edge protection and half-size gather as Far.
+                fc.depthOfField.y = math::clamp(band.start, 0.0f, fc.depthOfField.x);
+                fc.depthOfField.z = std::min(fc.depthOfField.z, band.radius * std::min(m_env.post.focusBlur, 1.0f) * m_post.height / 1080.0f);
+                fc.depthOfField.w = 4.0f + std::max(band.protect, 0.0f);
+            } else {
+                // Background blur can never exceed the radius at infinity. Keep gather taps inside that disc.
+                fc.depthOfField.z = std::min(fc.depthOfField.z, fc.depthOfField.y / fc.depthOfField.x);
+            }
+        }
         FrameConstants coc = fc;
         if (!m_dofCocReady) coc.temporal.x = 0.0f;
         const Target& last = m_dofCoc[m_dofCocIndex];

@@ -237,6 +237,13 @@ struct PostProcess {
     float focalLength = 35.0f;      // mm, for the DoF circle of confusion
     float focusBlur = 1.0f;         // 0 none (its passes are left out) .. 1 as the lens above has it
     FocusRange focusRange = FocusRange::Both;
+    // Optional distance band in Far mode. Protects the character as well as a separate target.
+    struct FocusBand {
+        float start = 0.0f;        // m, sharp from here through focusDistance
+        float protect = 0.0f;      // m, always sharp closer than this
+        float radius = 0.0f;       // max pixels at 1080p, 0 keeps the thin lens
+        friend bool operator==(const FocusBand&, const FocusBand&) = default;
+    } focusBand;
 
     // --- For a moment ---
     // For games to move while something happens. All 0 by default, and nothing is sampled for them then.
