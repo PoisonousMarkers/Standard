@@ -421,7 +421,7 @@ struct HomeScreen::Impl {
     }
     std::string kindLine(const std::string& id) const {
         const ItemDef* d = town->items().find(id);
-        return d ? std::string(kindName(d->kind)) + ", " + kilos(d->kg) + " each. You own " + std::to_string(town->holdings().count(id)) + "." : "";
+        return d ? std::string(kindName(d->kind)) + ", " + kilos(d->kg) + " each. In storage: " + std::to_string(town->holdings().stored(id)) : "";
     }
     static int in(const Bill& bill, const std::string& item) {
         for (const Amount& a : bill)

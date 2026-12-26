@@ -971,6 +971,16 @@ TEST_CASE("home screen: building") {
     CHECK(b.reads("Needs a Beam emitter to learn it from"));
 }
 
+TEST_CASE("home screen: the crafting detail includes upgraded guns without making them spendable") {
+    HomeBench b;
+    b.home->giveBack({.item = "halyard", .count = 1, .level = kMostLevel});
+    b.open("Build");
+    b.click(b.ui().find("home_shelf_1"));
+    b.focus(b.rowOf(0, "Halyard rifle"));
+    CHECK(b.reads("In storage: 1"));
+    CHECK(b.have("halyard") == 0);
+}
+
 TEST_CASE("home screen: a gun that was lost says at what level it comes back") {
     HomeBench b;
     b.rich();
