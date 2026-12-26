@@ -1,6 +1,7 @@
 // What the raid's display picks out of what it knows: which ways out, which line, and where a mark goes.
 #include "Hud.h"
 #include "HudTide.h"
+#include "HudTop.h"
 #include "RaidLand.h"
 #include "RaidHud.h"
 #include <doctest/doctest.h>
@@ -26,6 +27,40 @@ TEST_CASE("the display shows the two nearest ways out that can be used") {
     exits[0].now = true; // one that is on its way comes first, however far
     CHECK(nearestExits(exits) == List{0, 1});
     CHECK(nearestExits({}).empty());
+}
+
+TEST_CASE("the travel list keeps a second exit when either way out becomes urgent") {
+    RaidHudState s;
+    s.length = 1200.0;
+    s.exits = {way("Gate", 50, true), way("Skip", 100, true), way("Hatch", 80, false)};
+    HudTop top;
+    top.start(s);
+    const auto rows = [&] {
+        top.update(s, nearestExits(s.exits), 1.0f / 60.0f);
+        return top.waysShown();
+    };
+    CHECK(rows() == 1);
+    s.all = true;
+    CHECK(rows() == 3);
+    s.all = false;
+    CHECK(rows() == 1);
+    s.exits[1].closes = 59.0;
+    CHECK(rows() == 2);
+    s.exits[1].closes = kNever;
+    s.exits[0].distance = 25.0f;
+    CHECK(rows() == 2);
+    s.exits[0].distance = 50.0f;
+    s.exits[1].now = true;
+    CHECK(rows() == 2);
+    s.exits[1].now = false;
+    s.course.emplace();
+    CHECK(rows() == 2);
+    s.course.reset();
+    CHECK(rows() == 1);
+    s.seconds = 1100.0;
+    CHECK(rows() == 2);
+    s.exits.clear();
+    CHECK(rows() == 0);
 }
 
 TEST_CASE("two ways out as far as each other do not take turns") {

@@ -181,7 +181,7 @@ void RaidHud::update(const RaidHudState& told, float dt) {
     m->started = true;
 }
 
-size_t RaidHud::waysShown() const { return !m ? 0 : m->s.all ? m->s.exits.size() : m->near.size(); }
+size_t RaidHud::waysShown() const { return m && m->started ? m->top.waysShown() : 0; }
 
 const RaidHudState& RaidHud::state() const {
     static const RaidHudState kNone;

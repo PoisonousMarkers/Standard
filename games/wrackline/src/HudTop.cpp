@@ -24,6 +24,7 @@ constexpr float kNewsHigh = 58.0f, kNewsMost = 470.0f; // a plate of what happen
 const vec4 kCourse = color::hex(0xdc8fbd, 1.0f);     // the magenta of the map's ink, light enough to be read on graphite
 constexpr float kNear = 30.0f;               // m: this close a way out has its mark over it without a key
 constexpr double kLastMinutes = 180.0;       // s: nothing steps back any more
+constexpr double kExitSoon = 60.0;           // s: show the alternative when either exit is about to close
 constexpr double kAlarm = 120.0;             // s: the time stands on ceramic
 constexpr float kLarger = 1.2f;              // what is on ceramic, against what it was
 constexpr float kDegree = 6.6f;              // units on the compass
@@ -486,10 +487,21 @@ float HudTop::news(HudInk& ink, float y) const {
     return y;
 }
 
+// Keep both bearings on the compass. The travel list needs a second row only when choosing a way out matters.
+size_t HudTop::waysShown() const {
+    if (m.all) return m.exits.size();
+    if (m_near.size() < 2 || m.course || m_hurry > 0.0f || m_soon > 0.0f) return m_near.size();
+    for (size_t i : m_near) {
+        const Exit& e = m.exits[i];
+        if (e.now || e.distance <= kNear || e.closes < kExitSoon) return m_near.size();
+    }
+    return 1;
+}
+
 float HudTop::ways(HudInk& ink, float top) const {
     std::vector<size_t> rows = m_near;
+    rows.resize(waysShown());
     if (m.all) {
-        rows.resize(m.exits.size());
         for (size_t i = 0; i < rows.size(); ++i) rows[i] = i;
         // What can be used, the nearest first; then what opens next; then what only a key opens.
         const auto rank = [&](size_t i) {
@@ -512,7 +524,7 @@ float HudTop::ways(HudInk& ink, float top) const {
     const float right = at.x + extent.x - 14.0f, headed = math::saturate(2.0f * loud - 1.0f), times = right - 28.0f - 86.0f; // the column of times, its right end
     if (headed > 0.0f) {
         ink.alpha = strong * headed;
-        ink.line(m.all ? "ALL EXITS" : "NEAREST EXITS", {at.x + 18.0f, at.y + 20.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Left, HudInk::Narrow);
+        ink.line(m.all ? "ALL EXITS" : rows.size() == 1 ? "EXIT" : "NEAREST EXITS", {at.x + 18.0f, at.y + 20.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Left, HudInk::Narrow);
         if (!m.all && m.exits.size() > rows.size()) { // "Hold V: all 8"
             const std::string more = "all " + std::to_string(m.exits.size());
             const float w = ink.line(more, {right, at.y + 19.0f}, kSmall, kSoft, HudInk::Right).x;
@@ -552,7 +564,7 @@ float HudTop::ways(HudInk& ink, float top) const {
         compassArrow(ink, {right - 9.0f, nameY}, e.spot.angle, on ? kPlayer : fade(kSoft, 0.55f));
         const float far = right - 28.0f;
         ink.line(metres(e.distance), {far, nameY}, m.all ? 20.0f : math::lerp(21.0f, 24.0f, loud), words, HudInk::Right, HudInk::Bold);
-        const bool soon = on && !e.now && e.closes < 60.0;
+        const bool soon = on && !e.now && e.closes < kExitSoon;
         if (m.all) {
             // Only the time where the line over them says what for; in words what is neither.
             const bool runs = on && !e.now && e.closes < kNever, waits = !on && e.opens < kNever;
