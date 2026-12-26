@@ -83,7 +83,7 @@ struct Controls {
         CHECK(game.raid()->control(move.device).before == move.after);
     }
     void operate(Device d) {
-        CAPTURE(Raid::station(d).name);
+        CAPTURE(std::string(Raid::station(d).name));
         start(d);
         finish();
     }
@@ -157,7 +157,7 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(nav.isReachable(lab, mill));
     for (Device d : {Device::Archive, Device::Relay, Device::Single, Device::Double,
                      Device::Optics, Device::Intake, Device::Return, Device::Press}) {
-        CAPTURE(Raid::station(d).name);
+        CAPTURE(std::string(Raid::station(d).name));
         const auto spot = walk(approach(d));
         CHECK(game.raid()->deviceAt(spot) == d);
         const auto& local = d == Device::Relay || d >= Device::Intake ? mill : lab;
@@ -171,6 +171,16 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
         CHECK(nav.isReachable(e.name == "South Trail" ? lab : mill, walk(e.board)));
     }
     Controls controls{game, physics};
+    // This route starts with the guards alive. Clear each work area before committing both hands.
+    const auto clearRoom = [&](vec3 where) {
+        for (const auto& r : game.sim().robots()) {
+            if (glm::distance(where, r->position()) > 15.0f) continue;
+            for (int hit = 0; hit < 400 && !r->dead(); ++hit)
+                r->hit(game.sim().context(), kNullEntity, 0, 1000.0f, 1.0f, r->position() + vec3(0, 0.6f, 0), {1, 0, 0});
+            REQUIRE(r->dead());
+        }
+    };
+    clearRoom(lab);
     controls.operate(Device::Archive);
     REQUIRE(game.raid()->archived());
     profile.raid = game.checkpoint();
@@ -185,6 +195,7 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(game.raid()->archived());
     CHECK_FALSE(game.raid()->linked());
     CHECK_FALSE(game.sim().context().tide);
+    clearRoom(mill);
     controls.operate(Device::Relay);
     REQUIRE(game.raid()->linked());
     const auto& west = game.raid()->place(gate(*game.raid(), "West Service"));
@@ -360,7 +371,7 @@ TEST_CASE("uplands: each control can only be used on its floor and from the work
     Run r;
     for (Device d : {Device::Archive, Device::Relay, Device::Single, Device::Double,
                      Device::Optics, Device::Intake, Device::Return, Device::Press}) {
-        CAPTURE(Raid::station(d).name);
+        CAPTURE(std::string(Raid::station(d).name));
         const vec3 feet = approach(d);
         CHECK(r.raid.deviceAt(feet) == d);
         CHECK_FALSE(r.raid.deviceAt(feet + vec3(0, 0, -2)));

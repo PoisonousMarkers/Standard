@@ -1322,7 +1322,7 @@ void RaidScene::stageFlats() {
         m_profile.pack = LostPack{m_game->map().wrack(fell, m_rules.times.wrackLine), toJson(lost), 2};
     }
     m_controlFilm = m_game->map().lockdown && (m_raidShot == 180 || m_raidShot == 181);
-    if (m_controlFilm) m_game->plan({.posts = std::vector<Post>{}});
+    if (m_controlFilm || (m_game->map().lockdown && (n == 2 || n == 3))) m_game->plan({.posts = std::vector<Post>{}});
     setOut(RaidGame::Kit::Own);
     if (m_game->map().lockdown) {
         const auto console = [&](Device d) {
