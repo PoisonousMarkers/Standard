@@ -50,37 +50,46 @@ class Part:
             for j in range(1, sides - 1):
                 self.tris.extend((base, base + j, base + j + 1))
 
-    def needles(self, start, tip, width, roll, far, rng):
-        """Split a shoot into drooping fingers. The three outer tips survive at distance."""
-        span = np.linalg.norm(tip - start)
-        line = (tip - start) / span
-        left = unit(np.cross(line, UP))
-        wing = left * math.cos(roll) + np.cross(line, left) * math.sin(roll)
-        down = np.cross(line, wing)
+    def bough(self, root, out, side, length, rise, bend, sag, width, far, rng):
+        """Two combs folding over one spine. Large splits cast actual gaps onto the floor."""
+        def spine(t):
+            curve = 4 * t * (1 - t)
+            return root + t * (length * out + rise * UP) + curve * (bend * side - sag * UP)
+
         base = len(self.points)
-        self.vertex(start, .52 * UP - line, 0., .4)
-        self.vertex(tip, .6 * UP + line, span / 1.4, .4)
-        # An asymmetric section with two outstretched wings and a short underskirt.
-        # Narrow notches between the forked ends let light through from below.
-        section = [(1., -.29), (.02, .91), (-1., -.25)]
-        ring = []
-        for i, (x, y) in enumerate(section):
-            across = wing * x + down * y
-            length = (.69, .48, .58)[i]
+        for f in (0., .49, 1.):
+            self.vertex(spine(f), UP + f * out, length * f / 1.4, 0.)
+        for sign in (-1, 1):
+            wing = side * sign
+            spread = width * rng.uniform(.74, 1.21)
+            hang = rng.uniform(.42, 1.05)
+            edge = []
+            # The underside of the branch curls down at the sides. Offset opposing
+            # ends so they don't form regular whorls when looking up through a tree.
+            for i, t in enumerate((.15, .36, .56, .74)):
+                f = t + rng.uniform(-.042, .042)
+                w = spread * rng.uniform(.82, 1.12) * (1.18 - .19*i)
+                drop = min(.93, hang * w * rng.uniform(.62, 1.39))
+                sweep = rng.uniform(.11, .18)
+                edge.append((f, w, drop, sweep))
             if far:
-                ring.append((length, 1.12 * across))
-            else:
-                prev = section[i-1]
-                back = prev[0] * wing + prev[1] * down
-                ring.extend(((rng.uniform(.28, .54), .37 * (across + back)),
-                             (rng.uniform(.41, .64), .87 * across + .26 * back),
-                             (rng.uniform(.36, .48), .43 * across + .06 * back),
-                             (length + rng.uniform(-.08, .11), across)))
-        for i, (f, d) in enumerate(ring):
-            p = start + span * f * line + width * d
-            self.vertex(p, .7 * UP + .65 * line + d, f * span / 1.4, .4 + width * (d @ wing) / 1.4)
-            a, b = base + 2 + i, base + 2 + (i + 1) % len(ring)
-            self.tris.extend((base, b, a, base + 1, a, b))
+                edge = [edge[0], edge[2]]
+            previous = base
+            for i, (f, w, drop, sweep) in enumerate(edge):
+                first = len(self.points)
+                p = spine(f) + w*wing + sweep*length*out - drop*UP
+                p[1] = max(p[1], min(1.02, root[1] - .18))
+                uv = np.array([(f + sweep)*length / 1.4, sign*w / 1.4])
+                if i and not far:
+                    # Cut back toward the spine, keeping each notch between its tips.
+                    notch = .54 * spine(.49) + .23 * (self.points[previous] + p)
+                    uv_mid = .54 * np.array(self.uv[base+1]) + .23 * (np.array(self.uv[previous]) + uv)
+                    self.vertex(notch + .07*UP, UP + .35*wing, *uv_mid)
+                self.vertex(p, .72*UP + .59*out + (w / spread)*wing, *uv)
+                for k in range(first, len(self.points)):
+                    self.tris.extend((previous, k, base+1, base+1, k, previous))
+                    previous = k
+            self.tris.extend((previous, base+2, base+1, base+1, base+2, previous))
 
 
 def tree(index, far, size, bark, pine):
@@ -95,63 +104,51 @@ def tree(index, far, size, bark, pine):
 
     wood.limb([(bole(y), r * scale) for y, scale in
                [(-.6, 1.46), (.12, 1.19), (1.1, .97), (.36*h, .78), (.71*h, .41),
-                (.93*h, .14), (h, .035)]], 8 if far else 18, True)
+                (.93*h, .14), (h, .035)]], 6 if far else 12, True)
     if not far:
         for j in range(6):
             d = radial(j * 2.4)
             wood.limb([(UP * r * detail.uniform(.9, 2), r * .49),
                        (r * d + .07 * UP, .41 * r),
-                       (r * detail.uniform(1.9, 3.1) * d - .52 * UP, .08 * r)], 6)
+                       (r * detail.uniform(1.9, 3.1) * d - .52 * UP, .08 * r)], 4)
         # Shaded-out limbs die back below the live crown.
-        for j in range(int(skirt * 2)):
+        for j in range(int(skirt * 1.25)):
             a = j * 2.4
             foot = bole(detail.uniform(.86, skirt + .2))
             d = radial(a) * detail.uniform(.32, 1.29)
             elbow = foot + d * .75 - .12 * UP
-            wood.limb([(foot, .064), (elbow, .04), (foot + d, .023)], 5)
+            wood.limb([(foot, .064), (elbow, .04), (foot + d, .023)], 3)
             if j % 3 == 1:
                 wood.limb([(elbow, .027), (elbow + .34 * radial(a + .66) - .09 * UP, .007)], 3)
 
-    tiers = round((h - skirt) / .96)
-    for tier in range(tiers):
-        t = tier / tiers
-        count = layout.integers(4, 7)
-        phase = layout.uniform(0, math.tau)
-        for j in range(count):
-            if layout.random() < .19 - .12 * t:
-                continue
-            a = phase + (j + layout.uniform(-.22, .22)) * math.tau / count
-            out, side = radial(a), radial(a + math.pi / 2)
-            foot = bole(skirt + (h - skirt) * t + layout.uniform(-.32, .32))
-            length = reach * (1 - t) ** (.68 + .06 * index) * layout.uniform(.69, 1.08)
-            bend = length * layout.uniform(-.12, .12)
-            sag = length * layout.uniform(.045, .16)
-            rise = .79 * t - .23 + layout.uniform(-.26, .27)
-            elbow = foot + .53 * length * out + bend * side + (.53 * rise - sag) * UP
-            end = foot + length * out + rise * UP
-            radius = .019 + .016 * length
-            wood.limb([(foot, radius), (elbow, radius * .62), (end, .011)], 3 if far else 4)
-            # Stagger paired side shoots along the two woody segments. Older branches
-            # have a bare throat and pendulous tips, younger ones turn up into the light.
-            for k, f in enumerate((.32, .46, .58, .71, .83)):
-                root = foot + 2*f*(elbow - foot) if f < .5 else elbow + (2*f - 1)*(end - elbow)
-                sign = -1 if k % 2 else 1
-                spread = layout.uniform(.26, .46) * (1.38 - f)
-                drop = layout.uniform(.02, .23) * (1 - t)
-                size_m = .15 + length * .85
-                tip = root + size_m * (layout.uniform(.22, .41)*out + sign*spread*side
-                                       + (.19*t - drop)*UP)
-                roll = sign * layout.uniform(-.39, .87)
-                leaves.needles(root, tip, size_m * layout.uniform(.092, .166), roll, far, detail)
-            tip = end + (.09 + length * .16) * out + (.17 + .13 * t) * UP
-            leaves.needles(elbow + .31 * (end - elbow), tip, .065 + length * .106, .15, far, detail)
+    # Spiral around the trunk in uneven cohorts, with longer side growth below
+    # the leader. Leave the inner wood exposed only on the oldest limbs.
+    count = round((h - skirt) * 3.8)
+    for j in range(count):
+        t = j / count
+        a = j * 2.4 + layout.uniform(-.49, .49)
+        out, side = radial(a), radial(a + math.pi / 2)
+        foot = bole(skirt + (h - skirt) * t + layout.uniform(-.26, .26))
+        length = reach * (1 - t) ** (.51 + .025 * index) * layout.uniform(.82, 1.27)
+        bend = length * layout.uniform(-.09, .09)
+        sag = length * layout.uniform(.012, .107)
+        rise = .8 * t - .13 + layout.uniform(-.51, .37)
+        rise = max(rise, 1.05 - foot[1])
+        width = .27 + length * layout.uniform(.25, .39)
+        root = foot
+        if t < .49:
+            root = foot + out * length * layout.uniform(.07, .22) - .095 * UP
+            if not far:
+                wood.limb([(foot, .043 + .012 * length), (root + .13 * out, .029)], 3)
+        offset = (root - foot) @ out
+        leaves.bough(foot if far else root, out, side, length if far else length - offset,
+                     rise, bend, sag, width, far, layout)
 
-    # A few short, rising shoots around the leader close the crown without a cap.
-    for j in range(7):
-        f = j / 7
-        start = bole(h - .94 + f * .85)
-        tip = start + (.46 - .39*f) * radial(j*2.4) + (.62 - .29*f) * UP
-        leaves.needles(start, tip, .2 - .13*f, .3, far, detail)
+    for j in range(5):
+        f = j / 5
+        a = j * 2.4
+        leaves.bough(bole(h - 1.32 + f), radial(a), radial(a + math.pi / 2),
+                     .78 - .69*f, .61, .045, .02, .43 - .26*f, far, layout)
     mesh = Mesh()
     wood.write(mesh, bark)
     leaves.write(mesh, pine)
