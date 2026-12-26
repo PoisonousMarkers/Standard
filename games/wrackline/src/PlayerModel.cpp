@@ -1046,7 +1046,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     const float up = b.fresh ? 0.0f : p.feet.y - b.feetY, slope = (0.7f * speed + 0.5f) * dt;
     b.feetY = p.feet.y;
     b.below = fluid && std::abs(up) < 0.7f && onFeet > 0.0f && b.lastState != MoveState::Air ? math::damp(b.below, 0.0f, 11.0f, dt) + math::clamp(up, -slope, slope) - up : 0.0f;
-    b.below = math::clamp(b.below, -0.45f, 0.30f);
+    // A moving deck carries the hips with both boots. Its rise isn't a stair to absorb.
+    const float scripted = std::min(p.boots[0].weight, p.boots[1].weight);
+    b.below = math::clamp(b.below, -0.45f, 0.30f) * (1.0f - scripted);
     b.sit.to(st == MoveState::Slide ? 1.0f : 0.0f, 9.0f, 0.4f, dt);
     b.slid = st != MoveState::Slide ? b.slid : b.lastState == MoveState::Slide ? b.slid + dt : 0.0f; // it holds while the pose lets go
     b.flying = st != MoveState::Air ? 9.0f : b.lastState == MoveState::Air ? b.flying + dt : 0.0f;

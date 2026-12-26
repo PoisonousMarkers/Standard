@@ -231,8 +231,10 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
         if (e.kind == ExitKind::Hatch && !thing.named.empty()) {
             // A dark well just above the baked floor and two inset ladder rungs.
             piece(thing, tube, {0.0f, 0.031f, 0.0f}, {1.35f, 0.014f, 1.35f}, 0x080c10, true);
-            for (float z : {0.46f, 0.56f})
-                piece(thing, cube, {0.0f, 0.061f, z}, {0.53f, 0.035f, 0.042f}, 0x353c3d);
+            for (float x : {-0.26f, 0.26f})
+                piece(thing, cube, {x, 0.065f, 0.54f}, {0.043f, 0.05f, 0.25f}, 0x22282a);
+            piece(thing, cube, {0.0f, 0.067f, 0.56f}, {0.52f, 0.035f, 0.042f}, 0x353c3d);
+            piece(thing, cube, {0.0f, 0.055f, 0.44f}, {0.52f, 0.030f, 0.036f}, 0x151a1d);
         }
         if (e.kind == ExitKind::Boat) {
             // Mooring cleats, clear of the boarding space amidships.

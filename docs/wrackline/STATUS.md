@@ -10,7 +10,14 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 The gate button retracts into a fixed housing. The skip has a grab rail, the boat has a staged pull over
 the gunwale and the hatch hand follows the turning bar. The new boot contacts affect the drawn pose only.
-Shots 94 through 97 repeat so a benchmark includes the action after warm-up. Pending Windows verification.
+Shots 94 through 97 repeat so a benchmark includes the action after warm-up. The camera cut puts
+off-axis arrivals on the clear side of each prop without moving the simulated player.
+
+Windows verification on 26 December 2026 included 1,294 unit tests before the final pose and camera
+adjustments, then 31 focused tests and the raid and Flats gameplay tests on the final build. All passed.
+Reviewed captures of all four staged departures. At 1080p High, Direct3D 12, VSync, ray tracing and DLSS
+off, the 10-second runs averaged 132.7 FPS at the gate, 125.7 on the skip, 118.5 on the boat and
+140.8 at the hatch. The shots exercise a staged route, not every possible arrival in a manual raid.
 
 ## Fourth Windows review build
 

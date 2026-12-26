@@ -595,6 +595,12 @@ void Searching::bodyFor(const PlayerPose& p, float dt) {
         m_near = math::damp(m_near, near, 30.0f, dt);
         low *= m_near, bend = math::lerp(0.22f, bend, m_near), ahead1 *= m_near, twist *= m_near;
     }
+    if (m_v.kind == SearchView::Kind::Control && m_v.contact == SearchView::Contact::Press) {
+        // The last step closes the distance. Reaching with the whole trunk puts the helmet through the shutter.
+        bend = std::min(bend, 0.14f);
+        ahead1 = std::min(ahead1, 0.035f);
+        twist = math::clamp(twist, -0.12f, 0.12f);
+    }
     m_lowNow = math::clamp(low, 0.02f, 1.0f), m_bendNow = math::clamp(bend, -0.05f, 1.15f), m_aheadNow = math::clamp(ahead1, -0.14f, 0.24f);
     m_acrossNow = math::clamp(across, -0.12f, 0.12f), m_twistNow = math::clamp(twist, -0.5f, 0.5f), m_rollNow = math::clamp(roll, -0.25f, 0.25f);
 

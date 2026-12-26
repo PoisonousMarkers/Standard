@@ -169,3 +169,105 @@ TEST_CASE("exits: both boots clear the gunwale and stay fixed to the travelling 
         }
     }
 }
+
+TEST_CASE("exits: live departures start clear of the hull, skip posts, gate jamb and hatch lamp") {
+    ExitPlace e;
+    e.yaw = 1.17f;
+    const vec3 front = yawForward(e.yaw), right = yawRight(e.yaw);
+    ExitMotion m;
+    m.index = 0;
+    for (int frame = 0; frame <= 30; ++frame) {
+        m.left = static_cast<float>(frame) / 60.0f;
+        e.kind = ExitKind::Boat;
+        for (float end : {-1.75f, 0.0f, 1.75f}) {
+            m.start = e.board + front * end - math::kUp;
+            PlayerPose p;
+            m.pose(e, 0.0f, p);
+            CHECK(std::abs(glm::dot(p.feet, right)) > 1.32f);
+            CHECK(std::abs(glm::dot(p.feet, front)) <= 0.901f);
+        }
+        e.kind = ExitKind::Skip;
+        m.start = 1.26f * (front + right);
+        PlayerPose skip;
+        m.pose(e, 0.0f, skip);
+        CHECK(glm::distance(skip.feet, 1.05f * (front + right)) > 0.60f);
+        e.kind = ExitKind::Hatch;
+        m.start = -2.5f * front;
+        PlayerPose hatch;
+        m.pose(e, 0.0f, hatch);
+        CHECK(glm::dot(hatch.feet, front) > 0.85f);
+        CHECK(glm::length(hatch.velocity) < 1.2f);
+        e.kind = ExitKind::Gate;
+        e.board = front * 1.8f;
+        m.start = front + 1.7f * right;
+        PlayerPose gate;
+        m.pose(e, 0.0f, gate);
+        CHECK(glm::length(gate.velocity) < 3.6f);
+        e.board = vec3(0.0f);
+    }
+}
+
+TEST_CASE("exits: the lanyard travels around the buoy and returns to rest after a far-side pull") {
+    ExitPlace e;
+    e.kind = ExitKind::Boat;
+    ExitMotion m;
+    m.index = 1;
+    m.start = yawRight(e.yaw) * 1.15f;
+    const vec3 rest = m.bellGrip(e, 0.0f);
+    vec3 previous = rest;
+    for (int frame = 0; frame <= 51; ++frame) {
+        m.call = static_cast<float>(frame) / 60.0f;
+        const vec3 grip = m.bellGrip(e, 0.0f);
+        CHECK(glm::distance(previous, grip) < 0.31f);
+        CHECK(glm::length(vec2(grip.x, grip.z)) > 0.72f);
+        if (frame == 30) CHECK(grip.x > 0.72f);
+        previous = grip;
+    }
+    CHECK(glm::distance(previous, rest) < 0.001f);
+}
+
+TEST_CASE("exits: the gate reach leaves room for the helmet and settles on the button") {
+    ExitPlace e;
+    e.board = vec3(0.0f, 0.0f, -1.8f);
+    Searching search;
+    for (int frame = 0; frame <= 60; ++frame) {
+        const auto m = exitFilm(e, 0, -1.0f, static_cast<float>(frame) / 60.0f);
+        PlayerPose p;
+        p.motion.fluid = true;
+        m.pose(e, -1.0f, p);
+        search.begin(p, 1.0f / 60.0f);
+        TrunkPose body;
+        search.trunk(body);
+        CHECK(body.chest.x < 0.16f);
+        CHECK(body.ahead < 0.05f);
+        const vec3 shoulder = p.feet + vec3(0.15f, 1.40f, 0.09f);
+        Grasp hand;
+        hand.at = shoulder - 0.48f * math::kUp;
+        HandShape shape{};
+        search.work(0, hand, shape, shoulder, 0.68f);
+        if (frame >= 56) {
+            CHECK(search.holding(0));
+            CHECK(glm::distance(hand.at, m.gateButton(e)) < 0.01f);
+        }
+    }
+}
+
+TEST_CASE("exits: the approach camera keeps the runner in frame beside the descending car") {
+    ExitPlace e;
+    e.kind = ExitKind::Skip;
+    e.board = {2.4f, 0.0f, 2.0f};
+    for (int frame = 0; frame < 240; ++frame) {
+        const auto m = exitFilm(e, 1, 0.0f, static_cast<float>(frame) / 30.0f);
+        PlayerPose p;
+        m.pose(e, 0.0f, p);
+        vec3 eye, look;
+        m.view(e, 0.0f, eye, look);
+        const vec3 forward = glm::normalize(look - eye);
+        const vec3 right = glm::normalize(glm::cross(forward, math::kUp));
+        const vec3 toChest = p.feet + 1.15f * math::kUp - eye;
+        const float halfHeight = glm::dot(forward, toChest) * std::tan(math::radians(25.0f));
+        CHECK(std::abs(glm::dot(toChest, right)) < 0.90f * halfHeight * 16.0f / 9.0f);
+        CHECK(std::abs(glm::dot(toChest, glm::cross(right, forward))) < 0.90f * halfHeight);
+        if (m.left >= 1.0f) CHECK(eye.y > p.feet.y);
+    }
+}
