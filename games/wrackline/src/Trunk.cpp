@@ -77,6 +77,17 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     o.head.z = jog * 0.030f * std::cos(stands - 1.0f);
     o.across = -level * 0.027f * std::cos(stands - 0.15f);
     o.give.x += level * 0.014f * std::cos(stands - 0.35f); // the back bends against it, the head stays nearer the middle
+    // With no stock to brace, the right shoulder leads as the left boot lands. Let the hips
+    // carry the weight across without tipping the whole pack from side to side.
+    if (in.emptyHands > 0.0f) {
+        const float stride = level * in.alongStride;
+        o.pelvis.y = math::lerp(o.pelvis.y, -0.095f * stride, in.emptyHands);
+        o.chest.y = math::lerp(o.chest.y, 0.080f * stride, in.emptyHands);
+        o.pelvis.z *= 1.0f - 0.52f * in.emptyHands;
+        o.chest.z *= 1.0f - 0.83f * in.emptyHands;
+        o.across *= 1.0f - 0.35f * in.emptyHands;
+        o.give.x *= 1.0f - 0.35f * in.emptyHands;
+    }
     // Down fast into the step, up out of it with a push; walking, up over the leg that stands.
     const float drops = 2.0f * (cycle - pi * (in.share + 0.5f)), walks = 2.0f * (cycle - 0.5f * pi);
     const float fall = std::cos(drops + 0.42f * (1.0f - std::cos(drops)));
@@ -94,7 +105,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     // The hips go first, the chest comes after them: in a start it is left behind, in a stop it carries on.
     const float feet = std::max(in.ground, 0.55f * in.air);
     const float fast = in.ahead > 0.0f ? 0.215f * std::pow(in.ahead / 4.4f, 1.2f) : 0.004f * in.ahead;
-    const float lean = feet * (fast + 0.090f * in.sprint) * (1.0f - 0.45f * in.aim) * (1.0f - 0.22f * (1.0f - in.loose) * (1.0f - in.sprint));
+    const float lean = feet * math::lerp(fast + 0.090f * in.sprint, 0.72f * fast, in.emptyHands) * (1.0f - 0.45f * in.aim) * (1.0f - 0.22f * (1.0f - in.loose) * (1.0f - in.sprint));
     if (in.fresh) m_hipLean.put(lean), m_chestLean.put(lean);
     m_hipLean.to(lean, 15.0f, 0.90f, dt);
     m_chestLean.to(lean, 9.0f, 0.80f, dt);

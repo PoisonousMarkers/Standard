@@ -1,4 +1,8 @@
 #include "PictureLooks.h"
+#include "UiFonts.h"
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
+#include <core/Log.h>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -145,15 +149,16 @@ int pictureLookOf(const std::string& given) {
 // Under the aim, over whatever the scene shows. Each scene has its own, made when it is first wanted.
 class LookSwitch::Card : public UiNode {
 public:
-    static constexpr const char* kId = "picture_look";
+    static constexpr const char* kId = "appearance_card";
     Card() {
         layout.absolute = true;
         setSize(percent(100), percent(100));
         setId(kId);
     }
-    const char* typeName() const override { return "picture_look"; }
+    const char* typeName() const override { return "appearance_card"; }
     float value() const override { return static_cast<float>(look); }
     int look = 0;
+    bool font = false;
     float shown = 0.0f; // 0..1
 
 protected:
@@ -162,8 +167,9 @@ protected:
         const float k = std::max(ctx.scale(), 1e-3f), alpha = paint.opacity * shown;
         const vec2 size = paint.rect.size / k;
         const PictureLook& l = pictureLook(look);
-        char number[24];
-        std::snprintf(number, sizeof(number), "Look %d of %d", look + 1, pictureLooks());
+        char number[64];
+        if (font) std::snprintf(number, sizeof(number), "%s   %d / %d", kUiFamilies[look].name, look + 1, kUiFamilyCount);
+        else std::snprintf(number, sizeof(number), "Look %d of %d", look + 1, pictureLooks());
         const auto laid = [&](const std::string& t, float points, bool bold, vec4 colour) {
             TextFormat f;
             f.font = bold ? ctx.boldFont() : ctx.font();
@@ -173,13 +179,14 @@ protected:
             return layoutText(t, f, 0.0f);
         };
         const vec4 cream(0.93f, 0.92f, 0.89f, 1.0f), soft(0.93f, 0.92f, 0.89f, 0.72f);
-        const TextLayout lines[] = {laid(number, 17.0f, false, soft), laid(l.name, 34.0f, true, cream), laid(l.what, 19.0f, false, cream),
-                                    laid("L  next      O  back      hold L  as it is", 18.0f, false, cream)};
-        const float gaps[] = {0.0f, 0.0f, 3.0f, 9.0f};
+        const TextLayout lines[] = {laid(number, font ? 22.0f : 17.0f, font, font ? cream : soft),
+                                    laid(font ? "L  next     O  back     Hold L  reset" : l.name, font ? 16.0f : 34.0f, !font, font ? soft : cream),
+                                    font ? TextLayout{} : laid(l.what, 19.0f, false, cream)};
+        const float gaps[] = {0.0f, font ? 3.0f : 0.0f, font ? 0.0f : 3.0f};
         vec2 all(0.0f);
         for (size_t i = 0; i < std::size(lines); ++i) all = {std::max(all.x, lines[i].size.x), all.y + gaps[i] + lines[i].size.y};
         // Nearly solid: it has to be read over every one of them.
-        const vec2 edge(28.0f, 14.0f), at((size.x - all.x) * 0.5f, size.y * 0.59f); // clear of the clock, the aim and the notices
+        const vec2 edge(20.0f, 10.0f), at((size.x - all.x) * 0.5f, font ? size.y - all.y - 38.0f : size.y * 0.59f); // clear of the clock, the aim and the notices
         list.rect((at - edge) * k, (all + edge * 2.0f) * k, vec4(0.035f, 0.04f, 0.045f, 0.86f * alpha), 5.0f * k);
         float y = at.y;
         for (size_t i = 0; i < std::size(lines); ++i) {
@@ -201,19 +208,44 @@ void LookSwitch::onDetach() {
     m_app = nullptr;
 }
 
+void LookSwitch::startFonts(int first, bool remember, bool named) {
+    if (remember) {
+        const auto& cfg = m_app->config();
+        if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
+            m_fontFile = std::string(pref) + "ui-font.txt";
+            SDL_free(pref);
+            size_t size = 0;
+            if (char* data = static_cast<char*>(SDL_LoadFile(m_fontFile.c_str(), &size))) {
+                first = uiFontOf(std::string_view(data, size));
+                SDL_free(data);
+            }
+        }
+    }
+    selectUiFont(std::max(0, first));
+    if (named) m_fontCard = true, m_since = 0.0f;
+}
+
+void LookSwitch::changeFont(int i) {
+    selectUiFont(i, &m_app->scene()->ui());
+    m_fontCard = true;
+    m_since = 0.0f;
+    const std::string_view name = kUiFamilies[uiFont()].name;
+    if (!m_fontFile.empty() && !SDL_SaveFile(m_fontFile.c_str(), name.data(), name.size())) SD_WARN("Could not save font: {}", SDL_GetError());
+}
+
 void LookSwitch::onFrame(float dt) {
     if (!m_app || !m_app->scene()) return;
     if (!m_folder.empty()) return takeNext();
     const Input& in = m_app->input();
     const bool down = in.held(kNext) && !in.textInputWanted(), back = in.held(kBack) && !in.textInputWanted();
-    if (back && !m_backDown) show(m_at - 1);
+    if (back && !m_backDown) changeFont(uiFont() - 1);
     m_backDown = back;
     if (down && !m_down) {
-        show(m_at + 1);
+        changeFont(uiFont() + 1);
         m_held = 0.0f;
     } else if (down && m_held < kHold) {
         m_held += dt;
-        if (m_held >= kHold) show(0);
+        if (m_held >= kHold) changeFont(0);
     }
     m_down = down;
 
@@ -224,7 +256,8 @@ void LookSwitch::onFrame(float dt) {
     Card* card = scene.ui().root().find<Card>(Card::kId);
     if (!card && shown <= 0.0f) return;
     if (!card) card = &scene.ui().root().add<Card>();
-    card->look = m_at;
+    card->font = m_fontCard;
+    card->look = m_fontCard ? uiFont() : m_at;
     card->shown = shown;
     if (shown > 0.0f) card->setIndexInParent(static_cast<size_t>(-1)); // over pages that were opened since
 }
@@ -252,6 +285,7 @@ void LookSwitch::takeNext() {
 }
 
 void LookSwitch::show(int i) {
+    m_fontCard = false;
     m_at = (i % pictureLooks() + pictureLooks()) % pictureLooks();
     m_since = 0.0f;
 }

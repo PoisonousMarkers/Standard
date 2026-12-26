@@ -1,4 +1,5 @@
 #include "HudInk.h"
+#include "UiFonts.h"
 #include "Fittings.h"
 #include <algorithm>
 #include <cmath>
@@ -61,7 +62,7 @@ bool HudInk::rests(const Font* font, float points, vec2 pixels) {
 TextFormat HudInk::format(float points, Face face, Side side) {
     TextFormat f;
     FontRef own;
-    if (face == Engraved || face == Narrow) {
+    if (uiFont() == 0 && (face == Engraved || face == Narrow)) {
         FontRef& kept = m_faces[face == Narrow];
         if (!kept && art("strip.png")) kept = hudFace(face); // the tests have no files
         own = kept;

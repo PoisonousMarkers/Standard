@@ -297,9 +297,10 @@ void HudAim::beside(HudInk& ink, vec2 at, float out) const {
             ink.alpha *= now;
             const vec2 under = at + vec2(0.0f, std::max(out + 40.0f, 74.0f) );
             if (m.reserve == 0) {
-                const vec2 e = ink.measure("No rounds left", 21.0f);
+                const char* hint = m.keys.pad ? "No rounds left   LB + RB  Kick" : "No rounds left   X  Kick";
+                const vec2 e = ink.measure(hint, 21.0f);
                 ink.plate(under - vec2(0.5f * e.x + 14.0f, 2.0f), {e.x + 28.0f, 34.0f});
-                ink.line("No rounds left", under + vec2(0.0f, 15.0f), 21.0f, kWhite, HudInk::Middle);
+                ink.line(hint, under + vec2(0.0f, 15.0f), 21.0f, kWhite, HudInk::Middle);
             } else {
                 const float word = ink.measure("Reload", 21.0f, HudInk::Bold).x, all = 28.0f + 10.0f + word;
                 ink.plate(under - vec2(0.5f * all + 10.0f, 4.0f), {all + 24.0f, 38.0f});

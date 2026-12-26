@@ -1,5 +1,6 @@
 // The real Flats: reading a site's file, and the ground made of all that are there. The whole map is built once,
 // from the shipped files; what is wrong with one of those is said by name.
+#include "FlatsGrowth.h"
 #include "FlatsLand.h"
 #include "Gantry.h"
 #include "LineGun.h"
@@ -8,6 +9,7 @@
 #include "PlayerMotor.h"
 #include "RaidGame.h"
 #include "Roster.h"
+#include "SiteView.h"
 #include "TideGround.h"
 #include "assets/Assets.h"
 #include <chrono>
@@ -124,6 +126,154 @@ Whole& flats() {
     return w;
 }
 } // namespace
+
+TEST_CASE("site detail: all the parts of a prop change together even when its distant model is shorter") {
+    SiteDetail detail;
+    const AABB farBox{{-1.98f, -0.2f, -0.7f}, {1.98f, 1.2f, 0.7f}};
+    const AABB pipe{{-2.01f, -0.2f, -0.7f}, {2.01f, 1.2f, 0.7f}};
+    const auto move = [&](float x) { return detail.select({x, 0.0f, 0.0f}, 1.0f); };
+
+    detail.add({kNullEntity, SiteView::kFar}, farBox);
+    CHECK(move(12.0f)); // only the distant model has arrived
+    CHECK(detail.shown == SiteView::kFar);
+    detail.add({kNullEntity, 0.0f}, pipe);
+    CHECK(move(12.0f));
+    CHECK(detail.shown == 0.0f);
+    detail.add({kNullEntity, 0.0f}, farBox);
+    CHECK(move(12.0f)); // the new part must be shown too
+
+    CHECK(detail.bounds.max.x == pipe.max.x);
+    CHECK_FALSE(move(152.0f)); // the eye lies between the two outlines' thresholds
+    CHECK(move(154.0f));
+    CHECK(detail.shown == SiteView::kFar);
+    CHECK_FALSE(move(151.8f)); // a small backstep must not switch back
+    CHECK(move(150.0f));
+    CHECK(detail.shown == 0.0f);
+}
+
+TEST_CASE("site detail: a wider distant model cannot leave a gap at the swap") {
+    SiteDetail detail;
+    const vec3 eye{-151.8f, 0.0f, 0.0f};
+    detail.add({kNullEntity, SiteView::kLittle}, {{-1.729f, -1.0f, -1.0f}, {2.233f, 2.5f, 1.5f}});
+    detail.select(eye, 1.0f); // past the swap but the far version is still loading
+    CHECK(detail.shown == SiteView::kLittle);
+    detail.add({kNullEntity, SiteView::kFar}, {{-1.907f, -1.0f, -1.0f}, {2.233f, 2.5f, 1.5f}});
+    detail.select(eye, 1.0f);
+    CHECK(detail.shown == SiteView::kLittle);
+    detail.select({-154.0f, 0.0f, 0.0f}, 1.0f);
+    CHECK(detail.shown == SiteView::kFar);
+}
+
+TEST_CASE("site detail: a sight brings back the outline and the finer mesh") {
+    SiteDetail detail;
+    const AABB box{{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    detail.add({kNullEntity, 0.0f}, box);
+    detail.add({kNullEntity, SiteView::kLittle}, box);
+    const vec3 eye{220.0f, 0.0f, 0.0f};
+    detail.select(eye, 1.0f);
+    CHECK(detail.shown < 0.0f);
+    detail.select(eye, 0.5f);
+    CHECK(detail.shown == SiteView::kLittle);
+    detail.select(eye, 0.25f);
+    CHECK(detail.shown == 0.0f);
+
+    SiteDetail stone;
+    stone.add({kNullEntity, 0.0f}, box, SiteDetail::Reach::NoFarModel);
+    stone.select(eye, 0.5f);
+    CHECK(stone.shown < 0.0f);
+    stone.select({75.0f, 0.0f, 0.0f}, 1.0f);
+    CHECK(stone.shown == 0.0f);
+
+    SiteDetail fittings;
+    fittings.add({kNullEntity, 0.0f}, box, SiteDetail::Reach::NearOnly);
+    fittings.select(eye, 0.5f);
+    CHECK(fittings.shown < 0.0f);
+    fittings.select(eye, 0.25f);
+    CHECK(fittings.shown == 0.0f);
+}
+
+TEST_CASE("site detail: backdrop materials stay on their authored side of the far boundary after loading") {
+    SiteDetail roofs, wall, both;
+    const AABB box{{-4.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 1.0f}};
+    const vec3 inside{SiteView::kFar - 0.1f, 0.0f, 0.0f}, outside{SiteView::kFar, 0.0f, 0.0f};
+    const auto backdrop = SiteDetail::Reach::Backdrop;
+    roofs.add({kNullEntity, 0.0f}, box, backdrop);
+    wall.add({kNullEntity, SiteView::kFar}, box, backdrop);
+    roofs.select(outside, 1.0f, true); // while loading, an available version can stand in
+    wall.select(inside, 1.0f, true);
+    CHECK(roofs.shown == 0.0f);
+    CHECK(wall.shown == SiteView::kFar);
+    roofs.select(outside, 1.0f);
+    wall.select(inside, 1.0f);
+    CHECK(roofs.shown < 0.0f);
+    CHECK(wall.shown < 0.0f);
+    roofs.select(inside, 1.0f);
+    wall.select(outside, 1.0f);
+    CHECK(roofs.shown == 0.0f);
+    CHECK(wall.shown == SiteView::kFar);
+
+    both.add({kNullEntity, SiteView::kFar}, box, backdrop);
+    both.add({kNullEntity, 0.0f}, box, backdrop);
+    both.select(inside, 1.0f);
+    CHECK(both.shown == 0.0f);
+    both.select(outside, 1.0f);
+    CHECK(both.shown >= 0.0f);
+}
+
+TEST_CASE("flats: weathering leaves the tide line and seams at their painted heights") {
+    for (const char* name : {"cast", "cast_low", "barge", "hull", "lightship", "wreck"}) {
+        CAPTURE(name);
+        sd::Material wall;
+        SiteView::soak(wall, name);
+        CHECK(wall.macroVariation > 0.0f);
+        CHECK(wall.antiTiling == 0.0f);
+        CHECK(wall.detailScale == 0.0f);
+    }
+    sd::Material steel;
+    SiteView::soak(steel, "steel");
+    CHECK(steel.detailScale > 1.0f);
+    for (const char* name : {"lamp", "blue", "glass", "floor", "weed", "shadow"}) {
+        CAPTURE(name);
+        sd::Material other;
+        SiteView::soak(other, name);
+        CHECK(other.macroVariation == 0.0f);
+        CHECK(other.detailScale == 0.0f);
+    }
+}
+
+TEST_CASE("flats: a step across a grass detail boundary does not swap blades back and forth") {
+    useAssets();
+    const auto bytes = assets::readBytes("sites/flats.plants");
+    REQUIRE(bytes.has_value());
+    std::vector<FlatsGrowth::Kind> kinds;
+    std::vector<FlatsGrowth::Plant> plants;
+    REQUIRE(FlatsGrowth::read(*bytes, kinds, plants));
+    int checked = 0;
+    for (const auto& grass : kinds) {
+        if (grass.name != "cordgrass" && grass.name != "marram") {
+            CHECK(grass.level(grass.from[0] + 0.01f, 0) == 1);
+            continue;
+        }
+        ++checked;
+        for (u8 i = 0; i < 3; ++i) {
+            const float edge = grass.from[i];
+            u8 nearLevel = grass.level(edge - 1.0f), farLevel = grass.level(edge + 1.0f);
+            for (float offset : {0.08f, -0.06f, 0.0f, -0.09f, 0.1f}) {
+                nearLevel = grass.level(edge + offset, nearLevel);
+                farLevel = grass.level(edge + offset, farLevel);
+                CHECK(nearLevel == i);
+                CHECK(farLevel == i + 1);
+            }
+            CHECK(grass.level(edge + 0.3f, nearLevel) == i + 1);
+            CHECK(grass.level(edge - 0.3f, farLevel) == i);
+            CHECK(grass.level(edge) == i + 1); // first sight or independent still
+            CHECK(grass.level(edge - 0.01f) == i);
+        }
+        CHECK(grass.level(3.0f, 3) == 0);
+        CHECK(grass.level(55.0f, 0) == 3);
+    }
+    CHECK(checked == 2);
+}
 
 TEST_CASE("site file: places become the world's and degrees radians") {
     const SiteFile s = small();

@@ -20,6 +20,7 @@ struct PlayerPose {
     bool climbsLedge = false;        // the next two are known
     vec3 ledge{0.0f}, ledgeWay{0.0f, 0.0f, -1.0f}; // the edge it climbs, before the middle of the body, and the way over it
     float reload = 1.0f, swap = 1.0f, kick = 0.0f;                // progress; 1 = not doing it
+    float melee = 1.0f;             // front kick, from gathering weight to standing again
     float swapTime = 0.45f, sinceShot = 10.0f, dip = 0.0f;        // seconds, seconds, metres a landing pushes the view down
     int weapon = 0, nextWeapon = 0;
     std::array<bool, kWeaponCount> has{true, true, true}; // the yard's three; // guns it doesn't have are not drawn

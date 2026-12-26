@@ -1,7 +1,5 @@
 #pragma once
-// One key goes through everything the picture could look like: graded like films, drawn, or seen through some
-// machine. For choosing how the game should look one day; the first look is the game's own, and the one it starts with.
-// It lies over whatever scene is shown, in the town as in a raid, and changes nothing but the picture.
+// Picture looks remain available for scripted comparisons. The live keys preview UI fonts.
 #include <app/Application.h>
 #include <memory>
 #include <render/RenderSettings.h>
@@ -31,6 +29,7 @@ public:
 
     int at() const { return m_at; }
     void show(int i); // with its name
+    void startFonts(int first, bool remember, bool named);
     // For comparing: once the scene has stood for `settle` frames, a picture of it in every look, then the end.
     void takeAll(std::string folder, int settle = 30) { m_folder = std::move(folder), m_wait = settle, m_at = 0; }
 
@@ -41,6 +40,9 @@ private:
     class Card;
     Application* m_app = nullptr;
     int m_at = 0;
+    std::string m_fontFile;
+    bool m_fontCard = false;
+    void changeFont(int i);
     bool m_told = true;    // the name is shown at all
     float m_held = 0.0f;
     float m_since = 1e6f;  // since it was changed

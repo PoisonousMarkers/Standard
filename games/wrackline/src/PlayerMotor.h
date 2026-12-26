@@ -26,7 +26,7 @@ struct PlayerInput {
     bool sprint = false, jumpHeld = false, aim = false, fireHeld = false;
     bool jumpPressed = false, crouchPressed = false, rollPressed = false, healPressed = false, stimPressed = false;
     bool holdToCrouch = false, crouchHeld = false; // with holdToCrouch, letting go stands up
-    bool firePressed = false, reloadPressed = false;
+    bool firePressed = false, reloadPressed = false, melee = false;
     int selectWeapon = -1, cycleWeapon = 0;
     bool walkOnly = false; // hands busy: no faster than the aimed walk
     bool softly = false;   // the steps up to a container: heard no further than an aimed walk

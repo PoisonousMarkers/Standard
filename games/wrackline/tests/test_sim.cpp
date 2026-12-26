@@ -31,7 +31,7 @@ struct Game {
             marks.insert(marks.end(), sim.marks.begin(), sim.marks.end());
             sim.fx.clear();
             sim.marks.clear();
-            in.firePressed = in.jumpPressed = in.reloadPressed = in.rollPressed = in.healPressed = in.stimPressed = false;
+            in.melee = in.firePressed = in.jumpPressed = in.reloadPressed = in.rollPressed = in.healPressed = in.stimPressed = false;
             in.selectWeapon = -1;
         }
     }
@@ -56,6 +56,81 @@ struct Game {
     }
 };
 } // namespace
+
+TEST_CASE("sim: a kick needs no rounds and strikes once at the reach of the boot") {
+    Game g;
+    g.sim.start(Area::Range);
+    const vec3 target = g.sim.yard().targetSpots.front();
+    g.sim.motor().teleport(target - vec3(1.0f, 0, 0));
+    g.sim.setLook(-0.5f * math::kPi, 0.0f);
+    Sim::Supplies s;
+    s.guns.guns[static_cast<size_t>(g.sim.guns().current())] = true;
+    g.sim.supply(s);
+    g.step(10);
+    REQUIRE(g.sim.guns().ammo() == 0);
+    SUBCASE("the hit comes with the foot and another press during recovery does nothing") {
+        g.in.melee = true;
+        g.step(10);
+        CHECK(g.sim.melee(1.0f) < 0.40f);
+        CHECK(g.marks.empty());
+        g.step(6);
+        REQUIRE(g.marks.size() == 1);
+        CHECK(g.sim.board().damage > 0.0f);
+        g.in.melee = true;
+        g.step(30);
+        CHECK(g.marks.size() == 1);
+        CHECK(g.sim.melee(1.0f) == 1.0f);
+        g.in.melee = true;
+        g.step(20);
+        CHECK(g.marks.size() == 2);
+        CHECK(g.sim.guns().ammo() == 0);
+        CHECK(g.sim.bullets().empty());
+    }
+    SUBCASE("an empty magazine waits for the foot to come back before reloading") {
+        s.guns.supply(g.sim.guns().current()) = 8;
+        g.sim.supply(s);
+        g.in.melee = true;
+        g.step(20);
+        CHECK(g.sim.melee(1.0f) < 1.0f);
+        CHECK_FALSE(g.sim.guns().reloading());
+        g.step(20);
+        CHECK(g.sim.guns().reloading());
+    }
+    SUBCASE("empty hands can finish a target") {
+        g.sim.supply({});
+        REQUIRE(g.sim.guns().bare());
+        for (int i = 0; i < 16 && g.count(Fx::BoardDown) == 0; ++i) {
+            g.in.melee = true;
+            g.step(40);
+        }
+        CHECK(g.count(Fx::BoardDown) == 1);
+        REQUIRE_FALSE(g.marks.empty());
+        CHECK(g.marks.back() == Mark::Kill);
+    }
+    SUBCASE("a step too far") {
+        g.sim.motor().teleport(target - vec3(1.6f, 0, 0));
+        g.step(5);
+        g.in.melee = true;
+        g.step(40);
+        CHECK(g.marks.empty());
+    }
+    SUBCASE("a turn as the foot comes up can miss") {
+        g.in.melee = true;
+        g.step(6);
+        g.sim.setLook(0.5f * math::kPi, 0.0f);
+        g.step(34);
+        CHECK(g.marks.empty());
+    }
+    SUBCASE("a wall stops the boot") {
+        const Entity e = g.world.create(Transform{target + vec3(-0.35f, 0.6f, 0), quat(1, 0, 0, 0), vec3(0.1f, 1.2f, 1)});
+        g.world.add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
+        g.world.add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
+        g.physics.sync();
+        g.in.melee = true;
+        g.step(40);
+        CHECK(g.marks.empty());
+    }
+}
 
 TEST_CASE("sim: the camera stays out of walls and the dot is honest") {
     Game g;

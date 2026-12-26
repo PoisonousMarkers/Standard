@@ -197,15 +197,15 @@ void LootScene::stageLoot() {
     if (n == 4) give({{"wheel_motor", 2}, {"weapon_drawing", 1}, {"books", 2}, {"camera_glass", 3}, {"pump_valve", 3}});
     if (n == 2 || n == 3) m_stagedUse = true; // 2: caught in the middle, 3: until it is searched
     if (n == 4) openPack(-1);
-    if (n == 5 || n == 6 || n == 8) {
+    if (n == 5 || n == 6 || n == 8 || n == 9) {
         if (n == 5) m_sim->motor().teleport({-34, 0, -35}); // the empty lane
         const float yaw = n == 5 ? 0.5f * math::kPi : m_sim->yaw() + math::kPi;
         const vec3 feet = m_sim->motor().feet(), ahead = yawForward(yaw), right = yawRight(yaw);
         m_sim->setLook(yaw, n == 5 ? -0.2f : -0.35f);
-        m_wrecks = n == 5 ? 14 : 4; // a Drover, a Bulwark; with the usual seed both have their core
+        m_wrecks = n == 5 ? 14 : n == 9 ? 1 : 4; // Drover, Picker or Bulwark
         if (n == 5) fakeWreck(feet + ahead * 3.6f + right * 0.9f, yaw + math::kPi + 0.5f), m_notice.clear();
-        else fakeWreck(feet + ahead * 2.6f + right * 0.5f, yaw + math::kPi + 0.4f);
-        if (n == 8) m_notice.clear();
+        else fakeWreck(feet + ahead * (n == 9 ? 1.8f : 2.6f) + right * 0.5f, yaw + math::kPi + 0.4f);
+        if (n == 8 || n == 9) m_notice.clear();
         m_stagedUse = n == 6; // until it is searched
     }
 }

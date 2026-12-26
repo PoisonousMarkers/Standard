@@ -275,7 +275,7 @@ struct StaitheView::Impl {
         p.yaw = walk->yaw(), p.pitch = walk->pitch();
         p.state = motor.state();
         p.sprinting = motor.sprinting();
-        p.gunLowered = true;
+        p.gunLowered = p.bare = true; // both shoulders are free here
         p.has.fill(false);
         p.stride = motor.stridePhase(alpha);
         p.dip = walk->dip(alpha);

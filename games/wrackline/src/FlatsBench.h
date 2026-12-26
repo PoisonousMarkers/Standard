@@ -14,10 +14,22 @@ class RaidScene;
 
 struct FlatsBenchOptions {
     std::string file = "wrackline-flats-bench.txt";
-    int settle = 60, frames = 240; // at each stop
+    int settle = 60, frames = 240; // the fight measures five times as many frames
     int stops = 0;                 // 0: all
     std::string only;              // the one with this in its name, "Fight" or "Causeway"; empty: all
     bool passes = true;            // the times of the passes on the graphics card too; that takes half as long again
+};
+
+// Count what was measured, including a partial stop if the run ended early.
+struct FlatsBenchTotals {
+    size_t frames = 0;
+    double ms = 0.0;
+
+    void add(const std::vector<float>& times) {
+        frames += times.size();
+        for (float t : times) ms += static_cast<double>(t);
+    }
+    double fps() const { return ms > 0.0 ? 1000.0 * static_cast<double>(frames) / ms : 0.0; }
 };
 
 // Memory of this program, MB. 0: not known here.

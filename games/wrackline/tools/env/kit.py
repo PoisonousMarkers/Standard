@@ -721,6 +721,7 @@ class Mesh:
         """What the tide left lying: `n` small things within `r` metres of (x, z), closer together toward the middle, seen from near only.
         kind: shells, pebbles, wrack, casts (worms), bits (broken concrete) or mixed; y: a height, or a function (x, z) -> height; size:
         1 is life size; squeeze below 1 makes a line of it (a tide mark) that runs along `yaw`. Up to 9 triangles each."""
+        if not 0 <= squeeze <= 1: raise ValueError("litter squeeze must be a fraction of the patch radius")
         R, o = s.stack[-1]; g = at_random(*(R @ np.array([x, 0, z], float) + o), r, n); ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); Y = y if callable(y) else lambda *_: y
         kinds = dict(mixed=("shells", "shells", "pebbles", "pebbles", "wrack", "casts"), tide=("wrack", "wrack", "shells", "pebbles")).get(kind, (kind,)); knots = g.normal(0, .45, (max(2, n // 9), 2))
         for _ in range(n):
