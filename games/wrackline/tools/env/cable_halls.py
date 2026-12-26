@@ -266,27 +266,77 @@ def bridge_post(m, lo, hi, q): m.box(lo, hi, .03, "steel")
 
 @D.look("duct_stack")
 def duct_stack(m, lo, hi, q):
-    """Cast duct blocks for sea cables, 2 x 2 ways each, stacked with their mouths outward and strapped."""
-    L, d, h = pieces.frame(m, lo, hi); cols, rows = max(1, round(2 * L / 1.0)), 4 if h > 2 else 2; w, H_ = 2 * L / cols, (h - .1) / rows; r = m.rng; ang = [(k + .5) * math.tau / 8 for k in range(8)]
-    for x in (-L * .7, L * .1, L * .75): m.box((x - .07, 0, -d + .06), (x + .07, .1, d - .06), .01, "rubber")
+    """Paired ways in precast concrete. A bell mouth protects the cable where it leaves its sleeve."""
+    L, d, h = pieces.frame(m, lo, hi)
+    cols, rows = max(1, round(2 * L)), 4 if h > 2 else 2
+    w, H_ = 2 * L / cols, (h - .1) / rows
+    r, wear = m.rng, kit.at_random(*lo)
+    # Three arcs to a side. Smooth normals on the bore, a hard break at the lip.
+    angles = math.pi / 4 + np.arange(13) * math.tau / 12
+    ring = np.column_stack((np.cos(angles), np.sin(angles), np.zeros(13)))
+
+    def way(cx, cy, f, sg, hw, hh):
+        centre = np.array([cx, cy, f])
+        rim = centre + .144 * ring
+        if wear.random() < .35:                             # an occasional nick where a cable was hauled out
+            k = wear.integers(6, 11)
+            rim[k] += ring[k] * wear.uniform(.008, .019)
+        outer = [centre + (u * hw, v * hh, 0) for u, v in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+        for side in range(4):
+            A, B = outer[side], outer[(side + 1) % 4]
+            p0, p1, p2, p3 = rim[3 * side:3 * side + 4]
+            for tri in ((A, p0, p1), (A, p1, p2), (A, p2, B), (B, p2, p3)):
+                m.face(tri, (0, 0, sg), style="block")
+
+        throat = centre + .118 * ring - (0, 0, sg * .028)
+        back = throat.copy()
+        back[:, 2] = sg * (d - .27)                       # into the common dark backing
+        idx = [(k, k + 1, k + 14, k, k + 14, k + 13) for k in range(12)]
+        if sg < 0: idx = [t[::-1] for t in idx]
+        for front, end, slope, mat in ((rim, throat, .026 / .028, "cast"), (throat, back, 0, "iron")):
+            normals = (-ring + (0, 0, sg * slope)) / math.sqrt(1 + slope * slope)
+            uv = [(cx + t * .13 / 8, (cy + z) / 8) for z in (0, np.linalg.norm(front[0] - end[0])) for t in angles]
+            m.raw(np.vstack((front, end)), np.vstack((normals, normals)), uv, idx, mat)
+
     for i in range(cols):
+        x = -L + (i + .5) * w
+        m.box((x - .10, 0, -d + .06), (x + .10, .1, d - .06), 0, "rubber")
         for j in range(rows):
-            x, y = -L + (i + .5) * w, .1 + j * H_; e = r.uniform(-.008, .008) if j else 0; a, b = w / 2 - .008, H_ - .006; m.box((x - a, y, -d + .05 + e), (x + a, y + b, d - .05 + e), 0, base=0, skip="ns" if j == rows - 1 else "nst")
+            y, e = .1 + j * H_, r.uniform(-.008, .008) if j else 0
+            a, b, c = w / 2 - .008, H_ - .006, wear.uniform(.014, .025)
+            m.box((x - a, y, -d + .05 + e + c), (x + a, y + b, d - .05 + e - c), 0, base=0, skip="ns")
             for sg in (-1, 1):
                 f = sg * (d - .05) + e
-                for o in (-1, 1):                            # half a face with a round way through it
-                    cx, cy = x + o * a / 2, y + b / 2; q = min(a / 2, b / 2) * .60; hw, hh = a / 2, b / 2; C = [(cx + q * math.cos(t), cy + q * math.sin(t)) for t in ang]
-                    O = [(cx + hw * (1 if abs(math.cos(t)) > abs(math.sin(t)) else abs(math.cos(t)) / abs(math.sin(t)) * .9) * np.sign(math.cos(t)), cy + hh * (1 if abs(math.sin(t)) > abs(math.cos(t)) else abs(math.sin(t)) / abs(math.cos(t)) * .9) * np.sign(math.sin(t))) for t in ang]
-                    for k in range(8):
-                        k2 = (k + 1) % 8; P = [(*C[k], f), (*C[k2], f), (*O[k2], f), (*O[k], f)]
-                        if abs(O[k][0] - O[k2][0]) > 1e-6 and abs(O[k][1] - O[k2][1]) > 1e-6: P.insert(3, (cx + hw * np.sign(math.cos(ang[k] + math.pi / 8)), cy + hh * np.sign(math.sin(ang[k] + math.pi / 8)), f))
-                        m.face(P, (0, 0, sg), base=0, style="block"); m.face([(*C[k], f), (*C[k2], f), (*C[k2], f - sg * .16), (*C[k], f - sg * .16)], (cx - (C[k][0] + C[k2][0]) / 2, cy - (C[k][1] + C[k2][1]) / 2, 0), base=0, style="clean")
-                    m.face([(*c, f - sg * .16) for c in C], (0, 0, sg), "seal")
-    m.box((-L + .06, .14, -d + .26), (L - .06, h - .06, d - .26), 0, "seal", skip="")      # no daylight through the joints
-    for x in (-L * .45, L * .5):
-        m.box((x - .03, .06, -d + .0), (x + .03, h + .012, -d + .012), 0, "iron", skip=""); m.box((x - .03, .06, d - .012), (x + .03, h + .012, d), 0, "iron", skip=""); m.box((x - .03, h - .004, -d), (x + .03, h + .014, d), 0, "iron", skip="")
-    for _ in range(3):                                       # ends of cable left in the ways
-        i, j, sg = r.integers(cols), r.integers(rows), r.choice((-1, 1)); x, y = -L + (i + .25 + .5 * r.integers(2)) * w, .1 + (j + .5) * H_; m.tube([(x, y - .05, sg * (d - .2)), (x, y - .06, sg * (d + .02)), (x + .02, y - .1, sg * (d + .08))], .085, 9, "cable"); m.lathe((x + .02, y - .1, sg * (d + .082)), "z", [(0, 0), (sg * .004, .08)][::-sg], 9, "iron")
+                # A chamfer all round the end of the block. The two faces meet at the central web.
+                corners = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
+                edges = [[(x + u * (a - t), y + b / 2 + v * (b / 2 - t), f - sg * (c - t)) for u, v in corners] for t in (0, c)]
+                for k in range(4):
+                    m.face([edges[0][k-1], edges[0][k], edges[1][k], edges[1][k-1]], (0, 0, sg), style="block")
+                for o in (-1, 1): way(x + o * (a - c) / 2, y + b / 2, f, sg, (a - c) / 2, b / 2 - c)
+    m.box((-L + .06, .14, -d + .26), (L - .06, h - .06, d - .26), 0, "seal", skip="")
+
+    # The straps pass between the ways. Folded clips and the heads of their rivets are seen up close.
+    for x in ((-L + w / 2, L - w / 2) if cols > 1 else (0,)):
+        for sg in (-1, 1):
+            m.box((x - .03, .08, sg * (d - .054)), (x + .03, h + .006, sg * (d - .033)), 0, "iron", skip="")
+            y = .1 + (rows - 1.5) * H_ + wear.uniform(-.12, .12)
+            m.box((x - .046, y - .08, sg * (d - .042)), (x + .046, y + .08, sg * (d - .017)), 0, "iron", skip="", near=True)
+            for dy in (-.045, .045):
+                m.lathe((x, y + dy, sg * (d - .017)), "z", [(0, .017), (sg * .012, .012), (sg * .012, 0)][::sg], 6, "iron", True)
+        m.box((x - .03, .076, -d + .038), (x + .03, .093, d - .038), 0, "iron", skip="")
+        m.box((x - .03, h - .008, -d + .038), (x + .03, h + .01, d - .038), 0, "iron", skip="")
+
+    used = set()
+    for _ in range(3):                                       # same draws as before for the rest of the hall
+        i, j, sg = r.integers(cols), r.integers(rows), r.choice((-1, 1))
+        k = i * 2 + r.integers(2)
+        while (k, j, sg) in used:
+            k = (k + 1) % (2 * cols)
+            if k == 0: j = (j + 1) % rows
+        used.add((k, j, sg))
+        x, y = -L + (k + .5) * w / 2, .1 + (j + .5) * H_ - .003
+        m.tube([(x, y - .032, sg * (d - .27)), (x, y - .032, sg * d), (x, y - .057, sg * (d + .05)), (x, y - .057, sg * (d + .08))], .078, 8, "cable")
+        m.face([(x + .078 * math.cos(t), y - .057 + .078 * math.sin(t), sg * (d + .08)) for t in np.arange(8) * math.tau / 8], (0, 0, sg), "iron")
     m.pop(); D.fringe(m, lo, hi, .5, 4)
 
 
