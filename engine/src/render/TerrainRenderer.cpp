@@ -850,14 +850,13 @@ void TerrainRenderer::addRtInstances(std::vector<RtInstance>& out) {
                     mesh.vertices.push_back({vec3(p.x, data.sampleHeight(x * step, z * step), p.y), data.normal(p.x, p.y),
                                              (vec2(static_cast<float>(x), static_cast<float>(z)) + 0.5f) / static_cast<float>(side)});
                 }
-            // The diagonals of the drawn patches (terrain::patchIndices): fans around every second vertex.
+            // Same diagonal as the regular cells in terrain::patchIndices and Jolt.
             auto vertex = [&](int x, int z) { return static_cast<u32>(z * side + x); };
             mesh.indices.reserve(static_cast<size_t>(side) * static_cast<size_t>(side) * 6);
-            for (int z = 0; z + 2 < side; z += 2)
-                for (int x = 0; x + 2 < side; x += 2) {
-                    const u32 ring[8] = {vertex(x, z),         vertex(x, z + 1),     vertex(x, z + 2), vertex(x + 1, z + 2),
-                                         vertex(x + 2, z + 2), vertex(x + 2, z + 1), vertex(x + 2, z), vertex(x + 1, z)};
-                    for (int i = 0; i < 8; ++i) mesh.indices.insert(mesh.indices.end(), {vertex(x + 1, z + 1), ring[i], ring[(i + 1) % 8]});
+            for (int z = 0; z + 1 < side; ++z)
+                for (int x = 0; x + 1 < side; ++x) {
+                    const u32 v00 = vertex(x, z), v01 = vertex(x, z + 1), v11 = vertex(x + 1, z + 1), v10 = vertex(x + 1, z);
+                    mesh.indices.insert(mesh.indices.end(), {v00, v01, v11, v00, v11, v10});
                 }
             gpu.rtMesh = m_renderer.createMesh(mesh);
             gpu.rtLayout = data.layoutRevision();

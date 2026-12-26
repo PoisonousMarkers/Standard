@@ -131,8 +131,7 @@ std::vector<u16> patchIndices(int quads, u8 stitch) {
     out.reserve(static_cast<size_t>(quads) * static_cast<size_t>(quads) * 6);
     const int row = quads + 1;
     auto vertex = [&](int x, int z) { return static_cast<u16>(z * row + x); };
-    // Blocks of 2 x 2 quads, each a fan around its centre; a block on a stitched edge
-    // leaves out the midpoint of that side.
+    // A 2 x 2 block on a stitched edge leaves out the midpoint of that side.
     for (int bz = 0; bz < quads; bz += 2)
         for (int bx = 0; bx < quads; bx += 2) {
             const u16 centre = vertex(bx + 1, bz + 1);
@@ -146,6 +145,16 @@ std::vector<u16> patchIndices(int quads, u8 stitch) {
             if (!(bx + 2 == quads && (stitch & kStitchMaxX))) ring[n++] = vertex(bx + 2, bz + 1);
             ring[n++] = vertex(bx + 2, bz);
             if (!(bz == 0 && (stitch & kStitchMinZ))) ring[n++] = vertex(bx + 1, bz);
+            if (n == 8) {
+                // Match Jolt's height field diagonal so the drawn ground meets the feet on uneven cells.
+                for (int z = bz; z < bz + 2; ++z)
+                    for (int x = bx; x < bx + 2; ++x) {
+                        const u16 v00 = vertex(x, z), v01 = vertex(x, z + 1), v11 = vertex(x + 1, z + 1), v10 = vertex(x + 1, z);
+                        out.insert(out.end(), {v00, v01, v11, v00, v11, v10});
+                    }
+                continue;
+            }
+            // A fan joins the remaining vertices to the coarser neighbour.
             for (int i = 0; i < n; ++i) {
                 out.push_back(centre);
                 out.push_back(ring[i]);
