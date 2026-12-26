@@ -892,7 +892,8 @@ struct HomeScreen::Impl {
     }
     struct Building {
         Shelf shelf = Ammo;
-        bool entering = false;
+        bool entering = false, sortOnOpen = true;
+        bool cameFromRight = false;
         struct Category {
             Button* pick = nullptr;
             UiLabel *name = nullptr, *count = nullptr;
@@ -972,7 +973,8 @@ struct HomeScreen::Impl {
     void openShelf(Shelf shelf) {
         making.shelf = shelf;
         making.index = 0;
-        making.entering = true;
+        making.entering = making.sortOnOpen = true;
+        making.cameFromRight = false;
         making.things.view->setScroll(0.0f);
     }
     void chooseThing(const std::string& key) {
@@ -1029,8 +1031,23 @@ struct HomeScreen::Impl {
                 (levelMissing(r) || !town->knows(r) ? locked : shortOfParts).push_back(r.id);
             }
         }
+        const std::set<std::string> readyKeys(keys.begin(), keys.end());
         keys.insert(keys.end(), shortOfParts.begin(), shortOfParts.end());
         keys.insert(keys.end(), locked.begin(), locked.end());
+        // Sort once on entry. A purchase changes the count on a tile, not its place
+        // under the pointer. Tier changes replace the same family's tile in place.
+        if (!std::exchange(b.sortOnOpen, false) && b.shelf != Drawings && keys.size() == b.things.keys.size()) {
+            for (size_t i = 0; i < keys.size(); ++i) {
+                const std::string& old = b.things.keys[i];
+                const Recipe* was = data.recipe(old);
+                if (!was) continue;
+                const auto& family = familyOf(*was);
+                const auto same = std::find_if(keys.begin() + i, keys.end(), [&](const std::string& key) {
+                    return key == old || (!family.empty() && familyOf(*data.recipe(key)) == family);
+                });
+                if (same != keys.end()) std::swap(keys[i], *same);
+            }
+        }
         for (const ItemDef& d : town->items().items) {
             if (d.kind != ItemKind::Plan && std::none_of(data.recipes.begin(), data.recipes.end(), [&](const Recipe& r) { return r.drawing == d.id; })) continue;
             if (town->holdings().count(d.id) <= 0) continue;
@@ -1074,7 +1091,7 @@ struct HomeScreen::Impl {
             std::string state;
             if (levelMissing(r)) state = "Needs level " + std::to_string(r.level);
             if (!town->knows(r)) state = state.empty() ? "Needs a drawing" : "Level " + std::to_string(r.level) + " + drawing";
-            const bool ready = i < static_cast<size_t>(available[b.shelf]);
+            const bool ready = readyKeys.contains(key);
             if (ready) {
                 const int units = mostTimes(r) * r.makes.count;
                 state = "Can build " + std::to_string(units);
@@ -1198,8 +1215,13 @@ struct HomeScreen::Impl {
                 else if (dx > 0 && (i % 2 == 1 || i + 1 == making.things.keys.size())) enterThing();
                 else {
                     int next = static_cast<int>(i) + dx + 2 * dy;
-                    if (dy > 0 && next == static_cast<int>(making.things.keys.size()) && i % 2 == 1) --next;
-                    if (Row* to = making.things.at(next)) ui->setFocus(to);
+                    const bool lone = dy > 0 && next == static_cast<int>(making.things.keys.size()) && i % 2 == 1;
+                    if (lone) --next;
+                    if (dy < 0 && making.cameFromRight && i + 1 == making.things.keys.size()) ++next;
+                    if (Row* to = making.things.at(next)) {
+                        ui->setFocus(to);
+                        making.cameFromRight = lone;
+                    }
                 }
                 return true;
             };
@@ -1323,6 +1345,7 @@ struct HomeScreen::Impl {
         t = {};
         t.page.name = "Build";
         t.page.build = [this](UiNode& n) { buildBuild(n); };
+        t.page.show = [this](bool on) { if (on) making.sortOnOpen = true; };
         t.page.update = [most = keys(making.amount, &Impl::canMake, making.act)](Input& in, float) { most(in); };
         t.refresh = [this] { refreshBuild(); };
         t.start = [this] { return makingStart(); };

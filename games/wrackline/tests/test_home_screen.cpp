@@ -885,7 +885,7 @@ TEST_CASE("home screen: ready recipes come first and update after spending the l
     CHECK(b.have("halyard_round") == 28);
     CHECK(b.have("bolts") == 0);
     b.key(SDL_SCANCODE_ESCAPE);
-    CHECK(b.ui().focused() == b.list(0)[2]); // same recipe in its usual spot
+    CHECK(b.ui().focused() == b.list(0).front()); // still under the pointer after spending
     b.click(b.ui().find("home_shelf_7"));
     CHECK(b.node("No drawings in storage"));
     CHECK(b.list(0).empty());
@@ -893,6 +893,13 @@ TEST_CASE("home screen: ready recipes come first and update after spending the l
     b.button(kA);
     CHECK_FALSE(b.list(0).empty());
     CHECK(b.ui().focused() == b.list(0).front());
+    b.click(b.ui().find("home_shelf_2")); // five gear choices, one alone in the last row
+    REQUIRE(b.list(0).size() == 5);
+    b.focus(b.list(0)[3]);
+    b.key(SDL_SCANCODE_DOWN);
+    CHECK(b.ui().focused() == b.list(0)[4]);
+    b.key(SDL_SCANCODE_UP);
+    CHECK(b.ui().focused() == b.list(0)[3]);
 }
 
 TEST_CASE("home screen: building") {
