@@ -8,6 +8,7 @@ from scipy.ndimage import distance_transform_edt, map_coordinates
 BARE = ("silt", "sand")                                          # what the flats themselves are made of: a place does not draw it
 APRON = 2.6                                                       # m of cast floor round an open trench, whatever the plan says
 LIP = 1.7                                                         # m of cast floor before a trench that runs out at the border of its place: under it the land falls to the bottom
+LIP_DEPTH = .5
 STEP = .2                                                         # m, the picture this is worked out on
 smooth = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
 
@@ -19,15 +20,27 @@ def bare(s, x, z, kind):
 
 def lips(s):
     """The floor outside the border before each trench that ends there: (x0, x1, z0, z1)."""
-    out = []
+    sides = [[] for _ in range(4)]
     for a, b, c, d, _, roofed in s.cuts:
         if roofed: continue
         x, z = (max(a - APRON, s.x0), min(b + APRON, s.x1)), (max(c - APRON, s.z0), min(d + APRON, s.z1))
-        if abs(a - s.x0) < .5: out.append((s.x0 - LIP, s.x0, *z))
-        if abs(b - s.x1) < .5: out.append((s.x1, s.x1 + LIP, *z))
-        if abs(c - s.z0) < .5: out.append((*x, s.z0 - LIP, s.z0))
-        if abs(d - s.z1) < .5: out.append((*x, s.z1, s.z1 + LIP))
-    return out
+        if abs(a - s.x0) < .5: sides[0].append(z)
+        if abs(b - s.x1) < .5: sides[1].append(z)
+        if abs(c - s.z0) < .5: sides[2].append(x)
+        if abs(d - s.z1) < .5: sides[3].append(x)
+
+    # Neighbouring channels at Cable Halls share one slab.
+    def join(spans):
+        merged = []
+        for a, b in sorted(spans):
+            if merged and a <= merged[-1][1]: merged[-1][1] = max(b, merged[-1][1])
+            else: merged.append([a, b])
+        return merged
+
+    return ([(s.x0 - LIP, s.x0, *z) for z in join(sides[0])] +
+            [(s.x1, s.x1 + LIP, *z) for z in join(sides[1])] +
+            [(*x, s.z0 - LIP, s.z0) for x in join(sides[2])] +
+            [(*x, s.z1, s.z1 + LIP) for x in join(sides[3])])
 
 
 def pictures(s, room=10.0):
