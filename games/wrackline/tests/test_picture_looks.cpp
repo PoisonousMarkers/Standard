@@ -1,4 +1,6 @@
-// The looks that one key goes through.
+// Scripted looks and the fonts on the live keys.
+#include "UiFonts.h"
+#include <ui/Font.h>
 #include "PictureLooks.h"
 #include <cmath>
 #include <doctest/doctest.h>
@@ -73,4 +75,24 @@ TEST_CASE("Looks: showing goes round in both directions") {
     CHECK(s.at() == pictureLooks() - 1);
     s.show(s.at() + 1);
     CHECK(s.at() == 0);
+}
+
+TEST_CASE("UI fonts: names survive a restart, numbers start at one and both keys wrap") {
+    CHECK(uiFontOf("Barlow") == 0);
+    CHECK(wrapUiFont(-1) == kUiFamilyCount - 1);
+    CHECK(wrapUiFont(kUiFamilyCount) == 0);
+    CHECK(uiFontOf("") == -1);
+    CHECK(uiFontOf("0") == -1);
+    CHECK(uiFontOf(std::to_string(kUiFamilyCount + 1)) == -1);
+    for (int i = 0; i < kUiFamilyCount; ++i) {
+        const UiFamily& f = kUiFamilies[i];
+        CHECK(uiFontOf(f.name) == i);
+        CHECK(uiFontOf(std::to_string(i + 1)) == i);
+        for (const char* file : {f.plain, f.bold}) {
+            CAPTURE(file);
+            const auto face = Font::fromFile(std::string(WL_DATA_DIR "/../fonts/") + file);
+            REQUIRE(face);
+            for (char ch : std::string("0123456789:/.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")) CHECK(face->hasGlyph(static_cast<u32>(ch)));
+        }
+    }
 }
