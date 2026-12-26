@@ -18,6 +18,9 @@ public:
     int selected(int row) const;
     void select(int row, int option);
 
+    const Tuning& tuning() const { return m_tuning; }
+    const GunLoadout& loadout() const { return m_loadout; }
+    int primary() const { return std::max(0, m_index[Primary] - 1); }
     Dress appearance() const;
     void bind(World& world, const Art& art, PlayerModel& model);
     void apply(PlayerPose& p) const;

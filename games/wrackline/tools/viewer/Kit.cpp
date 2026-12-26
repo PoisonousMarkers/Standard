@@ -142,7 +142,7 @@ void Kit::apply(PlayerPose& p) const {
     p.has.fill(false);
     p.bare = m_index[Primary] == 0;
     p.gunLowered = p.bare;
-    p.weapon = p.nextWeapon = std::max(0, m_index[Primary] - 1);
+    p.weapon = p.nextWeapon = primary();
     for (int row : {Primary, Secondary}) if (m_index[row]) p.has[m_index[row] - 1] = true;
     p.pack = static_cast<PlayerPose::Pack>(m_index[Backpack]);
     p.vest = p.vestMost = m_index[Armour] == 2 ? 75.0f : m_index[Armour] == 1 ? 50.0f : 0.0f;

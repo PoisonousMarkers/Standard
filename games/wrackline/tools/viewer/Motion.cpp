@@ -1,4 +1,5 @@
 #include "Motion.h"
+#include "Kit.h"
 #include "Containers.h"
 #include "ExitMotion.h"
 #include "PlayerGravity.h"
@@ -24,10 +25,6 @@ struct Clip {
     Action action;
     int variant = 0;
 };
-const Tuning& tuning() {
-    static const Tuning values = [] { Tuning t; loadTuning(t); return t; }();
-    return values;
-}
 const std::vector<Container>& containers() {
     static const auto cases = [] { std::vector<Container> v; loadContainers(v); return v; }();
     return cases;
@@ -35,10 +32,6 @@ const std::vector<Container>& containers() {
 const std::vector<Clip>& library() {
     static const auto all = [] {
         using A = Action;
-        const auto& t = tuning();
-        float longest = 0.0f;
-        for (const auto& w : t.weapons)
-            longest = std::max(longest, (w.shellByShell ? 3.0f * w.reload : std::max(w.reload, w.reloadEmpty)) * t.reload.practice);
         std::vector<Clip> clips{
             {"Idle", "Standing", 10, A::Idle}, {"Idle", "Market / empty hands", 10, A::Market},
             {"Movement", "Walk", 4, A::Walk}, {"Movement", "Jog", 4, A::Jog},
@@ -49,16 +42,16 @@ const std::vector<Clip>& library() {
             {"Combat", "Raise and lower aim", 3, A::Aim}, {"Combat", "Aimed walk", 4, A::AimWalk},
             {"Combat", "Shoulder switch", 4, A::ChangeSide}, {"Combat", "Hip fire", 2, A::Fire},
             {"Combat", "Aimed fire", 3, A::Burst}, {"Combat", "Front kick", 2, A::Kick},
-            {"Handling", "Tactical reload", longest + 1.4f, A::Reload},
-            {"Handling", "Empty reload", longest + 1.4f, A::Dry},
-            {"Handling", "Resume reload", longest + 1.4f, A::Resume},
+            {"Handling", "Tactical reload", 1.4f, A::Reload},
+            {"Handling", "Empty reload", 1.4f, A::Dry},
+            {"Handling", "Resume reload", 1.4f, A::Resume},
             {"Handling", "Weapon swap", 3, A::Swap},
             {"Handling", "Change sight", 3, A::Part, static_cast<int>(GunSlot::Sight)},
             {"Handling", "Change magazine", 3, A::Part, static_cast<int>(GunSlot::Magazine)},
             {"Handling", "Change barrel", 3, A::Part, static_cast<int>(GunSlot::Barrel)},
             {"Handling", "Change stock", 3, A::Part, static_cast<int>(GunSlot::Stock)},
-            {"Equipment", "Bandage", t.health.bandageTime + 1.5f, A::Bandage},
-            {"Equipment", "Stim", t.health.stimTime + 1.5f, A::Stim},
+            {"Equipment", "Bandage", 1.5f, A::Bandage},
+            {"Equipment", "Stim", 1.5f, A::Stim},
             {"Equipment", "Stow for gadget", 3, A::Stow},
             {"Traversal", "Running jump", 3, A::Jump}, {"Traversal", "Slide", 3, A::Slide},
             {"Traversal", "Roll forward", 2.5f, A::Roll}, {"Traversal", "Roll back", 2.5f, A::Roll, 1},
@@ -89,13 +82,17 @@ const Clip& clip(int index) {
     return library()[static_cast<size_t>(std::clamp(index, 0, static_cast<int>(library().size()) - 1))];
 }
 
-void reload(PlayerPose& p, float time, Action action) {
+float reloadLength(const WeaponTuning& w, bool dry, const Tuning& data) {
+    return std::max(0.05f, (dry && !w.shellByShell ? w.reloadEmpty : w.reload) * data.reload.practice);
+}
+
+void reload(PlayerPose& p, float time, Action action, const Kit& kit) {
     const size_t g = static_cast<size_t>(p.weapon);
-    const auto& w = tuning().weapons[g];
+    const auto& w = kit.loadout().weapon(p.weapon);
     auto& r = p.load;
     const bool dry = action != Action::Reload;
     const bool resume = action == Action::Resume && !w.shellByShell;
-    const float length = std::max(0.05f, (dry && !w.shellByShell ? w.reloadEmpty : w.reload) * tuning().reload.practice);
+    const float length = reloadLength(w, dry, kit.tuning());
     const float beat = time / length + (resume ? kMagazineOut : 0.0f);
     if (beat >= (w.shellByShell ? 3.0f : 1.0f)) return;
     r.active = time >= 0;
@@ -141,14 +138,25 @@ void search(PlayerPose& p, int variant, float time) {
 int clipCount() { return static_cast<int>(library().size()); }
 const char* clipName(int index) { return clip(index).name.c_str(); }
 const char* clipGroup(int index) { return clip(index).group; }
-float clipDuration(int index) { return clip(index).seconds; }
-
-void sample(PlayerPose& p, int index, float time) {
+float clipDuration(int index, const Kit& kit) {
     const auto& c = clip(index);
-    const float t = std::clamp(time, 0.0f, c.seconds);
-    const auto& data = tuning();
+    if (c.action == Action::Bandage) return c.seconds + kit.tuning().health.bandageTime;
+    if (c.action == Action::Stim) return c.seconds + kit.tuning().health.stimTime;
+    if (c.action == Action::Reload || c.action == Action::Dry || c.action == Action::Resume) {
+        const auto& w = kit.loadout().weapon(kit.primary());
+        const float length = reloadLength(w, c.action != Action::Reload, kit.tuning());
+        const float beats = w.shellByShell ? 3.0f : c.action == Action::Resume ? 1.0f - kMagazineOut : 1.0f;
+        return c.seconds + beats * length;
+    }
+    return c.seconds;
+}
+
+void sample(PlayerPose& p, int index, float time, const Kit& kit) {
+    const auto& c = clip(index);
+    const float t = std::clamp(time, 0.0f, clipDuration(index, kit));
+    const auto& data = kit.tuning();
     const auto& move = data.move;
-    const auto& w = data.weapons[static_cast<size_t>(p.weapon)];
+    const auto& w = kit.loadout().weapon(p.weapon);
     const auto ramp = [t](float a, float b) { return glm::smoothstep(a, b, t); };
     const auto during = [t](float a, float b) { return t >= a && t < b; };
     const auto progress = [t](float a, float duration) { return t < a ? 1.0f : math::saturate((t - a) / duration); };
@@ -167,7 +175,6 @@ void sample(PlayerPose& p, int index, float time) {
     case A::Market:
         p.has.fill(false);
         p.bare = true;
-        p.hasTool = false;
         break;
     case A::Walk: walk(forward, 2.6f); break;
     case A::Jog: walk(forward, move.jogSpeed); break;
@@ -211,7 +218,7 @@ void sample(PlayerPose& p, int index, float time) {
     case A::Kick: p.melee = progress(ready, 0.60f); break;
     case A::Reload:
     case A::Dry:
-    case A::Resume: if (!p.bare) reload(p, t - ready, c.action); break;
+    case A::Resume: if (!p.bare) reload(p, t - ready, c.action, kit); break;
     case A::Swap: {
         if (p.bare) break;
         int target = p.nextWeapon;
@@ -222,7 +229,7 @@ void sample(PlayerPose& p, int index, float time) {
         }
         if (target == p.weapon || t < ready) break;
         p.nextWeapon = target;
-        p.swapTime = std::max(0.01f, data.weapons[static_cast<size_t>(target)].swapTime);
+        p.swapTime = std::max(0.01f, kit.loadout().weapon(target).swapTime);
         p.swap = progress(ready, p.swapTime);
         if (p.swap >= 0.5f) p.weapon = target;
         break;
@@ -305,7 +312,7 @@ void sample(PlayerPose& p, int index, float time) {
     }
     case A::Down: p.alive = t < 0.8f; break;
     }
-    p.gunLowered = p.gunLowered || p.bare || p.tool || p.bandage < 1 || p.stim < 1 || !p.alive;
+    p.gunLowered = p.gunLowered || p.bare || p.bandage < 1 || p.stim < 1 || !p.alive;
     p.gun = gunLine(p.feet, p.crouch, p.yaw, p.pitch, p.side, p.weapon);
 }
 } // namespace wl::viewer

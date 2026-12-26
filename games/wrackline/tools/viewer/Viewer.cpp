@@ -29,7 +29,6 @@ struct Studio : Scene {
     Art art;
     PlayerModel player;
     Kit kit;
-    Tuning tuning;
     PoseAdjustments offsets;
     vec3 feet{0};
     bool sweep = false;
@@ -38,10 +37,9 @@ struct Studio : Scene {
     bool playing = true, loop = true, original = false, rebuild = true, left = false;
     float yaw = 0.35f, tilt = 0.08f, height = 1.0f, distance = 3.65f, pan = 0, pitch = 0;
     float speed = 1, accumulator = 0;
-    int last() const { return std::max(1, static_cast<int>(std::round(clipDuration(clip) * 60)) - 1); }
+    int last() const { return std::max(1, static_cast<int>(std::round(clipDuration(clip, kit) * 60)) - 1); }
     void onEnter() override {
         app().setDebugOverlayVisible(false);
-        loadTuning(tuning);
         kit.init();
         auto& r = app().renderer();
         art.cube = r.createMesh(primitives::cube());
@@ -99,6 +97,7 @@ struct Studio : Scene {
             seek(last()/2);
             ++review;
         }
+        target = std::min(target, last()); // a new magazine can shorten a paused reload
         if (playing) {
             accumulator += std::min(0.1f,dt) * speed;
             const int count = static_cast<int>(accumulator / step);
@@ -113,12 +112,11 @@ struct Studio : Scene {
         if (rebuild || frame > target) resetRig();
         while (frame < target) {
             PlayerPose p;
-            p.motion = tuning.motion;
-            p.motion.fluid = true;
             p.side = left ? -1.0f : 1.0f;
             p.pitch = pitch;
             kit.apply(p);
-            sample(p, clip, ++frame * step);
+            p.motion.fluid = true;
+            sample(p, clip, ++frame * step, kit);
             if (!original) p.adjust = offsets;
             feet = p.feet;
             player.pose(p, step);
