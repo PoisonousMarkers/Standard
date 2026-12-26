@@ -242,15 +242,20 @@ TEST_CASE("pack screen: E moves at once, G drops, and a refusal says why") {
     b.loot->pack.bag.slots[0] = {"camera_glass", 3};
     b.loot->pack.bag.slots[1] = {"wheel_motor", 1};
     b.openPack();
+    CHECK(b.reads("E  to dry pouch"));
     b.key(SDL_SCANCODE_E); // to the pouch, which takes 1 kg a slot
     CHECK(b.has(kFirst).empty());
     CHECK(b.has(kPouch) == Stack{"camera_glass", 2});
     CHECK(b.has({Where::Pouch, 1}) == Stack{"camera_glass", 1});
     b.focus(kPouch);
+    b.frame();
+    CHECK(b.reads("E  to pack"));
     b.key(SDL_SCANCODE_E); // and back
     CHECK(b.has(kFirst) == Stack{"camera_glass", 2});
 
     b.focus(kSecond);
+    b.frame();
+    CHECK_FALSE(b.reads("E  to dry pouch"));
     b.key(SDL_SCANCODE_E);
     CHECK(b.has(kSecond).count == 1);
     CHECK(b.reads("Does not fit the dry pouch: Wheel motor"));
@@ -384,6 +389,8 @@ TEST_CASE("pack screen: a case beside the pack") {
     b.drag(b.at({Where::Case, 1}), b.at(kFirst));
     CHECK(b.has(kFirst) == Stack{"copper_cable", 2});
     b.focus(kFirst);
+    b.frame();
+    CHECK(b.reads("E  to lost bag"));
     b.key(SDL_SCANCODE_E); // with a case open: into the case
     CHECK(b.has(kFirst).empty());
     CHECK(b.has({Where::Case, 1}).count == 2);
@@ -440,13 +447,43 @@ TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") 
     b.body.looking = b.screen.openCase();
     for (int i = 0; i < 400; ++i) b.frame();
     CHECK_FALSE(b.reads("Searching"));
-    CHECK(b.reads("to or from the wreck"));
+    CHECK(b.reads("E  to pack"));
     CHECK(b.has(kThere) == Stack{"bulwark_core", 1});
     b.focus(kThere);
     b.frame();
     CHECK(b.reads("Robot core"));
     CHECK(b.reads("4.0 kg"));
     CHECK(b.reads("Only from the wreck of a Bulwark."));
+    b.key(SDL_SCANCODE_E);
+    b.focus(kFirst);
+    b.frame();
+    CHECK(b.reads("E  to wreck"));
+}
+
+TEST_CASE("pack screen: quick move names the kit when a gun has a place") {
+    Bench b;
+    b.loot->pack.worn = true;
+    b.loot->pack.fit(b.data);
+    b.loot->pack.bag.slots[0] = {"halyard", 1};
+    b.openPack();
+    CHECK(b.reads("E  to kit"));
+    b.key(SDL_SCANCODE_E);
+    CHECK(b.loot->pack.kit.count("halyard") == 1);
+    CHECK_FALSE(b.reads("E  to kit"));
+}
+
+TEST_CASE("pack screen: a held stack keeps its quick destination when focus moves") {
+    Bench b;
+    b.openBag({{"bolts", 4}});
+    b.button(SDL_GAMEPAD_BUTTON_WEST);
+    b.focus(kPouch);
+    b.frame();
+    CHECK(b.reads("A  to dry pouch"));
+    CHECK(b.reads("RB  to pack"));
+    b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    CHECK(b.has(kFirst) == Stack{"bolts", 2});
+    CHECK(b.has(kThere) == Stack{"bolts", 2});
+    CHECK_FALSE(b.reads("RB  to"));
 }
 
 TEST_CASE("pack screen: gamepad") {
@@ -457,7 +494,7 @@ TEST_CASE("pack screen: gamepad") {
     b.in.onGamepadAxis(kPad, SDL_GAMEPAD_AXIS_LEFTX, 0.0f);
     b.frame();
     CHECK(b.ui().focused() == b.node({Where::Case, 1}));
-    CHECK(b.reads("RB"));
+    CHECK(b.reads("RB  to pack"));
     CHECK_FALSE(b.reads("Enter"));
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     CHECK(b.has(kFirst) == Stack{"medicine", 1});
