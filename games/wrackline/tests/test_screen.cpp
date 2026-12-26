@@ -246,6 +246,27 @@ TEST_CASE("screen: shoulder focus follows the sight without softening the target
     CHECK(on.p.focusBlur == 0.0f);
 }
 
+TEST_CASE("screen: clearing cover eases focus back out, but close targets are sharp at once") {
+    GraphicsSettings g;
+    g.focusBlur = true;
+    for (const float dt : {1.0f / 30.0f, 1.0f / 120.0f}) {
+        Picture_ on(g);
+        on.s.shoulder = true;
+        on.run(dt, dt);
+        const float farFocus = on.p.focusDistance;
+        on.s.aimDistance = 3.0f;
+        on.run(dt, dt);
+        const float nearFocus = on.p.focusDistance;
+        CHECK(nearFocus < on.s.aimDistance);
+        on.s.aimDistance = 30.0f;
+        on.run(dt, dt);
+        CHECK(on.p.focusDistance > nearFocus);
+        CHECK(on.p.focusDistance < farFocus);
+        on.run(1.0f, dt);
+        CHECK(on.p.focusDistance == farFocus);
+    }
+}
+
 TEST_CASE("screen: depth of field behind a menu needs no simulation time and clears on closing") {
     GraphicsSettings g;
     g.focusBlur = true;
