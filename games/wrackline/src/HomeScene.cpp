@@ -27,6 +27,7 @@ constexpr int kWalkShot = 304; // --home-shot 304, along the hall at both speeds
 constexpr int kFreshBuildShot = 305, kDemoBuildShot = 306, kMakeRoundsShot = 314, kWorkshopsShot = 318;
 constexpr int kTradeShot = 319, kWalkBackShot = 320;
 constexpr int kBareGunsmith = 321, kBareBreaker = 322;
+constexpr int kMarketIdleShot = 323;
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
@@ -101,7 +102,7 @@ void HomeScene::onEnter() {
         FirstRaids& first = m_homeOptions.game->first;
         if (m_homeOptions.shot < kFirstShot || m_homeOptions.shot > kLastFirstShot) {
             first.skip();
-            if (m_homeOptions.shot >= kDemoBuildShot && m_homeOptions.shot <= kWalkBackShot)
+            if ((m_homeOptions.shot >= kDemoBuildShot && m_homeOptions.shot <= kWalkBackShot) || m_homeOptions.shot == kMarketIdleShot)
                 stockDemoAccount(*m_homeOptions.game);
         } else {
             Json j = first.save();
@@ -602,7 +603,8 @@ void HomeScene::walkAbout(Input& in, float dt) {
     if (m_homeOptions.shot == kWalkShot) {
         const bool going = m_walked > 24 && m_walked <= 224;
         m_staithe.input({0.0f, going ? 1.0f : 0.0f}, going && m_walked > 124, {});
-    } else m_staithe.input(move, in.held(SDL_SCANCODE_LSHIFT) || in.held(SDL_GAMEPAD_BUTTON_LEFT_STICK), turn);
+    } else if (m_homeOptions.shot == kMarketIdleShot) m_staithe.input({}, false, {});
+    else m_staithe.input(move, in.held(SDL_SCANCODE_LSHIFT) || in.held(SDL_GAMEPAD_BUTTON_LEFT_STICK), turn);
 
     // --- What is in front of you, and the menus from anywhere ---
     const bool pad = in.lastDevice() == InputDevice::Gamepad;
@@ -720,7 +722,7 @@ void HomeScene::stage() {
         m_homeOptions.game->uplands = true;
         return openOut();
     }
-    if (n == kWalkShot) return m_staithe.finish(app().renderer());
+    if (n == kWalkShot || n == kMarketIdleShot) return m_staithe.finish(app().renderer());
     if (n >= kFirstShot && n <= kLastFirstShot) { // first raid instructions
         m_staithe.finish(app().renderer());
         return openOut();
