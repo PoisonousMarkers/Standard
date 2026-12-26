@@ -371,6 +371,13 @@ void RaidProps::setWind(float speed) {
     sea.waveHeight = 0.03f + 0.008f * sea.wind;
 }
 
+void RaidProps::setSubmergedView(bool submerged) {
+    if (m_map.lockdown || m_water == kNullEntity) return;
+    // Give the swimmer sight of a doorway across a room. Above water the
+    // original shallow tint still hides the bed and submerged objects.
+    m_world->get<WaterVolume>(m_water).look.tintDistance = submerged ? 2.4f : 0.42f;
+}
+
 float RaidProps::sea() const { return m_map.lockdown ? m_low : m_world->get<Transform>(m_water).position.y; }
 
 } // namespace wl

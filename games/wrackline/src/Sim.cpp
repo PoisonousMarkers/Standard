@@ -422,7 +422,12 @@ CameraPose Sim::camera(float alpha) const {
     // Lift the lens above the waves only as far as a flooded room's ceiling allows.
     constexpr float kOverWater = 0.3f; // m, PLACEHOLDER: over the waves too
     if (m_motor->waterDepth() > 0.0f) {
-        const float lift = waterAt(m_motor->feet(alpha)) + kOverWater - p.eye.y;
+        // Follow the swimmer up after a submerged doorway. Snapping straight to
+        // the free surface can leave the body several metres below the camera.
+        const vec3 feet = m_motor->feet(alpha);
+        const float surface = waterAt(feet) + kOverWater;
+        const float target = m_motor->state() == MoveState::Swim ? std::min(surface, feet.y + 1.7f) : surface;
+        const float lift = target - p.eye.y;
         if (lift > 0.0f) {
             const RayHit roof = m_physics.sphereCast(p.eye, std::max(tuning.sweepRadius, 0.02f), math::kUp, lift, kLayerWorld);
             p.eye.y += roof ? std::max(0.0f, roof.distance - 0.01f) : lift;

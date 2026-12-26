@@ -116,9 +116,10 @@ Preserve the newer player weights. This branch changes no GLB files.
 
 ## Long Flats verification
 
-Tasks 5 and 6a have source work on `codex/flats-audit`. Follow the [inspection log](notes/flats-audit.md)
-for the five site rebuilds, terrain and access checks, motion captures and benchmark. Confirm the
-Ponds swimmer can see the door throughout the escape. Keep both tasks open until verified.
+The [inspection log](notes/flats-audit.md) records the terrain and access checks, model rebuilds,
+motion captures and lighting investigation for tasks 5 and 6a. The Ponds door is visible during
+the dive. Further checks include flooded exits elsewhere and the remaining light limit warning
+in the full sweep. The Causeway guide no longer reproduces its 33-light warning.
 
 ## Industrial coast review
 

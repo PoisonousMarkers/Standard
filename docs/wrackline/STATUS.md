@@ -120,11 +120,12 @@ Reviewed captures of all four staged departures. At 1080p High, Direct3D 12, VSy
 off, the 10-second runs averaged 132.7 FPS at the gate, 125.7 on the skip, 118.5 on the boat and
 140.8 at the hatch. The shots exercise a staged route, not every possible arrival in a manual raid.
 
-## Long Flats audit in progress
+## Long Flats inspection
 
-On `codex/flats-audit` only, the [inspection log](notes/flats-audit.md) records source changes
-to shoreline scatter, flooded doorway escape and five site generators. The models still need to be
-regenerated and the Windows checks await the shared build queue. No demo includes these changes yet.
+The [inspection log](notes/flats-audit.md) covers the seven sites, terrain contact, six trench
+approaches, shoreline scatter, site fittings and the flooded Ponds store. The audit branch includes
+the rebuilt scenery, chart and navigation. Windows checks passed on 21 routes and 42 selected
+game cases. The final underwater camera pass also passed six focused tests.
 
 ## Fourth Windows review build
 

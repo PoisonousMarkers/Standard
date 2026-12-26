@@ -22,6 +22,7 @@ public:
     bool packThere() const;
     float sea() const;
     void setWind(float speed); // m/s over the water
+    void setSubmergedView(bool submerged);
 
 private:
     struct Prop {

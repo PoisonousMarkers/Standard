@@ -869,6 +869,7 @@ void RaidScene::draw(float alpha, float dt) {
     }
     if (watch) watch(camera);
     if (m_sites) {
+        m_props.setSubmergedView(!m_siteShot && !watch && m_sim->motor().state() == MoveState::Swim && camera.position.y < m_props.sea());
         // A still must look the same alone and after another picture in the sequence.
         m_sites->update(camera.position, camera.fovY, dt, m_siteShot && !watch);
         m_loot->show(camera.position, std::tan(0.5f * camera.fovY) / std::tan(math::radians(30.0f)));
