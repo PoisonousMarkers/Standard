@@ -428,6 +428,7 @@ struct PlayerModel::Impl {
 
     // Eased between frames.
     float speed = 0.0f, forwardSpeed = 0.0f, sideSpeed = 0.0f;
+    float pace = 0.0f;                  // m/s ahead, as the trunk feels it
     Spring hips, chest;                 // yaw
     Spring push, lean;                  // forward and sideways, from speeding up and slowing down
     Spring nearer;                      // how much nearer a gun lies on the back than on the standard pack
@@ -1044,6 +1045,11 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     vec3 gain = b.fresh || dt <= 0.0f ? vec3(0.0f) : (flat - b.velocity) / per;
     if (const float g = glm::length(gain); g > 25.0f) gain *= 25.0f / g;
     b.velocity = flat;
+    // A wall stops the body from one picture to the next. The hips ride lower the faster it goes, and would jump up by
+    // 4 cm. No brake of the legs is as hard as this, so whatever slows down by itself is felt as it is.
+    const float lets = 60.0f * dt;
+    const bool sudden = !b.fresh && st == MoveState::Ground && std::abs(ahead) < std::abs(b.pace) && std::abs(ahead - b.pace) > lets;
+    b.pace = sudden ? b.pace + std::copysign(lets, ahead - b.pace) : ahead;
     const float onFeet = st == MoveState::Ground ? 1.0f : fluid && st == MoveState::Slide ? 0.7f : 0.0f;
     // The body goes up a step of half a metre in one go; the hips take a moment longer.
     const float up = b.fresh ? 0.0f : p.feet.y - b.feetY, slope = (0.7f * speed + 0.5f) * dt;
@@ -1211,7 +1217,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         in.fresh = starting;
         in.phase = phase, in.share = b.steps.share();
         in.effort = effort, in.walk = walk, in.forwards = forwards;
-        in.ahead = ahead, in.across = b.sideSpeed;
+        in.ahead = b.pace, in.across = b.sideSpeed;
         in.emptyHands = emptyHands, in.alongStride = armLead;
         in.gain = {glm::dot(gain, lookF), glm::dot(gain, lookR)};
         in.yaw = p.yaw, in.turning = turning;
@@ -1405,6 +1411,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     }
 
     // --- Legs ---
+    const float sunk = smooth(std::max(-(b.steps.drop() * ground + b.below) / 0.05f, 4.0f * b.slide)); // the hips are lower than a steady run has them
     for (const int s : {0, 1}) {
         const float out = s ? 1.0f : -1.0f;
         const vec3 hip = pelvis.point({out * kHipWidth, -0.04f, 0});
@@ -1468,11 +1475,12 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 const float clear = p.feet.y + kAnkle + 0.06f;
                 foot.y = std::min(foot.y, std::max(hip.y - 0.22f, clear)); // low down, up from a slide: no higher than the knee can follow
                 // Hips sunk by a landing or by braking come down on a foot that swings under them. The nearer the two get,
-                // the further the knee jumps for the same step, so the foot stays lower instead. A sprint folds a leg this far, no more.
+                // the further the knee jumps for the same step, so the foot stays lower instead. A steady run is left as it is:
+                // there the knees and the gun have found room for each other.
                 const float least = 0.41f * (kThigh + b.shin), drop = hip.y - foot.y, apart = glm::length(foot - hip), room = apart - least;
                 const float wanted = least + 0.5f * (room + std::sqrt(room * room + 0.0016f)); // softly, it never stops at a limit
                 const float under = hip.y - std::sqrt(drop * drop + std::max(wanted * wanted - apart * apart, 0.0f));
-                foot.y = math::lerp(foot.y, std::max(under, std::min(foot.y, clear)), 1.0f - p.crouch); // crouched, the legs are folded further anyway
+                foot.y = math::lerp(foot.y, std::max(under, std::min(foot.y, clear)), sunk * (1.0f - p.crouch)); // crouched, the legs are folded further anyway
             }
             knee = yawForward(hipsYaw + 0.6f * std::sin(hold.heading - hipsYaw)) + hipsR * (out * (0.12f + 0.25f * p.crouch));
         }
