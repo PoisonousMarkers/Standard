@@ -1,8 +1,17 @@
 #include "RaidSave.h"
+#include "RaidLand.h"
 #include "SaveVersion.h"
 #include <algorithm>
 
 namespace wl {
+
+std::optional<vec3> RaidProfile::packAt(const RaidLand& destination, const RaidRules& rules) const {
+    if (!pack) return {};
+    if (ground == destination.key()) return pack->at;
+    const auto map = destination.map();
+    const vec3 start = destination.start().position;
+    return map.wrack ? map.wrack(start, rules.times.wrackLine) : start;
+}
 
 std::optional<LostPack> RaidProfile::begin(const Carried& carried) {
     ++raids;

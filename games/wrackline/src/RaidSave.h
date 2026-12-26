@@ -6,6 +6,7 @@
 
 namespace wl {
 
+class RaidLand;
 struct RaidProfile {
     int raids = 0;                              // begun so far
     Difficulty difficulty = Difficulty::Fair;   // for the next one
@@ -17,6 +18,7 @@ struct RaidProfile {
     Json setOut;                                // what you left home with, and the pack that lay there:
     std::optional<LostPack> packThen;           // given back if that checkpoint can ever not be read
 
+    std::optional<vec3> packAt(const RaidLand& destination, const RaidRules& rules) const;
     bool inRaid() const { return !raid.is_null(); }
     // A raid begins with these things on you: takes the lost pack out, because this is the raid it
     // lies there for.

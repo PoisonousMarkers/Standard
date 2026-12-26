@@ -117,7 +117,8 @@ std::string Campaign::where() const {
     double seconds = 0.0, length = 0.0;
     const Json raid = profile.raid.is_object() ? profile.raid.value("raid", Json()) : Json();
     if (raid.is_object() && fromSave(raid, "difficulty", d) && d >= 0 && d < static_cast<int>(kDifficulties) && fromSave(raid, "seconds", seconds) && fromSave(raid, "length", length))
-        text += ", " + rules().rules(static_cast<Difficulty>(d)).name + ", " + clockText(length - seconds) + " left";
+        text += ", " + (profile.ground == kUplands ? std::string("Uplands, ") + kSecurityNames[static_cast<size_t>(d)]
+                                                : rules().rules(static_cast<Difficulty>(d)).name) + ", " + clockText(length - seconds) + " left";
     return text;
 }
 

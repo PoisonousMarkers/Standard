@@ -358,11 +358,13 @@ void HomeScene::openOut(RaidOutFocus from) {
         if (!rounds) without += (without.empty() ? "rounds for the " : " and the ") + d->name;
     }
     if (!without.empty()) o.load += (o.load.empty() ? "You take no " : " You take no ") + without + ".";
-    if (g.profile.pack) {
+    if (auto at = g.profile.packAt(land, rules)) {
         o.pack = carried.lines(g.profile.pack->things);
         o.packNote = std::string("At ") + [&] {
-            const std::string site = land.siteAt(g.profile.pack->at);
-            return site.empty() ? std::string("the wall, between two sites") : site;
+            const std::string site = land.siteAt(*at);
+            if (!site.empty()) return site;
+            if (!g.uplands) return std::string("the wall, between two sites");
+            return std::string(glm::distance(*at, land.start().position) < 10.0f ? "the south trailhead" : "the marked position on the survey");
         }() + ". It is there in this raid only.";
     }
     if (g.uplands) {
@@ -466,7 +468,7 @@ ChartState HomeScene::chartState() const {
         s.ways.push_back({e.name, waits ? s.times ? "Boat, " + when : "Your boat, at high water" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
     }
     for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
-    if (g.profile.pack) s.pack = vec2(g.profile.pack->at.x, g.profile.pack->at.z);
+    if (auto at = g.profile.packAt(*m_land, rules)) s.pack = vec2(at->x, at->z);
     if (g.help().heavyPatrols)
         for (const HeavyPatrol& h : heavyPatrols(*m_land)) s.machines.push_back({h.machine, {h.at.x, h.at.z}});
     return s;
