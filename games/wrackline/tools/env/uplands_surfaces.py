@@ -19,7 +19,7 @@ def material(name, c, rgb, height, rough, terrain=False):
 
 
 def ground():
-    for i, (name, base) in enumerate([("meadow", (112, 126, 71)), ("litter", (110, 88, 60)),
+    for i, (name, base) in enumerate([("meadow", (107, 112, 71)), ("litter", (94, 80, 59)),
                                       ("shale", (118, 116, 104))]):
         c = Canvas(42 + i, 1024, 1024, 6, 6)
         patch, clod, grain = c.noise(1.7), c.noise(.27), c.noise(.045)
@@ -49,16 +49,19 @@ def ground():
 
 def vegetation():
     c = Canvas(85, 512, 1024, 1.8, 3.6)
-    split, knot, fibre = c.noise(.18, .125), c.noise(.45, .42), c.noise(.046, .28)
+    split, knot, fibre = c.noise(.14, .37), c.noise(.45, .42), c.noise(.036, .23)
+    # Interrupt long fissures with smaller scaly plates of the outer bark.
+    flakes = smooth(c.noise(.079, .12) + .31 * fibre, -.72, -.29)
+    split += .41 * flakes - .17
     ridges = smooth(split + .45 * knot + .2 * fibre, -.98, .29)
-    height = .013 * ridges + .003 * knot + .0018 * fibre
-    shade = .54 + .55 * ridges + .11 * knot + .081 * fibre
-    rgb = shade[..., None] * np.array([.34, .275, .221])
+    height = .014 * ridges + .003 * knot + .0018 * fibre + .0025 * flakes
+    shade = .48 + .44 * ridges + .11 * knot + .075 * fibre + .14 * flakes
+    rgb = shade[..., None] * np.array([.36, .297, .242])
     lichen = smooth(c.noise(.47) + .3 * fibre, 1, 1.7)
     rgb += (np.array([.50, .52, .38]) - rgb) * lichen[..., None]
     material("bark", c, rgb, height + .001 * lichen, .87 + .04 * fibre)
-    for i, (name, tone) in enumerate([("pine", (.206, .307, .205)),
-                                      ("hazel", (.32, .417, .194))]):
+    for i, (name, tone) in enumerate([("pine", (.214, .281, .21)),
+                                      ("hazel", (.24, .301, .163))]):
         c = Canvas(97 + i, 512, 512, 1.4, 1.4)
         patch, shadow, grain = c.noise(.54), c.noise(.18), c.noise(.04)
         n = 1000 if i else 2900
@@ -67,5 +70,5 @@ def vegetation():
         relief, tint, tip = c.strands(x, z, direction, c.rng.uniform(.047, .16, n),
                                       .055 if i else .013, bend=.24)
         light = .74 + .13 * patch + .155 * shadow + .082 * grain + relief * (.63 * tint + .25 * tip)
-        height = .002 * shadow + .0035 * relief * (.5 + tint) + .0004 * grain
+        height = .001 * shadow + .0018 * relief * (.5 + tint) + .00025 * grain
         material(name, c, light[..., None] * np.array(tone), height, .82 - .13 * relief)

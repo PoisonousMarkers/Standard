@@ -13,6 +13,8 @@ from scipy.ndimage import map_coordinates
 from scipy.interpolate import CubicSpline
 
 from place import Site
+import uplands_landscape as landscape
+import uplands_exits
 import uplands_wood as wood
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
@@ -22,6 +24,7 @@ GATES = [("West Service", -200, -95, -90), ("East Service", 200, -95, 90),
          ("South Trail", 0, 215, 0)]
 PADS = [(-105, -60, 53, 45), (105, -60, 44, 40), (-130, 95, 26, 24),
         (130, 95, 26, 24), (0, -155, 26, 24), (0, 175, 10, 10),
+        (-200, 56, 10, 10), (80, -202, 12, 12),
         *((x, z, 10, 10) for _, x, z, _ in GATES)]
 ROADS = [
     [(-212, -95), (-181, -95), (-137, -71), (-95, -59), (-48, -61),
@@ -30,6 +33,7 @@ ROADS = [
     [(0, 175), (35, 146), (103, 115), (130, 95), (118, 54), (89, 11), (104, -61)],
     [(-102, -59), (-75, -118), (0, -155), (60, -122), (106, -62)]]
 TRAILS = [
+    [(-165, 68), (-183, 57), (-200, 56)], [(79, -180), (80, -192), (80, -202)],
     [(0, 175), (3, 130), (24, 97), (9, 43), (-11, 15), (8, -30), (1, -75), (-11, -116), (0, -155)],
     [(-135, 92), (-72, 73), (-31, 45), (9, 43), (53, 70), (99, 68), (130, 95)],
     [(-128, 93), (-165, 68), (-152, 16), (-177, -27), (-181, -95)],
@@ -75,26 +79,39 @@ def land():
     for x, z, w, d in PADS:
         away = np.minimum(away, np.hypot(np.maximum(abs(X - x) - w, 0), np.maximum(abs(Z - z) - d, 0)))
 
-    ridge = np.hypot((X - 8 - .18 * Z) / 72, (Z - 33) / 96)
-    edge = np.maximum(abs(X) - 200, abs(Z) - 215)
-    hill = 10.4 * np.exp(-1.65 * ridge ** 2)
     wind, gullies, clumps = noise(18, 44), noise(19, 19), noise(20, 6)
+    edge = np.maximum(abs(X) - 200, abs(Z) - 215)
+    # The main track crosses a saddle. A series of oblique spurs hides the next
+    # stretch of each approach, leaving alternate views from the higher shoulder.
+    from uplands_relief import relief
+    hills, drainage, glade = relief(X, Z, wind, gullies)
     rough = smooth((np.minimum(road - 2, trail) + .5) / 6)
-    soil = 1.58 * wind + .62 * gullies + rough * (.22 * clumps + .045 * noise(21, 2.5))
+    soil = .92 * wind + .48 * gullies + rough * (.16 * clumps + .035 * noise(21, 2.5))
     horizon = smooth((edge - 5) / 58) * (7 + 3.2 * noise(27, 53))
-    h = np.clip(4 + (hill + soil + horizon) * smooth((away - 2) / 20), 1.1, 15.9)
-    # The crest stays clear, with dense stands in the sheltered gullies below.
-    wood = smooth(.6 + .75 * wind - .58 * gullies + .28 * clumps) * smooth((ridge - .71) / .40)
+    h = 4 + (hills - drainage + soil + horizon) * smooth((away - 1) / 23)
+    # Cut the road through short rises and fill hollows. Footpaths keep more
+    # of the grade. Taper the earthwork to zero at each level foundation.
+    from scipy.ndimage import gaussian_filter
+    earthwork = smooth((away - 1) / 12)
+    cart = 1 - smooth((road - 3) / 9)
+    foot = 1 - smooth((trail - 1.2) / 5)
+    h += earthwork * (cart * (gaussian_filter(h, 6 / STEP) - h)
+                      + (1 - cart) * foot * (gaussian_filter(h, 2.7 / STEP) - h))
+    h = np.clip(h, .35, 15.9)
+    # Stand edges follow moisture and aspect rather than a circle around the summit.
+    wood = smooth(.69 + .51 * wind - .37 * gullies + .21 * clumps + .11 * drainage)
+    wood *= smooth((glade - .46 + .19 * gullies) / .61)
     wood *= smooth((away - 1) / 9) * smooth((road - 3) / 3) * smooth((trail - 1) / 2.5)
     slope = np.hypot(*np.gradient(h, STEP))
-    stone = smooth((slope + .08 * clumps - .16) / .16)
+    stone = smooth((slope + .065 * clumps - .23) / .21)
+    stone = np.maximum(stone, .65 * smooth((drainage + .29 * clumps - 1.65) / 1.4))
     dirt = smooth((1.55 + .33 * clumps - trail) / 1.1)
     track = smooth((3.65 + .32 * clumps - road) / 1.35)
     track *= .86 + .14 * smooth((road - .45) / .7)
     # Bare loading aprons beside the buildings give way to rough verges.
     yard = (1 - smooth(away / 6)) * smooth(.6 + .63 * clumps + .32 * gullies + .33 * noise(84, 2))
     stone = np.maximum(stone, .79 * yard)
-    litter = np.maximum(dirt, np.maximum(.85 * wood, .48 * yard))
+    litter = np.maximum(dirt, np.maximum((.55 + .19 * clumps) * wood, .48 * yard))
     layers = np.stack([(1 - litter) * (1 - stone), litter * (1 - stone), stone, track], axis=-1)
     layers[..., :3] *= (1 - track[..., None])
     return dict(h=h, layers=layers, road=road, trail=trail, away=away, wood=wood, slope=slope)
@@ -107,23 +124,36 @@ def height(x, z):
 
 
 def understory(l):
-    """Patchy windblown grass and tiny ground cover, rooted by the same runtime height sampler."""
+    """Grass on the hill, low sprawling leaves in the shade, broken drifts along the woodland edge."""
     import growth
     rng = np.random.default_rng(24071)
     plants = {k: np.empty((0, 6)) for k in growth.KINDS}
-    for kind, spacing in (("marram", .91), ("purslane", 1.23), ("lavender", 1.5), ("cobbles", 1.8)):
+    # Nearby clumps share vigour and colour. Leave bare seams between the drifts.
+    patch = smooth(.43 + .79 * noise(93, 5) + .44 * noise(94, 1.8))
+    flush = smooth(.48 + noise(95, 11))
+    for kind, spacing in (("marram", .94), ("cordgrass", .82), ("purslane", .84),
+                          ("lavender", 1.42), ("cobbles", 1.65)):
         cells = np.mgrid[-198:199:spacing, -213:214:spacing].reshape(2, -1)
         x, z = cells + rng.uniform(-.45, .45, cells.shape) * spacing
         i, j = np.rint((np.array([x, z]) + HALF) / STEP).astype(int)
         ground, litter, stone, _ = l["layers"][j, i].T
-        patches = smooth(.5 + noise(93, 4)[j, i])
-        rate = {"marram": .95 * ground, "purslane": .74 * litter, "lavender": .22 * ground,
-                "cobbles": .06 + .86 * stone}[kind]
+        shade, tuft, green = l["wood"][j, i], patch[j, i], flush[j, i]
+        edge = 4 * shade * (1 - shade)
+        rate = {
+            "marram": ground * (.19 + .81 * tuft) * (1 - .65 * edge),
+            "cordgrass": (.71 * edge + .24 * shade) * (.12 + .88 * green) * (1 - stone),
+            "purslane": litter * (.14 + .86 * tuft) + .36 * edge * (1 - green),
+            "lavender": .4 * ground * green * (1 - tuft),
+            "cobbles": (.08 + .84 * stone) * (1 - .8 * tuft),
+        }[kind]
         keep = ((l["road"][j, i] > 3.3) & (l["trail"][j, i] > 1.25) &
-                (l["away"][j, i] > .5) & (rng.random(x.size) < rate * (.18 + .82 * patches)))
+                (l["away"][j, i] > .5) & (rng.random(x.size) < rate))
+        keep[keep] = landscape.margin(x[keep], z[keep]) > .3
         n = keep.sum()
+        size = (.66 + .49 * rate[keep]) * rng.uniform(.79, 1.18, n)
+        tone = np.clip(.39 + .29 * green[keep] - .18 * shade[keep] + rng.normal(0, .12, n), 0, 1)
         plants[kind] = np.column_stack((x[keep] + HALF, z[keep] + HALF, rng.uniform(0, math.tau, n),
-                                        rng.uniform(.54, 1.17, n), rng.uniform(.28, .88, n), rng.integers(4, size=n)))
+                                        size, tone, rng.integers(3, size=n)))
     growth.write(plants, "uplands")
 
 
@@ -141,7 +171,7 @@ def write_land():
 def perimeter(s):
     # Long precast panels step with the contours. Leave the arches to RaidProps.
     s.panels = []
-    for x, z, yaw, low, high in [(-200, 0, -90, -215, -97.7), (-200, 0, -90, -92.3, 215),
+    for x, z, yaw, low, high in [(-200, 0, -90, -215, -97.7), (-200, 0, -90, -92.3, 53), (-200, 0, -90, 59, 215),
                                 (200, 0, 90, -215, 92.3), (200, 0, 90, 97.7, 215),
                                 (0, 215, 0, -200, -2.7), (0, 215, 0, 2.7, 200),
                                 (0, -215, 180, -200, 200)]:
@@ -171,6 +201,8 @@ def layout():
     s.holds_places, s.chunk = True, 36.
     s.start = dict(at=(0, 4, 175), yaw=0)
     perimeter(s)
+    uplands_exits.layout(s)
+    landscape.populate(s, height)
     wood.populate(s, land(), height, STEP)
     s.shot("trailhead", (0, 5.7, 175), (4, 10, 80))
     s.shot("crown", (9, height(9, 43) + 1.7, 43), (-105, 8, -60))
@@ -210,4 +242,6 @@ def extras(s, m):
                 m.tube([(-1, 15 + j * .6, 0), (1, 15 + j * .6, 0)], .047, 5, "steel")
             m.pop()
         m.pop()
+    uplands_exits.draw(s, m)
+    landscape.draw(s, m)
     wood.models(ASSETS / "models/env")
