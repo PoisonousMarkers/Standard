@@ -362,7 +362,17 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
     const bool trigger = (s == 1) == (m_side > 0.0f);
     Aim a;
     a.at = hand, a.shape = shape, a.time = m_active ? 0.18f : 0.23f;
-    if (m_active && (!trigger || m_gunOut > 0.44f || h.task != 0)) // until then it has the gun
+    if (m_active && m_v.kind == SearchView::Kind::Control) {
+        if (!trigger) {
+            const vec3 forward = yawForward(m_facing);
+            const bool low = m_v.at.y < shoulder.y - 0.35f;
+            a.at = {m_v.at, low ? forward : math::kUp, low ? -math::kUp : forward, 0.25f};
+            a.task = 18;
+            a.shape = kOpen;
+            a.time = 0.26f;
+            a.round = math::kUp * 0.08f;
+        }
+    } else if (m_active && (!trigger || m_gunOut > 0.44f || h.task != 0)) // until then it has the gun
         a = m_v.kind == SearchView::Kind::Bag ? bagAim(s) : m_v.kind == SearchView::Kind::Wreck ? (m_v.opening ? plateAim(s) : insideAim(s)) : m_v.opening ? openAim(s) : insideAim(s);
     h.on = a.task >= 10 && a.task < 40;
     h.aim = a.at.at;
@@ -631,6 +641,8 @@ PlayerPose Searching::begin(const PlayerPose& p, float dt) {
             for (Hand& h : m_hands) h.item.clear();
             m_reaches = 0.0f;
         }
+        if (m_v.kind == SearchView::Kind::Control)
+            m_stand = {p.feet, p.yaw, vec3(m_v.at.x, p.feet.y, m_v.at.z), m_v.at.y - p.feet.y};
         // From where it really stands.
         const vec3 to = m_stand.rim - yawForward(m_stand.facing) * 0.0f - p.feet;
         const float far = glm::length(vec2(to.x, to.z)), wide = far > 0.30f && !p.stepsUp ? 0.6f * smooth((far - 0.30f) / 0.3f) : 0.0f;

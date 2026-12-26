@@ -37,7 +37,8 @@ void RaidProps::flatsExit(const ExitPlace& e, const Art& art, Prop& thing, Prop&
         break;
     }
     case ExitKind::Skip: {
-        Prop post = prop({}); // to call it
+        Prop& post = thing;
+        post = prop(e.at);
         const bool made = model(post, "exit_call_post", 0x7cc4ff);
         m_world->setTransformImmediate(post.root, Transform{e.at, turn});
         stand({0.0f, 0.75f, 0.0f}, {0.35f, 1.5f, 0.35f}, made ? std::nullopt : std::optional<u32>(kBlue));
@@ -74,7 +75,8 @@ void RaidProps::flatsExit(const ExitPlace& e, const Art& art, Prop& thing, Prop&
         piece(ride, ball, {0.0f, 3.3f, 1.9f}, vec3(0.35f), 0xffa326, true);
         break;
     case ExitKind::Hatch: {
-        Prop hatch = prop({});
+        Prop& hatch = thing;
+        hatch = prop(e.at);
         m_world->setTransformImmediate(hatch.root, Transform{e.at, turn});
         if (model(hatch, "exit_hatch", 0xc9a6ff)) break;
         piece(hatch, cube, {0.0f, 0.06f, 0.0f}, {2.4f, 0.12f, 2.4f}, 0x6b4f8c);

@@ -81,6 +81,11 @@ private:
     SkyClock skyClock() const override;
     bool dealtOnly() const { return !real() && (m_how.deal > 0 || (m_raidShot >= 70 && m_raidShot <= 79)); } // no ways out before a raid
     bool m_built = false; // the ways out and the sea
+    ExitMotion m_motion;
+    void triggerExit(const RaidEvent& e);
+    void depart();
+    void frameExit();
+    void dressPose(PlayerPose& p, float alpha) override;
     void buildProps();
     void placeProps(bool jump); // the raid's, where they are now // once the raid is there: its ways out are its own
     void opened() override;

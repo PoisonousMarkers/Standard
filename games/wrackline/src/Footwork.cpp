@@ -151,6 +151,18 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
     const float speed = glm::length(v);
     // Put somewhere else, not walked there: the feet come along.
     if (glm::length(g.feet - m_body) > 1.0f + 2.0f * glm::length(g.velocity) * dt) m_fresh = true;
+    // Without terrain the floor is the plane through the feet. When the runner stands still
+    // on a moving deck the contacts and the target of a last step travel with that plane.
+    if (!m_fresh && !g.world && g.onFeet && m_wasOnFeet) {
+        const vec3 delta = g.feet - m_body;
+        const vec3 carried = speed < 0.001f ? delta : vec3(0.0f, delta.y, 0.0f);
+        for (Foot& f : m_feet) {
+            f.now.at += carried;
+            f.goal += carried;
+            f.ground += carried.y;
+            f.floor += carried.y;
+        }
+    }
     m_body = g.feet;
     if (m_fresh) {
         m_hips = m_stand = m_look = g.look;

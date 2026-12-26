@@ -138,6 +138,7 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
         piece(cable, cube, {}, {0.08f, 0.08f, shore - barrage}, kDark);
     }
 
+    m_goes.assign(map.exits.size(), -10.0);
     for (const ExitPlace& e : map.exits) {
         Prop thing, ride, winch;
         if (m_flats) flatsExit(e, art, thing, ride, winch);
@@ -165,7 +166,8 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
             solid(foot, {0.6f, high, 0.6f});
             piece(pylon, cube, {e.board.x + 1.6f, kCable - 0.2f, e.board.z}, {4.2f, 0.4f, 0.4f}, 0x3f6f9a);
             solid(e.at + vec3(0.0f, 0.65f, 0.0f), {0.35f, 1.3f, 0.35f});
-            if (!model(pylon, "exit_call_post", 0x7cc4ff, glm::translate(mat4(1.0f), e.at))) {
+            thing = prop(e.at);
+            if (!model(thing, "exit_call_post", 0x7cc4ff)) {
                 piece(pylon, cube, e.at + vec3(0.0f, 0.65f, 0.0f), {0.35f, 1.3f, 0.35f}, 0x3f6f9a);
                 piece(pylon, cube, e.at + vec3(0.0f, 1.4f, 0.0f), {0.3f, 0.2f, 0.3f}, 0x7cc4ff, true);
             }
@@ -202,7 +204,8 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
             break;
         }
         case ExitKind::Hatch: {
-            Prop hatch = prop(e.at);
+            Prop& hatch = thing;
+            hatch = prop(e.at);
             if (model(hatch, "exit_hatch", 0xc9a6ff)) break;
             piece(hatch, cube, {0.0f, 0.06f, 0.0f}, {2.4f, 0.12f, 2.4f}, 0x6b4f8c);
             piece(hatch, tube, {0.0f, 0.17f, 0.0f}, {1.5f, 0.12f, 1.5f}, 0xa98bd0);
@@ -211,6 +214,21 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
             piece(hatch, cube, {1.6f, 3.1f, 0.0f}, {0.3f, 0.3f, 0.3f}, 0xc9a6ff, true);
             break;
         }
+        }
+        if (e.kind == ExitKind::Boat) {
+            // A swimmer can pull the lanyard from either side of the buoy.
+            thing.named.emplace_back("lanyard", piece(thing, cube, {}, {0.023f, 1.5f, 0.023f}, 0xb7aa89));
+            thing.named.emplace_back("grip", piece(thing, tube, {}, {0.075f, 0.17f, 0.075f}, 0xdcd0ae));
+        }
+        if (e.kind == ExitKind::Gate) {
+            // A telescoping grille sits behind the arch. The plate that trips it remains clear.
+            m_shutter = prop({});
+            m_plate = prop({});
+            piece(m_plate, cube, {0.0f, 0.0f, 0.10f}, {0.40f, 0.31f, 0.12f}, 0x283338);
+            piece(m_plate, cube, {0.0f, 0.0f, 0.04f}, {0.31f, 0.22f, 0.06f}, 0x748489);
+            piece(m_plate, cube, {}, {0.17f, 0.12f, 0.03f}, 0x92c5bc, true);
+            for (int n = 0; n < 12; ++n)
+                piece(m_shutter, cube, {}, {4.04f, 0.355f, 0.08f}, n == 0 ? 0x314341 : n % 2 == 0 ? 0x404944 : 0x3c4641);
         }
         m_exitProps.push_back(std::move(thing));
         m_rides.push_back(std::move(ride));
@@ -224,7 +242,7 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
 
 }
 
-void RaidProps::place(const Raid* raid, bool jump) {
+void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
     const auto paint = [&](Entity e, u32 colour) { m_world->get<MeshRenderer>(e).material.color = color::hex(colour, 1.0f); };
     Transform sea = m_world->get<Transform>(m_water);
     sea.position.y = raid ? raid->water() : m_low;
@@ -233,7 +251,16 @@ void RaidProps::place(const Raid* raid, bool jump) {
 
     for (size_t i = 0; i < m_exitProps.size(); ++i) {
         const ExitPlace& place = raid ? raid->place(i) : m_map.exits[i];
+        const ExitMotion m = motion.index == static_cast<int>(i) ? motion : ExitMotion{};
         if (place.kind == ExitKind::Gate) {
+            const vec3 at = m_flats ? place.at : m_world->get<Transform>(m_gate.root).position;
+            const float yaw = m_flats ? place.yaw : -0.5f * math::kPi;
+            put(m_shutter, at, true, jump, yaw);
+            put(m_plate, m.gateButton(place), true, jump, yaw);
+            for (size_t n = 0; n < m_shutter.pieces.size(); ++n) {
+                const float h = 0.18f + 0.35f * static_cast<float>(n);
+                m_world->get<Transform>(m_shutter.pieces[n]).position = {0.0f, math::lerp(h, 4.19f, m.gate()), 0.35f + 0.009f * static_cast<float>(n)};
+            }
             const u32 lamp = !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a;
             if (!m_gateLamp.pieces.empty()) paint(m_gateLamp.pieces[0], lamp);
             for (const auto& [name, e] : m_gate.named)
@@ -242,26 +269,51 @@ void RaidProps::place(const Raid* raid, bool jump) {
                     m_world->get<PointLightComponent>(e).color = vec3(color::hex(lamp, 1.0f));
                 }
         }
-        const bool coming = raid && raid->exit(i).state == Raid::ExitState::Coming;
-        const float t = raid ? static_cast<float>(raid->seconds()) : 0.0f;
-        if (place.kind == ExitKind::Skip && coming) move(m_winches[i], "drum", glm::angleAxis(std::fmod(3.0f * t, math::kTau), math::kRight), kDrum);
-        if (place.kind == ExitKind::Boat) // rung, it swings until the boat is there; else the sea moves it a little
-            move(m_exitProps[i], "bell", glm::angleAxis(coming ? 0.40f * std::sin(5.0f * t) : 0.06f * std::sin(1.1f * t), math::kRight), kBell);
         const auto afloat = [&](const vec3& at) { return vec3(at.x, std::max(at.y, sea.position.y), at.z); };
-        if (m_exitProps[i].root != kNullEntity) put(m_exitProps[i], afloat(place.at), true, jump, place.yaw);
+        const bool coming = m.film ? m.until > 0.0f : raid && raid->exit(i).state == Raid::ExitState::Coming;
+        const float t = m.film ? m.call : raid ? static_cast<float>(raid->seconds()) + std::max(m.left, 0.0f) : 0.0f;
+        if (place.kind == ExitKind::Hatch) {
+            const quat tilt = glm::angleAxis(1.72f * m.lid(), math::kRight);
+            const vec3 hinge(0.0f, 0.124f, 0.75f);
+            move(m_exitProps[i], "lid", tilt, hinge);
+            move(m_exitProps[i], "lock", tilt * glm::angleAxis(1.57f * glm::smoothstep(0.25f, 0.55f, m.left) * (1.0f - glm::smoothstep(2.78f, 3.0f, m.left)), math::kUp),
+                 hinge + tilt * (vec3(0.0f, 0.28f, 0.0f) - hinge));
+        }
+        if (place.kind == ExitKind::Skip) {
+            const float push = glm::smoothstep(0.28f, 0.43f, m.call) * (1.0f - glm::smoothstep(0.48f, 0.67f, m.call));
+            move(m_exitProps[i], "button", quat(1, 0, 0, 0), {0.0f, 1.40f - 0.06f * push, 0.0f});
+        }
+        if (place.kind == ExitKind::Skip && coming) move(m_winches[i], "drum", glm::angleAxis(std::fmod(3.0f * t, math::kTau), math::kRight), kDrum);
+        if (place.kind == ExitKind::Boat) {
+            const float ring = coming ? 0.40f * std::sin(5.0f * t) : 0.06f * std::sin(1.1f * t);
+            move(m_exitProps[i], "bell", glm::angleAxis(ring, math::kRight), kBell);
+            const vec3 grip = glm::angleAxis(-place.yaw, math::kUp) * (m.bellGrip(place, sea.position.y) - afloat(place.at));
+            const vec3 top = kBell - math::kUp * 0.16f;
+            move(m_exitProps[i], "lanyard", glm::rotation(math::kUp, glm::normalize(top - grip)), 0.5f * (top + grip), {0.023f, glm::length(top - grip), 0.023f});
+            move(m_exitProps[i], "grip", quat(1, 0, 0, 0), grip, {0.075f, 0.17f, 0.075f});
+        }
+        if (m_exitProps[i].root != kNullEntity) put(m_exitProps[i], place.kind == ExitKind::Boat ? afloat(place.at) : place.at, true, jump, place.yaw);
         if (m_rides[i].root == kNullEntity) continue;
-        const vec3 at = afloat(place.board);
-        const bool here = raid && raid->exit(i).state == Raid::ExitState::Here;
-        put(m_rides[i], at, here, jump, place.yaw);
+        const bool here = m.film ? m.until <= 0.0f : raid && raid->exit(i).state == Raid::ExitState::Here;
+        const float until = m.film ? m.until : coming ? static_cast<float>(raid->exit(i).comes - raid->seconds()) : 0.0f;
+        if (jump) m_goes[i] = -10.0;
+        if (here && raid && !m.film) m_goes[i] = raid->exit(i).goes;
+        const float missed = raid ? static_cast<float>(raid->seconds() - m_goes[i]) : -1.0f;
+        const bool gone = !here && !coming && missed >= 0.0f && missed < 3.4f;
+        const vec3 at = ridePosition(place, sea.position.y, until, gone ? missed + 0.98f : m.left);
+        const bool visible = here || (coming && until <= ExitMotion::approach) || gone;
+        put(m_rides[i], at, visible, jump || !rideThere(i), place.yaw);
+        for (const auto& [name, e] : m_rides[i].named)
+            if (name == "lamp") m_world->get<PointLightComponent>(e).intensity = visible ? 3.0f : 0.0f;
         if (place.kind == ExitKind::Skip) {
             const float cable = m_flats ? place.board.y + kCableOver : kCable;
             if (!m_rides[i].named.empty()) { // up to the cable, whatever the height; its eye goes with the end of it
-                const float rod = cable - at.y - kRod.y;
+                const float rod = std::max(0.1f, cable - at.y - kRod.y);
                 move(m_rides[i], "rod", quat(1, 0, 0, 0), kRod, {1.0f, rod, 1.0f});
                 move(m_rides[i], "rod_eye", quat(1, 0, 0, 0), kRod + vec3(0.0f, rod + 0.075f, 0.0f));
                 continue;
             }
-            const float rod = cable - at.y - 2.4f;
+            const float rod = std::max(0.1f, cable - at.y - 2.4f);
             m_world->setTransformImmediate(m_rides[i].pieces.back(), Transform{{0.0f, 2.4f + 0.5f * rod, 0.0f}, quat(1, 0, 0, 0), {0.08f, rod, 0.08f}});
         }
     }
