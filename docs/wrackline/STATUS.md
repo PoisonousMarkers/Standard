@@ -6,6 +6,14 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Industrial coast on `codex/realism`
+
+First pass `a322a91` on top of `4e34b40`. Props change distance models as a whole, with a small margin for stepping back.
+Large faces survive the coarse grid. Fixed damp streaks vary the finish of concrete and steel. In thick haze,
+the distance fades towards the colour of the horizon. Robot models and smoke are unchanged.
+The six new tests and the picture still need the shared Windows run. The Linux shader binaries also need renewal.
+See [the model notes](../../games/wrackline/ENVIRONMENTS.md) for the cutoffs.
+
 ## Windows build on `codex/next` on 25 December 2026
 
 The local demo was built from `65e57a3`. It joins 1a, 1b, 4a, selected parts of 4b, 2 and 3. Main still has the earlier version.

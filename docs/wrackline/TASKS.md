@@ -69,6 +69,12 @@ since. [Notes](notes/loot-matters/NOTE.md).
 
 **On hold, by Mark-Ryan's word:** new sounds, and the Bulwark's new version (`archive/bulwark-v03`).
 
+## Industrial coast review
+
+On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths
+and the Causeway refuge. Check the same views and ten benchmark stops on the same machine. Keep the original smoke and robot models.
+The first pass is independent of the two model generators. Those edits need separate regeneration and checks of site data.
+
 ## Working side by side
 
 - **A branch for each task,** `codex/<task>`, from the newest `main`, and a small pull request for each. To take over a `wip/…` branch, begin at `main` and merge it in.
