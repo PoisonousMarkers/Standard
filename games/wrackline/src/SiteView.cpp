@@ -27,9 +27,9 @@ vec3 tint(const std::string& site, const vec3& own) {
 }
 constexpr float kTubeGlow = 2.2f; // of a good tube
 
-// A part is not drawn when it is smaller than this share of its distance: 8 pixels of 1080. A prop, which goes as a
-// whole and not a corner of a wall, a little sooner.
-constexpr float kSpeck = 0.008f, kPropSpeck = 0.012f;
+// PLACEHOLDER: keep silhouettes down to about eight pixels at 1080p. Give a step's leeway at each switch.
+constexpr float kSpeck = 0.008f, kStep = 1.0f;
+constexpr float kPropSpeck = 0.012f; // retain the shorter reach for props without an authored distant model
 
 const vec3 kDamp{1.0f, 0.975f, 0.93f}; // wet concrete and sand are a little brown
 
@@ -51,15 +51,50 @@ void soak(Material& m, const std::string& name) {
 }
 } // namespace
 
+void SiteDetail::add(Part part, const AABB& box, Reach reach) {
+    bounds = parts.empty() ? box : AABB{glm::min(bounds.min, box.min), glm::max(bounds.max, box.max)};
+    const float speck = reach == Reach::NoFarModel ? kPropSpeck : kSpeck;
+    seen = reach == Reach::NearOnly ? SiteView::kNear : std::max(SiteView::kNear, glm::length(bounds.max - bounds.min) / speck);
+    if (reach == Reach::Backdrop) {
+        if (parts.empty()) allowNear = allowFar = false;
+        if (part.from < SiteView::kFar) allowNear = true;
+        else allowFar = true;
+    }
+    parts.push_back(part);
+    shown = -2.0f; // update even if a new part belongs to the version already on screen
+}
+
+bool SiteDetail::select(const vec3& eye, float zoom, bool loading) {
+    if (parts.empty()) return false;
+    const vec3 off = (eye - bounds.closestPoint(eye)) * zoom;
+    const float distance = glm::length(off);
+    float next = -1.0f;
+    // Only after both files have settled do we know which parts the artists left out.
+    const bool allowed = loading || (distance < SiteView::kFar ? allowNear : allowFar);
+    if (allowed && distance < seen + (shown >= 0.0f ? kStep : 0.0f)) {
+        // Models arrive out of order. Keep an available version on screen until its replacement is ready.
+        float first = parts.front().from;
+        for (const Part& p : parts) {
+            first = std::min(first, p.from);
+            const float margin = shown < 0.0f ? 0.0f : shown < p.from ? kStep : -kStep;
+            if (distance >= p.from + margin) next = std::max(next, p.from);
+        }
+        if (next < 0.0f) next = first;
+    }
+    if (next == shown) return false;
+    shown = next;
+    return true;
+}
+
 SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world), m_tube(renderer.createMesh(primitives::box({0.632f, 0.027f, 0.068f}))), m_growth(world, renderer, land) {
     int set = 0; // versions of one thing have the same number
     for (const SiteFile& s : land.files()) {
         const vec3 lamps = tint(s.key, kFileWhite);
         for (const std::string& file : s.models) {
             ++set;
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, kSiteLittle, lamps, set});
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle, kFarther, lamps, set});
-            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), kFartherCell)), Transform{s.at}, true, kFarther, 1.0e9f, lamps, set});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, lamps, set});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle, lamps, set});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), kFartherCell)), Transform{s.at}, true, kFarther, lamps, set});
         }
         for (const SiteFile::Prop& p : s.props) {
             const Transform at{p.at.position, glm::angleAxis(p.at.yaw, math::kUp)};
@@ -67,12 +102,17 @@ SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_
             if (far.ends_with(".glb")) far.insert(far.size() - 4, "_far");
             const bool two = far != p.model && std::filesystem::exists(assets::path(far));
             ++set;
-            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop()), at, false, 0.0f, kSome, vec3(1.0f), set});
-            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.04f)), at, false, kSome, kLittle, vec3(1.0f), set});
-            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.12f)), at, false, kLittle, two ? kFar : 1.0e9f, vec3(1.0f), set});
-            const bool behind = two && std::filesystem::path(p.model).filename().string().starts_with("far_"); // the town and the hills: as large as the map, and most of it far off
-            if (two) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop()), at, false, kFar, behind ? kFarther : 1.0e9f});
-            if (behind) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop(kFartherCell)), at, false, kFarther, 1.0e9f});
+            const bool behind = two && std::filesystem::path(p.model).filename().string().starts_with("far_");
+            using Reach = SiteDetail::Reach;
+            const Reach reach = behind ? Reach::Backdrop : two ? Reach::Normal : Reach::NoFarModel;
+            const auto prop = [&](const std::string& model, float cell, float from) {
+                m_loading.push_back({renderer.loadModelAsync(model, SiteMesh::prop(cell)), at, false, from, vec3(1.0f), set, reach});
+            };
+            prop(p.model, 0.0f, 0.0f);
+            prop(p.model, 0.04f, kSome);
+            prop(p.model, 0.12f, kLittle);
+            if (two) prop(far, 0.0f, kFar);
+            if (behind) prop(far, kFartherCell, kFarther);
         }
         hang(s);
         lid(s, renderer);
@@ -92,7 +132,8 @@ SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_
 }
 
 SiteView::~SiteView() {
-    for (const Part& p : m_parts) m_world.destroy(p.entity);
+    for (const SiteDetail& detail : m_details)
+        for (const auto& p : detail.parts) m_world.destroy(p.entity);
     for (const Light& l : m_lights) m_world.destroy(l.entity);
     for (const Lamp& l : m_lamps)
         if (l.tube != kNullEntity) m_world.destroy(l.tube);
@@ -187,24 +228,14 @@ void SiteView::place(const Loading& l) {
         r.visible = false; // until update() has seen where you are
         m_world.add<NoInterpolation>(e);
         m_world.add<WorldSurface>(e);
-        const AABB& b = part.mesh->bounds();
-        Part p{e, vec3(1.0e9f), vec3(-1.0e9f), l.from, kNear};
-        for (int i = 0; i < 8; ++i) {
-            const vec3 corner(at * vec4(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1.0f));
-            p.lo = glm::min(p.lo, corner), p.hi = glm::max(p.hi, corner);
-        }
-        // The coarse version has its corners elsewhere, so its box is a little different. Each would go by its own, and for
-        // some centimetres of your way both were there, one in the other, or neither: they go by the box round both.
-        if (l.set > 0) {
-            std::vector<size_t>& twins = m_versions[std::to_string(l.set) + part.name];
-            for (const size_t i : twins) p.lo = glm::min(p.lo, m_parts[i].lo), p.hi = glm::max(p.hi, m_parts[i].hi);
-            for (const size_t i : twins) m_parts[i].lo = p.lo, m_parts[i].hi = p.hi;
-            twins.push_back(m_parts.size());
-        }
-        const float size = glm::length(p.hi - p.lo);
-        if (material == "shadow" && l.site) p.seen = std::max(size / kSpeck, kNear);
-        else if (!l.site || !part.name.starts_with("n")) p.seen = std::min(l.to, std::max(size / (l.site ? kSpeck : kPropSpeck), kNear));
-        m_parts.push_back(p);
+        // A prop's far model can have different materials and a shorter outline. Change the entire
+        // prop at once, including its shadow. The town and the sites span too much land for one box.
+        std::string key = std::to_string(l.set);
+        if (l.site || l.reach == SiteDetail::Reach::Backdrop) key += ":" + part.name;
+        const auto [it, fresh] = m_versions.try_emplace(key, m_details.size());
+        if (fresh) m_details.emplace_back();
+        const bool nearOnly = l.site && part.name.starts_with("n");
+        m_details[it->second].add({e, l.from}, geom::transformBounds(part.mesh->bounds(), at), nearOnly ? SiteDetail::Reach::NearOnly : l.reach);
     }
 }
 
@@ -226,10 +257,10 @@ void SiteView::update(const vec3& eye, float fovY, float dt) {
     m_clock += static_cast<double>(dt);
     settle();
     const float zoom = std::tan(0.5f * fovY) / std::tan(math::radians(30.0f));
-    for (const Part& p : m_parts) {
-        const vec3 off = (eye - glm::clamp(eye, p.lo, p.hi)) * zoom;
-        const float far = glm::dot(off, off);
-        m_world.get<MeshRenderer>(p.entity).visible = far >= p.from * p.from && far < p.seen * p.seen;
+    for (SiteDetail& detail : m_details) {
+        if (!detail.select(eye, zoom, !m_loading.empty())) continue;
+        for (const auto& part : detail.parts)
+            m_world.get<MeshRenderer>(part.entity).visible = part.from == detail.shown;
     }
     light(eye);
     m_growth.update(eye, fovY, dt);
