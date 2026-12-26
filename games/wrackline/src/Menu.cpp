@@ -305,6 +305,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
         {"Jump, climb", "Space (hold to climb)", "A"},
         {"Crouch, slide", "Left Ctrl or C", "B"},
         {"Roll", "Left Alt", "RB"},
+        {"Kick", "X", "LB + RB"},
         {"Aim, fire", "Right, left mouse", "LT, RT"},
         {"Reload", "R", "X"},
         {"Use a bandage", "H", "D-pad down"},

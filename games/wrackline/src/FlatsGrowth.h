@@ -10,13 +10,15 @@
 namespace wl {
 
 class FlatsGrowth {
+    static constexpr int kCells = 56, kVariants = 3, kLevels = 4;
+
 public:
     FlatsGrowth(World& world, Renderer& renderer, const FlatsLand& land);
     ~FlatsGrowth();
     FlatsGrowth(const FlatsGrowth&) = delete;
     FlatsGrowth& operator=(const FlatsGrowth&) = delete;
 
-    void update(const vec3& eye, float fovY, float dt); // radians
+    void update(const vec3& eye, float fovY, float dt, bool still); // radians
 
     // One kind as the file has it: how far it is seen (m), from where with fewer and fewer blades, how much the wind moves
     // it (radians), and whether it lies on the ground as that slopes or stands upright.
@@ -24,6 +26,8 @@ public:
         std::string name;
         float reach = 0.0f, from[3] = {}, sway = 0.0f;
         bool lies = false;
+        bool grass = false;
+        u8 level(float distance, u8 previous = kLevels) const;
     };
     struct Plant {
         float x = 0.0f, z = 0.0f, yaw = 0.0f, scale = 1.0f, tone = 1.0f; // m from the middle of the map; tone: 0..1
@@ -34,13 +38,13 @@ public:
     static bool read(const std::vector<u8>& bytes, std::vector<Kind>& kinds, std::vector<Plant>& plants);
 
 private:
-    static constexpr int kCells = 56, kVariants = 3, kLevels = 4;
     static constexpr float kCell = FlatsLand::kSize / static_cast<float>(kCells);
-    struct Stand { // a plant with what does not change
+    struct Stand {
         vec3 at;
         quat turn;
         float scale, tone;
         u8 kind, variant;
+        u8 level = kLevels; // no previous mesh until first seen. Belongs to the plant, not the reused slot.
     };
     struct Slot {
         Entity entity;

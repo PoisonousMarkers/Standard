@@ -6,7 +6,31 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
-## Windows build on `codex/next` on 25 December 2026
+## Second Windows demo on `codex/next`
+
+Press **L** to cycle Barlow, Inter, Jost and Routed Gothic. **O** goes back and holding **L** restores Barlow.
+The name is kept in `ui-font.txt` beside the settings. Scripted looks still work. The raid timer sits beside the tide graph,
+the load label fits the typeface, and the wreck action takes one line. Containers retain their regular prompt.
+
+**X** or **hold LB and tap RB** kicks a machine in reach on foot, with a gun or empty hands. A wall blocks the strike.
+The right boot lands 0.24 seconds into a 0.60 second action. Damage goes through the ordinary machine hit path.
+Town and raid use the same empty-hand stride, with less lateral sway. The knee solver keeps its closest fit during a sprint.
+
+Depth of field is optional. While walking, it softens the near shoulder and gun, pulls in for close aim points and clears the distance.
+It eases back after passing cover. Motion blur and depth of field still default to off. Scenery keeps its world position for wetness
+and object blur when a pool slot is reused. Grass now holds each blade detail level through small changes in viewing distance.
+
+The Causeway scatter used an angle as a width multiplier. Rebuilding the mesh brought the 145 tufts beyond the yard and 25 over
+the duct back onto the surface. All 505 remain. Run `python games/wrackline/tools/env/test_causeway.py` from the repository root.
+Props now switch detail together across their parts, the coarse meshes preserve long narrow faces, and the shaders blend distant
+surfaces toward the horizon and add drainage marks on fixed structures. This is the first pass on the world.
+
+For repeatable checks, use `--loot-shot 9` for the Picker prompt, `--flats --raid-shot 166` or `167` for an empty gun or free hands,
+`--home-shot 304` for the town stride, and `--reel DIR --part 31` or `32` for free or armed motion. `--ui-font 1` through `4` select a family.
+Use `--flats --view "158.8 -0.556 6.2 150.8 -1.659 6.2 60 9" --view-bob 0.14 --motion-blur --focus-blur --capture-from 30 --frames 150 --capture grass.png`
+for repeated steps at a grass detail boundary. `--view-speed 3` moves forward at three metres per second.
+
+## First Windows build on `codex/next` on 25 December 2026
 
 The local demo was built from `65e57a3`. It joins 1a, 1b, 4a, selected parts of 4b, 2 and 3. Main still has the earlier version.
 The two model generators rebuilt 22 loose props and their distance meshes, and all eight site meshes. Their collision data and the navigation files did not change.
@@ -22,8 +46,8 @@ Use `--loot-shot 8` for the search and `--flats --raid-shot 94` through `97` for
 
 ### Windows checks
 
-On an RTX 4060, Direct3D 12, 1920 x 1080 High, the ten stops of `--bench-flats --bench-frames 120` averaged 92.5 FPS on `727c580`, 99.5 on the packaged game and
-94.8 with both blur options on. Each stop contributes equally by frame count. Outfall went from 71 to 90 FPS, the fight from 110 to 98. Repeat runs vary.
+On an RTX 4060, Direct3D 12, 1920 x 1080 High, the ten stops of `--bench-flats --bench-frames 120` averaged 96.8 FPS on `727c580`, 99.2 on the first package and
+94.6 with both blur options on. The fight contributes 600 frames and the other nine stops contribute 120 each. Outfall went from 71 to 90 FPS, the fight from 110 to 98. Repeat runs vary.
 Inspected matching site cameras, scripted combat sequences, a wreck search and all four staged exits. Scripted runs do not replace a manual raid.
 
 - 1,914 of 1,915 engine and game unit tests passed. The Keelson sprint exceeds the gun motion limit in the baseline and the demo at the same peak of 42.25 mm against 25 mm.

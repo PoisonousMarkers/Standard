@@ -117,7 +117,7 @@ void HudBody::draw(HudInk& ink) const {
     const float out = ease((m_age - 0.20f) / 0.32f);
     const vec2 at(centre.x, foot - high);
     const float wide = kInset + (kConsoleWide - kInset) * out;
-    if (out > 0.0f) ink.plate(at, {wide, high});
+    if (out > 0.0f) ink.box(at, {wide, high}, fade(kGraphite, 0.80f), 5.0f);
     if (out > 0.92f) {
         const float then = std::exchange(ink.alpha, ink.alpha * math::saturate((m_age - 0.30f) / 0.15f));
         const float x = at.x + kInset, room = kConsoleWide - kInset - 14.0f;

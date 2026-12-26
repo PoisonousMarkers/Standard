@@ -1,4 +1,5 @@
 #include "YardScene.h"
+#include <ui/Font.h>
 #include "core/Profile.h"
 #include "HomeScene.h"
 #include "ItemUi.h"
@@ -436,7 +437,10 @@ void YardScene::gather() {
 
     m_input.jumpHeld = in.held(SDL_SCANCODE_SPACE) || in.held(SDL_GAMEPAD_BUTTON_SOUTH);
     m_input.jumpPressed |= tapped(SDL_SCANCODE_SPACE) || tapped(SDL_GAMEPAD_BUTTON_SOUTH);
-    m_input.rollPressed |= tapped(SDL_SCANCODE_LALT) || tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    const bool bumper = tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    const bool kick = bumper && in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    m_input.rollPressed |= tapped(SDL_SCANCODE_LALT) || (bumper && !kick);
+    m_input.melee |= tapped(SDL_SCANCODE_X) || kick;
     const bool crouch = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_input.crouchHeld = crouch;
     m_input.holdToCrouch = c.crouchHold;
@@ -511,7 +515,7 @@ void YardScene::fixedUpdate(float dt) {
 void YardScene::stepped() {
     if (m_options.shot <= 0)
         m_input.jumpPressed = m_input.crouchPressed = m_input.rollPressed = m_input.firePressed = m_input.reloadPressed = false;
-    m_input.healPressed = m_input.stimPressed = false;
+    m_input.melee = m_input.healPressed = m_input.stimPressed = false;
     m_input.selectWeapon = -1;
     m_input.cycleWeapon = 0;
     if (!m_sim->notice.empty()) m_notice = std::exchange(m_sim->notice, std::string());
@@ -846,7 +850,8 @@ void YardScene::render(Renderer& renderer, float alpha) {
         s.alive = m_sim->alive();
         s.underWater = std::max(m_sim->waterAt(camera.position) - camera.position.y, 0.0f);
         s.aim = m_sim->guns().aimBlend();
-        s.aimDistance = glm::length(m_sim->aim().point - camera.position);
+        s.shoulder = camera.position == m_view.eye; // a detached camera has no shoulder in front of it
+        s.aimDistance = glm::length(m_sim->aim(m_view.alpha).point - camera.position);
         m_screenFx.update(*this, s, dt);
     }
     {
@@ -1027,8 +1032,8 @@ void YardScene::selftestStep() {
         else SD_ERROR("selftest: FAILED  {}", what);
         if (!ok) ++m_failures;
     };
-    const auto look = [&] { // LookSwitch.h: it lies over the scene, and says which one in a card of its own
-        const UiNode* card = ui().find("picture_look");
+    const auto fontShown = [&] {
+        const UiNode* card = ui().find("appearance_card");
         return card ? static_cast<int>(card->value()) : -1;
     };
     auto next = [&] {
@@ -1103,9 +1108,9 @@ void YardScene::selftestStep() {
         if (t == 36) check(m_tuning.motion.fluid, "and back to the new one");
         if (t == 4 || t == 10 || t == 56) press(SDL_SCANCODE_L, true);
         if (t == 7 || t == 13 || t == 58) press(SDL_SCANCODE_L, false);
-        if (t == 16) check(look() == 2, "L twice shows the third look, also while you run");
+        if (t == 16) check(fontShown() == 2 && ui().font() && ui().font()->name() == "fonts/Jost-SemiBold.ttf", "L twice shows the third font, also while you run");
         if (t == 38) press(SDL_SCANCODE_O, true);
-        if (t == 41) press(SDL_SCANCODE_O, false), check(look() == 1, "O goes back");
+        if (t == 41) press(SDL_SCANCODE_O, false), check(fontShown() == 1 && ui().font() && ui().font()->name() == "fonts/Inter-Regular.ttf", "O goes back one font");
         if (t > 50) m_seen |= 1u << static_cast<u32>(m_sim->motor().state());
         if (t == 60) press(SDL_SCANCODE_SPACE, false); // over the first one
         if (t == 110) press(SDL_SCANCODE_SPACE, true);  // and up the second

@@ -4,6 +4,7 @@
 #include "core/Tween.h"
 #include "game/FirstPersonController.h"
 #include "scene/World.h"
+#include "scene/SurfaceMotion.h"
 #include <SDL3/SDL.h>
 #include <cmath>
 
@@ -111,6 +112,25 @@ TEST_CASE("FirstPersonController collides with extra shapes") {
     fpc.setPosition({0, 0, 0});
     for (int i = 0; i < 120; ++i) fpc.fixedUpdate(w, input, 1.0f / 60.0f);
     CHECK(fpc.feet().z > -2.0f + 0.1f);
+}
+
+TEST_CASE("Weather stays on the ground when a visible plant slot is reused") {
+    World w;
+    const Entity plant = w.create(), carried = w.create();
+    w.add<NoInterpolation>(plant);
+    w.add<NoInterpolation>(carried); // equipment also follows its current transform
+    w.add<WorldSurface>(plant);
+    const mat4 start(1.0f);
+    mat4 away = start;
+    away[3].x = 5.0f;
+    SurfaceMotion first(w.registry(), true);
+    CHECK_FALSE(first.moves(plant, start));
+    CHECK_FALSE(first.moves(carried, start));
+    SurfaceMotion next(w.registry(), true);
+    CHECK_FALSE(next.moves(plant, away));
+    CHECK(next.moves(carried, away));
+    CHECK(next.moves(carried, start)); // back where it began, still a moving object
+    CHECK_FALSE(SurfaceMotion(w.registry(), false).moves(carried, away));
 }
 
 TEST_CASE("NoInterpolation renders at the current transform") {

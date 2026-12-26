@@ -18,6 +18,8 @@ struct TrunkInput {
     bool fresh = false;       // begins anew: nothing carries over
     float phase = 0.0f, share = 0.5f; // Footwork's: 0..1 two steps, the left foot comes down at 0; how much of them a foot stands
     float effort = 0.0f, walk = 0.0f; // how much the steps go through the body; 1 on the way, 0 standing
+    float emptyHands = 0.0f; // how much the shoulders are free to follow the arms
+    float alongStride = 0.0f; // -1..1, eased direction of the arm swing
     float forwards = 1.0f;    // -1 walking back
     float ahead = 0.0f, across = 0.0f;         // m/s, seen from the look
     vec2 gain{0.0f};          // m/s^2 speeding up, ahead and to the right

@@ -23,6 +23,7 @@ constexpr const char* kFile = "home-test"; // not the file of the real game, see
 constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
 constexpr int kFirstShot = 300, kLastFirstShot = 303; // the pages before the four first raids
+constexpr int kWalkShot = 304; // --home-shot 304, along the hall at both speeds
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr int kPeopleShots = 200;          // and from here on of the people of the town, 30 later from behind
@@ -618,7 +619,10 @@ void HomeScene::walkAbout(Input& in, float dt) {
     const vec2 right = in.rightStick();
     if (const float amount = glm::length(right); amount > 0.0f) turn += vec2(right.x, -right.y) * (std::min(amount, 1.0f) * c.stickSpeed * dt);
     if (c.invertY) turn.y = -turn.y;
-    m_staithe.input(move, in.held(SDL_SCANCODE_LSHIFT) || in.held(SDL_GAMEPAD_BUTTON_LEFT_STICK), turn);
+    if (m_homeOptions.shot == kWalkShot) {
+        const bool going = m_walked > 24 && m_walked <= 224;
+        m_staithe.input({0.0f, going ? 1.0f : 0.0f}, going && m_walked > 124, {});
+    } else m_staithe.input(move, in.held(SDL_SCANCODE_LSHIFT) || in.held(SDL_GAMEPAD_BUTTON_LEFT_STICK), turn);
 
     // --- What is in front of you, and the menus from anywhere ---
     const bool pad = in.lastDevice() == InputDevice::Gamepad;
@@ -704,6 +708,7 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
+    if (n == kWalkShot) return m_staithe.finish(app().renderer());
     if (n >= kFirstShot && n <= kLastFirstShot) { // what it is about, in place of difficulty and forecast
         m_staithe.finish(app().renderer());
         return openOut();

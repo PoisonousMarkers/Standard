@@ -1,4 +1,5 @@
 // The graphics settings, their page, what the screen effects do to the picture, and the benchmark's sums.
+#include "FlatsBench.h"
 #include "GraphicsBench.h"
 #include "GraphicsPage.h"
 #include "ScreenFx.h"
@@ -203,6 +204,70 @@ TEST_CASE("screen: down the sight only what is nearer than the gun goes soft, an
     CHECK(on.p.focusBlur == 0.0f);
 }
 
+TEST_CASE("screen: shoulder focus follows the sight without softening the target") {
+    GraphicsSettings g;
+    g.focusBlur = true;
+    Picture_ on(g), off;
+    on.s.shoulder = off.s.shoulder = true;
+    off.run(0.1f);
+    CHECK(off.p.focusBlur == 0.0f);
+    on.run(0.1f);
+    CHECK(on.p.focusBlur > 0.0f);
+    CHECK(on.p.focusNearOnly);
+    CHECK_FALSE(on.p.autoFocus);
+    const float field = on.p.focusDistance;
+    CHECK(field > 2.6f); // shoulder at the hip
+    CHECK(field < 5.0f);
+    on.s.aim = 0.5f;
+    on.run(0.1f);
+    const float halfway = on.p.focusDistance;
+    CHECK(halfway < field);
+    on.s.aim = 1.0f;
+    on.run(0.1f);
+    CHECK(on.p.focusDistance < halfway);
+    CHECK(on.p.focusDistance <= 2.0f);
+    for (const float aim : {0.0f, 0.5f, 1.0f}) {
+        on.s.aim = aim;
+        on.s.aimDistance = 0.8f;
+        on.run(0.1f);
+        CHECK(on.p.focusNearOnly);
+        CHECK(on.p.focusDistance < on.s.aimDistance);
+    }
+    on.s.playing = false;
+    on.fx.apply(on.p, kAhead, on.s, 0.0f);
+    CHECK_FALSE(on.p.focusNearOnly);
+    on.s.playing = true;
+    on.s.aim = 0.0f;
+    on.s.aimDistance = 30.0f;
+    on.fx.apply(on.p, kAhead, on.s, 0.0f);
+    CHECK(on.p.focusNearOnly);
+    CHECK(on.p.focusDistance == field);
+    on.s.alive = false;
+    on.run(0.1f);
+    CHECK(on.p.focusBlur == 0.0f);
+}
+
+TEST_CASE("screen: clearing cover eases focus back out, but close targets are sharp at once") {
+    GraphicsSettings g;
+    g.focusBlur = true;
+    for (const float dt : {1.0f / 30.0f, 1.0f / 120.0f}) {
+        Picture_ on(g);
+        on.s.shoulder = true;
+        on.run(dt, dt);
+        const float farFocus = on.p.focusDistance;
+        on.s.aimDistance = 3.0f;
+        on.run(dt, dt);
+        const float nearFocus = on.p.focusDistance;
+        CHECK(nearFocus < on.s.aimDistance);
+        on.s.aimDistance = 30.0f;
+        on.run(dt, dt);
+        CHECK(on.p.focusDistance > nearFocus);
+        CHECK(on.p.focusDistance < farFocus);
+        on.run(1.0f, dt);
+        CHECK(on.p.focusDistance == farFocus);
+    }
+}
+
 TEST_CASE("screen: depth of field behind a menu needs no simulation time and clears on closing") {
     GraphicsSettings g;
     g.focusBlur = true;
@@ -324,6 +389,16 @@ TEST_CASE("graphics: the page shows what is set, and sets it") {
     CHECK(&graphicsPage(page, a) != nullptr);
     CHECK(page.find("graphics/DLSS"));
     CHECK(page.find("graphics/Ray tracing"));
+}
+
+TEST_CASE("bench: the Flats count every measured frame across stops of different lengths") {
+    FlatsBenchTotals total;
+    CHECK(total.fps() == 0.0);
+    total.add({10.0f});
+    total.add({20.0f, 20.0f, 20.0f, 20.0f, 20.0f});
+    CHECK(total.frames == 6);
+    CHECK(total.ms == 110.0);
+    CHECK(total.fps() == doctest::Approx(6000.0 / 110.0));
 }
 
 TEST_CASE("bench: average, slowest hundredth, and the table") {

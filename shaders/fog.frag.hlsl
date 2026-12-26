@@ -209,7 +209,7 @@ float4 main(PSInput input) : SV_Target0 {
         if (plain > 0.0) left = pow(left, wisps / plain);
         float inRooms = roomTo > roomFrom ? (roomTo - roomFrom) / max(sceneDist, 1e-3) : 0.0;
         float dust = exp(-kRoomHaze * max(roomTo - roomFrom, 0.0));
-        return float4(scatter + SKY_HAZE(dir) * ((1.0 - left) * (1.0 - inRooms)), left * dust);
+        return float4(scatter + surfaceHaze(dir, left) * ((1.0 - left) * (1.0 - inRooms)), left * dust);
     }
     return float4(scatter, transmittance);
 }

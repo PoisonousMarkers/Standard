@@ -920,9 +920,12 @@ def strewn(s, m, x0, x1, z0, z1, n, stones=.35):
     solid = [(q["lo"], q["hi"]) for q in s.solids if q["lo"][1] < .3 and q["hi"][1] > -.2 and "ramp" not in q]; r = m.rng
     for _ in range(n):
         x, z = r.uniform(x0, x1), r.uniform(z0, z1)
-        if any(c[0] - .5 < x < c[1] + .5 and c[2] - .5 < z < c[3] + .5 for c in s.cuts) or any(a[0] - .4 < x < b[0] + .4 and a[2] - .4 < z < b[2] + .4 for a, b in solid) or any(q["lo"][0] - .3 < x < q["hi"][0] + .3 and q["lo"][2] - .3 < z < q["hi"][2] + .3 for q in s.rooms): continue
+        # The wrack lies at yard level. Keep its roots clear of the drop into the duct.
+        edge = min(x - s.x0, s.x1 - x, z - s.z0, s.z1 - z)
+        for a, b, c, d, *_ in s.cuts: edge = min(edge, max(a - x, x - b, c - z, z - d))
+        if edge < .5 or any(a[0] - .4 < x < b[0] + .4 and a[2] - .4 < z < b[2] + .4 for a, b in solid) or any(q["lo"][0] - .3 < x < q["hi"][0] + .3 and q["lo"][2] - .3 < z < q["hi"][2] + .3 for q in s.rooms): continue
         if r.uniform() < stones: m.rubble(x, z, .7, 5, 0, (.06, .22))
-        else: m.litter(x, z, r.uniform(.35, .9), 5, .004, "wrack", r.uniform(1.0, 1.9), r.uniform(0, 180), r.uniform(.3, 1))
+        else: m.litter(x, z, min(r.uniform(.35, .9), edge), 5, .004, "wrack", size=r.uniform(1.0, 1.9), yaw=r.uniform(0, 180), squeeze=r.uniform(.3, 1))
 
 
 def extras(s, m):
