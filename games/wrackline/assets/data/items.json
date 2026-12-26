@@ -198,10 +198,11 @@
 
     // Ammunition: one kind for several guns, as the proposal has it. The design gives no weights: PLACEHOLDERS.
     // The ids are from when each gun had its own; "was" are those that are gone, which older saves still name.
-    {"id": "bodkin_round",    "name": "Pistol rounds",    "kind": "ammo", "guns": ["bodkin", "sprat", "fid", "kedge"],  "kg": 0.01, "stack": 60, "was": ["sprat_round"]},
-    {"id": "halyard_round",   "name": "Rifle rounds",     "kind": "ammo", "guns": ["halyard", "gaff", "donkey"],       "kg": 0.02, "stack": 60, "was": ["donkey_round"]},
-    {"id": "scupper_round",   "name": "Shells",           "kind": "ammo", "guns": ["scupper", "windlass", "bollard"],  "kg": 0.05, "stack": 24},
-    {"id": "longshore_round", "name": "Long rounds",      "kind": "ammo", "guns": ["longshore", "keelson"],            "kg": 0.04, "stack": 30},
+    // PLACEHOLDER: each ammunition draw supplies at least half a stack.
+    {"id": "bodkin_round",    "name": "Pistol rounds",    "kind": "ammo", "guns": ["bodkin", "sprat", "fid", "kedge"],  "kg": 0.01, "stack": 60, "found": [30, 45], "was": ["sprat_round"]},
+    {"id": "halyard_round",   "name": "Rifle rounds",     "kind": "ammo", "guns": ["halyard", "gaff", "donkey"],       "kg": 0.02, "stack": 60, "found": [36, 60], "was": ["donkey_round"]},
+    {"id": "scupper_round",   "name": "Shells",           "kind": "ammo", "guns": ["scupper", "windlass", "bollard"],  "kg": 0.05, "stack": 24, "found": [12, 18]},
+    {"id": "longshore_round", "name": "Long rounds",      "kind": "ammo", "guns": ["longshore", "keelson"],            "kg": 0.04, "stack": 30, "found": [15, 20]},
 
     // Quick slots, board 06. Weights are PLACEHOLDERS; 3 of each gadget is the gadget work's own placeholder.
     {"id": "bandage",         "name": "Bandage",          "kind": "aid",    "kg": 0.1, "stack": 5, "gain": "40 health"},

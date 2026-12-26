@@ -83,7 +83,7 @@ TEST_CASE("raid rules: three difficulties and a free kit, as designed") {
     }
     std::map<std::string, int> kit;
     for (const KitItem& k : r.freeKit) kit[k.id] += k.count;
-    CHECK(kit == std::map<std::string, int>{{"gaff", 1}, {"bodkin", 1}, {"halyard_round", 72}, {"bodkin_round", 60}, {"bandage", 2}, {"small_pack", 1}});
+    CHECK(kit == std::map<std::string, int>{{"gaff", 1}, {"bodkin", 1}, {"halyard_round", 120}, {"bodkin_round", 60}, {"bandage", 2}, {"small_pack", 1}});
 }
 
 TEST_CASE("raid rules: changed numbers survive the file") {

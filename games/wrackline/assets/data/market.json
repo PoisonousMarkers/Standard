@@ -82,10 +82,11 @@
       "id": "gunsmith", "name": "Gunsmith", "about": "Buys guns, mods and drawings. Sells rounds, but never takes them back.",
       "buys": ["gun", "mod", "plan", "tool", "limpet_charge"],
       "sells": [
-        {"item": "bodkin_round", "stock": [40, 80]},
-        {"item": "scupper_round", "stock": [15, 30]},
-        {"item": "halyard_round", "stock": [40, 90]},
-        {"item": "longshore_round", "stock": [10, 25], "needs": {"workshops": {"gun_bench": 3}}},
+        // PLACEHOLDER: stock enough for a return trip with automatic weapons.
+        {"item": "bodkin_round", "stock": [120, 180]},
+        {"item": "scupper_round", "stock": [36, 60]},
+        {"item": "halyard_round", "stock": [180, 300]},
+        {"item": "longshore_round", "stock": [30, 45], "needs": {"workshops": {"gun_bench": 3}}},
         {"item": "bodkin", "stock": [1, 1]},
         {"item": "limpet_charge", "stock": [1, 2], "chance": 0.4, "needs": {"raids": 4}},
         {"item": "bodkin_magazine_long", "stock": [1, 1], "chance": 0.15},

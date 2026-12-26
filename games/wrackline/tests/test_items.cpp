@@ -54,6 +54,7 @@ TEST_CASE("items: every weight lies in the range for its kind") {
             CHECK(i.kg <= r.most + 1.0e-4f);
             CHECK_FALSE(i.name.empty());
             CHECK(i.foundMax <= i.stack);
+            if (i.kind == ItemKind::Ammo) CHECK(i.foundMin * 2 >= i.stack);
             CHECK(i.kg * static_cast<float>(i.stack) <= d.rules.packKg); // a full stack can be carried
         }
         INFO(kindName(r.kind));

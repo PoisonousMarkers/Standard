@@ -258,6 +258,25 @@ void Home::packUp(const std::string& item, int count) {
     notice.clear();
 }
 
+void Home::packAmmo() {
+    const ItemDef* previous = nullptr;
+    int moved = 0;
+    bool stocked = false;
+    for (int slot = Pack::kGuns; slot < Pack::kTool; ++slot) {
+        const ItemDef* ammo = m_data.ammoFor(pack.kit.slots[static_cast<size_t>(slot)].item);
+        if (!ammo || ammo == previous) continue;
+        previous = ammo;
+        const int before = storage.count(ammo->id);
+        if (before == 0) continue;
+        stocked = true;
+        packUp(ammo->id, ammo->stack);
+        moved += before - storage.count(ammo->id);
+    }
+    if (moved > 0) notice = "Packed " + std::to_string(moved) + (moved == 1 ? " round" : " rounds");
+    else if (!previous) notice = "Equip a gun first";
+    else notice = stocked ? "No room for ammo" : "No matching ammo in storage";
+}
+
 bool Home::hasFreeKit() const {
     const Things all = pack.all();
     return std::any_of(all.begin(), all.end(), [](const Thing& t) { return t.stack.free > 0; });

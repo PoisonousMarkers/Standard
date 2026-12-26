@@ -67,6 +67,13 @@ TEST_CASE("demo: a stocked account can craft every recipe and keeps the kit and 
         REQUIRE(ammo);
         CHECK(pack.count(ammo->id) >= ammo->stack);
     }
+    CHECK(game.town.stock("gunsmith", "halyard_round") >= 180);
+    CHECK(game.town.stock("gunsmith", "bodkin_round") >= 120);
+    CHECK(game.town.stock("gunsmith", "scupper_round") >= 36);
+    CHECK(pack.count("halyard_round") == 300);
+    CHECK(pack.count("bodkin_round") == 120);
+    CHECK(storage.count("halyard_round") >= 1200);
+    CHECK(storage.count("bodkin_round") >= 1200);
     CHECK(pack.count("bandage") > 0);
     CHECK(pack.count("stim") > 0);
     CHECK(pack.bag.room(data.items, "shell_plate", 3) == 3);
