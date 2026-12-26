@@ -1809,7 +1809,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const vec3 closer(0.0f, 0.0f, longReach(g)); // a gun with its front hand far out hangs further back
         low.at += low.turn * closer;
         aimed.at += aimed.turn * (0.20f * closer);
-        Frame f = Frame::mix(aimed, low, loose * math::saturate(1.0f - std::max({b.climb, b.swim, b.down})) * (1.0f - b.sprint));
+        // The rear magazine must travel directly between low carry and sprint.
+        // A second sprint fade here would steer it through the aiming pose on braking.
+        Frame f = Frame::mix(aimed, low, loose * math::saturate(1.0f - std::max({b.climb, b.swim, b.down})) * (g == kHalyard ? 1.0f : 1.0f - b.sprint));
         // Sliding: low against the front, along the leg that is ahead.
         if (b.slide > 0.0f) f = Frame::mix(f, {chest.point(vec3(0.20f, -0.14f, -0.15f) * mirror), lookTurn * turned({0.16f, -0.02f + 0.025f * shaken, -0.15f})}, loose * b.slide);
         if (fresh) {
@@ -2341,7 +2343,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const float running1 = std::max(smooth(b.sprint), smooth(math::saturate((b.speed - 1.5f) / 2.0f)) * ground);
                     const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at)));
                     if (soft > 0.0f) { // in two stages: it sets off as softly as it arrives
-                        const float by = 1.0f - std::exp(-50.0f * dt);
+                        const float by = 1.0f - std::exp(-(g == kHalyard ? 90.0f : 50.0f) * dt);
                         b.softly = {math::lerp(b.softly.move, asked.move, by), math::lerp(b.softly.turn, asked.turn, by)};
                         gives.move = math::lerp(asked.move, math::lerp(gaveBefore.move, b.softly.move, by), soft), gives.turn = math::lerp(asked.turn, math::lerp(gaveBefore.turn, b.softly.turn, by), soft);
                     } else if (inHandsNow) b.softly = asked;
