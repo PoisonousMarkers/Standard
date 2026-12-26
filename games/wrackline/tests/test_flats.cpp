@@ -398,6 +398,48 @@ TEST_CASE("flats: the shipped files are sound") {
     CHECK(there >= 1);
 }
 
+TEST_CASE("flats: trench aprons support feet outside the named site all the way to the sand") {
+    Whole& b = flats();
+    const auto apron = [&](const char* key, float x, float edge) {
+        const SiteFile* s = b.flats->site(key);
+        REQUIRE(s);
+        for (float d : {0.2f, 0.8f, 1.5f}) {
+            const vec3 p = s->at + vec3(x, 0.0f, edge + (edge < 0.0f ? -d : d));
+            CAPTURE(key);
+            CAPTURE(p.x);
+            CAPTURE(p.z);
+            CHECK_FALSE(s->bounds.contains(p));
+            CHECK(b.flats->height(p.x, p.z) == doctest::Approx(p.y));
+            const RayHit hit = b.physics.raycast(Ray{p + vec3(0, .3f, 0), {0, -1, 0}}, .6f, kLayerWorld);
+            REQUIRE(hit);
+            CHECK(std::abs(hit.point.y - p.y) < .02f);
+        }
+        CHECK_FALSE(s->ground(s->at.x + x, s->at.z + edge + (edge < 0.0f ? -2.0f : 2.0f)));
+        CHECK_FALSE(s->ground(s->at.x + x + 8.0f, s->at.z + edge + (edge < 0.0f ? -0.5f : 0.5f)));
+    };
+    apron("pumphouse", 6.5f, 40);
+    apron("ponds", -3.3f, -50);
+    apron("ponds", -3.3f, 50);
+    apron("cable-halls", -10, 48);
+    apron("cable-halls", 21, 48);
+    apron("keelyard", -25.5f, -50);
+}
+
+TEST_CASE("flats: ground follows trench ramps in both directions and leaves raised structures out") {
+    const auto floor = [&](const char* key, float x, float z, float height) {
+        const SiteFile* s = flats().flats->site(key);
+        REQUIRE(s);
+        const auto y = s->ground(x + s->at.x, z + s->at.z);
+        REQUIRE(y);
+        CHECK(*y == doctest::Approx(s->at.y + height).epsilon(.0001));
+    };
+    floor("pumphouse", 6.5f, 36, -.9f);
+    floor("ponds", -3.3f, -48.15f, -.4f);
+    floor("causeway", -54.75f, -8.5f, -1.2f);
+    floor("causeway", 54.75f, -8.5f, -1.2f);
+    floor("cable-halls", 23, 15, 0); // the leaning slab above the hall floor
+}
+
 TEST_CASE("flats: heights as asked for are heights as built, away from what stands there") {
     Whole& b = flats();
     int asked = 0, off = 0;

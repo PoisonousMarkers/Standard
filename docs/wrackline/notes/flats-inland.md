@@ -15,8 +15,8 @@ in X, Y, Z order. Capture names are relative to the local `build/checks` directo
 
 ## Access and remaining checks
 
-Inspected the authored solids, openings and props around these routes. The changes affect visible meshes only.
-No navigation, collision, ladder mechanics, player movement, enemy positions or tide thresholds changed.
+Inspected the authored solids, openings and props around these routes. The fittings above affect visible meshes only.
+The separate apron and ramp pass below changes collision and ground queries.
 
 - Cable Halls has offset doors in the fire wall, galleries linking the halls over the yard,
   a collapsed roof over Hall B and a switch room under a standable roof. Check the view down both aisles
@@ -35,4 +35,21 @@ No new frame rate, continuous motion, gameplay or regenerated mesh result is cla
 
 The combined Windows pass owns regeneration of `cable-halls`, `causeway`, `ponds` and `pumphouse`,
 the geometry regressions in `games/wrackline/tools/env/test_inland.py`, site checks, captures and FPS.
-Compare the same views after regeneration and verify that the site JSON stays unchanged.
+Compare the same views after regeneration. Only the apron boxes below should change the site JSON.
+
+## Trench aprons and sloping ground
+
+At the outer ends of six trenches the art extended 1.7 m past the site. The ramp collider ended at the
+boundary and the ground query switched straight to the lowered terrain. At world Z = -119.53125 outside
+Pumphouse, samples X = 251 and 252 in row 376 of `flats.height` read 0x6000 (about -4 m), under a visible floor
+at zero. Similar depressions occur at Settling Ponds (rows 381 and 495), Cable Halls (646) and Keelyard (614).
+The old height query also returned the bottom of the trench partway up the slope.
+
+The apron boxes now share their shape with the visible slabs, including a single merged slab over the two
+neighbouring Cable Halls channels. The ground lookup covers those boxes without changing the named areas.
+It interpolates ramps up to site level and leaves raised structures out.
+
+At low water cross these site-local X/Z points in both directions, from the slope onto the sand.
+Use (6.5, 40) at Pumphouse, (-3.3, ±50) at Ponds, (-10, 48) and (21, 48) at Cable Halls and
+(-25.5, -50) at Keelyard. Check the shipped physics with the trench cases in `test_flats.cpp`.
+Rebuild those four sites, all three navigation meshes and the chart together.

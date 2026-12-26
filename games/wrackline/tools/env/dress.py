@@ -378,7 +378,8 @@ def ground(m, s, step=4.0):
     for a, b, c, d in seams.lips(s) if hasattr(s, "key") else ():
         for x0, x1 in zip(v := np.linspace(a, b, max(1, math.ceil((b - a) / step)) + 1), v[1:]):
             for z0, z1 in zip(w := np.linspace(c, d, max(1, math.ceil((d - c) / step)) + 1), w[1:]): m.face([(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)], (0, 1, 0), "floor")
-        for p, q, n in (((a, c), (b, c), (0, 0, -1)), ((a, d), (b, d), (0, 0, 1)), ((a, c), (a, d), (-1, 0, 0)), ((b, c), (b, d), (1, 0, 0))): m.face([(p[0], -.5, p[1]), (q[0], -.5, q[1]), (q[0], 0, q[1]), (p[0], 0, p[1])], n, style="clean")
+        for p, q, n in (((a, c), (b, c), (0, 0, -1)), ((a, d), (b, d), (0, 0, 1)), ((a, c), (a, d), (-1, 0, 0)), ((b, c), (b, d), (1, 0, 0))):
+            m.face([(p[0], -seams.LIP_DEPTH, p[1]), (q[0], -seams.LIP_DEPTH, q[1]), (q[0], 0, q[1]), (p[0], 0, p[1])], n, style="clean")
     for r in dry: wet_edges(m, s, r, plain_, level)
 
 
