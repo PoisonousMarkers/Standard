@@ -161,6 +161,16 @@ float TerrainData::height(float x, float z) const {
     return h * m_heightScale / 65535.0f;
 }
 
+float TerrainData::surfaceHeight(float x, float z) const {
+    const vec2 p = glm::clamp(vec2(x, z) / cellSize(), vec2(0.0f), vec2(static_cast<float>(m_resolution - 1)));
+    const int ix = std::min(static_cast<int>(p.x), m_resolution - 2);
+    const int iz = std::min(static_cast<int>(p.y), m_resolution - 2);
+    const float tx = p.x - static_cast<float>(ix), tz = p.y - static_cast<float>(iz);
+    const float a = sampleHeight(ix, iz), c = sampleHeight(ix + 1, iz + 1);
+    if (tz >= tx) return (1.0f - tz) * a + (tz - tx) * sampleHeight(ix, iz + 1) + tx * c;
+    return (1.0f - tx) * a + (tx - tz) * sampleHeight(ix + 1, iz) + tz * c;
+}
+
 vec3 TerrainData::normal(float x, float z) const {
     const vec2 cell = cellSize();
     const float dx = (height(x + cell.x, z) - height(x - cell.x, z)) / (2.0f * cell.x);

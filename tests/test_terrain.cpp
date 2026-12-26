@@ -114,6 +114,11 @@ TEST_CASE("terrain: height is bilinear between samples and clamps outside") {
     CHECK(std::abs(data.height(4.0f, 4.5f) - 20.0f) < tol);
     CHECK(std::abs(data.height(4.5f, 4.5f) - 30.0f) < tol);
     CHECK(std::abs(data.height(4.25f, 4.75f) - (0.25f * (0.75f * 10.0f + 0.25f * 20.0f) + 0.75f * (0.75f * 30.0f + 0.25f * 60.0f))) < tol);
+    // A body and a prop stand on one of two planes through the high diagonal.
+    CHECK(std::abs(data.surfaceHeight(4.5f, 4.5f) - 35.0f) < tol);
+    CHECK(std::abs(data.surfaceHeight(4.25f, 4.75f) - 32.5f) < tol);
+    CHECK(std::abs(data.surfaceHeight(4.75f, 4.25f) - 27.5f) < tol);
+    CHECK(data.surfaceHeight(500.0f, 5.0f) == data.sampleHeight(32, 5));
     // Outside: the edge value.
     CHECK(data.height(-10.0f, -10.0f) == doctest::Approx(data.height(0.0f, 0.0f)));
     CHECK(data.height(500.0f, 5.0f) == doctest::Approx(data.height(32.0f, 5.0f)));
