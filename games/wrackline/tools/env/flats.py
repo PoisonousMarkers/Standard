@@ -213,9 +213,16 @@ def land():
 
 def height(x, z):
     """The ground at places in the file's own coordinates, as the game draws it."""
-    h = land()["h"]; f = np.clip((np.asarray(x, float) + SIZE / 2) / STEP, 0, N - 1.001), np.clip((np.asarray(z, float) + SIZE / 2) / STEP, 0, N - 1.001)
-    i, j = f[0].astype(int), f[1].astype(int); u, v = f[0] - i, f[1] - j
-    return (h[j, i] * (1 - u) + h[j, i + 1] * u) * (1 - v) + (h[j + 1, i] * (1 - u) + h[j + 1, i + 1] * u) * v
+    # Match TerrainData.surfaceHeight and Jolt across the (0, 0) to (1, 1) diagonal.
+    h = land()["h"]
+    def cell(p):
+        t = np.clip((np.asarray(p, float) + SIZE / 2) / STEP, 0, N - 1)
+        i = np.minimum(t.astype(int), N - 2)
+        return i, t - i
+    i, u = cell(x)
+    j, v = cell(z)
+    return (h[j, i] * (1 - np.maximum(u, v)) + h[j + 1, i + 1] * np.minimum(u, v)
+            + h[j, i + 1] * np.maximum(0, u - v) + h[j + 1, i] * np.maximum(0, v - u))
 
 
 def write_land():
