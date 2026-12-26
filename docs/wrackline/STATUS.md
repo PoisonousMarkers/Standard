@@ -6,6 +6,12 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## High Staithe residents
+
+On `codex/town-people`, the source pass for all 20 residents is in `games/wrackline/tools/town/folk_finish.py`.
+It fits work gear to the clothes, shapes the faces, sleeves and hair, and shades the existing five materials.
+The original models supply the skeleton and animation data. Asset generation and Windows review await the shared queue.
+
 ## Incoming damage
 
 A short arc indicates where the hit came from. Check the vest with `--shot 26`, turning with `--hud 44`
