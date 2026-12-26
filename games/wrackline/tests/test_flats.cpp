@@ -1,5 +1,6 @@
 // The real Flats: reading a site's file, and the ground made of all that are there. The whole map is built once,
 // from the shipped files; what is wrong with one of those is said by name.
+#include "FlatsGrowth.h"
 #include "FlatsLand.h"
 #include "Gantry.h"
 #include "LineGun.h"
@@ -238,6 +239,40 @@ TEST_CASE("flats: weathering leaves the tide line and seams at their painted hei
         CHECK(other.macroVariation == 0.0f);
         CHECK(other.detailScale == 0.0f);
     }
+}
+
+TEST_CASE("flats: a step across a grass detail boundary does not swap blades back and forth") {
+    useAssets();
+    const auto bytes = assets::readBytes("sites/flats.plants");
+    REQUIRE(bytes.has_value());
+    std::vector<FlatsGrowth::Kind> kinds;
+    std::vector<FlatsGrowth::Plant> plants;
+    REQUIRE(FlatsGrowth::read(*bytes, kinds, plants));
+    int checked = 0;
+    for (const auto& grass : kinds) {
+        if (grass.name != "cordgrass" && grass.name != "marram") {
+            CHECK(grass.level(grass.from[0] + 0.01f, 0) == 1);
+            continue;
+        }
+        ++checked;
+        for (u8 i = 0; i < 3; ++i) {
+            const float edge = grass.from[i];
+            u8 nearLevel = grass.level(edge - 1.0f), farLevel = grass.level(edge + 1.0f);
+            for (float offset : {0.08f, -0.06f, 0.0f, -0.09f, 0.1f}) {
+                nearLevel = grass.level(edge + offset, nearLevel);
+                farLevel = grass.level(edge + offset, farLevel);
+                CHECK(nearLevel == i);
+                CHECK(farLevel == i + 1);
+            }
+            CHECK(grass.level(edge + 0.3f, nearLevel) == i + 1);
+            CHECK(grass.level(edge - 0.3f, farLevel) == i);
+            CHECK(grass.level(edge) == i + 1); // first sight or independent still
+            CHECK(grass.level(edge - 0.01f) == i);
+        }
+        CHECK(grass.level(3.0f, 3) == 0);
+        CHECK(grass.level(55.0f, 0) == 3);
+    }
+    CHECK(checked == 2);
 }
 
 TEST_CASE("site file: places become the world's and degrees radians") {

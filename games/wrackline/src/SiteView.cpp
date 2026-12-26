@@ -269,7 +269,7 @@ void SiteView::settle() {
     });
 }
 
-void SiteView::update(const vec3& eye, float fovY, float dt) {
+void SiteView::update(const vec3& eye, float fovY, float dt, bool still) {
     SD_PROFILE_SCOPE("Sites");
     m_clock += static_cast<double>(dt);
     settle();
@@ -280,7 +280,7 @@ void SiteView::update(const vec3& eye, float fovY, float dt) {
             m_world.get<MeshRenderer>(part.entity).visible = part.from == detail.shown;
     }
     light(eye);
-    m_growth.update(eye, fovY, dt);
+    m_growth.update(eye, fovY, dt, still);
 }
 
 // The nearest lamps, each on the same light for as long as it is one of them. They fade in with distance, or you
