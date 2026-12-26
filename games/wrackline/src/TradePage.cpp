@@ -9,11 +9,61 @@
 namespace wl {
 
 namespace {
-constexpr float kSpace = 16.0f, kInset = 18.0f, kTray = 10.0f; // units
-constexpr float kLeast = 112.0f, kTall = 122.0f;               // of a tile on a shelf: at least that wide
-constexpr float kTable = 384.0f, kOnTable = 104.0f;
-constexpr float kLow = 760.0f;                                  // a page lower than that has less of everything
-constexpr float kFlight = 0.22f;                                // s, from a shelf to the table
+constexpr float kTall = 78.0f;
+constexpr float kFlight = 0.22f;
+const vec4 paper = color::hex(0xf5f7f8, 1.0f), muted = color::hex(0xb6c1c9, 1.0f), ink = color::hex(0x111b21, 1.0f);
+
+OneLine& line(UiNode& parent, float size, bool bold = false) {
+    OneLine& l = parent.add<OneLine>();
+    l.setFontSize(size).setColor(bold ? paper : muted).setWidth(sd::fill());
+    l.bold = bold;
+    return l;
+}
+
+void dress(UiButton& b, float size, bool bright, bool solid = false) {
+    b.style.image = {};
+    flat(b, solid ? paper : vec4(0.0f), 0.0f);
+    b.style.normal.text = solid ? ink : bright ? paper : muted;
+    b.style.hover = b.style.normal;
+    b.style.hover.background = solid ? color::hex(0xcfe6f1, 1.0f) : kTrack;
+    b.style.pressed = b.style.focused = b.style.hover;
+    b.style.bold = bright;
+    b.style.fontSize = size;
+    b.focusRing = false;
+}
+
+struct Preview : UiNode {
+    ItemTurner turner;
+    Stack thing;
+    float last = 0.0f;
+    Preview() { setBlocksInput(true); }
+    void pointerDown(UiContext&, vec2 p) override { last = p.x; }
+    void pointerDrag(UiContext& ctx, vec2 p) override {
+        turner.turn((last - p.x) * 0.012f / std::max(ctx.scale(), 0.01f));
+        last = p.x;
+    }
+    void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
+        if (thing.empty()) return;
+        const auto& r = p.rect;
+        const float step = std::max(1.0f, 52.0f * p.scale);
+        const vec4 rule(1.0f, 1.0f, 1.0f, 0.08f * p.opacity);
+        list.pushClip(r.pos, r.size);
+        list.rect(r.pos, r.size, {1, 1, 1, 0.045f * p.opacity});
+        for (float x = step; x < r.size.x; x += step) list.rect(r.pos + vec2(x, 0), {1, r.size.y}, rule);
+        for (float y = step; y < r.size.y; y += step) list.rect(r.pos + vec2(0, y), {r.size.x, 1}, rule);
+        if (const auto& pic = turner.picture()) {
+            const float w = 0.9f * std::min(r.size.x, r.size.y / std::max(0.1f, turner.high()));
+            list.image(pic.get(), r.center() - vec2(w * 0.5f), vec2(w), {1, 1, 1, p.opacity});
+        } else drawThing(list, lookOf(thing), {r.pos + r.size * 0.07f, r.size * 0.86f}, p.opacity, p.scale);
+        list.popClip();
+    }
+};
+
+void underline(UiButton& b) {
+    UiNode& mark = b.add<UiNode>();
+    mark.anchorTo(anchor::BottomLeft).setSize(percent(100), px(3)).setBlocksInput(false);
+    flat(mark, paper, 0);
+}
 
 bool under(const UiNode* n, const UiNode* parent) {
     for (; n; n = n->parent())
@@ -27,18 +77,47 @@ struct TradePage::Impl {
     enum class Side { Theirs, Ours };
 
     // A thing on a shelf or on the table.
-    struct Tile : SlotBox {
+    struct Tile : UiButton {
         Impl* m;
         Side side;
         bool table;
         std::string item;
         vec2 from{0.0f};
         bool dragging = false;
-        Tile(Impl& owner, Side s, bool onTable) : SlotBox(vec2(kLeast, onTable ? kOnTable : kTall)), m(&owner), side(s), table(onTable) { quiet(); }
+        OneLine *title, *stock, *cost;
+        bool wanted = false, expensive = false;
+        Tile(Impl& owner, Side s, bool onTable) : m(&owner), side(s), table(onTable) {
+            row().setPadding(UiEdges(table ? 10.0f : 84.0f, 0.0f, 12.0f, 0.0f)).setAlign(UiAlign::Center);
+            setSize(percent(100), px(table ? 42.0f : kTall));
+            title = &line(*this, table ? 18.0f : 22.0f);
+            stock = &line(*this, table ? 17.0f : 21.0f);
+            stock->setAlign(TextAlign::Right).setWidth(px(table ? 54.0f : 74.0f));
+            cost = &line(*this, table ? 17.0f : 22.0f, true);
+            cost->setAlign(TextAlign::Right).setWidth(px(table ? 68.0f : 90.0f));
+            focusRing = false;
+        }
+        void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
+            const bool active = !table && m->item == item && m->side == side;
+            title->color = active ? ink : paper;
+            stock->color = active ? kInkSoft : muted;
+            cost->color = expensive ? color::hex(active ? 0x842e23 : 0xfbb19e, 1.0f) : title->color;
+            const auto& r = p.rect;
+            if (active || hovered()) list.rect(r.pos, r.size, (active ? paper : kTrack) * vec4(1, 1, 1, p.opacity));
+            list.rect(r.pos, {r.size.x, 1}, {1, 1, 1, 0.19f * p.opacity});
+            if (wanted) list.rect(r.pos, {3 * p.scale, r.size.y}, {vec3(kPlayer), p.opacity});
+            if (!table) {
+                const vec2 size(66.0f * p.scale, r.size.y * 0.8f);
+                drawThing(list, lookOf({.item = item, .count = 1}), {r.pos + vec2(9 * p.scale, r.size.y * 0.1f), size}, p.opacity, p.scale);
+            }
+        }
         const char* typeName() const override { return table ? "table_slot" : "trade_slot"; }
         void activate(UiContext&) override { m->press(*this); }
         // Up and down never lead to another shelf, but on to whatever is above and below them all.
-        bool navigate(UiContext& ctx, int, int dy) override {
+        bool navigate(UiContext& ctx, int dx, int dy) override {
+            if (dx != 0 && !table) {
+                m->browse(dx < 0 ? Side::Theirs : Side::Ours);
+                return true;
+            }
             if (dy == 0 || table) return false;
             ctx.navigate(0, dy);
             if (const Tile* t = m->tile(ctx.focused()); t && (t->side != side || t->table)) ctx.setFocus(this);
@@ -72,17 +151,6 @@ struct TradePage::Impl {
             return it == items.end() ? nullptr : tiles[static_cast<size_t>(it - items.begin())];
         }
         Tile* near(size_t i) const { return items.empty() ? nullptr : tiles[std::min(i, items.size() - 1)]; }
-    };
-    // The price of all of it, as a pile of tokens on the side that pays.
-    struct Balance : UiNode {
-        i64 chits = 0; // less than 0: you pay
-        const char* typeName() const override { return "balance"; }
-        float value() const override { return static_cast<float>(chits); }
-        void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
-            const float s = p.scale;
-            list.rect(p.rect.pos, p.rect.size, {0.0f, 0.0f, 0.0f, 0.42f * p.opacity}, 6.0f * s, 1.5f * s, {vec3(kSoft), 0.22f * p.opacity});
-            if (chits != 0) drawChits(list, {p.rect.pos.x + 52.0f * s, p.rect.max().y - 12.0f * s}, std::abs(chits), s, p.opacity);
-        }
     };
     // Things on their way between the shelves and the table.
     struct Air : UiNode {
@@ -140,15 +208,13 @@ struct TradePage::Impl {
     UiNode* body = nullptr;
     Shelf shelves[2], tables[2];
     std::vector<UiButton*> traders;
-    UiNode *top = nullptr, *traderRow = nullptr, *emblem = nullptr, *mat = nullptr;
-    Picture* scene = nullptr;
-    Title* name = nullptr;
-    UiLabel *about = nullptr, *theirHead = nullptr, *total[2]{}, *says = nullptr, *after = nullptr, *amount = nullptr, *amountOf = nullptr, *why = nullptr;
-    UiNode *stepper = nullptr, *clear = nullptr;
-    Balance* balance = nullptr;
-    UiButton* deal = nullptr;
-    bool dealOff = false;
-    ItemCard card;
+    UiNode *traderRow = nullptr, *mat = nullptr, *basket = nullptr, *trays[2]{};
+    UiLabel *name = nullptr, *balance = nullptr, *about = nullptr, *amount = nullptr, *details = nullptr, *stockHead = nullptr;
+    OneLine *after = nullptr, *itemName = nullptr, *kind = nullptr, *inStore = nullptr;
+    UiButton *deal = nullptr, *inspect = nullptr, *modes[2]{};
+    Preview* preview = nullptr;
+    UiScrollView* factsView = nullptr;
+    bool inspecting = false;
     Air* air = nullptr;
     InHand* hand = nullptr;
 
@@ -294,7 +360,7 @@ struct TradePage::Impl {
     }
     void make() {
         if (!trader()) return;
-        const Counter was = on;
+        const Counter was = offer();
         const Exchange e = town->exchange(trader()->id, was);
         if (!e) {
             uiCue("ui_deny");
@@ -328,11 +394,38 @@ struct TradePage::Impl {
         host.say(text);
         host.acted();
     }
+    void browse(Side s) {
+        if (side == s || held.count > 0) return;
+        auto& target = shelf(s, false);
+        if (target.items.empty()) return host.say(s == Side::Ours ? "You own nothing that they buy here." : "Nothing to buy until after the next raid.");
+        place = 0;
+        choose(s, target.items.front());
+        target.view->setScroll(0.0f);
+        showSide();
+        ui->setFocus(target.tiles.front());
+        host.focus(target.tiles.front());
+    }
+    void showSide() {
+        for (size_t i = 0; i < 2; ++i) {
+            const bool active = shelves[i].side == side;
+            shelves[i].view->parent()->setVisible(active);
+            dress(*modes[i], 25.0f, active);
+            modes[i]->children().front()->setVisible(active);
+        }
+        setText(*stockHead, side == Side::Theirs ? "Stock" : "Owned");
+    }
+    Counter offer() const {
+        if (!on.empty() || item.empty()) return on;
+        Counter c;
+        (side == Side::Theirs ? c.take : c.give)[item] = 1;
+        return c;
+    }
     void chooseTrader(size_t i) {
         const auto& all = town->data().traders;
         if (i >= all.size() || &all[i] == trader()) return;
         uiCue("ui_click");
         const bool page = under(ui->focused(), body);
+        inspecting = false;
         who = all[i].id;
         on = {};
         held = {};
@@ -351,12 +444,6 @@ struct TradePage::Impl {
     Tile* tile(UiNode* n) const {
         Tile* t = dynamic_cast<Tile*>(n);
         return t && t->m == this && t->visible() ? t : nullptr;
-    }
-    // What the card is about: the thing under the mouse when that is what is used, or else the one that is chosen.
-    Tile* current() const {
-        if (!ui->focusVisible())
-            if (Tile* t = tile(ui->hovered())) return t;
-        return tile(ui->focused());
     }
     UiNode* start() {
         for (const Side s : {side, side == Side::Theirs ? Side::Ours : Side::Theirs}) {
@@ -386,20 +473,6 @@ struct TradePage::Impl {
         if (!next) next = shelf(s.side == Side::Theirs ? Side::Ours : Side::Theirs, s.table).near(0);
         if (next) host.focus(next);
     }
-    bool isGun(const std::string& id) const {
-        const ItemDef* d = thing(id);
-        return d && d->kind == ItemKind::Gun;
-    }
-    // As many to a row as fit, and the whole row used.
-    void widths(Shelf& s, float high) {
-        const float room = s.view->rect().size.x - s.view->layout.padding.size().x;
-        if (room < kLeast) return;
-        const int n = std::max(static_cast<int>((room + kGap) / ((s.table ? 96.0f : kLeast) + kGap)), 1);
-        const float wide = std::floor((room - kGap * static_cast<float>(n - 1)) / static_cast<float>(n) - 0.01f);
-        const int guns = (n + 1) / 2; // they are longer, and leave no hole in a row of three
-        const float longer = std::floor((room - kGap * static_cast<float>(guns - 1)) / static_cast<float>(guns) - 0.01f);
-        for (size_t i = 0; i < s.items.size(); ++i) s.tiles[i]->setSize(px(isGun(s.items[i]) ? longer : wide), px(high));
-    }
     // Rows out of sight are not there for the arrow keys, except the next one from inside the list.
     void reach(Shelf& s) {
         const UiRect view = s.view->rect();
@@ -428,9 +501,9 @@ struct TradePage::Impl {
         const Trader* t = trader();
         for (size_t i = 0; i < std::max(data.traders.size(), traders.size()); ++i) {
             if (i >= traders.size()) {
-                SignButton& b = traderRow->add<SignButton>();
-                b.focusRing = false;
-                b.setFocusable(false); // X goes round them
+                UiButton& b = traderRow->add<UiButton>();
+                b.setFocusable(false).setPadding(UiEdges(0, 10));
+                underline(b);
                 b.onClick([this, i] { chooseTrader(i); });
                 traders.push_back(&b);
             }
@@ -438,19 +511,13 @@ struct TradePage::Impl {
             b.setVisible(i < data.traders.size());
             if (i >= data.traders.size()) continue;
             setText(b, data.traders[i].name);
-            static_cast<SignButton&>(b).setSign(data.traders[i].id);
-            &data.traders[i] == t ? ceramicLook(b.style) : darkLook(b.style);
-            b.style.fontSize = 20.0f;
-            b.style.bold = true;
-            b.setPadding(UiEdges(static_cast<SignButton&>(b).icon ? 46.0f : 16.0f, 8.0f, 16.0f, 8.0f));
+            const bool active = &data.traders[i] == t;
+            dress(b, 22.0f, active);
+            b.children().front()->setVisible(active);
         }
         setText(*name, t ? t->name : "");
         setText(*about, t ? t->about : "");
-        if (const std::string id = t ? t->id : ""; id != pictured) {
-            pictured = id;
-            scene->image = art("scenes/trader_" + id + ".jpg");
-            setRoundel(*emblem, id);
-        }
+        setText(*balance, town->coins(town->money()));
 
         std::vector<std::string> sells, buys, take, give;
         if (t) {
@@ -467,21 +534,22 @@ struct TradePage::Impl {
         restock(tables[0], std::move(take));
         restock(tables[1], std::move(give));
 
-        const bool low = body->rect().size.y > 0.0f && body->rect().size.y < kLow;
-        top->setHeight(px(low ? 96.0f : 128.0f));
-        card.setHigh(low ? ItemCard::kLow : ItemCard::kHigh);
         const std::set<std::string> want = asked();
         const i64 purse = town->money() + (on.give.empty() ? 0 : town->quote(trader()->id, on).worth);
         for (Shelf* s : {&shelves[0], &shelves[1], &tables[0], &tables[1]}) {
-            widths(*s, s->table ? (low ? 88.0f : kOnTable) : kTall);
             for (size_t i = 0; i < s->items.size(); ++i) {
                 const std::string& id = s->items[i];
                 const int n = laid(s->side, id), all = there(s->side, id);
                 const bool drag = held.count > 0 && held.item == id && held.side == s->side && held.table == s->table;
                 Tile& tile = *s->tiles[i];
-                tile.show(items, {.item = id, .count = s->table ? n : all}, (s->table ? 0 : n) + (drag ? held.count : 0));
+                const std::string title = nameOf(id);
+                const int available = (s->table ? n : all - n) - (drag ? held.count : 0);
+                const std::string count = (s->table ? "x" : "") + std::to_string(available);
                 const i64 cost = s->table ? priceOf(s->side, id, n) : price(s->side, id);
-                tile.setPrice(std::to_string(cost), s->side == Side::Theirs && !s->table && cost > purse);
+                tile.title->say(title, title);
+                tile.stock->say(count, count);
+                tile.cost->say(std::to_string(cost), std::to_string(cost));
+                tile.expensive = s->side == Side::Theirs && !s->table && cost > purse;
                 tile.wanted = !s->table && want.count(id) > 0;
             }
             reach(*s);
@@ -504,69 +572,72 @@ struct TradePage::Impl {
             const Tile* n = dynamic_cast<Tile*>(start());
             n ? choose(n->side, n->item) : choose(Side::Theirs, "");
         }
+        showSide();
         refreshTable(t);
         refreshCard(t);
     }
-    std::string pictured;
 
     void refreshTable(const Trader* t) {
-        const Exchange e = t ? town->quote(t->id, on) : Exchange{0, 0, "There is nobody to trade with"};
-        setText(*total[0], on.take.empty() ? "" : std::to_string(e.price));
-        setText(*total[1], on.give.empty() ? "" : std::to_string(e.worth));
-        const i64 b = e.balance();
-        balance->chits = b;
-        setText(*says, on.empty() ? "Nothing on the table" : b < 0 ? "You pay " + town->coins(-b) : b > 0 ? "You get " + town->coins(b) : "An even swap");
-        const i64 left = town->money() + b;
-        setText(*after, on.empty() ? "You have " + town->coins(town->money()) : left >= 0 ? "Then you have " + town->coins(left) : "You have only " + town->coins(town->money()));
-        after->setColor(left < 0 ? color::hex(0xe59a94, 1.0f) : kSoft);
-        const std::string verb = on.give.empty() && !on.take.empty() ? "Buy" : on.take.empty() && !on.give.empty() ? "Sell" : on.empty() ? "Deal" : "Swap";
-        setText(*deal, on.empty() || b == 0 ? verb : verb + (verb == "Swap" ? (b < 0 ? " and pay " : " and get ") : " for ") + town->coins(std::abs(b)));
-        const bool off = !e;
-        if (off != dealOff || !dressed) {
-            dealOff = off;
-            dressed = true;
-            off ? buttonLook(deal->style) : ceramicLook(deal->style);
-            deal->style.bold = true;
-            deal->style.clickSound = uiSound(off ? "ui_deny" : "ui_click");
-        }
-        deal->style.fontSize = deal->text().size() > 18 ? 18.0f : 22.0f;
-        setText(*why, full ? whyFull : on.empty() ? "" : e.why);
-        clear->opacity = on.empty() ? 0.0f : 1.0f;
-        stepper->opacity = item.empty() ? 0.0f : 1.0f;
-        setText(*amountOf, item.empty() ? "" : side == Side::Theirs ? "Take" : "Give");
-        setText(*amount, std::to_string(laid(side, item)));
+        const Counter order = offer();
+        const Exchange e = t ? town->quote(t->id, order) : Exchange{0, 0, "There is nobody to trade with"};
+        const i64 b = e.balance(), left = town->money() + b;
+        const std::string verb = order.empty() ? "Deal" : order.give.empty() ? "Buy" : order.take.empty() ? "Sell" : "Swap";
+        setText(*deal, order.empty() || b == 0 ? verb : verb + (verb == "Swap" ? (b < 0 ? " and pay " : " and get ") : " for ") + town->coins(std::abs(b)));
+        dress(*deal, deal->text().size() > 18 ? 18.0f : 23.0f, true, static_cast<bool>(e));
+        if (!e) deal->style.normal.background = kTrack;
+        deal->style.clickSound = uiSound(!e ? "ui_deny" : "ui_click");
+        const std::string note = full ? whyFull : !e ? e.why : (verb == "Buy" ? "After purchase   " : verb == "Sell" ? "After sale   " : "After trade   ") + town->coins(left);
+        after->say(note, note);
+        after->color = !e || full ? color::hex(0xfbb19e, 1.0f) : muted;
+        setText(*amount, std::to_string(!item.empty() && on.empty() ? 1 : laid(side, item)));
+        basket->setVisible(!on.empty() && !inspecting);
+        trays[0]->setVisible(!on.take.empty());
+        trays[1]->setVisible(!on.give.empty());
+        preview->setVisible(on.empty() && !inspecting);
+        factsView->setVisible(inspecting);
+        setText(*inspect, inspecting ? "Back" : "Details");
     }
-    bool dressed = false;
 
     void refreshCard(const Trader* t) {
-        const Tile* at = current();
-        const std::string id = at ? at->item : item;
-        const Side from = at ? at->side : side;
-        CardFacts c;
-        if (t && !id.empty()) {
-            c.thing = {.item = id, .count = 1};
-            const ItemDef* d = thing(id);
-            const int stack = d ? d->stack : 1;
-            if (from == Side::Theirs || town->stock(t->id, id) > 0) c.counts.push_back({"On their shelf", town->stock(t->id, id), 0});
-            c.counts.push_back({"In your storage", town->holdings().count(id), stack});
-            if (gear.home) {
-                c.rivals = rivals(town->items(), gear.home->pack, c.thing);
-                std::erase_if(c.rivals, [&](const Stack& s) { return s.item == id && s.mods.empty() && s.level <= 1; }); // the same says nothing
-                c.counts.push_back({"With you", gear.home->pack.count(id), stack});
-            }
-            if (const int ask = town->askPrice(t->id, id); ask > 0) c.worth.push_back("They ask " + town->coins(ask) + (stack > 1 ? " for each" : ""));
-            const int stacks = town->holdings().count(id);
-            if (const i64 pay = town->quoteSell(t->id, id, 1).money; from == Side::Ours && stacks > 0) {
-                c.worth.push_back("They pay " + town->coins(pay) + (stacks > 1 ? " for the first" : ""));
-                if (stacks > 1) c.worth.push_back("and " + town->coins(town->quoteSell(t->id, id, stacks).money) + " for all " + std::to_string(stacks));
-            }
-            const Trader* best = nullptr; // somebody who gives more
-            for (const Trader& o : town->data().traders)
-                if (&o != t && town->payPrice(o.id, id) > std::max(town->payPrice(t->id, id), best ? town->payPrice(best->id, id) : 0)) best = &o;
-            if (best) c.worth.push_back(best->name + (town->payPrice(t->id, id) > 0 ? " pays more: " : " would pay ") + std::to_string(town->payPrice(best->id, id)));
-            if (host.wantedFor) c.need = host.wantedFor(id);
+        const std::string& id = item;
+        const auto* d = thing(id);
+        const Stack thingOnShow{.item = id, .count = d ? 1 : 0};
+        preview->thing = thingOnShow;
+        preview->turner.show(shots(), id, {});
+        const std::string info = d ? std::string(kindName(d->kind)) + "   \u00b7   " + kilos(d->kg) : "";
+        kind->say(info, info);
+        itemName->say(d ? d->name : "", d ? d->name : "");
+        const std::string stored = d ? std::to_string(town->holdings().count(id)) : "";
+        inStore->say(stored, stored);
+        if (!inspecting || !d || !t) return;
+        if (seen != id) factsView->setScroll(0.0f);
+        seen = id;
+        std::string text = whatItDoes(town->items(), thingOnShow);
+        const auto append = [&](const std::string& value) {
+            if (!value.empty()) text += (text.empty() ? "" : "\n") + value;
+        };
+        if (host.wantedFor) append(host.wantedFor(id));
+        if (gear.tuning) {
+            const auto stats = facts(town->items(), *gear.tuning, thingOnShow, gear.levels, &parts);
+            auto other = gear.home ? rivals(town->items(), gear.home->pack, thingOnShow) : std::vector<Stack>{};
+            std::erase_if(other, [&](const Stack& s) { return s.item == id && s.mods.empty() && s.level <= 1; });
+            if (!other.empty()) append("Compared with " + fullName(town->items(), other.front()));
+            for (const auto& f : compare(stats, other.empty() ? std::vector<Fact>{} : facts(town->items(), *gear.tuning, other.front(), gear.levels, &parts)))
+                append(f.name + "    " + f.text + (f.other.empty() ? "" : "  /  " + f.other));
         }
-        card.show(c);
+        append(aboutItem(town->items(), thingOnShow));
+        if (gear.home) append("With you   " + std::to_string(gear.home->pack.count(id)));
+        if (const int ask = town->askPrice(t->id, id); ask > 0) append("They ask " + town->coins(ask));
+        const int stacks = town->holdings().count(id);
+        if (side == Side::Ours && stacks > 0) {
+            append("They pay " + town->coins(town->quoteSell(t->id, id, 1).money) + (stacks > 1 ? " for the first" : ""));
+            if (stacks > 1) append("and " + town->coins(town->quoteSell(t->id, id, stacks).money) + " for all " + std::to_string(stacks));
+        }
+        const Trader* best = nullptr;
+        for (const Trader& o : town->data().traders)
+            if (&o != t && town->payPrice(o.id, id) > std::max(town->payPrice(t->id, id), best ? town->payPrice(best->id, id) : 0)) best = &o;
+        if (best) append(best->name + " pays " + std::to_string(town->payPrice(best->id, id)));
+        setText(*details, text);
     }
 
     // --- Building it ---
@@ -583,10 +654,11 @@ struct TradePage::Impl {
         s.view->setPadding(UiEdges(0.0f, 0.0f, 14.0f, 0.0f)).setHeight(sd::fill());
         s.view->wheelSpeed = kTall + kGap;
         s.grid = &s.view->add<UiNode>();
-        s.grid->row().setWrap().setGap(kGap);
+        s.grid->column().setGap(0);
     }
     UiButton& small(UiNode& parent, const std::string& text, std::function<void()> run, const std::string& id) {
         UiButton& b = button(parent, text, 19.0f);
+        dress(b, 18, false);
         b.setFocusable(false); // for the mouse alone; the keys have their own
         b.setPadding(UiEdges(8.0f, 6.0f)).setId(id);
         b.onClick(std::move(run));
@@ -594,106 +666,101 @@ struct TradePage::Impl {
     }
     void build(UiNode& parent) {
         body = &parent;
-        // Who you stand in front of.
-        UiPanel& head = parent.add<UiPanel>();
-        top = &head;
-        flat(head, color::hex(0x1b2226, 1.0f), 6.0f);
-        head.row().setAlign(UiAlign::Center).setGap(18.0f).setPadding(UiEdges(24.0f, 10.0f));
-        scene = &backdrop(head, "", {0.5f, 0.5f}, 6.0f);
-        shade(head, 0.92f, true, 6.0f);
-        frame(head);
-        emblem = &roundel(head, "", 72.0f);
-        UiNode& words = head.add<UiNode>();
-        words.setWidth(sd::fill()).setGap(0.0f);
-        name = &title(words, "", 36.0f, kCream);
-        about = &label(words, "", 19.0f, kCream);
-        traderRow = &head.add<UiNode>();
-        traderRow->row().setGap(10.0f).setAlign(UiAlign::Center);
-
-        UiNode& row = parent.add<Coupled>();
-        row.row().setGap(kSpace).setHeight(sd::fill());
-        const auto side = [&](Side s, const char* icon, const char* text, const char* nothing) {
-            UiPanel& p = row.add<UiPanel>();
-            p.setPadding(UiEdges(kInset, 14.0f)).setGap(10.0f).setWidth(sd::fill());
-            panelLook(p);
-            section(p, icon, text);
-            makeShelf(shelf(s, false), p, s, false, nothing);
+        parent.setGap(0);
+        const auto strip = [](UiNode& p, float high) -> UiNode& {
+            return p.add<UiNode>().row().setHeight(px(high)).setAlign(UiAlign::Center);
         };
-        side(Side::Theirs, "goods", "On their shelves", "There is nothing to buy here until after the next raid.");
+        const auto rule = [](UiNode& p) {
+            flat(p.add<UiNode>().setHeight(px(1)), kTrack, 0);
+        };
+        UiNode& head = strip(parent, 78);
+        name = &label(head, "", 55, paper, true);
+        name->setWidth(sd::fill());
+        name->wrap = false;
+        label(head, "Balance   ", 20, muted);
+        balance = &label(head, "", 26, paper, true);
+        balance->wrap = false;
+        traderRow = &strip(parent, 52);
+        traderRow->setGap(34);
+        rule(parent);
+        about = &label(parent, "", 18, muted);
+        about->setHeight(px(42));
+        about->wrap = false;
 
-        // The table, with a mat on it.
-        UiPanel& table = row.add<UiPanel>();
+        UiNode& row = parent.add<UiNode>();
+        row.row().setGap(52).setHeight(sd::fill());
+        UiNode& left = row.add<UiNode>();
+        left.setWidth(sd::fill(54));
+        UiNode& tabs = strip(left, 52);
+        tabs.setGap(28);
+        for (size_t i = 0; i < 2; ++i) {
+            modes[i] = &small(tabs, i ? "Sell" : "Buy", [this, i] { browse(static_cast<Side>(i)); }, i ? "trade_sell" : "trade_buy");
+            modes[i]->setPadding(UiEdges(0, 8));
+            underline(*modes[i]);
+        }
+        UiNode& columns = strip(left, 42);
+        columns.setPadding(UiEdges(12, 0, 26, 0));
+        label(columns, "Item", 18, muted).setWidth(sd::fill());
+        stockHead = &label(columns, "Stock", 18, muted);
+        stockHead->setAlign(TextAlign::Right).setWidth(px(74));
+        label(columns, "Chits", 18, muted).setAlign(TextAlign::Right).setWidth(px(90));
+        for (const Side s : {Side::Theirs, Side::Ours}) {
+            UiNode& list = left.add<UiNode>();
+            list.setHeight(sd::fill());
+            makeShelf(shelf(s, false), list, s, false, s == Side::Theirs ? "Nothing to buy until after the next raid." : "You own nothing that they buy here.");
+        }
+
+        UiNode& table = row.add<UiNode>();
         mat = &table;
-        table.setPadding(UiEdges(kInset, 14.0f)).setGap(8.0f).setWidth(px(kTable));
-        panelLook(table);
-        struct Mat : UiNode {
-            TextureRef image = art("bench.png"), glow = art("glow.png");
-            Mat() {
-                layout.absolute = true;
-                setSize(percent(100), percent(100)).setBlocksInput(false);
-            }
-            void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
-                const float s = p.scale;
-                const UiRect in{p.rect.pos - vec2(4.0f * s), p.rect.size + vec2(8.0f * s)};
-                list.pushClip(in.pos, in.size);
-                tiled(list, image, in, s, {1.0f, 1.0f, 1.0f, p.opacity}, vec2(0.0f));
-                if (glow) list.image(glow.get(), in.pos - 0.2f * in.size, 1.4f * in.size, {0.80f, 0.90f, 0.96f, 0.10f * p.opacity}); // the lamp over it
-                list.popClip();
-            }
+        table.setWidth(sd::fill(41)).setGap(9).setBlocksInput(true);
+        preview = &table.add<Preview>();
+        preview->setHeight(sd::fill());
+        basket = &table.add<UiNode>();
+        basket->setHeight(sd::fill()).setGap(4);
+        UiNode& summary = strip(*basket, 36);
+        label(summary, "Order", 21, paper, true).setWidth(sd::fill());
+        small(summary, "Clear", [this] { wipe(); }, "trade_clear");
+        for (size_t i = 0; i < 2; ++i) {
+            UiNode& tray = basket->add<UiNode>();
+            trays[i] = &tray;
+            tray.setHeight(sd::fill());
+            label(tray, i == 0 ? "Buy" : "Sell", 17, muted);
+            makeShelf(tables[i], tray, static_cast<Side>(i), true, "");
+        }
+        factsView = &table.add<UiScrollView>();
+        flat(*factsView, vec4(0), 0);
+        factsView->setHeight(sd::fill()).setPadding(UiEdges(0, 0, 16, 0));
+        details = &label(*factsView, "", 18, paper);
+        UiNode& titleRow = strip(table, 48);
+        itemName = &line(titleRow, 32, true);
+        inspect = &small(titleRow, "Details", [this] { inspecting = !inspecting; }, "trade_details");
+        kind = &line(table, 20);
+        kind->setSize(percent(100), px(30));
+        rule(table);
+        UiNode& store = strip(table, 36);
+        label(store, "In storage", 20, muted);
+        inStore = &line(store, 21, true);
+        inStore->setAlign(TextAlign::Right);
+        UiNode& stepper = strip(table, 46);
+        label(stepper, "Qty", 19, muted).setWidth(sd::fill());
+        const auto step = [&](const char* text, int by) {
+            small(stepper, text, [this, by] { move(side, item, by + (by > 0 && on.empty() ? 1 : 0)); }, std::string("trade") + text)
+                .setPadding(UiEdges(1, 6)).setWidth(px(42));
         };
-        table.add<Mat>();
-        const auto tray = [&](Side s, const char* text, const char* nothing) {
-            UiNode& line = table.add<UiNode>();
-            line.row().setAlign(UiAlign::Center).setGap(8.0f);
-            label(line, text, 20.0f, kCream, true).setWidth(sd::fill());
-            picture(line, sign("chits"), vec2(18.0f), kSoft);
-            total[static_cast<size_t>(s)] = &label(line, "", 20.0f, kCream, true);
-            total[static_cast<size_t>(s)]->wrap = false;
-            UiNode& box = table.add<UiNode>();
-            box.setPadding(UiEdges(kTray, kTray, 0.0f, kTray)).setHeight(sd::fill());
-            wellLook(box);
-            box.style.normal.background.a = 0.55f;
-            makeShelf(shelf(s, true), box, s, true, nothing);
-        };
-        tray(Side::Theirs, "You take", "Put here what you want.");
-        tray(Side::Ours, "You give", "And here what you give for it.");
-
-        balance = &table.add<Balance>();
-        balance->setPadding(UiEdges(104.0f, 9.0f, 12.0f, 9.0f)).setGap(0.0f);
-        says = &label(*balance, "", 23.0f, kCream, true);
-        after = &label(*balance, "", 16.0f, kSoft);
-        for (UiLabel* l : {says, after}) l->wrap = false;
-
-        stepper = &table.add<UiNode>();
-        stepper->row().setAlign(UiAlign::Center).setGap(5.0f);
-        amountOf = &label(*stepper, "", 17.0f, kSoft);
-        amountOf->setWidth(px(42.0f));
-        amountOf->wrap = false;
-        const auto step = [&](const char* text, int by) { small(*stepper, text, [this, by] { move(this->side, item, by); }, std::string("trade") + text).setPadding(UiEdges(2.0f, 6.0f)).setWidth(px(42.0f)); };
         step("-10", -10);
         step("-1", -1);
-        amount = &label(*stepper, "", 23.0f, kCream, true);
-        amount->setAlign(TextAlign::Center).setWidth(sd::fill());
+        amount = &label(stepper, "", 21, paper, true);
+        amount->setAlign(TextAlign::Center).setWidth(px(53));
         amount->wrap = false;
         step("+1", 1);
         step("+10", 10);
-        small(*stepper, "All", [this] { moveAll(this->side, item); }, "trade_all").setPadding(UiEdges(4.0f, 6.0f)).setWidth(px(46.0f));
+        small(stepper, "All", [this] { moveAll(side, item); }, "trade_all").setWidth(px(46));
 
-        UiNode& last = table.add<UiNode>();
-        last.row().setGap(8.0f);
-        clear = &small(last, "Clear", [this] { wipe(); }, "trade_clear");
-        clear->setWidth(px(74.0f));
-        deal = &button(last, "", 22.0f);
-        deal->setWidth(sd::fill()).setId("home_deal");
+        deal = &button(table, "", 23);
+        deal->setHeight(px(64)).setId("home_deal");
         deal->onClick([this] { make(); });
-        why = &label(table, "", 17.0f, kSoft);
-        why->setHeight(px(22.0f));
-        why->wrap = false;
-
-        side(Side::Ours, "chits", "Yours, that they buy", "You own nothing that they buy here.");
-
-        card.build(parent, ItemCard::Shape::Strip, town->items(), gear.tuning);
-        card.useParts(&parts, gear.levels);
+        after = &line(table, 19);
+        after->setAlign(TextAlign::Right).setSize(percent(100), px(32));
         air = &parent.add<Air>();
         hand = &parent.add<InHand>();
         hand->setVisible(false);
@@ -721,6 +788,7 @@ void TradePage::build(UiContext& ui, UiNode& body, Town& town, const TradeGear& 
 void TradePage::show(bool shown) {
     if (!m) return;
     m->shown = shown;
+    m->inspecting = false;
     m->on = {};
     m->held = {};
     m->full = false;
@@ -747,6 +815,9 @@ void TradePage::update(Input& in, float dt, bool ready) {
         if (now && ready) i.ui->setFocusVisible(true);
         return now && ready;
     };
+    // Keep the preview and the quick trade on the last shelf row the mouse visited.
+    if (ready && !i.ui->focusVisible() && !i.ui->captured() && in.mouseDelta() != vec2(0.0f))
+        if (Impl::Tile* t = i.tile(i.ui->hovered()); t && !t->table) i.ui->setFocus(t);
     // With the mouse the keys are for what it is on, which is also what the card shows.
     if (ready && !i.ui->focusVisible() && (in.pressed(SDL_SCANCODE_F) || in.pressed(SDL_SCANCODE_R)))
         if (Impl::Tile* t = i.tile(i.ui->hovered()); t && !t->item.empty()) i.ui->setFocus(t), i.choose(t->side, t->item);
@@ -771,14 +842,16 @@ void TradePage::update(Input& in, float dt, bool ready) {
         }
     if (i.held.count > 0 && !i.ui->captured()) i.held = {}; // the window lost the mouse
     i.showHand(in.mousePosition());
-    i.card.update(dt, cardTurn(in, dt));
+    if (took(SDL_SCANCODE_D, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) i.inspecting = !i.inspecting;
+    if (i.preview->visible()) {
+        i.preview->turner.turn(cardTurn(in, dt));
+        i.preview->turner.update(dt);
+    }
 }
 
 std::string TradePage::hints(bool pad) const {
-    const Impl::Tile* t = m->tile(m->ui->focused());
-    const std::string next = "     X  next trader";
-    if (t && t->table) return (pad ? "A  take one off     Y  all of it     RB  make the deal" : "Enter or click  take one off     F or right click  all of it     E  make the deal") + next;
-    return (pad ? "A  put one on the table     Y  all     LB  one back     RB  make the deal" : "Enter or click  put one on the table     F or right click  all     R  one back     E  make the deal") + next;
+    return pad ? "Left/right  buy/sell    A  add    Y  all    LB  remove    RB  trade    X  trader    RS  details"
+               : "Left/right  buy/sell    Enter  add    F  all    R  remove    E  trade    X  trader    D  details";
 }
 
 } // namespace wl
