@@ -526,7 +526,6 @@ TEST_CASE("items: each has a model for when it lies about, so none of them is a 
     // As propOf in Props.cpp looks for them.
     const auto there = [](const std::string& file) { return std::filesystem::exists(std::string(WL_DATA_DIR) + "/../models/" + file + ".glb"); };
     for (const ItemDef& d : shippedLoot().items) {
-        if (d.id == "line_gun") continue; // it has none yet
         CAPTURE(d.id);
         CHECK((there("props/item_" + d.id) || there("props/gadget_" + d.id) || there("props/" + d.id + "_roll") || there("gun-parts/" + d.id) || there("stage-03/" + d.id)));
     }

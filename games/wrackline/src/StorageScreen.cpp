@@ -331,7 +331,7 @@ struct StorageScreen::Impl {
     // --- What it shows ---
     void fit(UiNode& grid, std::vector<SlotNode*>& slots, Where w, size_t want) {
         while (slots.size() < want) slots.push_back(&grid.add<SlotNode>(*this, Slot{w, static_cast<int>(slots.size())}));
-        for (size_t i = 0; i < slots.size(); ++i) slots[i]->setVisible(i < want);
+        for (size_t i = 0; i < slots.size(); ++i) slots[i]->setVisible(i < want && (w != Where::Kit || i != Pack::kTool || hasTools(home->data())));
     }
     void refreshList() {
         const Store& s = home->storage;
@@ -430,7 +430,8 @@ struct StorageScreen::Impl {
             return rest;
         };
         // The kit: two racks for guns, and the rest in rows under them.
-        const int rows = Pack::kTool + (static_cast<int>(kitSlots.size()) - Pack::kTool + kKitColumns - 1) / kKitColumns;
+        const auto visible = std::count_if(kitSlots.begin(), kitSlots.end(), [](const SlotNode* n) { return n->visible(); });
+        const int rows = Pack::kTool + (static_cast<int>(visible) - Pack::kTool + kKitColumns - 1) / kKitColumns;
         const float each = high > 0.0f ? std::floor((high - others(*middlePanel, kitGrid) + kGap) / static_cast<float>(rows)) - kGap : kPlace.y;
         for (SlotNode* n : kitSlots) {
             n->setHigh(std::clamp(each, kLowSlot, n->isRack() ? 128.0f : kPlace.y));

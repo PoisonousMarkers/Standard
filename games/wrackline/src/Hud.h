@@ -33,7 +33,6 @@ struct HudKeys {
     bool pad = false;
     std::string reload = "R", bandage = "H", stim = "J", use = "E"; // stim and use can be "Hold Down", "Hold X"
     std::array<std::string, kGadgetCount> gadgets{"4", "5", "6"};   // on a pad only the chosen one has one, the others are ""
-    std::string line = "F";                                         // the line gun
     static HudKeys of(bool pad, int gadget = 0);                    // gadget: the chosen one
 };
 
@@ -81,12 +80,6 @@ struct HudState {
     std::array<int, kGadgetCount> gadgetCounts{};
     int gadget = 0;                      // the chosen one
     bool gadgetAimed = false, gadgetDot = false; // one is in the hand; and it goes where a dot shows
-    // The line gun
-    bool lineGun = false, lineAimed = false; // you have one; it is in the hand
-    float lineReady = 1.0f, linePulls = 0.0f; // wound in again; the winch at work, 0 = not
-    int linesUp = 0;                     // that hang
-    std::string atDot;                   // what it would do there; empty: not aiming it
-    bool dotWorks = false;
     std::string doing;                   // what your hands could do, or are about to
     vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; for what is drawn near it
     // Names over the models in the show area

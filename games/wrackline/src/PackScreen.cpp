@@ -362,7 +362,7 @@ struct PackScreen::Impl {
         const Store* store = loot->store(w, index);
         const size_t want = store ? store->slots.size() : 0;
         while (slots.size() < want) slots.push_back(&grid.add<SlotNode>(*this, Loot::Slot{w, static_cast<int>(slots.size())}));
-        for (size_t i = 0; i < slots.size(); ++i) slots[i]->setVisible(i < want);
+        for (size_t i = 0; i < slots.size(); ++i) slots[i]->setVisible(i < want && (w != Where::Kit || i != Pack::kTool || hasTools(loot->data())));
         grid.setWidth(px(static_cast<float>(columns) * (kSlot.x + kGap) - kGap));
     }
     void showCase() {
@@ -585,9 +585,10 @@ void PackScreen::useRepair(std::function<VestRepair(bool)> repair) {
     if (!m) return;
     m->repair = std::move(repair);
     if (!m->vest) {
-        // Two spare places beside the boots, directly under the vest. The panel stays the same size.
+        // Keep repair directly under the vest, using the full row when boots finish the row above.
         m->vest = &m->kitGrid->add<UiNode>();
-        m->vest->setSize(px(2.0f * kSlot.x + kGap), px(kSlot.y)).setGap(3.0f);
+        const float columns = hasTools(m->loot->data()) ? 2.0f : 3.0f;
+        m->vest->setSize(px(columns * (kSlot.x + kGap) - kGap), px(kSlot.y)).setGap(3.0f);
         m->condition = &label(*m->vest, "", 20.0f, kCream, true);
         m->cost = &label(*m->vest, "", 18.0f, kSoft);
         m->mend = &button(*m->vest, "Repair", 19.0f);

@@ -50,7 +50,7 @@ void stockDemoAccount(Campaign& game) {
 
     // PLACEHOLDER: pack the first raid separately so every gun and part also has a spare in storage.
     for (const char* id : {"halyard", "kedge"}) home.giveBack({.item = id, .count = 1, .level = kMostLevel});
-    for (const auto& [id, n] : Bill{{"big_pack", 1}, {"vest_75", 1}, {"quiet_boots", 1}, {"line_gun", 1},
+    for (const auto& [id, n] : Bill{{"big_pack", 1}, {"vest_75", 1}, {"quiet_boots", 1},
                                     {"decoy_bell", 3}, {"fog_pot", 3}, {"limpet_charge", 3}, {"bandage", 5}, {"stim", 5},
                                     {"hatch_key", 2}, {"halyard_round", 300}, {"bodkin_round", 120}}) {
         home.add(id, n);
