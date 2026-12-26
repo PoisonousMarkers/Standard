@@ -482,6 +482,7 @@ void RaidSounds::arrive(Audio& audio, Soundscape& scape, const RaidGame& game, c
     m_chatIn = random(kChatLeast, kChatMost);
     m_edgeDone = beyond;
     radio.setInReach(this->radio && !beyond);
+    if (raid.lockdown()) return;
     if (fresh) {
         radio.sayOnce(kOut[static_cast<size_t>(random(0.0f, 2.999f))]);
         return;
@@ -818,6 +819,16 @@ void RaidSounds::speakersSay(Audio& audio, Soundscape& scape, const RaidGame& ga
 // --- Every frame --------------------------------------------------------------------------------
 
 void RaidSounds::update(Audio& audio, Soundscape& scape, const RaidGame& game, Place place, const vec3& eye, float dt) {
+    if (game.map().lockdown) {
+        const vec3 feet = game.sim().motor().feet();
+        m_space = m_places.spaceAt(eye, scape.indoors());
+        auto weather = weatherAt(m_places, feet, m_sky, m_space);
+        std::erase_if(weather, [](const auto& a) { return std::string_view(a.name) == "amb_surf_far"; });
+        scape.setAir(std::move(weather));
+        if (game.raid() && !m_rides.empty()) events(audio, scape, game);
+        music(scape, game, place, dt);
+        return;
+    }
     if (place == Place::Menu || !game.raid() || m_rides.size() != game.raid()->exits()) {
         m_told.clear();
         m_later.clear();

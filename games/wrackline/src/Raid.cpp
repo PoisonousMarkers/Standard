@@ -6,8 +6,6 @@
 namespace wl {
 
 namespace {
-// PLACEHOLDER fractions of raid duration before successive perimeter sectors seal.
-constexpr double kSouth = 0.65, kEast = 0.85;
 constexpr float kUpDown = 2.5f; // metres above or below a thing you can still use it from: a swimmer's feet hang low
 std::string secondsText(double s) { return std::to_string(static_cast<int>(std::ceil(std::max(s, 0.0) - 1.0e-6))) + " s"; }
 } // namespace

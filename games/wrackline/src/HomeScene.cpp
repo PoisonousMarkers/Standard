@@ -191,6 +191,11 @@ void HomeScene::onEnter() {
             save();
             openOut(RaidOutFocus::Difficulty);
         };
+        a.destination = [this] {
+            Campaign& g = *m_homeOptions.game;
+            g.uplands = !g.uplands;
+            openOut(RaidOutFocus::Destination);
+        };
         a.boat = [this](const std::string& at) {
             m_homeOptions.game->boat = at;
             save();
@@ -296,7 +301,8 @@ void HomeScene::save() {
 
 void HomeScene::openOut(RaidOutFocus from) {
     const Campaign& g = *m_homeOptions.game;
-    if (!m_written) m_written = FlatsLand::load();
+    const bool changed = !m_written || (m_written->chart() == kUplands) != g.uplands;
+    if (changed) m_written = FlatsLand::load("", g.uplands);
     const std::optional<RaidDeal> today = g.deal(*m_written);
     m_land = today ? dealtLand(m_written, *today) : m_written;
     const RaidLand& land = *m_land;
@@ -305,8 +311,9 @@ void HomeScene::openOut(RaidOutFocus from) {
     Pack pack = g.ready();
     const PackCarried carried(pack, *m_items);
     RaidOutInfo o;
+    o.uplands = g.uplands;
     o.raid = g.profile.raids + 1;
-    for (size_t i = 0; i < kDifficulties; ++i) o.difficulties[i] = {rules.difficulties[i].name, difficultyText(rules.difficulties[i])};
+    for (size_t i = 0; i < kDifficulties; ++i) o.difficulties[i] = {g.uplands ? kSecurityNames[i] : rules.difficulties[i].name, difficultyText(rules.difficulties[i], g.uplands)};
     o.chosen = g.profile.difficulty;
     o.take = carried.lines(toJson(pack.all()));
     o.freeKit = m_home->pack.empty();
@@ -347,7 +354,13 @@ void HomeScene::openOut(RaidOutFocus from) {
             return site.empty() ? std::string("the wall, between two sites") : site;
         }() + ". It is there in this raid only.";
     }
-    if (g.town.number("Forecast", 0.0f) > 0.0f) {
+    if (g.uplands) {
+        const double length = rules.timesFor(g.profile.difficulty).length;
+        o.word = {"Copy the archive at Field Lab. Leave early via South Trail or link the Rolling Mill relay to open both service gates."};
+        o.forecast = {{"South Trail seals", "with " + clockText(length * (1.0 - Raid::kSouth)) + " left"},
+                      {"East Service seals", "with " + clockText(length * (1.0 - Raid::kEast)) + " left"},
+                      {"West Service seals", "at zero"}};
+    } else if (g.town.number("Forecast", 0.0f) > 0.0f) {
         const Forecast f = forecast(land, rules, g.profile.difficulty);
         char low[64];
         std::snprintf(low, sizeof(low), " to %s, %.1f m", clockText(f.lowTo).c_str(), static_cast<double>(f.lowest));
@@ -392,8 +405,8 @@ void HomeScene::openOut(RaidOutFocus from) {
     if (!m_out.visible()) m_outFromPages = m_screen.visible();
     m_screen.close();
     m_out.out(o, from);
-    m_tide = std::make_unique<RealTide>(rules, g.profile.difficulty);
-    if (!m_chart.ready()) {
+    m_tide = g.uplands ? nullptr : std::make_unique<RealTide>(rules, g.profile.difficulty);
+    if (changed || !m_chart.ready()) {
         std::string why;
         m_chart.prepare(ChartSheet::load(land.chart(), &why), app().renderer());
         if (!m_chart.ready()) SD_WARN("no map: {}", why);
@@ -413,7 +426,7 @@ void HomeScene::openChart(bool atOnce) {
 ChartState HomeScene::chartState() const {
     const Campaign& g = *m_homeOptions.game;
     const RaidRules rules = g.rules();
-    const Forecast f = forecast(*m_land, rules, g.profile.difficulty);
+    const Forecast f = g.uplands ? Forecast{} : forecast(*m_land, rules, g.profile.difficulty);
     const std::vector<ExitPlace> exits = m_land->map().exits;
     const vec3 start = m_land->start().position;
     ChartState s;
@@ -425,6 +438,12 @@ ChartState HomeScene::chartState() const {
     s.slackFrom = f.lowFrom;
     s.floodFrom = f.lowTo;
     s.tide = m_tide.get();
+    if (g.uplands) {
+        s.length = rules.timesFor(g.profile.difficulty).length;
+        s.line = "Recover the archive before lockdown   " + clockText(s.length);
+        for (const auto& e : exits)
+            s.ways.push_back({e.name, e.name == "South Trail" ? "Needs archive" : "Needs archive and relay", e.kind, {e.at.x, e.at.z}});
+    }
     s.times = g.town.number("Forecast", 0.0f) > 0.0f;
     s.untimed = "A Radio room would tell you the times.";
     for (size_t i = 0; i < f.exits.size() && i < exits.size(); ++i) {
@@ -708,6 +727,10 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
+    if (n == 306) {
+        m_homeOptions.game->uplands = true;
+        return openOut();
+    }
     if (n == kWalkShot) return m_staithe.finish(app().renderer());
     if (n >= kFirstShot && n <= kLastFirstShot) { // what it is about, in place of difficulty and forecast
         m_staithe.finish(app().renderer());

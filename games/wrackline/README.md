@@ -483,6 +483,35 @@ How the machines behave on a raid's ground (the numbers are placeholders, in the
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, loose pieces
 of wrecks, and a line gun's hook that flies, pulls or is wound in. Lines that hang are in it, and so are you if you hang from one.
 
+## A raid in the Uplands
+
+At the High Staithe ramp, select **Long Flats** to switch to **Uplands**. Select the destination again to switch back.
+**M** opens the survey sheet. Each ground keeps its own marks. The free kit, your own kit, search, wounds and returns to town work as on the Flats.
+
+You start at the south trailhead facing north. The direct climb exposes you on the ridge. The woodland paths
+lead past the Sawmill to the west and the Nursery to the east. Lookout overlooks the rear service track.
+Use **E** at the reader inside Field Lab to copy its archive. South Trail accepts the archive until 65% of the raid
+has passed. Use **E** at Rolling Mill's switchboard to enable both service gates once you have the archive.
+You can visit the mill first. East Service seals at 85% and West Service stays live until zero.
+Walk into an open gate to leave. The times and loot tables are provisional.
+
+For a standalone run use `--uplands --set-out`. The standalone Uplands shortcut and `--preview-profile` use
+a separate local profile so a Windows review build can coexist with earlier demos.
+Use `--uplands --raid-shot 150` to `154` for spawn, archive, relay, final gate and chart. Use `--home-shot 306`
+for the departure page. For a tour use `--uplands --site-shot all --screenshot PATH/`.
+
+Rebuild from the repository root with NumPy, Pillow and SciPy. Use the newly built executable with refreshed assets for the last step.
+
+```sh
+python games/wrackline/tools/env/build.py field-lab rolling-mill sawmill nursery lookout uplands
+python games/wrackline/tools/map/uplands_chart.py
+wrackline --uplands --bake-ways games/wrackline/assets/sites/upland-ways
+```
+
+The six site generators, woodland meshes, procedural surfaces and survey artwork were authored for this map.
+They reuse the project's industrial material library, props, container models, ground cover, and fonts.
+The two navigation folders are separate because each bake prunes obsolete files from its own folder.
+
 ## A raid on the real Flats
 
 `wrackline --flats` is the same raid on 900 x 900 m, dressed from `assets/sites/*.json` and `assets/models/env`

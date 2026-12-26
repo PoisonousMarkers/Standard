@@ -103,8 +103,30 @@ def height(x, z):
     return q.reshape(i.shape) if i.ndim else float(q[0])
 
 
+def understory(l):
+    """Patchy windblown grass and tiny ground cover, rooted by the same runtime height sampler."""
+    import growth
+    rng = np.random.default_rng(24071)
+    plants = {k: np.empty((0, 6)) for k in growth.KINDS}
+    for kind, spacing in (("marram", .91), ("purslane", 1.23), ("lavender", 1.5), ("cobbles", 1.8)):
+        cells = np.mgrid[-198:199:spacing, -213:214:spacing].reshape(2, -1)
+        x, z = cells + rng.uniform(-.45, .45, cells.shape) * spacing
+        i, j = np.rint((np.array([x, z]) + HALF) / STEP).astype(int)
+        ground, litter, stone, _ = l["layers"][j, i].T
+        patches = smooth(.5 + noise(93, 4)[j, i])
+        rate = {"marram": .95 * ground, "purslane": .74 * litter, "lavender": .22 * ground,
+                "cobbles": .06 + .86 * stone}[kind]
+        keep = ((l["road"][j, i] > 3.3) & (l["trail"][j, i] > 1.25) &
+                (l["away"][j, i] > .5) & (rng.random(x.size) < rate * (.18 + .82 * patches)))
+        n = keep.sum()
+        plants[kind] = np.column_stack((x[keep] + HALF, z[keep] + HALF, rng.uniform(0, math.tau, n),
+                                        rng.uniform(.54, 1.17, n), rng.uniform(.28, .88, n), rng.integers(4, size=n)))
+    growth.write(plants, "uplands")
+
+
 def write_land():
     l = land()
+    understory(l)
     out = ASSETS / "sites"
     np.rint((l["h"] + 16) * (65535 / 32)).astype("<u2").tofile(out / "uplands.height")
     paint = np.rint(l["layers"] * 255).astype("u1")

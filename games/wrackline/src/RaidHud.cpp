@@ -195,13 +195,13 @@ void RaidHud::setVisible(bool visible) {
 // --- Pages ------------------------------------------------------------------------------------
 
 // What a setting changes, from its numbers.
-std::string difficultyText(const DifficultyRules& d) {
+std::string difficultyText(const DifficultyRules& d, bool dry) {
     char line[128];
     const char* notice = d.noticeTime == 1.0f ? "Machines notice you as usual." : d.noticeTime > 1.0f ? "Machines notice you later." : "Machines notice you sooner.";
     std::snprintf(line, sizeof(line), "%g minutes. %s damage. %s\n", static_cast<double>(d.minutes), d.damageTaken == 1.0f ? "Normal" : shareText(d.damageTaken).c_str(), notice);
     switch (d.whenDown) {
     case WhenDown::KeepAllButLoot: return std::string(line) + "Go down and you lose only what you found.";
-    case WhenDown::OneRaidToFetch: return std::string(line) + "Go down and your pack waits on the wrack line for one raid.";
+    case WhenDown::OneRaidToFetch: return std::string(line) + (dry ? "Your pack waits where you fell for one raid." : "Go down and your pack waits on the wrack line for one raid.");
     default: return std::string(line) + "Go down and your pack is gone for good.";
     }
 }
@@ -292,7 +292,7 @@ struct RaidPages::Impl {
         back = {};
         const bool sunk = behind == Behind::Sunk;
         if (behind != Behind::Game) {
-            backdrop(*page, sunk ? "scenes/sunk.jpg" : behind == Behind::Ferry ? "scenes/ferry.jpg" : "scenes/flats.jpg", {behind == Behind::Flats ? 0.62f : 0.0f, 0.5f});
+            backdrop(*page, actions.dry ? "map/uplands.jpg" : sunk ? "scenes/sunk.jpg" : behind == Behind::Ferry ? "scenes/ferry.jpg" : "scenes/flats.jpg", {behind == Behind::Flats ? 0.62f : 0.0f, 0.5f});
             Mist& mist = page->add<Mist>();
             mist.high = sunk ? 0.4f : 0.62f;
             if (sunk) mist.strength = 0.18f; // silt in the water
@@ -367,7 +367,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions, const std::string& 
 
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("WRACKLINE", "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
+    UiPanel& panel = m->begin("WRACKLINE", m->actions.dry ? "Uplands   /   Copy the lab archive and escape before lockdown." : "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {
@@ -396,7 +396,7 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
         if (info.own.empty()) own.opacity = 0.55f;
     }
     if (!info.pack.empty()) {
-        heading(*right, "pack", "A lost pack waits on the wrack line");
+        heading(*right, "pack", m->actions.dry ? "Lost pack" : "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". It is there in the next raid only.", 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 12.0f));
     }
     controls(*right, true);
@@ -416,7 +416,7 @@ void RaidPages::arrive(const std::string& tide, const std::string& goal) {
     page.clearChildren();
     m->first = nullptr;
     m->back = {};
-    backdrop(page, "scenes/flats.jpg", {0.62f, 0.5f});
+    backdrop(page, m->actions.dry ? "map/uplands.jpg" : "scenes/flats.jpg", {0.62f, 0.5f});
     page.add<Mist>().high = 0.62f;
     shade(page, 0.75f);
     page.setAlign(UiAlign::Start).setJustify(UiJustify::End).setPadding(UiEdges(90.0f, 0.0f, 0.0f, 84.0f)); // down where it is dark
@@ -426,7 +426,7 @@ void RaidPages::arrive(const std::string& tide, const std::string& goal) {
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     wl::title(words, name, 72.0f, kCream);
     // A first raid has no difficulty to choose, so it names none.
-    label(words, goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
+    label(words, m->actions.dry ? "Copy the Field Lab archive. The mill relay unlocks both service gates." : goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
     UiNode& groove = words.add<UiNode>();
     groove.setWidth(px(460.0f)).setHeight(px(5.0f));
     groove.style.normal.background = {vec3(kSoft), 0.25f};
@@ -443,7 +443,7 @@ void RaidPages::arriving(float share) {
 
 void RaidPages::pause(const std::string& error, bool graphics) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("Paused", error.empty() ? "The clock and the sea stand still. The raid is saved." : "The clock and the sea stand still.", error, 1220.0f);
+    UiPanel& panel = m->begin("Paused", m->actions.dry ? "Perimeter countdown paused." : error.empty() ? "The clock and the sea stand still. The raid is saved." : "The clock and the sea stand still.", error, 1220.0f);
     m->back = m->actions.resume;
     auto [left, right] = Impl::columns(panel, 1.0f, 1.15f);
     UiButton& on = button(*left, "Go on", "", "play", true);
@@ -634,7 +634,8 @@ void RaidPages::end(const RaidEndInfo& info) {
 void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     Impl* self = m.get();
     const bool first = !info.first.empty();
-    UiPanel& panel = m->begin(first ? info.first : "Raid " + std::to_string(info.raid), first ? "Raid " + std::to_string(info.number) + " of the first four" : "Go in at low water, find things, and get out before the sea is back.",
+    m->actions.dry = info.uplands;
+    UiPanel& panel = m->begin(first ? info.first : "Raid " + std::to_string(info.raid), first ? "Raid " + std::to_string(info.number) + " of the first four" : info.uplands ? "Copy the Field Lab archive before security seals the perimeter." : "Go in at low water, find things, and get out before the sea is back.",
                               info.error, first ? 1300.0f : 1500.0f, Impl::Behind::Flats);
     m->back = m->actions.toTown;
     auto [left, right] = Impl::columns(panel, 1.2f, 1.0f);
@@ -692,14 +693,20 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
         label(*left, info.patrols, 20.0f, kWhite).setWidth(fill());
     }
 
+    if (!first && m->actions.destination) {
+        UiButton& swap = button(*right, info.uplands ? "Uplands" : "Long Flats", info.uplands ? "Switch to Long Flats" : "Switch to Uplands", "raid");
+        swap.setId("out_destination");
+        swap.onClick([self] { self->actions.destination(); });
+        if (from == RaidOutFocus::Destination) focus = &swap;
+    }
     if (m->actions.chart) {
-        UiButton& chart = button(*right, "Study the map", "The ways out, the sea and your own marks. Key M.", "map");
+        UiButton& chart = button(*right, "Study the map", info.uplands ? "Gates, trails and your marks. Key M." : "The ways out, the sea and your own marks. Key M.", "map");
         chart.setId("out_chart");
         chart.setMargin(UiEdges(0.0f, 0.0f, 0.0f, 6.0f));
         chart.onClick([self] { self->actions.chart(); });
     }
     if (!info.pack.empty()) {
-        heading(*right, "pack", "A lost pack waits on the wrack line");
+        heading(*right, "pack", m->actions.dry ? "Lost pack" : "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));
     }
     if (first) {
@@ -724,12 +731,12 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
         return m->show(go);
     }
     if (!info.word.empty()) {
-        heading(*right, "contracts", "Word from the flats");
+        heading(*right, "contracts", info.uplands ? "Archive recovery" : "Word from the flats");
         UiNode& word = right->add<UiNode>();
         word.setGap(3.0f).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 8.0f));
         for (const std::string& w : info.word) label(word, w, 20.0f, kWhite).setWidth(fill());
     }
-    heading(*right, "clock", "Forecast");
+    heading(*right, "clock", info.uplands ? "Perimeter lockdown" : "Forecast");
     if (info.forecast.empty()) label(*right, "Nobody knows more than the tide table. A Radio room would tell you when each way out opens and when the sea is back.", 20.0f, kSoft).setWidth(fill());
     UiNode& times = right->add<UiNode>();
     times.setGap(3.0f);

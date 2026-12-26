@@ -259,6 +259,10 @@ Field FlatsLand::field() const {
     f.nav.layerMask = kLayerNavOnly;
     f.nav.trackStatics = false; // nothing is built on the Flats while you are there
     f.nav.bounds = {{-kHalf, kDatum, -kHalf}, {kHalf, 40.0f, kHalf}};
+    if (m_uplands) {
+        f.nav.bandHeight = 0.0f;
+        f.nav.bounds = {{-206, kDatum, -221}, {206, 40, 221}};
+    }
     f.wideNav = f.nav;
     f.wideNav.agentRadius = 1.5f; // gaps of 3 m
     f.wideNav.agentHeight = 2.7f;
@@ -316,7 +320,7 @@ Field FlatsLand::field() const {
 
 void FlatsLand::build(World& world, const Art& art) const {
     {
-        const Entity e = world.create(Transform{{-kHalf, kDatum, -kHalf}}, "The Long Flats");
+        const Entity e = world.create(Transform{{-kHalf, kDatum, -kHalf}}, m_uplands ? "Uplands" : "The Long Flats");
         Terrain t;
         t.size = vec2(kSize);
         t.heightScale = kRange;

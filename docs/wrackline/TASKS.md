@@ -30,6 +30,12 @@ The order inside the table is the order of worth. "Waits for" means: start only 
 
 **Available after the local demo:** 1c, 1d, 1e, 5, 6a, 6b, 6c, 7 and 10. Then 8 and 9.
 
+## Uplands review
+
+On `codex/uplands`, review the timing of the south and east closures, whether the mill detour pays for itself,
+and sightlines from Lookout into the rear approaches. The new sites borrow loot tables from the Flats pending balance feedback.
+The Uplands generators, chart and navigation files live separately from the Flats assets.
+
 ## The tasks
 
 **1 Models.** Mark-Ryan, 25 December: *"it feels like the world doenst mesh well with the robots"*, *"i think its just the models in the world"*.

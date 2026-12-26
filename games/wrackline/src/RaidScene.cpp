@@ -232,6 +232,7 @@ void RaidScene::opened() {
         app().quit();
     };
     a.graphics = graphicsActions();
+    a.dry = m_game->map().lockdown;
     m_pages.build(*this, std::move(a), m_land->about());
 
     if (m_raidShot > 0) {
@@ -348,9 +349,9 @@ void RaidScene::openStart(bool keepFocus) {
         int d = 0;
         double seconds = 0.0, length = 0.0;
         if (raid.is_object() && fromSave(raid, "difficulty", d) && d >= 0 && d < static_cast<int>(kDifficulties) && fromSave(raid, "seconds", seconds) && fromSave(raid, "length", length))
-            s.where = m_rules.rules(static_cast<Difficulty>(d)).name + ", " + clockText(length - seconds) + " left";
+            s.where = (m_game->map().lockdown ? kSecurityNames[d] : m_rules.rules(static_cast<Difficulty>(d)).name) + ", " + clockText(length - seconds) + " left";
     }
-    for (size_t i = 0; i < kDifficulties; ++i) s.difficulties[i] = {m_rules.difficulties[i].name, difficultyText(m_rules.difficulties[i])};
+    for (size_t i = 0; i < kDifficulties; ++i) s.difficulties[i] = {m_game->map().lockdown ? kSecurityNames[i] : m_rules.difficulties[i].name, difficultyText(m_rules.difficulties[i], m_game->map().lockdown)};
     s.chosen = m_profile.difficulty;
     const PackCarried& pack = m_game->carried();
     Json stays;
@@ -509,7 +510,7 @@ void RaidScene::openEnd() {
     e.facts.push_back({"Time", clockText(r.seconds) + " of " + clockText(r.lasts)});
     const std::optional<FirstRaids::Outcome>& first = m_report.first;
     if (first) e.facts.push_back({"Raid", first->name});
-    else e.facts.push_back({"Difficulty", m_rules.rules(r.difficulty).name});
+    else e.facts.push_back({"Difficulty", m_game->map().lockdown ? kSecurityNames[static_cast<size_t>(r.difficulty)] : m_rules.rules(r.difficulty).name});
     if (real()) {
         e.facts.push_back({"Machines", std::to_string(m_report.machines) + " broken"});
         if (!first || m_report.cases > 0) e.facts.push_back({"Cases", std::to_string(m_report.cases) + " opened"});
@@ -521,7 +522,7 @@ void RaidScene::openEnd() {
     if (r.pack) {
         const vec3 start = m_game->ground().start().position;
         const std::string site = m_land->siteAt(r.pack->at);
-        e.pack = "Your pack lies on the wrack line, " + std::string(site == "Shore" ? "on the shore, " : site.empty() ? "" : "at " + site + ", ") +
+        e.pack = (m_game->map().lockdown ? "Your pack lies where you fell, " : "Your pack lies on the wrack line, ") + std::string(site == "Shore" ? "on the shore, " : site.empty() ? "" : "at " + site + ", ") +
                           std::to_string(static_cast<int>(std::lround(glm::length(r.pack->at - start)))) + " m from where a raid starts. It lies there in the next raid only.";
     } else if (!e.lost.empty()) {
         e.notes.push_back("What you lost is gone for good.");
@@ -1303,6 +1304,24 @@ void RaidScene::stageFlats() {
         m_profile.pack = LostPack{m_game->map().wrack(fell, m_rules.times.wrackLine), toJson(lost), 2};
     }
     setOut(RaidGame::Kit::Own);
+    if (m_game->map().lockdown) {
+        const auto console = [&](const vec3& at) { stand(at + vec3(0, 1.7f, 1.55f), at + vec3(0, 1.25f, 0)); };
+        if (n == 1 || n == 2 || n == 3) console(Raid::archive);
+        if (n == 2 || n == 3) {
+            run(0.1f, true);
+            console(Raid::relay);
+        }
+        if (n == 3) {
+            run(0.1f, true);
+            m_game->skipAhead(m_game->raid()->times().length - 90.0f);
+            stand({-186, 5.7f, -95}, {-200, 6, -95});
+        }
+        if (n == 4) openChart(true);
+        if (n == 0) run(0.6f);
+        placeProps(true);
+        m_shown.clear();
+        return;
+    }
     if (m_raidShot == kKickShot || m_raidShot == kBareKickShot) {
         Pack& pack = m_loot->pack;
         for (int g = 0; g < kWeaponCount; ++g)

@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
     bool tide = false, raid = false, storage = false, game = false, firsts = false;
     std::string guns, robots, skills;
     wl::TideOptions tideOptions;
-    bool uplands = false, flats = false, setOut = false;
+    bool previewProfile = false, uplands = false, flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
     int font = -1;
     bool fontNamed = false;
@@ -209,6 +209,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--robots") && more) robots = argv[++i];
         else if (!std::strcmp(a, "--skills") && more) skills = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
+        else if (!std::strcmp(a, "--preview-profile")) previewProfile = true;
         else if (!std::strcmp(a, "--uplands")) raid = uplands = true;
         else if (!std::strcmp(a, "--flats")) raid = flats = true;
         else if (!std::strcmp(a, "--set-out")) setOut = true;
@@ -381,6 +382,7 @@ int main(int argc, char** argv) {
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
+    if (previewProfile || uplands) cfg.appName = "Wrackline-Uplands-preview";
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
     if (walk) cfg.appName = firsts ? "Wrackline-first-selftest" : "Wrackline-flats-selftest";

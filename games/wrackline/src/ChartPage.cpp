@@ -842,7 +842,7 @@ void ChartPage::Impl::step(Input& in, float dt) {
         const vec2 there = view.toSheet(view.window().center());
         if (glm::length(there - mid) < 0.25f) goal.reset(); // there, or as near as the edge lets it
     }
-    setText(*hints, pad ? "A  mark     X  erase     Y  course\nTriggers  zoom     LB RB  pick a mark\nD-pad  tide, you     B  close"
+    setText(*hints, pad && !s.tide ? "A  mark     X  erase     Y  course\nTriggers  zoom     LB RB  pick a mark\nB  close" : pad ? "A  mark     X  erase     Y  course\nTriggers  zoom     LB RB  pick a mark\nD-pad  tide, you     B  close"
                         : "Click  mark     Right click  course, erase\nDrag, wheel  move, zoom     Space  find you\n1 to 6  pick a mark     M or Esc  close");
 }
 

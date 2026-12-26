@@ -7,6 +7,11 @@
 namespace wl {
 
 namespace {
+struct DryGround final : RaidTide {
+    float height(double) const override { return -1.0e9f; }
+    double reaches(float, double) const override { return kNever; }
+};
+const DryGround kDry;
 constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "limpet_charge"};
 constexpr const char* kBandage = "bandage";
 constexpr const char* kStim = "stim";
@@ -180,14 +185,14 @@ void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::ve
     m_tuning = t;
     m_loot.hands = {help.skills.openTime, help.skills.searchTime, help.skills.openHeard};
     m_work.start(help.practice);
-    m_tide = std::make_unique<RealTide>(m_rules, d);
+    m_tide = m_map.lockdown ? nullptr : std::make_unique<RealTide>(m_rules, d);
     m_sim.start(Area::Raid);
     events.clear();
 }
 
 void RaidGame::follow(bool jump) {
     const double now = m_raid ? m_raid->seconds() : 0.0;
-    if (!m_map.lockdown) m_sim.setTide(m_tide->clock(now), jump);
+    if (m_tide) m_sim.setTide(m_tide->clock(now), jump);
 }
 
 void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed, const RaidDeal* deal) {
@@ -217,8 +222,8 @@ void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal) 
     p.ground = m_land->key();
     m_loot.pack = std::move(pack);
     std::optional<LostPack> lost = p.begin(m_carried);
-    m_raid = std::make_unique<Raid>(m_rules, p.difficulty, *m_tide, m_map, m_carried, p.raids, std::move(lost));
-    if (!help.boat.empty() && !m_raid->sendBoat(help.boat)) SD_WARN("no boat can wait at '{}'", help.boat);
+    m_raid = std::make_unique<Raid>(m_rules, p.difficulty, m_tide ? static_cast<const RaidTide&>(*m_tide) : kDry, m_map, m_carried, p.raids, std::move(lost));
+    if (!m_map.lockdown && !help.boat.empty() && !m_raid->sendBoat(help.boat)) SD_WARN("no boat can wait at '{}'", help.boat);
     supply();
     for (const int key : {1, 0}) // the gun of the first place that has one
         if (const int g = m_sim.guns().onKey(key); g >= 0) m_sim.takeGun(g);
@@ -280,7 +285,7 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     prepare(static_cast<Difficulty>(d), std::move(deal), happened.arrived());
     m_happenings = std::move(happened);
     follow();
-    m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), *m_tide, m_map, m_carried, p.raids);
+    m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), m_tide ? static_cast<const RaidTide&>(*m_tide) : kDry, m_map, m_carried, p.raids);
     if (loadCheckpoint(j, *m_raid, m_carried, parts(), error)) return true;
     m_raid.reset();
     m_loot.pack.clear();

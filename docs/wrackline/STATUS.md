@@ -6,6 +6,13 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Uplands on `codex/uplands`
+
+A second destination at the ramp with a dry security raid, a lab archive and an optional factory relay.
+The open ridge has wooded flanks, three smaller sites and three staggered exits. The game README gives the routes
+and rebuild commands. Campaign version 2 reads version 1. Standalone raid version 3 reads version 2.
+The review launchers use an isolated profile. Keep this branch separate for review.
+
 ## Third Windows review build
 
 The HUD work is isolated on `codex/hud-review-pass`. The health bar shows health, damage, armor and stamina, with a small

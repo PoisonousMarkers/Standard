@@ -91,6 +91,8 @@ public:
     float water() const { return waterAt(m_seconds); }
     float waterAt(double seconds) const { return lockdown() ? -1.0e9f : m_tide.height(seconds); }
     const RaidTide& tide() const { return m_tide; }
+    // PLACEHOLDER shares of raid duration at which successive perimeter sectors seal.
+    static constexpr double kSouth = 0.65, kEast = 0.85;
     bool lockdown() const { return m_map.lockdown; }
     bool archived() const { return m_archive; }
     bool linked() const { return m_relay; }

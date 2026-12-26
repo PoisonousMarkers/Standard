@@ -113,26 +113,26 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
     const MeshRef cube = art.cube, ball = art.sphere, tube = art.cylinder;
     constexpr float w = RaidGround::kHalfWidth, shore = RaidGround::kShore, barrage = RaidGround::kBarrage;
 
-    m_water = m_world->create(Transform{{wide.middle.x, m_low, wide.middle.y}}, "Sea");
     if (!map.lockdown) {
-    WaterVolume sea;
-    sea.size = wide.size;
-    if (m_flats) { // it goes on to the horizon beyond the barrage, not only to the end of the ground
-        sea.size = {kOpenSea * 2.0f, 0.5f * wide.size.y + kOpenSea};
-        m_world->get<Transform>(m_water).position.z = wide.middle.y + 0.5f * (sea.size.y - wide.size.y);
-    }
-    sea.depth = 20.0f;
-    sea.waveHeight = 0.07f;
-    sea.waveLength = 5.0f;
-    sea.windAngle = kSeaWind;
-    sea.rippleCell = 0.08f; // fine enough for the rings of a drop, and 20 m of them round the eye
-    sea.wind = 5.0f; // from setWind() on, the weather's
-    sea.buoyancy = sea.absorbFluid = false;
-    sea.look.color = vec3(0.345f, 0.33f, 0.285f); // silt: grey-brown, never green or blue
-    sea.look.tintDistance = 0.42f;               // the ground is gone under a good half metre of it
-    sea.look.foam = 0.5f;
-    sea.bed = groundUnder(land, wide);
-    m_world->add<WaterVolume>(m_water, sea);
+        m_water = m_world->create(Transform{{wide.middle.x, m_low, wide.middle.y}}, "Sea");
+        WaterVolume sea;
+        sea.size = wide.size;
+        if (m_flats) { // it goes on to the horizon beyond the barrage, not only to the end of the ground
+            sea.size = {kOpenSea * 2.0f, 0.5f * wide.size.y + kOpenSea};
+            m_world->get<Transform>(m_water).position.z = wide.middle.y + 0.5f * (sea.size.y - wide.size.y);
+        }
+        sea.depth = 20.0f;
+        sea.waveHeight = 0.07f;
+        sea.waveLength = 5.0f;
+        sea.windAngle = kSeaWind;
+        sea.rippleCell = 0.08f; // fine enough for the rings of a drop, and 20 m of them round the eye
+        sea.wind = 5.0f; // from setWind() on, the weather's
+        sea.buoyancy = sea.absorbFluid = false;
+        sea.look.color = vec3(0.345f, 0.33f, 0.285f); // silt: grey-brown, never green or blue
+        sea.look.tintDistance = 0.42f;               // the ground is gone under a good half metre of it
+        sea.look.foam = 0.5f;
+        sea.bed = groundUnder(land, wide);
+        m_world->add<WaterVolume>(m_water, sea);
     }
 
     if (!m_flats) { // there it is in the land's model
@@ -247,10 +247,14 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
 
 void RaidProps::place(const Raid* raid, bool jump, const ExitMotion& motion) {
     const auto paint = [&](Entity e, u32 colour) { m_world->get<MeshRenderer>(e).material.color = color::hex(colour, 1.0f); };
-    Transform sea = m_world->get<Transform>(m_water);
-    sea.position.y = raid ? raid->water() : m_low;
-    if (jump) m_world->setTransformImmediate(m_water, sea);
-    else m_world->get<Transform>(m_water) = sea;
+    Transform sea;
+    sea.position.y = m_low;
+    if (!m_map.lockdown) {
+        sea = m_world->get<Transform>(m_water);
+        sea.position.y = raid ? raid->water() : m_low;
+        if (jump) m_world->setTransformImmediate(m_water, sea);
+        else m_world->get<Transform>(m_water) = sea;
+    }
 
     for (size_t i = 0; i < m_exitProps.size(); ++i) {
         const ExitPlace& place = raid ? raid->place(i) : m_map.exits[i];
@@ -334,6 +338,6 @@ void RaidProps::setWind(float speed) {
     sea.waveHeight = 0.03f + 0.008f * sea.wind;
 }
 
-float RaidProps::sea() const { return m_world->get<Transform>(m_water).position.y; }
+float RaidProps::sea() const { return m_map.lockdown ? m_low : m_world->get<Transform>(m_water).position.y; }
 
 } // namespace wl

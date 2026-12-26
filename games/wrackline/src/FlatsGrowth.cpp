@@ -49,8 +49,7 @@ bool FlatsGrowth::read(const std::vector<u8>& bytes, std::vector<Kind>& kinds, s
 }
 
 FlatsGrowth::FlatsGrowth(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world), m_renderer(renderer) {
-    if (land.chart() == kUplands) return;
-    const std::optional<std::vector<u8>> bytes = assets::readBytes("sites/flats.plants");
+    const std::optional<std::vector<u8>> bytes = assets::readBytes("sites/" + land.chart() + ".plants");
     std::vector<Plant> plants;
     if (!bytes || !read(*bytes, m_kinds, plants)) {
         SD_WARN("sites/flats.plants is not there or not whole: the flats are bare");

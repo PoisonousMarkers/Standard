@@ -122,13 +122,13 @@ def settled(plants, h, most=.06):
         plants[k] = p[(over <= most * 1.3) & (p[:, 3] > .3)]
 
 
-def write(plants):
+def write(plants, name="flats"):
     b = bytearray(b"WLPL" + struct.pack("<II", 2, len(KINDS)))
     for k, (*f, lies) in KINDS.items(): b += struct.pack("<16s5fII", k.encode(), *f, lies, len(plants[k]))
     for k in KINDS:
         p = plants[k]; r = np.zeros(len(p), dtype=[("x", "<u2"), ("z", "<u2"), ("yaw", "u1"), ("scale", "u1"), ("tone", "u1"), ("variant", "u1")])
         r["x"], r["z"] = np.round(np.clip(p[:, 0] / F.SIZE, 0, 1) * 65535), np.round(np.clip(p[:, 1] / F.SIZE, 0, 1) * 65535); r["yaw"] = np.floor(p[:, 2] / math.tau % 1 * 256); r["scale"] = np.clip(np.round(p[:, 3] * 100), 1, 255); r["tone"] = np.round(p[:, 4] * 255); r["variant"] = p[:, 5]; b += r.tobytes()
-    (GAME / "assets/sites/flats.plants").write_bytes(bytes(b)); return len(b)
+    (GAME / f"assets/sites/{name}.plants").write_bytes(bytes(b)); return len(b)
 
 
 # --- Boulders --------------------------------------------------------------------------------------------------------------------
