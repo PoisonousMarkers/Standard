@@ -44,6 +44,16 @@ float4 skyMapSmooth(float3 dir, float lod) {
 }
 // The colour that far things fade into: the sky behind them, blurred.
 #define SKY_HAZE(dir) skyMapSmooth(normalize(float3((dir).x, max((dir).y, 0.12), (dir).z)), max(SkyMapParams.y - 2.0, 0.0)).rgb
+
+// The broad sky average can be brighter than the horizon, leaving a pale cutout of a roof even in
+// opaque fog. As the roof disappears, match the sky pass's direction, without its sun disk or glare.
+float3 surfaceHaze(float3 dir, float left) {
+    float3 broad = SKY_HAZE(dir);
+    float horizon = (1.0 - smoothstep(0.04, 0.12, abs(dir.y))) * (1.0 - smoothstep(0.0, 0.65, left));
+    if (horizon <= 0.0) return broad;
+    float3 low = float3(dir.x, max(dir.y, 0.004), dir.z);
+    return lerp(broad, SKY_MAP(low, 0.0).rgb, horizon);
+}
 #endif
 
 #endif
