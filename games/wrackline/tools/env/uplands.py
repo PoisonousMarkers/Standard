@@ -105,8 +105,10 @@ def land():
     slope = np.hypot(*np.gradient(h, STEP))
     stone = smooth((slope + .065 * clumps - .23) / .21)
     stone = np.maximum(stone, .65 * smooth((drainage + .29 * clumps - 1.65) / 1.4))
-    dirt = smooth((1.55 + .33 * clumps - trail) / 1.1)
-    track = smooth((3.65 + .32 * clumps - road) / 1.35)
+    verge = noise(128, 2.8)
+    tread = 1.47 + .38 * clumps + .22 * verge
+    dirt = smooth((tread - trail) / 1.21) * (.83 + .13 * gullies + .08 * verge)
+    track = smooth((3.54 + .38 * clumps + .18 * verge - road) / 1.48)
     track *= .86 + .14 * smooth((road - .45) / .7)
     # Bare loading aprons beside the buildings give way to rough verges.
     yard = (1 - smooth(away / 6)) * smooth(.6 + .63 * clumps + .32 * gullies + .33 * noise(84, 2))
@@ -131,8 +133,8 @@ def understory(l):
     # Nearby clumps share vigour and colour. Leave bare seams between the drifts.
     patch = smooth(.43 + .79 * noise(93, 5) + .44 * noise(94, 1.8))
     flush = smooth(.48 + noise(95, 11))
-    for kind, spacing in (("marram", .94), ("cordgrass", .82), ("purslane", .84),
-                          ("lavender", 1.42), ("cobbles", 1.65)):
+    for kind, spacing in (("marram", .94), ("cordgrass", .97), ("purslane", .99),
+                          ("lavender", 1.83), ("cobbles", 1.65)):
         cells = np.mgrid[-198:199:spacing, -213:214:spacing].reshape(2, -1)
         x, z = cells + rng.uniform(-.45, .45, cells.shape) * spacing
         i, j = np.rint((np.array([x, z]) + HALF) / STEP).astype(int)
@@ -146,9 +148,9 @@ def understory(l):
             "lavender": .4 * ground * green * (1 - tuft),
             "cobbles": (.08 + .84 * stone) * (1 - .8 * tuft),
         }[kind]
-        keep = ((l["road"][j, i] > 3.3) & (l["trail"][j, i] > 1.25) &
+        keep = ((l["road"][j, i] > 3.3) & (l["trail"][j, i] > .78 + .4 * tuft) &
                 (l["away"][j, i] > .5) & (rng.random(x.size) < rate))
-        keep[keep] = landscape.margin(x[keep], z[keep]) > .3
+        keep[keep] = landscape.margin(x[keep], z[keep]) > .12
         n = keep.sum()
         size = (.66 + .49 * rate[keep]) * rng.uniform(.79, 1.18, n)
         tone = np.clip(.39 + .29 * green[keep] - .18 * shade[keep] + rng.normal(0, .12, n), 0, 1)
@@ -157,12 +159,24 @@ def understory(l):
     growth.write(plants, "uplands")
 
 
-def write_land():
+def write_land(s):
     l = land()
     understory(l)
     out = ASSETS / "sites"
     np.rint((l["h"] + 16) * (65535 / 32)).astype("<u2").tofile(out / "uplands.height")
-    paint = np.rint(l["layers"] * 255).astype("u1")
+    # Needle litter follows the actual stems. Leave the road surface intact.
+    from scipy.ndimage import distance_transform_edt
+    bare = np.ones((N, N), dtype=bool)
+    for prop in s.props:
+        if "uplands_fir_" in prop["model"]:
+            x, _, z = prop["at"]
+            bare[round((z + HALF) / STEP), round((x + HALF) / STEP)] = False
+    roots = distance_transform_edt(bare) * STEP
+    layers = l["layers"].copy()
+    duff = layers[..., 0] * .91 * (1 - smooth((roots - .9) / 2.25))
+    layers[..., 0] -= duff
+    layers[..., 1] += duff
+    paint = np.rint(layers * 255).astype("u1")
     Image.fromarray(paint).save(out / "uplands.layers.png")
     hard = Image.fromarray(paint[..., 3]).resize((3600, 3600), Image.Resampling.BILINEAR)
     hard.point(lambda c: 255 if c > 127 else 0).save(out / "uplands.hard.png")
@@ -196,7 +210,6 @@ def perimeter(s):
 
 
 def layout():
-    write_land()
     s = Site("uplands", "Uplands", 0, -450, 450, -450, 450, own_ground=False)
     s.holds_places, s.chunk = True, 36.
     s.start = dict(at=(0, 4, 175), yaw=0)
@@ -204,6 +217,7 @@ def layout():
     uplands_exits.layout(s)
     landscape.populate(s, height)
     wood.populate(s, land(), height, STEP)
+    write_land(s)
     s.shot("trailhead", (0, 5.7, 175), (4, 10, 80))
     s.shot("crown", (9, height(9, 43) + 1.7, 43), (-105, 8, -60))
     s.shot("east wood", (161, height(161, 15) + 1.7, 15), (175, 7, 54))

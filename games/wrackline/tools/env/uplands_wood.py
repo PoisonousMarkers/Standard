@@ -18,7 +18,7 @@ def populate(s, l, height, step):
     import uplands_landscape
     rng = np.random.default_rng(7232)
     # Jittered cells leave room to pass between every pair of trunks.
-    for shrub, space in ((False, 6.25), (True, 5.5)):
+    for shrub, space in ((False, 6.95), (True, 7.65)):
         xz = np.mgrid[-194:196:space, -209:211:space].reshape(2, -1)
         x, z = xz + rng.uniform(-.32 * space, .32 * space, xz.shape)
         i, j = np.rint((np.array([x, z]) + 450) / step).astype(int)
@@ -28,8 +28,9 @@ def populate(s, l, height, step):
             chance = np.minimum(.95, .49 * wood + .72 * verge + .28 * (4 * wood * (1 - wood)))
             clear = (road > 4.6) & (trail > 2.6) & (away > 2.3)
         else:
-            chance = .86 * wood
-            clear = (road > 5.3) & (trail > 3.1) & (away > 4.1)
+            chance = .78 * wood
+            north = (abs(x) < 23) & (z < -69) & (z > -124)
+            clear = (road > 5.3) & (trail > np.where(north, 5.2, 3.1)) & (away > 4.1)
         keep = clear & (slope < .33) & (rng.random(x.size) < chance)
         keep[keep] = uplands_landscape.margin(x[keep], z[keep]) > (.68 if shrub else 1.5)
         for a, b, y in zip(x[keep], z[keep], height(x[keep], z[keep])):
@@ -96,7 +97,7 @@ def _hazel_shoot(m, start, tip, heading, size, rng, far):
 def hazel(index, far):
     m = Mesh()
     rng = np.random.default_rng(941 + index)
-    h, reach = ((.87, .71), (1.39, 1.03), (1.87, .94))[index]
+    h, reach = ((.85, 1.02), (1.39, 1.31), (1.87, 1.08))[index]
     # Coppice stems lean apart from a common stool, with shorter ones on the outside.
     for i in range(6):
         a = 2.4 * i + rng.uniform(-.37, .37)
@@ -112,7 +113,7 @@ def hazel(index, far):
             tip = start + axis(angle) * rng.uniform(.22, .42) + UP * h * rng.uniform(.09, .24)
             if not far:
                 m.tube([start, tip], .009, 3, BARK)
-            _hazel_shoot(m, start, tip, angle, .94 + .07 * index, rng, far)
+            _hazel_shoot(m, start, tip, angle, 1.08 + .08 * index, rng, far)
     return m
 
 
