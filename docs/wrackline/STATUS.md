@@ -8,6 +8,15 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 
 ## Sightline
 
+The section buttons and page tabs have a shared scale across the four sections. In Trade the depth
+of field starts beyond the counter's subject. Compare `--home-shot 319 --dof-percent 100` and 0.
+A 490-frame capture of `--home-shot 320` includes walking, section changes and packing ammunition.
+
+The regular terrain grid now uses the same diagonal as the physics height field. Coarse edges still
+use transition fans. Boots sample ground under the toes and edges and during the swing.
+`--flats --raid-shot 173` exercises the sleeve under the upper-arm shell with a fully fitted Halyard IV.
+Run `tools/elbow_pads.py` on a fresh wracker.glb after export.
+
 The raid uses slim health and armour bars, numeric ammo and a shared compass and tide readout.
 In Trade the two lists share a single column. Left and Right switch sides. D or right stick click opens
 details. E or RB submits the staged order or trades one selected item when the order is empty.
