@@ -749,9 +749,11 @@ class Mesh:
             s.tube([p - d * .05, p + d * l * .5, p + d * l * .8 + drop * l * .3, p + d * l * .95 + drop * l * .7], r, 4, "steel", True)
 
     def rubble(s, x, z, r, n, y=0.0, size=(.08, .3), near=True):
-        """Loose lumps of broken concrete, low enough to walk over, thicker toward the middle, with crumbs between them."""
+        """Loose lumps of broken concrete with crumbs between them. As for litter, y can be a function of x and z."""
         for _ in range(n):
-            a, d = s.rng.uniform(0, 6.28), r * s.rng.uniform(0, 1) ** .62; w = s.rng.uniform(*size, 2); w *= .55 + .7 * s.rng.uniform(0, 1) ** 2; h = min(.22, s.rng.uniform(.45, .9) * w.min()); s.lump(x + d * math.cos(a), y, z + d * math.sin(a), w[0], w[1], h, s.rng.uniform(0, 360), near)
+            a, d = s.rng.uniform(0, 6.28), r * s.rng.uniform(0, 1) ** .62; w = s.rng.uniform(*size, 2); w *= .55 + .7 * s.rng.uniform(0, 1) ** 2; h = min(.22, s.rng.uniform(.45, .9) * w.min())
+            X, Z = x + d * math.cos(a), z + d * math.sin(a)
+            s.lump(X, y(X, Z) if callable(y) else y, Z, w[0], w[1], h, s.rng.uniform(0, 360), near)
         s.litter(x, z, r * 1.1, int(n * .5), y, "bits")
 
     def lump(s, x, y, z, w, d, h, yaw=0.0, near=True):

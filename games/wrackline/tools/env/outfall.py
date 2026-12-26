@@ -10,12 +10,13 @@ from kit import unit
 import dress as D
 import fittings as F
 from marigold import bar, patch, rivets
-from pieces import bars, drifts, links, ragged, shelter, stand, wall
+from pieces import bars, drifts, links, ragged, shelter, spin, stand, wall
 import works as K
 
 MOUTHS = (-28, -14, 0, 14, 28); WIDE, CROWN, CUT = 5.5, 8.0, 2.2     # half width, height, and the cut corners of a tunnel
 FACE, END, REAR, TOP = 8.0, 36.0, 44.5, 12.5                 # the headwall's face, the tunnels' end, the back of the block, its top
 LOW = -.9
+PLATE_LIFT = .012  # cast surface above the collision ramp
 GATES = {-28: 6.6, -14: 9.4, 14: 7.9, 28: 3.0}               # how high each gate hangs; the middle one is gone
 PIERS = (-35, -21, -7, 7, 21, 35)
 
@@ -160,6 +161,8 @@ def layout():
     s.shot("mouths", (2.5, 1.8, -33), (-4, 6.6, 8), 72, 5); s.shot("basin", (37, .9, -17), (-14, 3.4, 5), 66, 5); s.shot("tunnel", (-3.6, 1.6, 12.5), (1.4, 2.2, 36), 70, 5); s.shot("out", (15.2, 1.7, 33.5), (13.4, 2.4, 0), 66, 5)
     s.shot("chamber", (-13.4, 1.7, 39.6), (4, 1.6, 41.0), 72, 5); s.shot("valve house", (-59.8, 1.7, 15.4), (-48.6, 1.5, 11.8), 74, 5); s.shot("drain", (50.8, .9, -20), (46, 1.2, 4), 66, 5); s.shot("drain inside", (50.9, .15, 11.6), (49.4, -.3, 28), 72, 5); s.shot("cross", (-30.2, 1.75, 23.6), (-17, 1.9, 32.6), 70, 5)
     s.shot("west", (-77.5, 2.4, -44), (-46, 3.6, 2), 62, 5); s.shot("over", (64, 34, -58), (0, 2, 4), 52, 5); s.shot("gates", (-24, 1.6, -1), (6, 8.5, 6), 70, 5)
+    s.shot("ramp debris", (-1.4, .55, 12.4), (-3.9, -.42, 14.8), 74, 5)
+    s.shot("basin lip", (4.2, .9, 3.1), (0, -.15, 1), 74, 5)
     return s
 
 
@@ -167,7 +170,7 @@ def layout():
 @D.look("slip")
 def slip(m, lo, hi, q):
     """A sloping floor of cast plates."""
-    ax, a, b = q["ramp"]; i = 0 if ax == "x" else 2; j = 2 - i; h = lambda t: a + (b - a) * (t - lo[i]) / (hi[i] - lo[i]) + .012
+    ax, a, b = q["ramp"]; i = 0 if ax == "x" else 2; j = 2 - i; h = lambda t: a + (b - a) * (t - lo[i]) / (hi[i] - lo[i]) + PLATE_LIFT
     for u0, u1 in D.segments(lo[i], hi[i], 3):
         for v0, v1 in D.segments(lo[j], hi[j], 4):
             P = lambda u, v: (u, h(u), v) if i == 0 else (v, h(u), u); m.face([P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)], (0, 1, 0), "floor")
@@ -554,12 +557,12 @@ def current(m):
     something stopped it, bars of silt drawn out behind."""
     r = m.rng
     for c in MOUTHS:
-        low = c in (0, 28); y = LOW if low else 0; y0 = 0
+        y = LOW if c in (0, 28) else 0
         for at, d in ((c - WIDE, 1), (c + WIDE, -1)):
             h = HOLES[c - 7 if d > 0 else c + 7]
             for z in np.arange(FACE + 3.2, END - 1, 5.6):
                 if h[0] - .5 < z < h[1] + .5: continue
-                K.rib(m, "z", z, at, d, y0 if z < 15 or not low else y, 4.55, .8, .14, 0, 0)
+                K.rib(m, "z", z, at, d, y, 4.55, .8, .14, 0, 0)
             for a, b in spans(FACE + .3, END - .1, [(h[0] - .5, h[1] + .5)]):
                 if b - a < 1: continue
                 K.band(m, (at, a), (at, b), (d, 0), 3.5, .10, "drift", .3, 1.4, True, 3)
@@ -572,8 +575,16 @@ def current(m):
     D.conduit(m, [(51.93, .3, 11.4), (51.93, .3, 18.2), (51.8, .1, 19.4), (51.5, -.5, 20.2)], .03)
     # against the stop logs, the pump, the heads of the piers: what floated
     K.jam(m, -2.6, LOW, 19.3, 0, 2.3, 1.5, 5, 5); K.jam(m, -30.6, 0, 31.3, 0, 2.2, 1.3, 4, 3); K.jam(m, 48.7, LOW, 19.58, 0, 1.3, 1.1, 4, 5); K.jam(m, 40.92, LOW, 29.4, -90, 1.1, 1.0, 3, 4)
-    for x, y, z, yaw, L in ((-23.4, .12, 3.2, 14, 4.2), (-19.2, .10, 2.2, -34, 2.6), (9.2, .12, 2.9, 170, 3.6), (-5.6, .1, 13.6, 78, 3.4), (3.4, LOW + .14, 33.0, 100, 2.6), (50.9, LOW + .1, 23.6, 84, 2.8), (12.6, .1, 24.2, 96, 3.0)): K.log(m, x, y, z, L, r.uniform(.09, .15), yaw, r.uniform(-1, 2), 3)
-    for x, y, z, yaw, L in ((-24.6, .05, 1.9, 40, 2.2), (-3.4, .05, 15.8, 60, 1.8), (51.2, LOW + .05, 15.2, 78, 2.0), (-26.0, .05, 27.9, 20, 1.6), (15.9, .05, 21.0, 70, 1.9), (-14.6, .05, 40.0, 12, 1.7)): K.plank(m, x, y, z, L, .22, .05, yaw)
+    for x, y, z, yaw, L in ((-23.4, .12, 3.2, 14, 4.2), (-19.2, .10, 2.2, -34, 2.6), (9.2, .12, 2.9, 170, 3.6), (-5.1, .1, 13.6, 78, 3.4), (3.4, LOW + .14, 33.0, 100, 2.6), (50.9, LOW + .1, 23.6, 84, 2.8), (12.6, .1, 24.2, 96, 3.0)):
+        if abs(x) < WIDE and 10 < z < 17:
+            tunnel_wood(m, x, z)
+            K.log(m, 0, y, 0, L, r.uniform(.09, .15), yaw, r.uniform(-1, 2), 3)
+            m.pop()
+        else: K.log(m, x, y, z, L, r.uniform(.09, .15), yaw, r.uniform(-1, 2), 3)
+    tunnel_wood(m, -3.4, 15.8)
+    K.plank(m, 0, .025, 0, 1.8, .22, .05, 60)
+    m.pop()
+    for x, y, z, yaw, L in ((-24.6, .025, 1.9, 40, 2.2), (51.2, LOW + .025, 15.2, 78, 2.0), (-26.0, .025, 27.9, 20, 1.6), (15.9, .025, 21.0, 70, 1.9), (-14.6, .025, 40.0, 12, 1.7)): K.plank(m, x, y, z, L, .22, .05, yaw)
     # the piers outside: the line of high water, a staff, a bearded crust; they are what you walk past to get in
     for x in PIERS:
         for a, b, o in (((x - .86, 4.0), (x + .86, 4.0), (0, -1)), ((x - 1.2, 4.4), (x - 1.2, 5.0), (-1, 0)), ((x + 1.2, 4.4), (x + 1.2, 5.0), (1, 0))): K.band(m, a, b, o, 3.3, .4, "weed", .05, .6, beard=.8); K.band(m, a, b, o, 4.4, .12, "drift", .2, .5, True, 4)
@@ -590,11 +601,24 @@ def bed(m, *a, **k):
     finally: m.ground_at = g
 
 
+def ramp_rubble(m):
+    """The scatter crosses the basin lip onto the flat apron."""
+    def surface(x, z): return m.ground_at(x, z)[0] + (PLATE_LIFT if z <= 2 else 0)
+    m.rubble(0, 1, 3.4, 10, surface, (.08, .35))
+
+
+def tunnel_wood(m, x, z):
+    """Rest driftwood on the pitched plates leading into the middle tunnel."""
+    y = m.ground_at(x, z)[0]
+    pitch = math.degrees(math.atan(y - m.ground_at(x, z + 1)[0]))
+    spin(m, x, y + PLATE_LIFT, z, pitch=pitch)
+
+
 def cast_floors(m):
     """The sunk floors that this file draws itself are cast too: what lies on them must know it."""
     old = m.ground_at
     def at(x, z):
-        if (abs(x) < 43 and -27 < z < 2): return (LOW if -21 < z < -4 else LOW * (z + 27) / 6 if z < -21 else LOW * (2 - z) / 6), "floor"
+        if abs(x) < 43 and -27 <= z <= 2: return LOW * min(1, (z + 27) / 6, (2 - z) / 6), "floor"
         if min(abs(x), abs(x - 28)) < WIDE and 10 < z < END: return LOW * min(1, (z - 10) / 7), "floor"
         if abs(x) < 9 and 37.2 < z < 43.6 or abs(x) < 3 and END < z < 37.3: return LOW, "floor"
         return old(x, z)
@@ -684,7 +708,8 @@ def extras(s, m):
     for x0, x1 in D.segments(-43, 43, 4):
         for z0, z1 in ((-21, -16.75), (-16.75, -12.5), (-12.5, -8.25), (-8.25, -4)): D.soft_floor(m, x0, x1, z0, z1, LOW + .02, "floor", ("+z",) if z1 == -4 else ())
     for x, z, rx, rz, h, a in ((-41.6, -10, 1.4, 6, .3, 0), (41.7, -6, 1.3, 5, .28, 0), (-20, -19.4, 8, .9, .26, 0), (18, -19.4, 9, .9, .28, 0), (-14, -12.8, 3, 1.4, .2, 0), (12, -4.6, 5, 1.2, .15, 0), (1.6, -11, 1.1, 4, .26, 0)): m.heap(x, z, rx, rz, h, LOW, "silt", a, 16, 3)
-    for x, z, r, n in ((2, -9, 4.4, 34), (0, 1, 3.4, 10)): m.rubble(x, z, r, n, LOW if z < -4 else -.3, (.08, .35))
+    m.rubble(2, -9, 4.4, 34, LOW, (.08, .35))
+    ramp_rubble(m)
     # wet and dry ground outside
     for x, z, rx, rz, h, a in ((-8, -29.6, 13, 2.4, .28, 0), (26, -28.8, 14, 2, .26, 2), (-34, -28.6, 11, 1.8, .24, -2), (3, -28.4, 5, 1.2, .16, 0), (70, -42, 7, 2.6, .3, 0), (-60, 7.4, 5, 1.4, .22, 0), (-64, 20, 1.6, 7, .28, 0), (-41, 18, 1.8, 5, .2, 0), (45.4, 20, 1.2, 5, .22, 0), (55.4, 20, 1.8, 7, .28, 0), (55, -12, 2, 6, .28, 0), (74, 28, 4, 6, .3, 0), (-74, -14, 4, 7, .3, 0), (-54, 42, 8, 2, .28, 0), (56, 42, 8, 2, .28, 0), (-54, -40.5, 6, 2, .28, 10), (38, 40, 1.8, 4, .26, 0), (-38.4, 38, 1.6, 5, .28, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a, 16, 2 if abs(x) > 36 else 3)
     bed(m, 50, -20, 1.8, 6, .14, LOW, "silt"); bed(m, 49, 22, 1.0, 5, .1, LOW, "silt")
