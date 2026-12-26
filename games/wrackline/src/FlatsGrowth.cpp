@@ -36,6 +36,7 @@ bool FlatsGrowth::read(const std::vector<u8>& bytes, std::vector<Kind>& kinds, s
         if (!take(name, 16) || !take(f, sizeof f) || !take(&lies, 4) || !take(&counts[k], 4)) return false;
         kinds[k] = {name, f[0], {f[1], f[2], f[3]}, f[4], lies != 0};
         kinds[k].grass = kinds[k].name == "cordgrass" || kinds[k].name == "marram";
+        kinds[k].rigid = kinds[k].name == "cobbles" || kinds[k].name == "shells" || kinds[k].name == "mussels";
     }
     for (u32 k = 0; k < many; ++k)
         for (u32 i = 0; i < counts[k]; ++i) {
@@ -113,6 +114,16 @@ u8 FlatsGrowth::Kind::level(float distance, u8 previous) const {
     return next;
 }
 
+void FlatsGrowth::Kind::fade(Transform& t, float scale, float remaining, float thin, float height) const {
+    // Scaling a cluster moves each stone sideways. Lower it vertically, even on a slope.
+    if (rigid) {
+        t.scale = vec3(scale);
+        if (remaining < 1.0f) t.position.y -= scale * (1.0f - remaining) * height / t.up().y;
+    } else {
+        t.scale = vec3(scale * remaining * (1.0f + 0.35f * thin));
+    }
+}
+
 void FlatsGrowth::update(const vec3& eye, float fovY, float dt, bool still) {
     if (!m_model || m_model->loading || m_stands.empty()) return;
     SD_PROFILE_SCOPE("Growth");
@@ -147,16 +158,18 @@ void FlatsGrowth::update(const vec3& eye, float fovY, float dt, bool still) {
         const float away = glm::length(s.at - eye) * zoom, reach = k.reach * (0.85f + 0.15f * s.tone);
         if (away > reach) return;
         const float lot = s.tone * 53.0f - std::floor(s.tone * 53.0f); // which of them go first
-        // Fewer with distance, and those that stay a little broader. Each is gone before it is left out.
+        // Thin out the stands with distance. Broaden the surviving plants.
         const float thin = std::clamp((away / k.reach - 0.25f) / 0.45f, 0.0f, 1.0f) * 0.5f;
-        float shrink = std::min({1.0f, (reach - away) / (0.22f * reach), (lot - thin * 1.25f) * 8.0f + 1.0f}) * (1.0f + 0.35f * thin);
+        float shrink = std::min({1.0f, (reach - away) / (0.22f * reach), (lot - thin * 1.25f) * 8.0f + 1.0f});
         if (k.reach > 180.0f) shrink *= std::clamp((glm::length(vec2(to.x, to.z)) - 0.35f) / 0.8f, 0.0f, 1.0f); // reeds: who stands in them has pushed them aside
-        const float size = s.scale * shrink;
-        if (size < 0.05f) return;
+        if (shrink <= 0.0f) return;
         const float changes = away * (0.88f + 0.24f * s.tone); // not all of them at the same distance
         s.level = still ? k.level(changes) : k.level(changes, s.level);
         const MeshRef& mesh = m_meshes[(static_cast<size_t>(s.kind) * kVariants + s.variant) * kLevels + s.level];
         if (!mesh) return;
+        Transform at{s.at, s.turn};
+        k.fade(at, s.scale, shrink, thin, k.rigid ? mesh->bounds().max.y : 0.0f);
+        if (at.scale.x < 0.05f) return;
         if (used == m_slots.size()) {
             Slot fresh{m_world.create(Transform{}, "Growth")};
             m_world.add<MeshRenderer>(fresh.entity, mesh, m_material);
@@ -175,9 +188,7 @@ void FlatsGrowth::update(const vec3& eye, float fovY, float dt, bool still) {
         }
         if (!slot.shown) r.visible = slot.shown = true;
         Transform& t = m_world.get<Transform>(slot.entity);
-        t.position = s.at;
-        t.scale = vec3(size);
-        t.rotation = s.turn;
+        t = at;
         if (k.sway > 0.0f && away < kSwayed) {
             // A slow gust that travels over the field, and a quicker flutter of each.
             const float phase = glm::dot(vec2(s.at.x, s.at.z), kWind) * 0.35f - seconds * 1.6f;

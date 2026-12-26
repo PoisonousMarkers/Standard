@@ -30,6 +30,9 @@ constexpr int kRifleShot = 173; // demo rifle, from rest to running and aiming
 constexpr int kBareField = 171, kBareCauseway = 172; // matching views for UI reviews
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
+constexpr int kPondsEbb = 201, kPondsHigh = 202, kPumpWalk = 203, kBankWalk = 204, kBankRun = 205;
+bool pondsShot(int shot) { return shot == kPondsEbb || shot == kPondsHigh; }
+
 constexpr int kSiteShot = 99; // as a --raid-shot
 
 // The engine takes the echo from the zones of the world: one is enough, everywhere, set to the room you are in.
@@ -613,6 +616,33 @@ void RaidScene::fixedUpdate(float dt) {
     if (skip) m_game->skipAhead(60.0f);
     if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
     busyHands();
+    if (pondsShot(m_raidShot)) {
+        // Look up while floating into the ceiling, then swim straight out through the store door.
+        const int tick = m_actionStep++;
+        const float tilt = tick < 120 ? std::sin(math::kPi * static_cast<float>(tick) / 120.0f) : 0.0f;
+        m_sim->setLook(math::kPi, -0.2f + 0.6f * tilt);
+        m_input = {};
+        if (tick >= 120 && tick < 450) m_input.move.y = 1.0f;
+        if (tick % 30 == 0) {
+            const vec3 feet = m_sim->motor().feet(), eye = m_sim->camera(1.0f).eye;
+            SD_INFO("Ponds shot {} tick {} sea {:.3f} feet ({:.2f}, {:.2f}, {:.2f}) eye ({:.2f}, {:.2f}, {:.2f})",
+                    m_raidShot, tick, m_game->raid()->water(), feet.x, feet.y, feet.z, eye.x, eye.y, eye.z);
+        }
+    }
+    if (m_raidShot == kPumpWalk || m_raidShot == kBankWalk || m_raidShot == kBankRun) {
+        const int tick = m_actionStep++;
+        m_input = {};
+        const bool jog = m_raidShot == kBankRun;
+        m_input.walkOnly = !jog;
+        // Orbit the runner without steering off the line of the walk.
+        const float yaw = jog ? 2.4f * math::clamp(static_cast<float>(tick) / 195.0f, 0.0f, 1.0f) : 0.0f;
+        if (jog) m_sim->setLook(yaw, -0.32f);
+        if (tick >= 15 && tick < 345) m_input.move = vec2(std::sin(yaw), std::cos(yaw));
+        if (tick % 10 == 0) {
+            const vec3 p = m_sim->motor().feet();
+            SD_INFO("Ground shot {} tick {} feet ({:.3f}, {:.3f}, {:.3f}) ground {:.3f}", m_raidShot, tick, p.x, p.y, p.z, m_land->height(p.x, p.z));
+        }
+    }
     if (m_raidShot == kLineShot || m_raidShot == kLineAims) lineShot();
     if (m_raidShot == kRifleShot) {
         const int t = m_actionStep++ % 540;
@@ -1380,7 +1410,21 @@ void RaidScene::stageFlats() {
         m_shown.clear();
         return;
     }
-    if (m_raidShot == kKickShot || m_raidShot == kBareKickShot) {
+    if (m_raidShot == kPumpWalk) {
+        m_game->skipAhead(540.0f);
+        stand({-228.5f, 1.7f, -115.0f}, {-228.5f, -1.7f, -120.0f});
+    } else if (m_raidShot == kBankWalk || m_raidShot == kBankRun) {
+        // Cross the twisted sand cell on the eastern bank at (361.67, -389.79).
+        m_game->skipAhead(540.0f);
+        stand({361.67f, 8.0f, -384.0f}, {361.67f, 2.0f, -390.0f});
+    } else if (pondsShot(m_raidShot)) {
+        const SiteFile* ponds = land->site("ponds");
+        if (!ponds) throw std::runtime_error("Ponds swim shots need the Settling Ponds site");
+        // The raid ends at high water. Leave twelve seconds for the approach and recovery.
+        if (m_raidShot == kPondsHigh) m_game->skipAhead(m_game->raid()->times().length - 12.0f);
+        m_sim->motor().teleport(ponds->at + vec3(53.0f, 0.1f, 1.0f));
+        m_sim->setLook(math::kPi, -0.2f);
+    } else if (m_raidShot == kKickShot || m_raidShot == kBareKickShot) {
         Pack& pack = m_loot->pack;
         for (int g = 0; g < kWeaponCount; ++g)
             if (const ItemDef* rounds = m_data.ammoFor(weaponItem(g))) pack.useUp(rounds->id, pack.count(rounds->id));

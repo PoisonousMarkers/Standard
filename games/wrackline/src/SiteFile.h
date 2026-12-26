@@ -77,6 +77,7 @@ struct SiteFile {
     std::string key, name;
     vec3 at{0.0f}; // where its zero is in the world
     Zone bounds;
+    Zone groundBounds; // includes the aprons beyond the site's named area
     bool ownGround = false;
     bool holdsPlaces = false; // the terrain has the ground of all other sites in it already, and runs through them
     std::vector<Box> solids;
@@ -94,7 +95,7 @@ struct SiteFile {
     std::optional<Spot> start;
 
     bool land() const { return key == "flats" || key == "uplands"; } // not a site, but what is between them
-    // Height of the ground it brings, the highest there; none where it brings none.
+    // Highest floor or trench ramp, including the apron beyond a ramp.
     std::optional<float> ground(float x, float z) const;
     const Room* roomAt(const vec3& p) const;
 };

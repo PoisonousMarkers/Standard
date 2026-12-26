@@ -105,6 +105,12 @@ On `codex/cosmetics`, compare all five sets from the back in motion and from the
 Check the mirror, pack clearance, saved mixes and performance against the issued suit on Windows after the demo hold.
 
 
+## Long Flats verification
+
+Tasks 5 and 6a have source work on `codex/flats-audit`. Follow the [inspection log](notes/flats-audit.md)
+for the five site rebuilds, terrain and access checks, motion captures and benchmark. Confirm the
+Ponds swimmer can see the door throughout the escape. Keep both tasks open until verified.
+
 ## Industrial coast review
 
 On `codex/realism`, compare Keelyard on approach and retreat, the port and town skyline in mist, the Cable Halls duct mouths

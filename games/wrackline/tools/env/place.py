@@ -118,6 +118,10 @@ class Site:
             else:
                 yield g(s.floor, key[0])
                 if key[1]: yield g(-.3, 0)
+        # Aprons bridge the depression beyond open trenches, outside the site's own grid.
+        import seams
+        for xa, xb, za, zb in seams.lips(s):
+            yield dict(name="ground", kind="ground", lo=(xa, -seams.LIP_DEPTH, za), hi=(xb, 0, zb))
 
     def all(s): return list(s.ground()) + s.solids
 

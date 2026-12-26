@@ -77,6 +77,12 @@ The gate button retracts into a fixed housing. The skip has a grab rail, the boa
 the gunwale and the hatch hand follows the turning bar. The new boot contacts affect the drawn pose only.
 Shots 94 through 97 repeat so a benchmark includes the action after warm-up. Pending Windows verification.
 
+## Long Flats audit in progress
+
+On `codex/flats-audit` only, the [inspection log](notes/flats-audit.md) records source changes
+to shoreline scatter, flooded doorway escape and five site generators. The models still need to be
+regenerated and the Windows checks await the shared build queue. No demo includes these changes yet.
+
 ## Fourth Windows review build
 
 **Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left

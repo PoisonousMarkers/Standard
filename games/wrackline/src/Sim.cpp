@@ -417,10 +417,17 @@ void Sim::look(vec2 degrees, bool triggerHeld, float dt) {
 }
 
 CameraPose Sim::camera(float alpha) const {
-    CameraPose p = m_camera.pose(m_physics, *m_motor, std::max(aimBlend(alpha), lineBlend(alpha)), m_yaw, m_pitch, cameraTuning(alpha), alpha);
-    // Behind a swimmer who looks up it would sink under the water, from where all you see is black.
+    const CameraTuning tuning = cameraTuning(alpha);
+    CameraPose p = m_camera.pose(m_physics, *m_motor, std::max(aimBlend(alpha), lineBlend(alpha)), m_yaw, m_pitch, tuning, alpha);
+    // Lift the lens above the waves only as far as a flooded room's ceiling allows.
     constexpr float kOverWater = 0.3f; // m, PLACEHOLDER: over the waves too
-    if (m_motor->waterDepth() > 0.0f) p.eye.y = std::max(p.eye.y, waterAt(m_motor->feet(alpha)) + kOverWater);
+    if (m_motor->waterDepth() > 0.0f) {
+        const float lift = waterAt(m_motor->feet(alpha)) + kOverWater - p.eye.y;
+        if (lift > 0.0f) {
+            const RayHit roof = m_physics.sphereCast(p.eye, std::max(tuning.sweepRadius, 0.02f), math::kUp, lift, kLayerWorld);
+            p.eye.y += roof ? std::max(0.0f, roof.distance - 0.01f) : lift;
+        }
+    }
     return p;
 }
 

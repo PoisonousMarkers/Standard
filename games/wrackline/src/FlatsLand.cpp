@@ -143,9 +143,10 @@ std::vector<FlatsLand::Picture> FlatsLand::pictures(const std::string& list, std
 }
 
 float FlatsLand::height(float x, float z) const {
+    const float sand = m_data->surfaceHeight(x + kHalf, z + kHalf) + kDatum;
     for (const SiteFile& s : m_sites)
-        if (const std::optional<float> own = s.ground(x, z)) return *own;
-    return m_data->height(x + kHalf, z + kHalf) + kDatum;
+        if (const std::optional<float> own = s.ground(x, z)) return std::max(*own, sand);
+    return sand;
 }
 
 bool FlatsLand::hard(float x, float z) const {
