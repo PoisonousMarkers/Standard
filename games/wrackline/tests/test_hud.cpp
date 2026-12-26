@@ -89,6 +89,28 @@ TEST_CASE("display: with nothing to say it still draws, on every shape of screen
     }
 }
 
+TEST_CASE("display: a wide face at small sizes with three-digit ammunition and exit times") {
+    Screen screen;
+    screen.size = vec2(960, 540);
+    UiTheme theme = screen.scene.ui().theme();
+    theme.font = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-Regular.ttf");
+    theme.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-SemiBold.ttf");
+    REQUIRE(theme.font);
+    REQUIRE(theme.bold);
+    screen.scene.ui().setTheme(theme);
+    RaidHudState raid = calm();
+    raid.exits.front().spot.rise = -14.0f;
+    HudState body;
+    body.area = wl::Area::Raid;
+    body.ammo = 110, body.magazine = 120, body.reserve = 230;
+    body.load = 25.2f, body.loadMost = 45.0f, body.loadFactor = 0.68f;
+    body.others = {{1, 4, 100, 120, 245, 2}};
+    CHECK(screen.draw(body, &raid) > 0);
+    raid.all = true;
+    raid.seconds = raid.length - 30.0;
+    CHECK(screen.draw(body, &raid) > 0);
+}
+
 TEST_CASE("display: every state of the body, the guns and the hands") {
     Screen screen;
     const RaidHudState raid = calm();

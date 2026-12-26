@@ -49,6 +49,23 @@ float facing(const Move& m) { return m.name.find("ramp") == std::string::npos ? 
 constexpr float kRates[] = {30.0f, 60.0f, 144.0f};
 }
 
+TEST_CASE("a front kick plants the left boot and drives the right sole through the hit point") {
+    Feel f;
+    const auto& frames = f.run(kOpen, kEast, 60.0f, 0.85f, [&](float t) { f.in.melee = once(t, 0.0f); });
+    bool connects = false;
+    for (const FeelFrame& frame : frames) {
+        if (frame.time > 0.20f && frame.time < 0.30f) {
+            const vec3 sole = frame.ball[1] - frame.feet;
+            if (glm::length(sole - vec3(1.10f, 0.65f, 0.0f)) < 0.10f) connects = true;
+        }
+        CHECK(std::abs(frame.sole[0]) < 0.025f);
+        CHECK(glm::length(frame.ball[0] - frames.front().ball[0]) < 0.035f);
+    }
+    CHECK(connects);
+    CHECK(std::abs(frames.back().sole[1]) < 0.025f);
+    CHECK(glm::length(frames.back().ball[1] - frames.front().ball[1]) < 0.035f);
+}
+
 TEST_CASE("feet that bear weight stay where they are, at any frame rate") {
     Feel f;
     for (const float hz : kRates) {
@@ -102,6 +119,38 @@ TEST_CASE("feet come along when the player is put somewhere else") {
             if (x.time > 1.0f)
                 for (const size_t k : {size_t{0}, size_t{1}}) CHECK(glm::length(vec2(x.ankle[k].x - x.feet.x, x.ankle[k].z - x.feet.z)) < 0.6f);
         f.in = {};
+    }
+}
+
+TEST_CASE("with empty hands the arms swing opposite the boots and the pack stays level") {
+    Feel f;
+    for (const float speed : {2.6f, 4.4f, 6.6f, -3.6f}) {
+        CAPTURE(speed);
+        f.tuning.move.jogSpeed = speed > 0.0f ? std::min(speed, 4.4f) : 4.4f;
+        const auto& frames = f.run({-30, 0, 8}, kEast, 60.0f, 2.0f, [&](float t) {
+            if (t == 0.0f) {
+                Sim::Supplies supplies = f.sim->supplies();
+                supplies.guns.guns.fill(false);
+                f.sim->supply(supplies);
+            }
+            f.in.move = {0, speed > 0.0f ? 1.0f : -1.0f};
+            f.in.sprint = speed > 5.0f;
+        });
+        REQUIRE(f.sim->guns().bare());
+        float together = 0.0f, hands = 0.0f, boots = 0.0f, tip = 0.0f;
+        for (const FeelFrame& x : frames) {
+            if (x.time < 0.7f) continue;
+            const float arm = x.joints.at("hand_R").z - x.joints.at("hand_L").z;
+            const float leg = x.joints.at("foot_L").z - x.joints.at("foot_R").z;
+            together += arm * leg;
+            hands += arm * arm;
+            boots += leg * leg;
+            tip = std::max(tip, std::abs(x.lean.x));
+        }
+        CHECK(hands > 0.5f);
+        CHECK(boots > 0.5f);
+        CHECK(together > 0.35f * std::sqrt(hands * boots));
+        CHECK(tip < 0.10f);
     }
 }
 

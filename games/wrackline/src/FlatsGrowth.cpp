@@ -35,6 +35,7 @@ bool FlatsGrowth::read(const std::vector<u8>& bytes, std::vector<Kind>& kinds, s
         u32 lies = 0;
         if (!take(name, 16) || !take(f, sizeof f) || !take(&lies, 4) || !take(&counts[k], 4)) return false;
         kinds[k] = {name, f[0], {f[1], f[2], f[3]}, f[4], lies != 0};
+        kinds[k].grass = kinds[k].name == "cordgrass" || kinds[k].name == "marram";
     }
     for (u32 k = 0; k < many; ++k)
         for (u32 i = 0; i < counts[k]; ++i) {
@@ -100,7 +101,19 @@ void FlatsGrowth::sort() {
     m_material.castShadows = false; // a soft day, and there are thousands; their feet are dark in the picture
 }
 
-void FlatsGrowth::update(const vec3& eye, float fovY, float dt) {
+u8 FlatsGrowth::Kind::level(float distance, u8 previous) const {
+    const auto next = static_cast<u8>(std::count_if(std::begin(from), std::end(from), [&](float f) { return distance >= f; }));
+    // A step can take the eye back and forth over the same boundary. Keep the current blades
+    // within 20 cm of it, but pick the right mesh immediately after a jump or a change of sight.
+    constexpr float margin = 0.20f;
+    if (grass && previous < kLevels) {
+        if (next == previous + 1 && distance < from[previous] + margin) return previous;
+        if (previous == next + 1 && distance >= from[next] - margin) return previous;
+    }
+    return next;
+}
+
+void FlatsGrowth::update(const vec3& eye, float fovY, float dt, bool still) {
     if (!m_model || m_model->loading || m_stands.empty()) return;
     SD_PROFILE_SCOPE("Growth");
     if (!m_sorted) sort();
@@ -124,7 +137,7 @@ void FlatsGrowth::update(const vec3& eye, float fovY, float dt) {
 
     const bool cone = same && half < 0.5f * math::kPi;
     size_t used = 0;
-    const auto show = [&](const Stand& s) {
+    const auto show = [&](Stand& s) {
         const Kind& k = m_kinds[s.kind];
         const vec3 to = s.at + vec3(0.0f, 0.4f, 0.0f) - eye;
         if (cone) { // one by one: the renderer takes or leaves a whole patch of them
@@ -141,8 +154,8 @@ void FlatsGrowth::update(const vec3& eye, float fovY, float dt) {
         const float size = s.scale * shrink;
         if (size < 0.05f) return;
         const float changes = away * (0.88f + 0.24f * s.tone); // not all of them at the same distance
-        const size_t level = static_cast<size_t>(std::count_if(std::begin(k.from), std::end(k.from), [&](float f) { return changes >= f; }));
-        const MeshRef& mesh = m_meshes[(static_cast<size_t>(s.kind) * kVariants + s.variant) * kLevels + level];
+        s.level = still ? k.level(changes) : k.level(changes, s.level);
+        const MeshRef& mesh = m_meshes[(static_cast<size_t>(s.kind) * kVariants + s.variant) * kLevels + s.level];
         if (!mesh) return;
         if (used == m_slots.size()) {
             Slot fresh{m_world.create(Transform{}, "Growth")};

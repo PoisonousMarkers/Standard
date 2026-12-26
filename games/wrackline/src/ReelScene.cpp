@@ -56,9 +56,13 @@ const Part kParts[] = {
     // --reel <folder> --part 30 reproduces the Keelson knee-contact run from test_contact.cpp.
     // These five seconds have their own camera and are left out of the normal reel.
     {"Keelson, jog to sprint", 5.0f, {0, 1}},
+    // Matching runs from the shoulder. Add --side to watch the feet and hands pass each other.
+    {"Empty hands", 5.0f, {0, 1}},
+    {"Armed", 5.0f, {0, 1}},
+    {"Empty hands, low vault", 3.0f, {0, 1}},
 };
-constexpr int kKeelsonRun = 30;
-static_assert(std::size(kParts) == kKeelsonRun + 1);
+constexpr int kKeelsonRun = 30, kEmptyRun = 31, kArmedRun = 32, kLowVault = 33;
+static_assert(std::size(kParts) == kLowVault + 1);
 
 // The reloads. Each part starts afresh, with the gun in the hands and so many rounds left in it.
 struct ReloadPart {
@@ -89,7 +93,7 @@ void ReelScene::onEnter() {
     app().setDebugOverlayVisible(false);
     Renderer& r = app().renderer();
     yardLook(*this);
-    const bool contactRun = !m_reloads && m_only == kKeelsonRun;
+    const bool contactRun = !m_reloads && (m_only == kKeelsonRun || m_only == kLowVault);
     if (!contactRun) loadTuning(m_tuning); // the contact test uses the defaults in Tuning.h
     if (!m_reloads) m_tuning.motion.fluid = !m_old;
     else if (m_old) {
@@ -167,15 +171,20 @@ void ReelScene::begin(size_t part) {
     if (m_reloads) return beginReload(part);
     const Part& p = kParts[part];
     SD_INFO("reel: {:6.2f} s  {}", static_cast<double>(m_pictures) / 60.0, p.name);
-    if (part > 0 && !p.ramp && part != kKeelsonRun) return;
+    if (part > 0 && !p.ramp && part < kKeelsonRun) return;
     m_sim->start(Area::Course);
+    if (part == kEmptyRun) {
+        Sim::Supplies supplies = m_sim->supplies();
+        supplies.guns.guns.fill(false);
+        m_sim->supply(supplies);
+    }
     // All of it lies in the course's area, where no robot is awake.
-    const vec3 at = p.ramp ? vec3(17.6f, 0, 29) : vec3(-50, 0, part == kKeelsonRun ? 8 : 9);
+    const vec3 at = part == kLowVault ? vec3(-59, 0, -35) : p.ramp ? vec3(17.6f, 0, 29) : vec3(-50, 0, part == kKeelsonRun ? 8 : 9);
     m_sim->motor().teleport(at);
     m_sim->setLook(p.ramp ? 0.5f * math::kPi : -0.5f * math::kPi, 0.0f);
     m_watched = {at.y, at.z};
     m_effects.clear();
-    m_settle = part == kKeelsonRun ? 90 + 1 : kSettle; // the step reaching zero is the first recorded one
+    m_settle = part == kKeelsonRun || part == kLowVault ? 90 + 1 : kSettle; // the step reaching zero is the first recorded one
 }
 
 void ReelScene::fixedUpdate(float dt) {
@@ -202,9 +211,23 @@ void ReelScene::fixedUpdate(float dt) {
             }
             m_input.sprint = m_step > 30;
         }
+        if (m_part == kEmptyRun || m_part == kArmedRun) {
+            m_input.sprint = m_step >= 75 && m_step < 150;
+            if (m_step >= 150) m_input.move = {m_step < 192 ? 1.0f : 0.0f, m_step >= 192 && m_step < 258 ? -1.0f : 0.0f};
+        }
         m_input.aim = p.keys & kAim;
         m_input.jumpHeld = p.keys & kJump;
         m_input.jumpPressed = first && p.keys & kJump;
+        if (m_part == kLowVault) { // the metre-high counter in test_feel_hands.cpp
+            if (first) {
+                Sim::Supplies supplies = m_sim->supplies();
+                supplies.guns.guns.fill(false);
+                m_sim->supply(supplies);
+            }
+            const float x = m_sim->motor().feet().x;
+            m_input.jumpHeld = true;
+            m_input.jumpPressed = x > -55.8f && x < -55.0f && m_sim->motor().state() == MoveState::Ground;
+        }
         m_input.rollPressed = first && p.keys & kRoll;
         m_input.crouchPressed = first && p.keys & kSlide;
         if (first && p.keys & kShoulder) m_sim->swapShoulder();
@@ -238,6 +261,12 @@ void ReelScene::render(Renderer& renderer, float alpha) {
         camera.position = p.feet + vec3(1.9f, 1.15f, 2.3f);
         camera.lookAt(p.feet + vec3(0.30f, 0.94f, 0.0f));
         camera.fovY = math::radians(43.0f);
+        p.cameraDistance = glm::length(c.eye - c.pivot);
+    } else if (m_part == kLowVault) {
+        // Look from the left, where the hand plants. Keep the lip in frame through the push.
+        camera.position = p.feet + vec3(-0.5f, 1.45f, -3.5f);
+        camera.lookAt(p.feet + vec3(0.35f, 0.95f, 0.0f));
+        camera.fovY = math::radians(40.0f);
         p.cameraDistance = glm::length(c.eye - c.pivot);
     } else if (!m_side) {
         camera.position = c.eye;

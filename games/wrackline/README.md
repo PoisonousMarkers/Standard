@@ -52,6 +52,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Jump, climb | Space (hold to climb) | A |
 | Crouch, slide out of a sprint | Left Ctrl or C | B |
 | Roll | Left Alt | RB |
+| Kick a machine within a step, even without a gun | X | Hold LB and tap RB |
 | Aim, fire | right, left mouse | LT, RT |
 | Reload | R | X |
 | Use a bandage | H | D-pad down |
@@ -65,7 +66,11 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
-| Another look for the whole picture (29 of them, `PictureLooks.cpp`); back; the game's own | L; O; hold L | |
+| Next UI font; previous; reset to Barlow | L; O; hold L | |
+
+L and O cycle through Barlow, Inter, Jost and Routed Gothic in the HUD and menus. The game keeps the last choice in
+`ui-font.txt` beside the settings. For a single run use `--ui-font 1` through `--ui-font 4` or `--ui-font-named 2` to
+show the name as well. The old filters are still available with `--picture-look` and `--every-look`.
 
 ## The line gun
 
@@ -316,13 +321,13 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--beside DEG` | with `--shot`: the player seen from this many degrees round them, 0 from behind |
 | `--gadgets` | the decoy bell, fog pot, limpet charge and line gun, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 35 (26 a hit on the vest, 27 the settings, 28 to 35 the line gun), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on, with `--flats` 37 a slide down a line and 38 aiming the line gun), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats), 94 to 97 for clips of those exits (30 fps, 102 frames for gate and hatch, 240 for skip and boat, with `--flats --capture-from 0 --frames N --capture exit.png`), 110 to 119 the first raids of a game: hints at their places, 112 a report; `--shot 40` to `46` are those of the yard; with `--flats` 150 to 164 stand you on the real ground, to judge the display there: 150 to 157 at the sites, 158 at a skip's post, 159 at a case, 160 a Drover hunts you, 161 the last water, 162 your lost pack, 163 through a case, 164 a car at the post |
+| `--raid-shot N` | a staged moment of a raid, 1 to 36 (23 the parts of a gun, 36 one going on, with `--flats` 37 a slide down a line and 38 aiming the line gun), 40 to 42 for marks and tracks, 50 to 53 for what the ears hear and 54, 55 for the end of a raid (with `--skills`), with `--flats` 60 to 69 for the map and 70 to 79 for what happens in a raid, or 90 to 93 for the ways out (gate, skip, boat, hatch; with `--flats` those of the Long Flats), 94 to 97 for clips of those exits (30 fps, 102 frames for gate and hatch, 240 for skip and boat, with `--flats --capture-from 0 --frames N --capture exit.png`), 110 to 119 the first raids of a game: hints at their places, 112 a report; `--shot 40` to `46` are those of the yard; with `--flats` 150 to 164 stand you on the real ground, to judge the display there: 150 to 157 at the sites, 158 at a skip's post, 159 at a case, 160 a Drover hunts you, 161 the last water, 162 your lost pack, 163 through a case, 164 a car at the post, 165 the creek, 166 kicking a Picker with an empty gun, 167 the same with empty hands |
 | `--hud N` | the display in a raid by itself, in a staged situation, without a raid behind it: 1 to 14 the whole of it, 20 to 28, 40 to 49 and 54 to 58 the middle of the picture, 30 to 39 another map's hazard and none, 50 to 53 what happens in a raid, 60 to 64 hints and prompt cards, 70 to 73 the top. The list is at the top of `HudStage.cpp` (with `--size`, `--frames`, `--capture`) |
 | `--hud-back FILE` | with `--hud`: this picture behind the display, in place of plain grey |
 | `--hud-bare` | with `--hud`: without the raid's part, the top of the screen |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--motion-blur` | blur moving objects and soften camera turns. Off by default. Also available under Motion blur in Graphics. |
-| `--focus-blur` | soften the gun while aiming and the scene behind menus. Off by default. Also available under Depth of field in Graphics. |
+| `--focus-blur` | soften the shoulder and gun while moving or aiming, and the scene behind menus. Off by default. Also available under Depth of field in Graphics. |
 | `--no-robot-shade` | compare the same scene without the extra shade under robot hulls |
 | `--quality Q [--scale N]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
