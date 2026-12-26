@@ -1795,8 +1795,6 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         Carry past = quick; // on its way into a roll and out of it
         if (g == kHalyard || g == kKeelson) // the magazine is behind the hand
             quick = {{0.184f, -0.217f, -0.187f}, {1.00f, 0.51f, 0.36f}}, past = {{0.219f, -0.157f, -0.192f}, {1.23f, -0.10f, 0.61f}};
-        // Bring the Halyard stock forward and inside the upper arm on the running beat.
-        if (g == kHalyard) quick.at += vec3(-0.038f, 0.0f, -0.045f);
         if (b.shapesOf) { // low down the thighs are where it hung
             const float low = p.crouch * ground;
             if (isPistol(g)) rest.at += vec3(0.0f, 0.05f, -0.02f) * low, rest.turn += vec3(0.0f, 0.16f, 0.0f) * low;
@@ -2345,7 +2343,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const float running1 = std::max(smooth(b.sprint), smooth(math::saturate((b.speed - 1.5f) / 2.0f)) * ground);
                     const float soft = !inHandsNow ? 0.0f : running1 * loose * (1.0f - std::max({tuck, handling, reloadTilt, smooth(b.stowed)})) * (1.0f - smooth(math::saturate(4.0f * b.outEased[i].at)));
                     if (soft > 0.0f) { // in two stages: it sets off as softly as it arrives
-                        const float by = 1.0f - std::exp(-(g == kHalyard ? 90.0f : 50.0f) * dt);
+                        const float by = 1.0f - std::exp(-50.0f * dt);
                         b.softly = {math::lerp(b.softly.move, asked.move, by), math::lerp(b.softly.turn, asked.turn, by)};
                         gives.move = math::lerp(asked.move, math::lerp(gaveBefore.move, b.softly.move, by), soft), gives.turn = math::lerp(asked.turn, math::lerp(gaveBefore.turn, b.softly.turn, by), soft);
                     } else if (inHandsNow) b.softly = asked;
@@ -2840,6 +2838,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             ahead -= 4.5f * b.kickBack.at * trigger, lift += 1.6f * b.kickBack.at * trigger;
             lift += 0.9f * b.lift.at * onGun + handling * (trigger * works.shoulders.x + freeHand * works.shoulders.y), ahead += handling * freeHand * works.shoulders.z;
             lift = math::clamp(lift, -0.17f, 0.43f), ahead = math::clamp(ahead, -0.26f, 0.43f);
+            // Keep the trigger shoulder ahead of the Halyard's rear magazine in low carry.
+            const bool rearGrip = held == kHalyard && trigger > 0.5f && offGun < 0.5f;
+            if (rearGrip) ahead += 0.18f * loose;
             if (adjust.shoulderLift != 0.0f) lift += math::radians(adjust.shoulderLift);
             if (adjust.shoulderForward != 0.0f) ahead += math::radians(adjust.shoulderForward);
             if (starting) b.shoulderUp[s].put(lift), b.shoulderForward[s].put(ahead);
@@ -2884,6 +2885,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             }
             if (adjust.elbowFlare != 0.0f) ask.elbow = glm::angleAxis(-out * math::radians(adjust.elbowFlare), armTo) * ask.elbow;
             if (solid) ask.solid = &gunsNow, ask.upperThick = b.upperThick[s], ask.foreThick = b.foreThick[s];
+            if (rearGrip) {
+                ask.elbow.x += out * 0.48f * loose;
+                ask.elbow.z += 0.30f * loose;
+            }
             if (starting) b.arms[s].fresh = true;
             const ArmPose arm1 = solveArm(ask, b.arms[s], dt);
             j[s ? kArmR : kArmL] = {(shoulder + arm1.elbow) * 0.5f, arm1.upper};
