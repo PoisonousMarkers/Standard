@@ -33,7 +33,10 @@ constexpr float kWetTime = 1.5f;                    // that the water needs to r
 constexpr float kBlastTime = 0.42f, kBlastReach = 16.0f, kBlastAgain = 0.25f; // s, m, and s before the next one shows
 constexpr float kRingGrows = 2.6f, kBlastSmear = 0.8f, kBlastContrast = 0.10f; // picture heights a second
 
-// --- Down the sight ---
+// --- Depth of field ---
+// PLACEHOLDER: about 3 pixels of softness on the suit at 2.6 m in a 1080p picture.
+constexpr float kFieldFocus = 4.2f, kFieldStop = 1.4f, kFieldOfTarget = 0.8f;
+constexpr float kFocusReturn = 14.0f; // PLACEHOLDER: per second, as the sight clears cover
 constexpr float kFocusMost = 1.7f, kFocusOfTarget = 0.6f; // m; only what is nearer than this goes soft: the gun and the shoulder
 constexpr float kFocusStop = 2.0f;
 constexpr float kMenuFocus = 0.7f, kMenuStop = 2.0f; // m, f-stop: behind a menu nothing is sharp
@@ -55,6 +58,7 @@ float follow(float at, float to, float speed, float dt) {
 struct ScreenFx::Impl {
     bool on = true, grain = false, focus = false;
     float sharpen = kSharpFull;
+    float focusReach = 1.0f; // fraction of the usual distance for this view
 
     float hit = kLongAgo, hitStrength = 0.0f;     // seconds since
     vec3 hitFrom{0.0f, 0.0f, 1.0f};               // on the way to it
@@ -151,15 +155,21 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
     p.lensHalo = kHalo;
     p.sharpen = i.sharpen;
     p.filmGrain = i.grain ? kGrain : 0.0f;
-    // A lens focused just behind the gun, which blurs only what is in front of that.
-    const float aim = i.focus && s.playing && s.alive ? glm::smoothstep(0.15f, 1.0f, s.aim) : 0.0f;
-    // The menu freezes simulation time. Restore sharp focus as soon as it closes.
+    // Follow the shoulder as the camera moves in. A close target pulls the limit in too.
+    const bool playing = i.focus && s.playing && s.alive;
+    const float aim = playing ? glm::smoothstep(0.15f, 1.0f, s.aim) : 0.0f;
+    const float field = playing && s.shoulder ? 1.0f - aim : 0.0f;
+    const float limit = math::lerp(kFocusMost, kFieldFocus, field);
+    const float target = s.aimDistance * math::lerp(kFocusOfTarget, kFieldOfTarget, field);
+    // Clear a new target immediately. Ease back out so gaps in cover do not flash the suit in and out of focus.
+    const float reach = math::saturate(target / limit);
+    i.focusReach = playing && s.shoulder ? std::min(reach, follow(i.focusReach, reach, kFocusReturn, dt)) : 1.0f;
     const bool behindMenu = i.focus && !s.playing;
-    p.focusBlur = behindMenu ? 1.0f : aim;
+    p.focusBlur = behindMenu ? 1.0f : aim + field;
     p.focusNearOnly = !behindMenu;
     p.autoFocus = false;
-    p.focusDistance = behindMenu ? kMenuFocus : math::clamp(s.aimDistance * kFocusOfTarget, 0.4f, kFocusMost);
-    p.aperture = behindMenu ? kMenuStop : kFocusStop;
+    p.focusDistance = behindMenu ? kMenuFocus : std::max(0.4f, std::min(target, limit * i.focusReach));
+    p.aperture = behindMenu ? kMenuStop : math::lerp(kFocusStop, kFieldStop, field);
     p.motionBlur = kShutter;
     p.motionBlurTurn = kTurnBlur;
 
@@ -212,6 +222,7 @@ void ScreenFx::clear() {
     Impl& i = *m;
     i.hit = i.blast = i.wet = kLongAgo;
     i.hitStrength = i.blastStrength = i.low = i.down = i.under = i.pulse = 0.0f;
+    i.focusReach = 1.0f;
     i.wasUnder = false;
 }
 

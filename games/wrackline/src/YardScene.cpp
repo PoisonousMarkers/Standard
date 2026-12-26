@@ -846,7 +846,8 @@ void YardScene::render(Renderer& renderer, float alpha) {
         s.alive = m_sim->alive();
         s.underWater = std::max(m_sim->waterAt(camera.position) - camera.position.y, 0.0f);
         s.aim = m_sim->guns().aimBlend();
-        s.aimDistance = glm::length(m_sim->aim().point - camera.position);
+        s.shoulder = camera.position == m_view.eye; // a detached camera has no shoulder in front of it
+        s.aimDistance = glm::length(m_sim->aim(m_view.alpha).point - camera.position);
         m_screenFx.update(*this, s, dt);
     }
     {
