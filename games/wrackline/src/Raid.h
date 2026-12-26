@@ -3,6 +3,7 @@
 // lost pack, going down, and the sea that takes what you carry at the end. It is told where the
 // player is and says what happened; the player, the ground and the machines are somebody else's.
 #include "RaidParts.h"
+#include "WorkMotion.h"
 
 namespace wl {
 
@@ -97,6 +98,16 @@ public:
     bool archived() const { return m_archive; }
     bool linked() const { return m_relay; }
     static constexpr vec3 archive{105, 4.08f, -64.4f}, relay{-105, 4.06f, -70};
+    struct Station {
+        vec3 anchor;
+        float floor;
+        const char* verb;
+        const char* name;
+    };
+    static const Station& station(Device d);
+    std::optional<Device> deviceAt(const vec3& feet) const;
+    WorkMotion control(Device d, bool moving = false) const;
+    bool ready(Device d) const;
     std::string objective() const;
     std::optional<vec3> terminal(const vec3& feet) const;
     double untilFlooded(float ground) const; // seconds; 0 if it is under water now, kNever if it stays dry
@@ -142,6 +153,8 @@ public:
     bool load(const Json& j); // into a raid made with the same rules and map; false, and unchanged, if it does not fit
 
 private:
+    int m_single = 1, m_double = 1;
+    bool m_optics = false, m_intake = false, m_return = false, m_charged = false, m_pressed = false;
     bool m_archive = false, m_relay = false;
     bool sent(size_t exit) const { return m_sent == static_cast<int>(exit); }
     int usable(const vec3& feet) const; // index of the exit within reach, -1: none, -2: the lost pack
