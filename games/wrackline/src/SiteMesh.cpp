@@ -116,9 +116,29 @@ bool SiteMesh::castsInTown(const std::string& material) {
     return casts(material) && std::none_of(std::begin(kNoShadow), std::end(kNoShadow), [&](const char* m) { return material == m; });
 }
 
-// Every cube has one place, that of the first corner in it, so that nothing comes apart; corners of it that look
-// another way or are elsewhere in the picture stay corners of their own there.
-MeshData SiteMesh::coarse(const MeshData& mesh, float cell) {
+// A beam may be narrower than one cell but still run across dozens of pixels. Keep the ends
+// of large faces in place, including copies of the same point on a UV seam or a hard edge.
+MeshData SiteMesh::coarse(const MeshData& mesh, float cell, bool structure) {
+    struct PositionHash {
+        size_t operator()(const vec3& v) const {
+            const std::hash<float> h;
+            return h(v.x) ^ (h(v.y) << 1) ^ (h(v.z) << 2);
+        }
+    };
+    std::unordered_set<vec3, PositionHash> fixed;
+    if (structure) {
+        constexpr float kMinArea = 4.0f; // PLACEHOLDER: square cells
+        const float twice = 2.0f * kMinArea * cell * cell;
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            const u32* t = &mesh.indices[i];
+            const vec3 a = mesh.vertices[t[0]].position, b = mesh.vertices[t[1]].position, c = mesh.vertices[t[2]].position;
+            const vec3 area = glm::cross(b - a, c - a);
+            if (glm::dot(area, area) < twice * twice) continue;
+            fixed.insert(a);
+            fixed.insert(b);
+            fixed.insert(c);
+        }
+    }
     MeshData out;
     const bool skinned = mesh.skinned();
     std::unordered_map<u64, u32> cubes, corners;
@@ -127,7 +147,12 @@ MeshData SiteMesh::coarse(const MeshData& mesh, float cell) {
     for (size_t i = 0; i < mesh.vertices.size(); ++i) {
         const Vertex& v = mesh.vertices[i];
         u64 key = 14695981039346656037ull;
-        for (int k = 0; k < 3; ++k) key = mixed(key, static_cast<i64>(std::floor(v.position[k] / cell)));
+        if (structure && fixed.contains(v.position)) {
+            key = mixed(key, 1);
+            for (int k = 0; k < 3; ++k) key = mixed(key, static_cast<i64>(std::hash<float>{}(v.position[k])));
+        } else {
+            for (int k = 0; k < 3; ++k) key = mixed(key, static_cast<i64>(std::floor(v.position[k] / cell)));
+        }
         if (skinned) key = mixed(key, mesh.skin[i].joints[0]); // what moves by itself stays apart
         const auto [cube, first] = cubes.try_emplace(key, static_cast<u32>(places.size()));
         if (first) places.push_back(v.position);
@@ -213,7 +238,7 @@ ModelEdit SiteMesh::machine(float cell, bool one) {
                     for (const u32 i : p.mesh.indices) q.mesh.indices.push_back(base + i);
                 }
                 for (Part& p : parts) {
-                    p.mesh = coarse(p.mesh, cell);
+                    p.mesh = coarse(p.mesh, cell, false);
                     p.albedoImage = p.normalImage = p.metallicRoughnessImage = p.occlusionImage = p.emissiveImage = -1; // the model has them
                 }
                 m.parts = std::move(parts);

@@ -21,8 +21,8 @@ struct SiteMesh {
     // A machine, seen from far. Everything of one material is one part, or with `one` everything there is; what glows
     // stays by itself. Each part is called by the number that the first of what is in it has in the model.
     static sd::ModelEdit machine(float cell, bool one);
-    // Corners within the same cube of `cell` metres become one, and triangles without a surface go.
-    static sd::MeshData coarse(const sd::MeshData& mesh, float cell);
+    // Group small details by cubes of `cell` metres. Keep large structural faces on buildings and props.
+    static sd::MeshData coarse(const sd::MeshData& mesh, float cell, bool structure = true);
 
     // "c-3_1_cast_low" -> "cast_low"
     static std::string materialOf(const std::string& part);
