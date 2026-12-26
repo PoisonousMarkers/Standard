@@ -164,6 +164,8 @@ private:
     size_t m_moment = 0;
     const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
+    bool m_controlFilm = false;
+    Device frameControl();
     int m_actionStep = 0; // of the pictures with the line gun or a kick
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;

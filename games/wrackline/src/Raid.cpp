@@ -115,8 +115,8 @@ std::string Raid::status(size_t i) const {
     if (lockdown()) {
         if ((place(i).name == "South Trail" && m_seconds >= kSouth * m_t.length) ||
             (place(i).name == "East Service" && m_seconds >= kEast * m_t.length)) return "Sealed";
-        if (!m_archive) return "Find the archive";
-        if (!m_relay && place(i).name != "South Trail") return "Restore mill relay";
+        if (!m_archive) return "Archive outstanding";
+        if (!m_relay && place(i).name != "South Trail") return "Service power offline";
     }
     if (w.from >= kNever) return "Closed";
     if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
@@ -244,7 +244,7 @@ void Raid::use(const vec3& feet) {
         case Device::Press: m_pressed = true, noise = 56, line = "Die released"; break;
         case Device::Count: return;
         }
-        events.push_back({RaidFx::News, at, noise, line});
+        events.push_back({RaidFx::News, at, noise, line, *d});
         return;
     }
     const int at = usable(feet);

@@ -367,7 +367,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions, const std::string& 
 
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("WRACKLINE", m->actions.dry ? "Uplands   /   Copy the lab archive and escape before lockdown." : "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
+    UiPanel& panel = m->begin("WRACKLINE", m->actions.dry ? "Uplands   /   Recover the lab archive and escape before lockdown." : "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {
@@ -426,7 +426,7 @@ void RaidPages::arrive(const std::string& tide, const std::string& goal) {
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     wl::title(words, name, 72.0f, kCream);
     // A first raid has no difficulty to choose, so it names none.
-    label(words, m->actions.dry ? "Copy the Field Lab archive. The mill relay unlocks both service gates." : goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
+    label(words, m->actions.dry ? "Recover the Field Lab archive before lockdown." : goal.empty() ? tide + ". The water is off the ground. Get out before the sea is back." : goal + ".", 24.0f, kCream).setWidth(fill());
     UiNode& groove = words.add<UiNode>();
     groove.setWidth(px(460.0f)).setHeight(px(5.0f));
     groove.style.normal.background = {vec3(kSoft), 0.25f};
@@ -635,7 +635,7 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     Impl* self = m.get();
     const bool first = !info.first.empty();
     m->actions.dry = info.uplands;
-    UiPanel& panel = m->begin(first ? info.first : "Raid " + std::to_string(info.raid), first ? "Raid " + std::to_string(info.number) + " of the first four" : info.uplands ? "Copy the Field Lab archive before security seals the perimeter." : "Go in at low water, find things, and get out before the sea is back.",
+    UiPanel& panel = m->begin(first ? info.first : "Raid " + std::to_string(info.raid), first ? "Raid " + std::to_string(info.number) + " of the first four" : info.uplands ? "Recover the Field Lab archive before security seals the perimeter." : "Go in at low water, find things, and get out before the sea is back.",
                               info.error, first ? 1300.0f : 1500.0f, Impl::Behind::Flats);
     m->back = m->actions.toTown;
     auto [left, right] = Impl::columns(panel, 1.2f, 1.0f);

@@ -91,7 +91,10 @@ def land():
     dirt = smooth((1.55 + .33 * clumps - trail) / 1.1)
     track = smooth((3.65 + .32 * clumps - road) / 1.35)
     track *= .86 + .14 * smooth((road - .45) / .7)
-    litter = np.maximum(dirt, .85 * wood)
+    # Bare loading aprons beside the buildings give way to rough verges.
+    yard = (1 - smooth(away / 6)) * smooth(.6 + .63 * clumps + .32 * gullies + .33 * noise(84, 2))
+    stone = np.maximum(stone, .79 * yard)
+    litter = np.maximum(dirt, np.maximum(.85 * wood, .48 * yard))
     layers = np.stack([(1 - litter) * (1 - stone), litter * (1 - stone), stone, track], axis=-1)
     layers[..., :3] *= (1 - track[..., None])
     return dict(h=h, layers=layers, road=road, trail=trail, away=away, wood=wood, slope=slope)

@@ -158,6 +158,7 @@ void RaidScene::buildProps() {
 
 void RaidScene::placeProps(bool jump) {
     m_props.place(m_game->raid(), jump, m_motion);
+    if (m_game->map().lockdown) m_props.controls(m_game->raid(), m_game->motion(), jump);
     m_happeningView.place(*m_game, jump);
 }
 
@@ -581,13 +582,14 @@ void RaidScene::takeEvents() {
             const auto is = [&](Phase p) { return e.text == phaseName(p); }; // what is new with it: the clock has its name
             line = is(Phase::Slack) ? "The sea is out: the lowest ground is dry now" : is(Phase::Flood) ? "The tide has turned: low ground floods first" : is(Phase::LastWater) ? "Get out now: the sea takes the rest" : e.text;
         }
+        if (line.empty()) continue;
         m_raidHud.say(line, e.type == RaidFx::PhaseBegins ? "tide" : "", e.type == RaidFx::News);
     }
     m_game->events.clear();
 }
 
 void RaidScene::fixedUpdate(float dt) {
-    if (m_motion.film) return;
+    if (m_motion.film || m_controlFilm) return;
     if (m_page == Page::Ending) {
         m_ending += dt;
         if (m_motion.leaving()) {
@@ -739,6 +741,10 @@ void RaidScene::fillHud(HudState& s) {
     }
     if (Ahead a = raidAhead(*raid, {m_sim->motor().feet(), m_sim->alive(), false}, useKey(), m_loot->pack.count(kHatchKey) > 0); !a.prompt.empty()) {
         s.prompt = std::move(a.prompt);
+        if (const auto& work = m_game->motion()) {
+            s.prompt.verb = "Cancel";
+            s.prompt.held = work->t / work->duration();
+        }
         s.prompt.at = inFront(a.at);
     }
 }
@@ -776,7 +782,14 @@ void RaidScene::draw(float alpha, float dt) {
         return;
     }
     if (m_motion.film) frameExit();
-    PackScene::draw(m_game->running() ? alpha : 1.0f, m_motion.film ? 1.0f / 30.0f : dt);
+    const Device device = m_controlFilm ? frameControl() : Device::Count;
+    PackScene::draw(m_game->running() && !m_controlFilm ? alpha : 1.0f, m_motion.film || m_controlFilm ? 1.0f / 30.0f : dt);
+    if (m_controlFilm && m_raidShot == 181) {
+        const vec3 pivot = Raid::station(device).anchor;
+        camera.position = pivot + vec3(1.07f, 0.36f, 0.59f);
+        camera.fovY = math::radians(49.0f);
+        camera.lookAt(pivot + vec3(0, 0.02f, 0.24f));
+    }
     if (m_motion.film || m_motion.leaving()) {
         vec3 look;
         m_motion.view(m_game->raid()->place(static_cast<size_t>(m_motion.index)), m_game->raid()->water(), camera.position, look);
@@ -805,7 +818,7 @@ void RaidScene::draw(float alpha, float dt) {
 }
 
 void RaidScene::updateHud(float dt) {
-    const bool bare = m_motion.film || m_motion.leaving() || m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
+    const bool bare = (m_controlFilm && m_raidShot == 181) || m_motion.film || m_motion.leaving() || m_siteShot || watch || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
     m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
@@ -834,8 +847,6 @@ void RaidScene::updateHud(float dt) {
         for (const HeardMark& h : m_ears.marks()) s.heard.push_back({bearing(h.at), h});
     if (raid.lockdown()) {
         s.task = RaidHudState::Task{.title = "Perimeter lockdown", .line = raid.objective()};
-        if (!raid.archived()) s.task->where = spot(Raid::archive);
-        else if (!raid.linked()) s.task->where = spot(Raid::relay);
     } else if (m_task) {
         s.task = m_task;
         if (m_taskAt) s.task->where = spot(*m_taskAt);
@@ -1310,16 +1321,18 @@ void RaidScene::stageFlats() {
         const Things lost = {{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}};
         m_profile.pack = LostPack{m_game->map().wrack(fell, m_rules.times.wrackLine), toJson(lost), 2};
     }
+    m_controlFilm = m_game->map().lockdown && (m_raidShot == 180 || m_raidShot == 181);
+    if (m_controlFilm) m_game->plan({.posts = std::vector<Post>{}});
     setOut(RaidGame::Kit::Own);
     if (m_game->map().lockdown) {
         const auto console = [&](const vec3& at) { stand(at + vec3(0, 1.7f, 1.55f), at + vec3(0, 1.25f, 0)); };
         if (n == 1 || n == 2 || n == 3) console(Raid::archive);
         if (n == 2 || n == 3) {
-            run(0.1f, true);
+            run(2.4f, true);
             console(Raid::relay);
         }
         if (n == 3) {
-            run(0.1f, true);
+            run(2.1f, true);
             m_game->skipAhead(m_game->raid()->times().length - 90.0f);
             stand({-186, 5.7f, -95}, {-200, 6, -95});
         }

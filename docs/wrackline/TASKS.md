@@ -35,6 +35,9 @@ The order inside the table is the order of worth. "Waits for" means: start only 
 On `codex/uplands`, review the timing of the south and east closures, whether the mill detour pays for itself,
 and sightlines from Lookout into the rear approaches. The new sites borrow loot tables from the Flats pending balance feedback.
 The Uplands generators, chart and navigation files live separately from the Flats assets.
+For the first blind solo test, record where a player notices the matching specimen marks and the pressure line,
+whether an incorrect attempt suggests what to try next, and which exit remains after both rewards.
+Review hands on hardware in both camera passes from the game README.
 
 ## The tasks
 

@@ -149,6 +149,7 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
 // --- Setting out ------------------------------------------------------------------------------
 
 void RaidGame::plan(RaidPlan p) {
+    m_control.reset();
     m_raid.reset(); // it refers to the map
     m_plan = std::move(p);
     lay();
@@ -166,6 +167,7 @@ void RaidGame::lay(const std::vector<Post>& more) {
 }
 
 void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more) {
+    m_control.reset();
     m_raid.reset(); // it refers to the tide
     if (deal || m_deal) { // else it is as it was
         m_deal = std::move(deal);
@@ -258,6 +260,7 @@ Json RaidGame::checkpoint() const {
 }
 
 bool RaidGame::resume(const RaidProfile& p, std::string* error) {
+    m_control.reset();
     m_raid.reset();
     int d = -1;
     const Json& j = p.raid;
@@ -287,6 +290,7 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     follow();
     m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), m_tide ? static_cast<const RaidTide&>(*m_tide) : kDry, m_map, m_carried, p.raids);
     if (loadCheckpoint(j, *m_raid, m_carried, parts(), error)) return true;
+    m_control.reset();
     m_raid.reset();
     m_loot.pack.clear();
     prepare(static_cast<Difficulty>(d), {});
@@ -419,7 +423,21 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
 
     // One key for everything: first the raid's own, then what lies here, then a crate or a cable.
     PlayerMotor& motor = m_sim.motor();
-    const bool raids = !prompt().empty();
+    const bool raids = m_control || !prompt().empty();
+    const auto station = m_raid->deviceAt(motor.feet());
+    const float health = m_sim.health();
+    const bool walking = glm::length(in.move) > 0.06f;
+    // Walk the capsule to the grip, including on a diagonal approach. Physics still owns walls and ledges.
+    if (m_control && m_control->t == 0 && station == m_control->device && use.able && !use.pressed && !walking) {
+        const vec3 to = m_control->anchor + vec3(0, 0, 0.75f) - motor.feet();
+        const vec2 local(glm::dot(to, yawRight(in.yaw)), glm::dot(to, yawForward(in.yaw)));
+        const float distance = glm::length(local);
+        if (distance > 0.1f) {
+            in.move = local * std::min(2.0f, 0.72f / distance);
+            in.sprint = false;
+            in.softly = true;
+        }
+    }
     const bool lies = m_loot.target().type != Loot::Target::Type::None;
     const bool rides = m_sim.line().riding() != nullptr; // then it is the line's
     m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && (!lies || rides);
@@ -449,7 +467,45 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
             m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark || Automaton::airborne(r->kind())});
         }
 
-    m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);
+    const auto now = m_raid->deviceAt(motor.feet());
+    bool apply = use.pressed && use.able && raids && now == station;
+    std::optional<Device> finished;
+    if (m_control || station) {
+        const bool free = l.able && !l.afloat && !rides && !m_sim.guns().reloading() && m_sim.partProgress() >= 1 &&
+            !walking && !in.crouchPressed && !in.fireHeld && !in.firePressed && !in.jumpPressed && !in.rollPressed &&
+            !in.melee && !in.reloadPressed && !in.aim && in.selectWeapon < 0 && !in.cycleWeapon &&
+            health <= m_sim.health() && station && station == now;
+        if (m_control) {
+            if (!free || apply || station != m_control->device || m_sim.health() < m_startHealth) m_control.reset();
+            apply = false;
+        } else if (apply && (!free || m_raid->ready(*station))) {
+            if (free) {
+                m_control = m_raid->control(*station, true);
+                m_startHealth = health;
+                m_approach = 0;
+            }
+            apply = false;
+        }
+        // The raid owns the detent. A checkpoint mid-stroke restores the last latched state.
+        if (m_control) {
+            const vec3 delta = m_control->anchor + vec3(0, 0, 0.75f) - motor.feet();
+            if (m_control->t == 0 && glm::length(vec2(delta.x, delta.z)) > 0.18f) {
+                if ((m_approach += dt) > 1.1f) m_control.reset();
+            } else if ((m_control->t += dt) >= m_control->duration()) {
+                finished = m_control->device;
+                m_control.reset();
+                apply = true;
+            }
+        }
+    }
+    m_raid->step({motor.feet(), m_sim.alive(), apply}, dt);
+    if (finished == Device::Optics || finished == Device::Press) {
+        // A full pack must never destroy the payout. Loose parts use normal physics and checkpoint storage.
+        const auto& site = Raid::station(*finished);
+        m_loot.place({*finished == Device::Optics ? "halyard_sight_magnified_3" : "halyard_barrel_long_3", 1},
+                     site.anchor + vec3(0.49f, -0.42f, 0.62f));
+    }
+    if (!running()) m_control.reset();
     if (running()) m_happenings.step(m_sim, *m_raid, m_loot, dt);
     m_work.step(*this, dt);
     follow();

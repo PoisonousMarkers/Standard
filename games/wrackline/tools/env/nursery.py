@@ -4,9 +4,7 @@ import dress
 from kit import at_random, PLAIN
 from outpost_kit import clearing, part
 
-PLAIN.update(seed_leaf=dict(color=(.115, .21, .042), rough=.86),
-             seed_tip=dict(color=(.25, .32, .085), rough=.7),
-             shade_cloth=dict(color=(.083, .137, .109), rough=.95))
+PLAIN.update(shade_cloth=dict(color=(.083, .137, .109), rough=.95))
 ROWS = (-11, 3)
 
 
@@ -73,17 +71,29 @@ def seedlings(m, lo, hi, q):
         part(m, sign*.66, .9, 0, .08, .22, length)
     for j in range(5):
         part(m, 0, .5, (j-2)*(length-.2)/4, 1.36, 1, .115, "timber")
-    for j in range(int(length*4)):
+    # Each young plant has curved outer leaves, and a tight curl of new growth.
+    for j in range(int(length*6)):
         px, pz = g.uniform(-.44, .44), g.uniform(.1, length-.1)-length/2
-        h = g.uniform(.12, .43)
-        for i in range(5):
-            a = i*math.tau/5 + j
-            dx, dz = math.cos(a)*h, math.sin(a)*h
-            tip = (px+dx, .98+h*g.uniform(.6, 1.8), pz+dz)
-            leaf = [(px,.97,pz), (px+.5*dx+.2*dz,.98+h*.65,pz+.5*dz-.2*dx), tip,
-                    (px+.5*dx-.2*dz,.98+h*.65,pz+.5*dz+.2*dx)]
-            for sign in (-1, 1):
-                m.face(leaf, (0,sign,0), "seed_tip" if i == 0 else "seed_leaf", near=i>2)
+        h = g.uniform(.14, .53)
+        for i in range(7):
+            a = i*2.4 + j
+            dx, dz = math.cos(a), math.sin(a)
+            span = h*g.uniform(.52, .94)
+            rise = h*g.uniform(.7, 1.28)
+            points, uv, normals, indices = [], [], [], []
+            for r, width in enumerate((.012, .107, .138, .079, .004)):
+                t = r/4
+                reach = span*t**1.46
+                y = .97 + rise*t*(1.95 - 1.24*t)
+                for edge in (-1, 0, 1):
+                    side = width*edge*h
+                    points.append((px + dx*reach - dz*side, y + .33*abs(side), pz + dz*reach + dx*side))
+                    normals.append((-.46*dx + .3*edge*dz, .84, -.46*dz - .3*edge*dx))
+                    uv.append((.5 + .14*edge, .23 + .52*t))
+                if r:
+                    for k in (3*r-3, 3*r-2):
+                        indices.extend((k,k+1,k+3,k+3,k+1,k+4))
+            m.raw(points, normals, uv, indices, "uplands_hazel", near=i>3)
     m.pop()
 
 

@@ -642,7 +642,7 @@ PlayerPose Searching::begin(const PlayerPose& p, float dt) {
     m_dt = dt;
     m_clock += dt;
     m_feet = p.feet, m_velocity = {p.velocity.x, 0.0f, p.velocity.z};
-    const bool can = p.motion.fluid && p.alive && p.state == MoveState::Ground && p.search.id >= 0;
+    const bool can = (p.motion.fluid || p.search.handles.has_value()) && p.alive && p.state == MoveState::Ground && p.search.id >= 0;
     const float speed = glm::length(m_velocity);
     m_stepped = p.stepsUp ? 0.0f : m_stepped + dt;
     m_still = speed > 0.6f && m_stepped > 0.12f ? 0.0f : m_still + dt; // the last of its own steps still carries it

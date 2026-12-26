@@ -561,8 +561,8 @@ struct ChartPage::Impl::Canvas : UiNode {
                 text(done ? after : before, (pos + vec2(w, 0)) * k, 19.0f, done ? kPlayer : kSoft, Right);
             };
             text("ACCESS", m->graph.pos * k, 17.0f, kSoft, Left, true);
-            row(32, "Field Lab", s.security->archive, "Copy archive", "Copied");
-            row(68, "Rolling Mill", s.security->relay, "Link relay", "Online");
+            row(32, "Field Lab", s.security->archive, "Outstanding", "Secure");
+            row(68, "Rolling Mill", s.security->relay, "Offline", "Online");
             text("PERIMETER GATES", (m->graph.pos + vec2(0, 152)) * k, 17.0f, kSoft, Left, true);
         } else if (s.tide) s.times ? tide() : waters();
         ways();

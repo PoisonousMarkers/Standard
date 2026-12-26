@@ -490,7 +490,7 @@ At the High Staithe ramp, select **Long Flats** to switch to **Uplands**. Select
 
 You start at the south trailhead facing north. The direct climb exposes you on the ridge. The woodland paths
 lead past the Sawmill to the west and the Nursery to the east. Lookout overlooks the rear service track.
-Use **E** at the reader inside Field Lab to copy its archive. South Trail accepts the archive until 65% of the raid
+Use **E** at the reader inside Field Lab to remove its archive. South Trail accepts the archive until 65% of the raid
 has passed. Use **E** at Rolling Mill's switchboard to enable both service gates once you have the archive.
 You can visit the mill first. Operating either terminal can attract nearby patrols. East Service seals at 85% and West Service stays live until zero.
 Walk into an open gate to leave. The times and loot tables are provisional.
@@ -499,6 +499,16 @@ For a standalone run use `--uplands --set-out`. The standalone Uplands shortcut 
 a separate local profile so a Windows review build can coexist with earlier demos.
 Use `--uplands --raid-shot 150` to `154` for spawn, archive, relay, final gate and chart. Use `--home-shot 410`
 for the departure page. For a tour use `--uplands --site-shot all --screenshot PATH/`.
+
+The lab and mill each contain an optional machine circuit. The clues are part of the buildings. Use **E**
+while still at a control. Move or press **E** again to let go. Completed settings persist through a
+checkpoint. Leaving in the middle of a stroke restores the last complete setting. Released parts lie
+beside the machine until collected. A new raid starts with fresh settings.
+
+For motion review capture 810 frames at 30 fps with `--uplands --raid-shot 180` at normal gameplay distance
+or `--uplands --raid-shot 181` for the close camera. These review shots omit patrols and exercise actual
+use input. They visit the archive, relay, dial, slider twice, drawer, intake, return and press. The shot
+aborts if any grip fails to start or the control fails to reach the intended state.
 
 Rebuild from the repository root with NumPy, Pillow and SciPy. Use the newly built executable with refreshed assets for the last step.
 

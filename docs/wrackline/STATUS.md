@@ -12,6 +12,10 @@ A second destination at the ramp with a dry security raid, a lab archive and an 
 The open ridge has wooded flanks, three smaller sites and three staggered exits. The game README gives the routes
 and rebuild commands. Campaign version 2 reads version 1. Standalone raid version 3 reads version 2.
 The review launchers use an isolated profile. Keep this branch separate for review.
+The new instrument gallery and mill service level each have an optional circuit. `WorkMotion` supplies
+the moving pivots and the corresponding grip targets. The last completed settings live in the security
+section of a checkpoint. Older Uplands checkpoints start with both circuits idle.
+[Design and review notes](uplands.md) include spoilers.
 
 ## Third Windows review build
 

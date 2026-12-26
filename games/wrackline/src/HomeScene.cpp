@@ -356,7 +356,7 @@ void HomeScene::openOut(RaidOutFocus from) {
     }
     if (g.uplands) {
         const double length = rules.timesFor(g.profile.difficulty).length;
-        o.word = {"Copy the archive at Field Lab. Leave early via South Trail or link the Rolling Mill relay to open both service gates."};
+        o.word = {"The last shift left its records at Field Lab. Perimeter security is still running."};
         o.forecast = {{"South Trail seals", "with " + clockText(length * (1.0 - Raid::kSouth)) + " left"},
                       {"East Service seals", "with " + clockText(length * (1.0 - Raid::kEast)) + " left"},
                       {"West Service seals", "at zero"}};
@@ -443,7 +443,7 @@ ChartState HomeScene::chartState() const {
         s.line = "Perimeter lockdown in " + clockText(s.length);
         s.security = ChartState::Security{};
         for (const auto& e : exits)
-            s.ways.push_back({e.name, e.name == "South Trail" ? "Needs archive" : "Archive + relay", e.kind, {e.at.x, e.at.z}, 0.0, s.length * (e.name == "South Trail" ? Raid::kSouth : e.name == "East Service" ? Raid::kEast : 1.0)});
+            s.ways.push_back({e.name, e.name == "South Trail" ? "Footpath" : "Powered gate", e.kind, {e.at.x, e.at.z}, 0.0, s.length * (e.name == "South Trail" ? Raid::kSouth : e.name == "East Service" ? Raid::kEast : 1.0)});
     }
     s.times = g.uplands || g.town.number("Forecast", 0.0f) > 0.0f;
     s.untimed = "A Radio room would tell you the times.";

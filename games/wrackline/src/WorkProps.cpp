@@ -200,7 +200,8 @@ void RaidProps::controls(const Raid* raid, const std::optional<WorkMotion>& moti
         if (raid) return raid->control(d).before;
         return d == Device::Single || d == Device::Double ? 1 : 0;
     };
-    const bool pressure = state(Device::Press) || (raid && raid->ready(Device::Press));
+    const bool pressure = state(Device::Press) || (state(Device::Intake) && state(Device::Return) &&
+        ((raid && raid->ready(Device::Press)) || (motion && motion->device == Device::Return && motion->after == 1)));
     const bool vent = state(Device::Intake) && state(Device::Return) && !pressure;
     for (size_t i = 0; i < m_controls.size(); ++i) {
         Hardware& hardware = m_controls[i];
@@ -217,7 +218,7 @@ void RaidProps::controls(const Raid* raid, const std::optional<WorkMotion>& moti
         for (size_t j = 0; j < hardware.lamps.size(); ++j) {
             bool on = value != 0;
             if (d == Device::Single || d == Device::Double) on = value == static_cast<int>(j) + 1;
-            if (d == Device::Optics) on = value || (raid && raid->ready(d));
+            if (d == Device::Optics) on = !value && raid && raid->ready(d);
             if (d == Device::Press) on = pressure;
             if (d == Device::Archive) on = value == 0;
             const u32 shade = d >= Device::Intake && vent ? amber : on ? green : off;

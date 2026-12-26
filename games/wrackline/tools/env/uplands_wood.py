@@ -63,8 +63,8 @@ def spray(m, center, outward, length, width, rise, rng, mat, far, pine):
     for i in range(n):
         a = i * math.tau / n
         dx, dz = math.cos(a), math.sin(a)
-        r = (.76 if i % 2 else 1.13) * rng.uniform(.85, 1.12)
-        drop = (max(0., dx) ** 2 * .37 if pine else -.19) + rng.uniform(-.19, .13)
+        r = (.54 if i % 2 else 1.13) * rng.uniform(.85, 1.12)
+        drop = (max(0., dx) ** 2 * .61 if pine else -.19) + rng.uniform(-.24, .26)
         hem = center + r * (length * dx * outward + width * dz * side) - rise * drop * UP
         radial = dx * outward + dz * side
         p.append(hem)
@@ -110,7 +110,7 @@ def fir(index, far):
     # The same whorls and missing branches are retained across the detail switch.
     layout = np.random.default_rng(67 + index)
     rng = np.random.default_rng(301 + index)
-    tiers = int((h - skirt) / 1.35)
+    tiers = int((h - skirt) / 1.05)
     for i in range(tiers):
         t = i / tiers
         y = skirt + (h - skirt) * t
@@ -123,8 +123,14 @@ def fir(index, far):
             end = foot + length * out + (.52 * t - .18) * UP
             if not far:
                 m.tube([foot, .5 * (foot + end) - .2 * UP, end], .046 + length * .009, 5, BARK)
-            spray(m, .47 * foot + .53 * end, out, .62 * length, .40 * length,
-                  .94 + .16 * length, rng, PINE, far, True)
+            spray(m, .53 * foot + .47 * end, out, .58 * length, .32 * length,
+                  .53 + .13 * length, rng, PINE, far, True)
+            # Split the end into two drooping sprays to break the straight edge of each bough.
+            for sign in (-1, 1):
+                twig = .8 * out + sign * .6 * np.cross(out, UP)
+                center = foot + .69 * (end - foot) + .21 * length * twig
+                spray(m, center, twig, .35 * length, .15 * length,
+                      .22 + .12 * length, rng, PINE, True, True)
     spray(m, UP * (h - 1.25), axis(0), .61, .58, 1.5, rng, PINE, far, True)
     return m
 

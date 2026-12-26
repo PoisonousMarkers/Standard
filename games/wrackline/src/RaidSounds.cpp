@@ -562,7 +562,12 @@ void RaidSounds::events(Audio& audio, Soundscape& scape, const RaidGame& game) {
             if (e.text == phaseName(Phase::Slack)) scape.radio().sayOnce("radio_slack");
             break;
         case RaidFx::News: // PLACEHOLDER: only the radio's click; nobody has spoken the lines yet
-            if (raid.lockdown() && e.noise > 0.0f) play(audio, scape, "skip_call", mouth, How::Thing);
+            if (e.device != Device::Count) {
+                constexpr const char* effects[] = {"pack_open", "skip_call", "radio_open", "crate_tip", "hatch_open",
+                                                   "gate_walk", "gate_walk", "debris_fall"};
+                play(audio, scape, effects[static_cast<size_t>(e.device)], e.at, How::Thing);
+                if (e.device == Device::Return && raid.ready(Device::Press)) play(audio, scape, "skip_call", e.at, How::Thing);
+            } else if (raid.lockdown() && e.noise > 0.0f) play(audio, scape, "skip_call", mouth, How::Thing);
             else if (e.noise > 0.0f) {
                 play(audio, scape, "crate_tip", e.at, How::Thing);
                 play(audio, scape, "debris_fall", e.at, How::Thing);

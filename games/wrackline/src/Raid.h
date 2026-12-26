@@ -53,6 +53,7 @@ struct RaidEvent {
     vec3 at{0.0f};
     float noise = 0.0f; // metres it is heard from, for the machines; 0 = silent
     std::string text;   // a line for the screen; may be empty
+    Device device = Device::Count;
 };
 
 enum class RaidEnd { Left, Down, Sea, Locked };
