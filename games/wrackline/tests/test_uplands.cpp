@@ -38,6 +38,56 @@ struct NoSea : RaidTide {
     }
 };
 
+vec3 approach(Device d) {
+    const auto& s = Raid::station(d);
+    return {s.anchor.x, s.floor, s.anchor.z + 1.2f};
+}
+
+struct Controls {
+    RaidGame& game;
+    PhysicsWorld& physics;
+    static constexpr float dt = 1.0f / 60;
+
+    void tick(bool press = false, PlayerInput input = {}) {
+        game.step(input, {.pressed = press}, dt);
+        physics.step(dt);
+    }
+    void arrive(Device d) {
+        game.sim().motor().teleport(approach(d));
+        // Teleport starts in the air. Let the motor find the floor before touching the panel.
+        for (int i = 0; i < 10; ++i) tick();
+        REQUIRE(game.sim().motor().state() == MoveState::Ground);
+        REQUIRE(game.raid()->deviceAt(game.sim().motor().feet()) == d);
+        REQUIRE_FALSE(game.prompt().empty());
+    }
+    void start(Device d) {
+        arrive(d);
+        tick(true);
+        REQUIRE(game.motion());
+        REQUIRE(game.motion()->device == d);
+        CHECK(game.raid()->control(d).before == game.motion()->before);
+    }
+    void finish() {
+        REQUIRE(game.motion());
+        const auto move = *game.motion();
+        const float duration = move.duration();
+        REQUIRE(duration > 0);
+        int frames = 0;
+        while (game.motion() && frames * dt < duration + 2 * dt) {
+            tick();
+            ++frames;
+        }
+        REQUIRE_FALSE(game.motion());
+        CHECK(frames * dt >= duration - 2 * dt);
+        CHECK(game.raid()->control(move.device).before == move.after);
+    }
+    void operate(Device d) {
+        CAPTURE(Raid::station(d).name);
+        start(d);
+        finish();
+    }
+};
+
 struct Run {
     RaidRules rules;
     NoSea sea;
@@ -45,6 +95,7 @@ struct Run {
     RaidMap map = hills()->map();
     Raid raid{rules, Difficulty::Fair, sea, map, pack, 1};
     size_t south = gate(raid, "South Trail"), east = gate(raid, "East Service"), west = gate(raid, "West Service");
+    void use(Device d) { raid.step({approach(d), true, true}, 1); }
     void use(const vec3& terminal) { raid.step({terminal + vec3(0, 0, 1), true, true}, 1); }
 };
 } // namespace
@@ -103,19 +154,23 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(nav.isReachable(start, lab));
     CHECK(nav.isReachable(start, mill));
     CHECK(nav.isReachable(lab, mill));
+    for (Device d : {Device::Archive, Device::Relay, Device::Single, Device::Double,
+                     Device::Optics, Device::Intake, Device::Return, Device::Press}) {
+        CAPTURE(Raid::station(d).name);
+        const auto spot = walk(approach(d));
+        CHECK(game.raid()->deviceAt(spot) == d);
+        const auto& local = d == Device::Relay || d >= Device::Intake ? mill : lab;
+        CHECK(nav.isReachable(local, spot));
+        CHECK(nav.isReachable(spot, local));
+    }
     REQUIRE(game.map().exits.size() == 3);
     for (const auto& e : game.map().exits) {
         CAPTURE(e.name);
         CHECK(e.kind == ExitKind::Gate);
         CHECK(nav.isReachable(e.name == "South Trail" ? lab : mill, walk(e.board)));
     }
-    const auto use = [&](const vec3& at) {
-        game.sim().motor().teleport(at);
-        REQUIRE_FALSE(game.prompt().empty());
-        game.step({}, {.pressed = true}, 1.0f / 60);
-        physics.step(1.0f / 60);
-    };
-    use(lab);
+    Controls controls{game, physics};
+    controls.operate(Device::Archive);
     REQUIRE(game.raid()->archived());
     profile.raid = game.checkpoint();
     SaveSystem saves((ownTemp() / "uplands-live").string());
@@ -129,7 +184,7 @@ TEST_CASE("uplands: a working route to both consoles and every gate on the shipp
     CHECK(game.raid()->archived());
     CHECK_FALSE(game.raid()->linked());
     CHECK_FALSE(game.sim().context().tide);
-    use(mill);
+    controls.operate(Device::Relay);
     REQUIRE(game.raid()->linked());
     const auto& west = game.raid()->place(gate(*game.raid(), "West Service"));
     game.sim().motor().teleport(glm::mix(west.at, west.board, .45f));
@@ -273,4 +328,186 @@ TEST_CASE("uplands: a version 1 campaign still opens with its storage and Flats 
     CHECK_FALSE(campaign.deal(*hills()));
     REQUIRE(campaign.save());
     CHECK(saves.gameVersion() == 0);
+}
+
+TEST_CASE("uplands: each control can only be used on its floor and from the working side") {
+    Run r;
+    for (Device d : {Device::Archive, Device::Relay, Device::Single, Device::Double,
+                     Device::Optics, Device::Intake, Device::Return, Device::Press}) {
+        CAPTURE(Raid::station(d).name);
+        const vec3 feet = approach(d);
+        CHECK(r.raid.deviceAt(feet) == d);
+        CHECK_FALSE(r.raid.deviceAt(feet + vec3(0, 0, -2)));
+        CHECK_FALSE(r.raid.deviceAt(feet + vec3(0, 1, 0)));
+        CHECK_FALSE(r.raid.deviceAt(feet + vec3(2, 0, 0)));
+    }
+}
+
+TEST_CASE("uplands: the drawer follows both specimen counts and a dial can wrap past its mark") {
+    Run first;
+    first.use(Device::Optics);
+    CHECK(first.raid.control(Device::Optics).before == 0);
+    first.use(Device::Double);
+    first.use(Device::Double);
+    CHECK_FALSE(first.raid.ready(Device::Optics));
+    first.use(Device::Single);
+    CHECK(first.raid.ready(Device::Optics));
+    first.use(Device::Double);
+    CHECK_FALSE(first.raid.ready(Device::Optics));
+    Run r;
+    REQUIRE(r.raid.load(first.raid.save()));
+    CHECK(r.raid.control(Device::Double).before == 1);
+    CHECK(r.raid.control(Device::Single).before == 2);
+    r.use(Device::Double);
+    r.use(Device::Optics);
+    CHECK(r.raid.control(Device::Optics).before == 0);
+    r.use(Device::Double);
+    REQUIRE(r.raid.ready(Device::Optics));
+    r.use(Device::Optics);
+    CHECK_FALSE(r.raid.ready(Device::Optics));
+    CHECK_FALSE(r.raid.archived());
+    CHECK_FALSE(r.raid.linked());
+    CHECK_FALSE(r.raid.open(r.south));
+    for (Device d : {Device::Single, Device::Double, Device::Optics}) CHECK_FALSE(r.raid.deviceAt(approach(d)));
+    CHECK(r.raid.deviceAt(approach(Device::Press)) == Device::Press);
+}
+
+TEST_CASE("uplands: reverse valve order vents the accumulator, closing and reopening the return retries") {
+    Run first;
+    first.use(Device::Return);
+    first.use(Device::Intake);
+    CHECK_FALSE(first.raid.ready(Device::Press));
+    first.use(Device::Press);
+    CHECK(first.raid.control(Device::Press).before == 0);
+    Run r;
+    REQUIRE(r.raid.load(first.raid.save()));
+    CHECK_FALSE(r.raid.ready(Device::Press));
+    CHECK(r.raid.control(Device::Intake).before == 1);
+    CHECK(r.raid.control(Device::Return).before == 1);
+    r.use(Device::Return);
+    CHECK_FALSE(r.raid.ready(Device::Press));
+    r.use(Device::Return);
+    REQUIRE(r.raid.ready(Device::Press));
+    r.use(Device::Intake);
+    CHECK_FALSE(r.raid.ready(Device::Press));
+    r.use(Device::Intake);
+    CHECK_FALSE(r.raid.ready(Device::Press));
+    r.use(Device::Return);
+    r.use(Device::Return);
+    Run resumed;
+    REQUIRE(resumed.raid.load(r.raid.save()));
+    REQUIRE(resumed.raid.ready(Device::Press));
+    resumed.use(Device::Press);
+    CHECK_FALSE(resumed.raid.ready(Device::Press));
+    CHECK_FALSE(resumed.raid.linked());
+    for (Device d : {Device::Intake, Device::Return, Device::Press}) CHECK_FALSE(resumed.raid.deviceAt(approach(d)));
+}
+
+TEST_CASE("uplands: pre-puzzle checkpoints default to idle and invalid puzzle states are rejected") {
+    Run r;
+    r.use(Device::Archive);
+    auto old = r.raid.save();
+    old["security"].erase("bench");
+    r.use(Device::Single);
+    r.use(Device::Intake);
+    REQUIRE(r.raid.load(old));
+    CHECK(r.raid.archived());
+    CHECK(r.raid.control(Device::Single).before == 1);
+    CHECK(r.raid.control(Device::Intake).before == 0);
+    const auto valid = r.raid.save();
+    for (const char* key : {"single", "double", "charged", "press", "optics"}) {
+        CAPTURE(key);
+        auto broken = valid;
+        auto& b = broken["security"]["bench"];
+        if (std::string(key) == "single") b[key] = 0;
+        else if (std::string(key) == "double") b[key] = 4;
+        else b[key] = true;
+        CHECK_FALSE(r.raid.load(broken));
+        CHECK(r.raid.save() == valid);
+    }
+}
+
+TEST_CASE("uplands: cancelled work gives nothing and each optional reward survives a reload exactly once") {
+    const auto land = hills();
+    World world;
+    PhysicsWorld physics(world);
+    Navigation nav(world, physics);
+    Tuning tuning;
+    RaidRules rules;
+    const auto items = shippedLoot();
+    Art art;
+    RaidGame game(world, physics, nav, tuning, rules, items, art, land);
+    // Keep the two long sequences independent of patrol timing.
+    RaidPlan plan;
+    plan.posts = std::vector<Post>{};
+    game.plan(plan);
+    RaidProfile profile;
+    game.begin(profile, RaidGame::Kit::Free, 48);
+    Controls controls{game, physics};
+    const auto reload = [&] {
+        profile.raid = game.checkpoint();
+        std::string why;
+        REQUIRE_MESSAGE(game.resume(profile, &why), why);
+        REQUIRE_FALSE(game.motion());
+    };
+    const auto loose = [&](const char* id) {
+        int n = 0;
+        for (const auto& item : game.loot().ground())
+            if (item.stack.item == id) n += item.stack.count;
+        return n;
+    };
+    constexpr auto sight = "halyard_sight_magnified_3";
+    constexpr auto barrel = "halyard_barrel_long_3";
+    for (Device d : {Device::Optics, Device::Press}) {
+        controls.arrive(d);
+        controls.tick(true);
+        CHECK_FALSE(game.motion());
+    }
+    controls.start(Device::Single);
+    controls.tick();
+    controls.tick(true);
+    REQUIRE_FALSE(game.motion());
+    CHECK(game.raid()->control(Device::Single).before == 1);
+    controls.start(Device::Intake);
+    controls.tick(false, {.move = {1, 0}});
+    REQUIRE_FALSE(game.motion());
+    CHECK(game.raid()->control(Device::Intake).before == 0);
+
+    controls.start(Device::Double);
+    for (int i = 0; i < 24; ++i) controls.tick();
+    REQUIRE(game.motion());
+    reload();
+    CHECK(game.raid()->control(Device::Double).before == 1);
+    controls.operate(Device::Double);
+    controls.operate(Device::Intake);
+    reload();
+    CHECK(game.raid()->control(Device::Double).before == 2);
+    CHECK(game.raid()->control(Device::Intake).before == 1);
+    controls.operate(Device::Double);
+    controls.operate(Device::Single);
+    controls.operate(Device::Return);
+    REQUIRE(game.raid()->ready(Device::Optics));
+    REQUIRE(game.raid()->ready(Device::Press));
+    for (Device d : {Device::Optics, Device::Press}) {
+        const auto id = d == Device::Optics ? sight : barrel;
+        CAPTURE(id);
+        controls.start(d);
+        for (int i = 0; i < 12; ++i) controls.tick();
+        controls.tick(true);
+        REQUIRE_FALSE(game.motion());
+        CHECK(game.raid()->ready(d));
+        CHECK(loose(id) == 0);
+        controls.operate(d);
+        REQUIRE(loose(id) == 1);
+        reload();
+        REQUIRE(loose(id) == 1);
+        CHECK_FALSE(game.raid()->deviceAt(approach(d)));
+        CHECK_FALSE(game.raid()->ready(d));
+        controls.tick(true);
+        CHECK_FALSE(game.motion());
+        // A second use may pick the loose part up. It must never create another.
+        CHECK(loose(id) + game.loot().pack.count(id) == 1);
+    }
+    CHECK_FALSE(game.raid()->archived());
+    CHECK_FALSE(game.raid()->linked());
 }
