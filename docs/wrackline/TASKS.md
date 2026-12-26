@@ -52,6 +52,11 @@ upstairs, archive interruptions, checkpoint recovery, all three gates, West Culv
 
 ## Uplands review
 
+For woodland changes, run `python -m unittest test_uplands_landscape` from the environment
+tools folder. Check needle edges in low sun and follow the northern trail both ways.
+Check the culvert and hoist approaches with the five-exit build. Review the change
+to distant trees at 150 m in motion and compare frame times from the south trailhead.
+
 On `codex/uplands`, review the timing of the south and east closures, whether the mill detour pays for itself,
 and sightlines from Lookout into the rear approaches. The new sites borrow loot tables from the Flats pending balance feedback.
 The Uplands generators, chart and navigation files live separately from the Flats assets.

@@ -107,7 +107,7 @@ def land():
     stone = np.maximum(stone, .65 * smooth((drainage + .29 * clumps - 1.65) / 1.4))
     verge = noise(128, 2.8)
     tread = 1.47 + .38 * clumps + .22 * verge
-    dirt = smooth((tread - trail) / 1.21) * (.83 + .13 * gullies + .08 * verge)
+    dirt = smooth((tread - trail) / 1.21) * np.clip(.83 + .13 * gullies + .08 * verge, 0, 1)
     track = smooth((3.54 + .38 * clumps + .18 * verge - road) / 1.48)
     track *= .86 + .14 * smooth((road - .45) / .7)
     # Bare loading aprons beside the buildings give way to rough verges.
@@ -176,6 +176,8 @@ def write_land(s):
     duff = layers[..., 0] * .91 * (1 - smooth((roots - .9) / 2.25))
     layers[..., 0] -= duff
     layers[..., 1] += duff
+    if not np.isfinite(layers).all() or layers.min() < 0 or layers.max() > 1:
+        raise ValueError("Invalid Uplands terrain weights")
     paint = np.rint(layers * 255).astype("u1")
     Image.fromarray(paint).save(out / "uplands.layers.png")
     hard = Image.fromarray(paint[..., 3]).resize((3600, 3600), Image.Resampling.BILINEAR)

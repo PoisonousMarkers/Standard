@@ -230,6 +230,13 @@ Surface readSurface(PSInput input) {
     float4 texel = SAMPLE_TILED(AlbedoMap, tile, input.uv);
     s.albedo = input.color.rgb * texel.rgb;
     s.alpha = input.color.a * texel.a;
+#if !defined(FOLIAGE)
+    // The fractional part marks cutouts. The integer part enables the emissive map.
+    if (frac(input.flags.w) > 0.0) {
+        clip(texel.a - 0.36);
+        s.alpha = 1.0;
+    }
+#endif
     s.metallic = input.surface.x;
     s.roughness = input.surface.y;
     s.occlusion = 1.0;

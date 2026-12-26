@@ -1,5 +1,15 @@
 # WRACKLINE: where it stands
 
+## Uplands woodland review, 26 December 2026
+
+On `codex/forest`, the central climb has given way to offset shoulders, lower saddles
+and drainage cuts. Field walls and gritstone break up the long approaches. Five fir
+forms share their branching pattern between the near and distant models. The original
+cutout sprays use `_cutout.png` on external mesh albedos, with the same 0.36 threshold
+in the generator and raster passes. Shadow proxies still approximate whole shoots.
+Use the five-exit runtime alongside this map for West Culvert and North Hoist.
+
+
 25 December 2026. Keep this page true: whoever finishes or starts something changes it in the same pull request.
 
 `main` has demo version 8 plus the newest map fixes: the start page, the town High Staithe with traders and workshops, raids on

@@ -481,7 +481,8 @@ of wrecks and other debris.
 At the High Staithe ramp, select **Uplands** and choose **Deploy to Uplands**.
 **M** opens the survey sheet. Each ground keeps its own marks. The free kit, your own kit, search, wounds and returns to town work as on the Flats.
 
-You start at the south trailhead facing north. The direct climb exposes you on the ridge. The woodland paths
+You start at the south trailhead facing north. The exposed shoulders offer a view over the lower saddles.
+Follow the cuts and broken stone walls to stay below the skyline. The woodland paths
 lead past the Sawmill to the west and the Nursery to the east. Lookout overlooks the rear service track.
 All five exits are available at deployment. The Field Lab archive and Rolling Mill relay are optional.
 Use **E** at either terminal in any order. Both can attract patrols.

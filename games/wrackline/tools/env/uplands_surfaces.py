@@ -1,6 +1,6 @@
 """Original dry ground, deeply fissured bark, paired needles and broadleaf litter."""
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from textures import OUT, Canvas, save, sat, smooth
 
@@ -47,6 +47,28 @@ def ground():
         material(name, c, rgb, height, rough, terrain=True)
 
 
+def fir_spray():
+    """One woody rachis, tiered side shoots and combs of current-year growth."""
+    mask = Image.new("L", (512, 512))
+    draw = ImageDraw.Draw(mask)
+    rng = np.random.default_rng(473)
+    draw.line((0, 256, 503, 256), 255, 9)
+    for sign in (-1, 1):
+        for x in range(5, 467, 22):
+            t = x / 470
+            length = (1 - t)**.55 * rng.uniform(.57, 1.10)
+            dx = min(496-x, 56 + 108*length)
+            dy = sign * (17 + 189*length)
+            draw.line((x, 256, x+dx, 256+dy), 255, 6)
+            for u in np.arange(0, 1, .028):
+                a, b = x + dx*u, 256 + dy*u
+                reach = rng.uniform(10, 38) * (1 - .65*u)
+                for side in (-1, 1):
+                    draw.line((a, b, min(506, a+reach*(.7+side)),
+                               b+sign*reach*(.92-side*.5)), 255, int(rng.integers(3, 7)))
+    return np.asarray(mask)
+
+
 def vegetation():
     c = Canvas(85, 512, 1024, 1.8, 3.6)
     split, knot, fibre = c.noise(.14, .37), c.noise(.45, .42), c.noise(.036, .23)
@@ -71,4 +93,11 @@ def vegetation():
                                       .055 if i else .013, bend=.24)
         light = .74 + .13 * patch + .155 * shadow + .082 * grain + relief * (.63 * tint + .25 * tip)
         height = .001 * shadow + .0018 * relief * (.5 + tint) + .00025 * grain
-        material(name, c, light[..., None] * np.array(tone), height, .82 - .13 * relief)
+        rgb = light[..., None] * np.array(tone)
+        rough = .82 - .13 * relief
+        if name == "pine":
+            rgba = np.dstack([np.rint(sat(rgb) * 255).astype("u1"), fir_spray()])
+            Image.fromarray(rgba).save(OUT / "uplands_pine_cutout.png")
+            save("uplands_pine", None, c.normal(height), sat(rough))
+        else:
+            material(name, c, rgb, height, rough)
