@@ -52,7 +52,7 @@ UiScrollView& scrollView(UiNode& parent) {
 }
 // `off` only looks it: a disabled node can't have the focus, and pressing this one says what is missing.
 struct Button : SignButton {
-    enum class Kind { Plain, Strong, Dark, Nav }; // Strong: the one thing to do here. Dark: on a plate.
+    enum class Kind { Plain, Strong, Dark, Nav, Section }; // Strong: the one thing to do here. Dark: on a plate.
     Kind kind = Kind::Plain;
     bool off = false, chosen = false;
     bool denies = true; // `off` means that pressing it does nothing, and it sounds like that
@@ -88,6 +88,21 @@ struct Button : SignButton {
 
 protected:
     virtual void look() {
+        if (kind == Kind::Section) {
+            style = {};
+            style.radius = 5.0f;
+            style.bold = true;
+            style.fontSize = size;
+            style.clickSound = uiSound("ui_click");
+            style.normal.text = chosen ? kInk : kCream;
+            style.normal.background = chosen ? color::hex(0xf3f7f6, 1.0f) : color::hex(0x182329, 0.90f);
+            style.normal.border = vec4(1,1,1,0.21f);
+            style.normal.borderWidth = 1.0f;
+            style.hover = style.pressed = style.focused = style.normal;
+            style.hover.background = chosen ? vec4(1.0f) : color::hex(0x344850, 1.0f);
+            style.pressed = style.hover;
+            return;
+        }
         if (kind == Kind::Nav) {
             style = {};
             style.fontSize = size;
@@ -402,6 +417,20 @@ struct HomeScreen::Impl {
     Town* town = nullptr;
     Actions actions;
     std::vector<Tab> tabs;
+    enum Section { GearSection, MarketSection, WorkshopSection, ProgressSection, SectionCount };
+    struct Group {
+        const char* name;
+        const char* icon;
+        Button* button = nullptr;
+        size_t last = 0;
+    };
+    Group groups[SectionCount] = {{"Gear", "storage"}, {"Market", "trade"}, {"Workshop", "workshops"}, {"Progress", "skills"}};
+    static Section sectionOf(const std::string& page) {
+        if (page == "Storage" || page == "Looks") return GearSection;
+        if (page == "Trade" || page == "Contracts") return MarketSection;
+        if (page == "Workshops" || page == "Build" || page == "Upgrades") return WorkshopSection;
+        return ProgressSection;
+    }
     size_t added = 0; // pages from outside
     size_t current = 0;
     bool open = false, wait = false, pad = false;
@@ -431,7 +460,7 @@ struct HomeScreen::Impl {
         column->anchorTo(anchor::TopLeft, -0.5f * (1.0f - s) * size).setSize(px(size.x), px(size.y));
         const float inset = shop ? 66.0f : kMargin;
         column->setPadding(UiEdges(inset, 20.0f));
-        pages->setPadding(UiEdges(std::max(x / s - inset, 0.0f), shop ? 20.0f : 0.0f, 0, 0));
+        pages->setPadding(UiEdges(std::max(x / s - inset, 0.0f), 0, 0, 0));
         facts->setVisible(!shop || !actions.back);
         if (!dim) return;
         const float start = shop ? std::max(0.0f, x - 12.0f) : x;
@@ -553,7 +582,12 @@ struct HomeScreen::Impl {
         if (i != current && tab()->page.show) tab()->page.show(false);
         const bool same = i == current;
         current = i;
+        const Section section = sectionOf(tabs[i].page.name);
+        groups[section].last = i;
+        for (Group& group : groups)
+            if (group.button) group.button->set(false, &group == &groups[section]);
         for (size_t k = 0; k < tabs.size(); ++k) {
+            tabs[k].button->setVisible(sectionOf(tabs[k].page.name) == section);
             tabs[k].body->setVisible(k == i);
             tabs[k].button->set(false, k == i);
         }
@@ -1446,21 +1480,39 @@ struct HomeScreen::Impl {
         description = &label(*vendor, "", 20.0f, kCream);
 
         UiNode& all = *(column = &root->add<UiNode>());
-        all.setGap(16.0f);
+        all.setGap(10.0f);
         tabRow = &all.add<UiNode>();
         tabRow->row().setAlign(UiAlign::Center).setGap(12.0f).setHeight(px(72.0f));
         picture(*tabRow, sign("staithe"), vec2(38.0f), kCream);
         label(*tabRow, "High Staithe", 29.0f, kCream, true).setWidth(fill());
-        turnLeft = &tabRow->add<KeyHints>();
+        for (int k = 0; k < SectionCount; ++k) {
+            Group& group = groups[k];
+            const auto first = std::find_if(tabs.begin(), tabs.end(), [k](const Tab& t) { return sectionOf(t.page.name) == k; });
+            if (first == tabs.end()) continue;
+            group.last = static_cast<size_t>(first - tabs.begin());
+            if (k == WorkshopSection) {
+                for (size_t i = 0; i < tabs.size(); ++i)
+                    if (tabs[i].page.name == "Workshops") group.last = i;
+            }
+            Button& b = mouseButton(*tabRow, group.name, [this, k] { showPage(groups[k].last); }, 23.0f);
+            b.be(Button::Kind::Section);
+            b.setSign(group.icon);
+            b.setPadding(UiEdges(58, 9, 22, 9)).setSize(px(222), px(62));
+            group.button = &b;
+        }
+        UiNode& sub = all.add<UiNode>();
+        sub.row().setAlign(UiAlign::Center).setGap(10.0f).setHeight(px(45.0f));
+        facts = &sub.add<UiNode>();
+        facts->row().setAlign(UiAlign::Center).setGap(26.0f);
+        sub.add<UiNode>().setWidth(fill());
+        turnLeft = &sub.add<KeyHints>();
         for (size_t i = 0; i < tabs.size(); ++i) {
-            Button& b = mouseButton(*tabRow, tabs[i].page.name, [this, i] { showPage(i); }, 21.0f);
+            Button& b = mouseButton(sub, tabs[i].page.name, [this, i] { showPage(i); }, 21.0f);
             b.be(Button::Kind::Nav);
-            b.setPadding(UiEdges(12.0f, 10.0f)).setHeight(px(67.0f));
+            b.setPadding(UiEdges(18.0f, 6.0f)).setHeight(px(44.0f));
             tabs[i].button = &b;
         }
-        turnRight = &tabRow->add<KeyHints>();
-        facts = &all.add<UiNode>();
-        facts->row().setJustify(UiJustify::End).setAlign(UiAlign::Center).setGap(26.0f);
+        turnRight = &sub.add<KeyHints>();
         money = &label(*facts, "", 22.0f, kCream, true);
         moraleBox = morale = &label(*facts, "", 20.0f, kSoft);
         raids = &label(*facts, "", 20.0f, kSoft);
@@ -1518,7 +1570,7 @@ struct HomeScreen::Impl {
             if (line.ends_with("  close")) line.replace(line.size() - 5, 5, "walk around");
         }
         if (trading() && actions.back && !dialog->visible() && ui->focused() != out)
-            line = pad ? "RB  Trade     X  Trader     RS  Details     View" : "E  Trade     X  Trader     D  Details     G";
+            line = pad ? "LS  Filter     RB  Trade     X  Trader     RS  Details     View" : "C  Filter     E  Trade     X  Trader     D  Details     G";
         setText(*hints, line);
     }
 

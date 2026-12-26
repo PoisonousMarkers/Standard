@@ -192,8 +192,8 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     const float x = stripCentre(ink, m_page);
     const float half = math::lerp(kHalf, std::clamp(ink.size.x * 0.5f - kPageWide - kPageGap, kStripMinimumHalf, kHalf), ease(m_page));
     const std::string extra = m.hazard && m_all > 0.0f && (lowHere() || m.hazard->urgent()) ? m.hazard->more() : "";
-    compass(ink, half);
     float below = readings(ink, half);
+    compass(ink, half);
     if (!extra.empty() && ink.measure(extra, kSmall).x < 2.0f * half) {
         reading(ink, extra, {x, below + 10.0f}, kSmall, fade(kWhite, m_all), HudInk::Middle);
         below += ink.sized(kSmall) + 10.0f;
@@ -369,6 +369,8 @@ float HudTop::readings(HudInk& ink, float half) const {
     const float width = place + clockWidth + (wrap || weather == 0.0f ? 0.0f : weather + kGap);
     const float row = ink.sized(kTime) + 9.0f;
     const float y = wrap ? kRow + row : kRow, end = split ? y + row : y;
+    // The pack replaces the edge fade. Include every wrapped tide row against bright skies.
+    if (m.packOpen) ink.box({centre - half, kTop - 6.0f}, {2.0f * half, end - kTop + 29.0f}, fade(kGraphite, 0.65f * ease(m_page)), 4.0f);
     float x = centre - 0.5f * width;
     const auto dot = [&](float at) { ink.box({at - 2.0f, kRow - 2.0f}, vec2(4.0f), fade(kWhite, 0.65f), 2.0f); };
     if (!name.empty()) {

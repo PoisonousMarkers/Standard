@@ -2,6 +2,7 @@
 #include "Fittings.h"
 #include "UiSounds.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <set>
 #include <utility>
@@ -76,6 +77,31 @@ struct TradePage::Impl {
     // Theirs is what the trader has or wants for it; Ours is yours.
     enum class Side { Theirs, Ours };
 
+    enum class Group { All, Weapons, Ammo, Mods, Plans, Gear, Aid, Supplies, Goods, Scrap, Parts, Power, Cores, Count };
+    static constexpr size_t kGroups = static_cast<size_t>(Group::Count);
+    static constexpr std::array<const char*, kGroups> groupNames{
+        "All", "Weapons", "Ammo", "Mods", "Plans", "Gear", "Aid", "Supplies", "Goods", "Scrap", "Parts", "Power", "Cores"};
+    Group groupOf(const std::string& id) const {
+        const ItemDef* d = thing(id);
+        if (!d) return Group::Supplies;
+        switch (d->kind) {
+        case ItemKind::Gun: return Group::Weapons;
+        case ItemKind::Ammo: return Group::Ammo;
+        case ItemKind::Mod: return Group::Mods;
+        case ItemKind::Plan:
+        case ItemKind::Page: return Group::Plans;
+        case ItemKind::Pack:
+        case ItemKind::Wear: return Group::Gear;
+        case ItemKind::Aid: return Group::Aid;
+        case ItemKind::Goods: return Group::Goods;
+        case ItemKind::Scrap: return Group::Scrap;
+        case ItemKind::Part: return Group::Parts;
+        case ItemKind::Power: return Group::Power;
+        case ItemKind::Core: return Group::Cores;
+        default: return Group::Supplies;
+        }
+    }
+
     // A thing on a shelf or on the table.
     struct Tile : UiButton {
         Impl* m;
@@ -148,6 +174,8 @@ struct TradePage::Impl {
     };
     // A place full of tiles. They stay and only show something else, so nothing is deleted while a click runs in it.
     struct Shelf {
+        Group filter = Group::All;
+        std::array<bool, kGroups> available{};
         UiScrollView* view = nullptr;
         UiNode* grid = nullptr;
         UiLabel* nothing = nullptr;
@@ -221,6 +249,8 @@ struct TradePage::Impl {
     UiLabel *name = nullptr, *balance = nullptr, *about = nullptr, *amount = nullptr, *details = nullptr, *stockHead = nullptr;
     OneLine *after = nullptr, *itemName = nullptr, *kind = nullptr, *inStore = nullptr;
     UiButton *deal = nullptr, *inspect = nullptr, *modes[2]{};
+    UiNode* filters = nullptr;
+    std::array<UiButton*, kGroups> categories{};
     Preview* preview = nullptr;
     UiScrollView* factsView = nullptr;
     bool inspecting = false;
@@ -403,6 +433,36 @@ struct TradePage::Impl {
         host.say(text);
         host.acted();
     }
+    // Filter the two stock lists independently. Never filter the contents of the order.
+    void filterShelf(Shelf& s, std::vector<std::string>& stock) {
+        s.available.fill(false);
+        s.available[0] = !stock.empty();
+        for (const auto& id : stock) s.available[static_cast<size_t>(groupOf(id))] = true;
+        if (!s.available[static_cast<size_t>(s.filter)]) {
+            s.filter = Group::All;
+            s.view->setScroll(0.0f);
+        }
+        if (s.filter != Group::All)
+            std::erase_if(stock, [&](const std::string& id) { return groupOf(id) != s.filter; });
+    }
+    void selectGroup(size_t index) {
+        auto& s = shelf(side, false);
+        if (held.count > 0 || !s.available[index] || index == static_cast<size_t>(s.filter)) return;
+        s.filter = static_cast<Group>(index);
+        s.view->setScroll(0.0f);
+        ui->setFocus(nullptr);
+        item.clear();
+        place = 0;
+        refresh();
+        host.focus(start());
+    }
+    void nextGroup() {
+        const auto& s = shelf(side, false);
+        for (size_t offset = 1; offset < kGroups; ++offset) {
+            const size_t i = (static_cast<size_t>(s.filter) + offset) % kGroups;
+            if (s.available[i]) return selectGroup(i);
+        }
+    }
     void browse(Side s) {
         if (side == s || held.count > 0) return;
         auto& target = shelf(s, false);
@@ -423,6 +483,16 @@ struct TradePage::Impl {
             modes[i]->children().front()->setVisible(active);
         }
         setText(*stockHead, side == Side::Theirs ? "Stock" : "Owned");
+        const auto& stock = shelf(side, false);
+        filters->setVisible(!stock.items.empty());
+        for (size_t i = 0; i < kGroups; ++i) {
+            auto& b = *categories[i];
+            b.setVisible(stock.available[i]);
+            if (!stock.available[i]) continue;
+            const bool selected = i == static_cast<size_t>(stock.filter);
+            dress(b, 17, selected, selected);
+            if (!selected) b.style.normal.background = vec4(1, 1, 1, 0.06f);
+        }
     }
     Counter offer() const {
         if (!on.empty() || item.empty()) return on;
@@ -446,7 +516,10 @@ struct TradePage::Impl {
         place = 0;
         side = Side::Theirs;
         full = false;
-        for (Shelf& s : shelves) s.view->setScroll(0.0f);
+        for (Shelf& s : shelves) {
+            s.filter = Group::All;
+            s.view->setScroll(0.0f);
+        }
         refresh();
         if (page) host.focus(start());
     }
@@ -541,6 +614,8 @@ struct TradePage::Impl {
         }
         for (const auto& [id, n] : on.take) take.push_back(id);
         for (const auto& [id, n] : on.give) give.push_back(id);
+        filterShelf(shelves[0], sells);
+        filterShelf(shelves[1], buys);
         restock(shelves[0], std::move(sells));
         restock(shelves[1], std::move(buys));
         restock(tables[0], std::move(take));
@@ -711,6 +786,13 @@ struct TradePage::Impl {
             modes[i]->setPadding(UiEdges(0, 8));
             underline(*modes[i]);
         }
+        filters = &left.add<UiNode>();
+        filters->row().setWrap().setGap(5.0f).setPadding(UiEdges(0.0f, 3.0f));
+        for (size_t i = 0; i < kGroups; ++i) {
+            auto& b = small(*filters, groupNames[i], [this, i] { selectGroup(i); }, std::string("trade_filter_") + groupNames[i]);
+            b.setPadding(UiEdges(7, 5));
+            categories[i] = &b;
+        }
         UiNode& columns = strip(left, 42);
         columns.setPadding(UiEdges(12, 0, 26, 0));
         label(columns, "Item", 18, muted).setWidth(sd::fill());
@@ -767,7 +849,7 @@ struct TradePage::Impl {
         amount->wrap = false;
         step("+1", 1);
         step("+10", 10);
-        small(stepper, "All", [this] { moveAll(side, item); }, "trade_all").setWidth(px(46));
+        small(stepper, "Max", [this] { moveAll(side, item); }, "trade_all").setPadding(UiEdges(3, 6)).setWidth(px(48));
 
         deal = &button(table, "", 23);
         deal->setHeight(px(64)).setId("home_deal").setFocusable(false); // E/RB always acts on the selected row
@@ -838,6 +920,7 @@ void TradePage::update(Input& in, float dt, bool ready) {
         const auto& all = i.town->data().traders;
         i.chooseTrader(static_cast<size_t>(i.trader() - all.data() + 1) % all.size());
     }
+    if (took(SDL_SCANCODE_C, SDL_GAMEPAD_BUTTON_LEFT_STICK)) i.nextGroup();
     if (took(SDL_SCANCODE_F, SDL_GAMEPAD_BUTTON_NORTH)) {
         const Impl::Tile* t = i.tile(i.ui->focused());
         if (t && t->table) i.move(i.side, i.item, -i.laid(i.side, i.item));
@@ -863,8 +946,8 @@ void TradePage::update(Input& in, float dt, bool ready) {
 }
 
 std::string TradePage::hints(bool pad) const {
-    return pad ? "Left/right  buy/sell    A  add    Y  all    LB  remove    RB  trade    X  trader    RS  details"
-               : "Left/right  buy/sell    Enter  add    F  all    R  remove    E  trade    X  trader    D  details";
+    return pad ? "Left/right  buy/sell    LS  filter    A  add    Y  all    LB  remove    RB  trade    X  trader    RS  details"
+               : "Left/right  buy/sell    C  filter    Enter  add    F  all    R  remove    E  trade    X  trader    D  details";
 }
 
 } // namespace wl
