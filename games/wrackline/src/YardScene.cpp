@@ -81,7 +81,7 @@ void yardArt(Renderer& r, Art& art, bool pass02) {
 }
 
 void YardScene::onEnter() {
-    if ((m_options.shot >= 17 && m_options.shot <= 22) || (m_options.shot >= 28 && m_options.shot <= 35)) m_options.gadgets = true; // staged moments of theirs
+    if (m_options.shot >= 17 && m_options.shot <= 22) m_options.gadgets = true; // staged moments of theirs
     app().setDebugOverlayVisible(false); // F3 brings the engine stats back
     Renderer& r = app().renderer();
     yardLook(*this);
@@ -512,7 +512,7 @@ void YardScene::gather() {
 void YardScene::fixedUpdate(float dt) {
     gather();
     if (menuOpen()) return;
-    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot == 26 || (m_options.shot >= 28 && m_options.shot <= 35)) stageStep();
+    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot == 26) stageStep();
     if (m_options.selftest) selftestStep();
     m_sim->step(m_input, dt);
     stepped();

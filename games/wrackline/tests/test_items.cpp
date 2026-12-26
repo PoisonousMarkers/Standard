@@ -58,7 +58,8 @@ TEST_CASE("items: every weight lies in the range for its kind") {
             CHECK(i.kg * static_cast<float>(i.stack) <= d.rules.packKg); // a full stack can be carried
         }
         INFO(kindName(r.kind));
-        if (r.kind != ItemKind::Tool) CHECK(n > 0);
+        if (r.kind == ItemKind::Tool) CHECK(n == 0);
+        else CHECK(n > 0);
     }
 }
 

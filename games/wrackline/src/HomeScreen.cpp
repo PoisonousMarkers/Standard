@@ -497,6 +497,11 @@ struct HomeScreen::Impl {
         const ItemDef* d = thing(id);
         return d ? d->name : id;
     }
+    std::string recipeName(const Recipe& r) const {
+        // Alternate batches of the same item need distinct names in the recipe list.
+        const std::string name = itemName(r.makes.item);
+        return r.id == r.makes.item ? name : times(name, r.makes.count);
+    }
     std::string workshopName(const std::string& id) const {
         const Workshop* w = town->data().workshop(id);
         return w ? w->name : id;
@@ -527,7 +532,7 @@ struct HomeScreen::Impl {
         for (const Recipe& r : town->data().recipes) {
             const int n = town->knows(r) ? in(r.cost, item) : 0;
             if (n == 0) continue;
-            if (familyOf(r).empty()) builds += (builds.empty() ? "" : "; ") + times(itemName(r.makes.item), r.makes.count) + " " + std::to_string(n);
+            if (familyOf(r).empty()) builds += (builds.empty() ? "" : "; ") + recipeName(r) + " " + std::to_string(n);
             else fewest = fewest == 0 ? n : std::min(fewest, n), most = std::max(most, n);
         }
         if (most > 0) builds += (builds.empty() ? "Gun parts " : "; gun parts ") + std::to_string(fewest) + (most > fewest ? " to " + std::to_string(most) : "");
@@ -1193,7 +1198,7 @@ struct HomeScreen::Impl {
                     break;
                 }
             }
-            row.show(thing(r.makes.item), times(itemName(r.makes.item), r.makes.count), state, "", !ready, key == b.key);
+            row.show(thing(r.makes.item), recipeName(r), state, "", !ready, key == b.key);
             if (ready && !(row.chosen && row.well)) row.a->color = kReady;
         }
 
