@@ -4,6 +4,7 @@
 #include "GunLevels.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace wl {
 
@@ -11,15 +12,33 @@ using namespace hud;
 
 namespace {
 
-constexpr float kCardWide = 352.0f, kHead = 32.0f, kBody = 64.0f, kStrip = 32.0f, kStripGap = 5.0f; // units
+constexpr float kCardWide = 352.0f, kStrip = 36.0f, kStripGap = 5.0f;
 constexpr vec2 kTile(66.0f, 76.0f);
 constexpr float kTileGap = 7.0f, kToolGap = 14.0f, kTilesWide = 3.0f * kTile.x + 2.0f * kTileGap, kApart = 12.0f;
 constexpr float kRow = 38.0f, kNeeds = 16.0f, kRowGap = 4.0f; // kNeeds: more, for one that says what it is wanted for
 constexpr size_t kMostFinds = 4;
-constexpr float kLoadHigh = 88.0f, kSlowFrom = 15.0f; // kg: PlayerMotor::loadFactor
+constexpr float kLoadHigh = 54.0f;
 constexpr float kSwapTime = 0.18f;
 
-TextureRef gunSide(int gun) { return art(std::string("hud/gear_gun_") + weaponItem(gun) + ".png"); }
+const vec4 kShadow(0.02f, 0.04f, 0.06f, 0.65f);
+
+// Anchor the reserve and the firing mode against the same edge, even while changing guns.
+float labelRight(HudInk& ink, const std::string& text, vec2 at, float size, vec4 colour) {
+    ink.line(text, at + vec2(0, 2), size, fade(kShadow, colour.a), HudInk::Right);
+    return ink.line(text, at, size, colour, HudInk::Right).x;
+}
+
+float numberRight(HudInk& ink, int count, vec2 at, float size, vec4 colour, HudInk::Face face) {
+    const auto text = std::to_string(std::max(count, 0));
+    ink.figures(text, at + vec2(0, 2), size, kShadow, HudInk::Right, face);
+    return ink.figures(text, at, size, colour, HudInk::Right, face);
+}
+
+std::string gunName(int weapon, int level) {
+    std::string name = weaponName(weapon);
+    if (level > 1) name += std::string(" ") + levelName(level);
+    return name;
+}
 
 } // namespace
 
@@ -28,7 +47,7 @@ void HudGear::start(const HudState& s) {
     m_finds.clear();
     m_used.fill(100.0f);
     m_swapped = m_chosen = m_loadFor = 100.0f;
-    m_load = m_loadWas = std::max(s.load, 0.0f);
+    m_load = std::max(s.load, 0.0f);
     m_loadShown = 0.0f, m_open = s.packOpen ? 1.0f : 0.0f, m_away = s.gadgetAimed || s.lineAimed ? 1.0f : 0.0f;
 }
 
@@ -38,15 +57,11 @@ void HudGear::update(const HudState& s, float dt) {
     for (Find& f : m_finds) f.age += dt, f.came += dt;
     std::erase_if(m_finds, [](const Find& f) { return f.age >= f.stays(); });
 
-    if (s.weapon != m.weapon || s.gunKey != m.gunKey) m_swapped = 0.0f;
-    if (s.gadget != m.gadget) m_chosen = 0.0f;
+    if (s.weapon != m.weapon || s.gunKey != m.gunKey || s.bare != m.bare) m_swapped = 0.0f;
+    if (s.gadget != m.gadget || s.gadgetAimed != m.gadgetAimed || s.gadgetCounts != m.gadgetCounts) m_chosen = 0.0f;
     for (size_t i = 0; i < m_used.size(); ++i)
         if (s.gadgetCounts[i] < m.gadgetCounts[i]) m_used[i] = 0.0f;
-    if (std::abs(s.load - m.load) > 0.005f && m.load >= 0.0f) {
-        if (m_loadFor >= 4.0f) m_loadWas = m.load; // several things soon after each other count as one change
-        m_loadFor = 0.0f;
-    }
-    if (m_loadFor >= 4.0f) m_loadWas = math::damp(m_loadWas, m.load, 5.0f, dt); // no longer new
+    if (std::abs(s.load - m.load) > 0.005f && m.load >= 0.0f) m_loadFor = 0.0f;
     m_load = math::damp(m_load, std::max(s.load, 0.0f), 7.0f, dt);
     const bool shows = s.load >= 0.0f && s.loadMost > 0.0f && (m_loadFor < 4.0f || s.loadFactor < 0.90f || s.load > s.loadMost + 0.005f);
     m_loadShown = math::saturate(m_loadShown + (shows ? dt / 0.15f : -dt / 0.40f));
@@ -71,63 +86,50 @@ void HudGear::took(const HudFind& find) {
 
 // --- The gun in your hands ----------------------------------------------------------------------
 
-void HudGear::card(HudInk& ink, vec2 at) const {
-    const float in = ease(m_swapped / kSwapTime), before = ink.alpha;
-    // Keep the pale key on the active gun, leaving the rest of the header dark.
-    const float hand = 1.0f - ease(m_away);
-    const vec2 slide((1.0f - in) * 22.0f, 0.0f);
-    ink.box(at, {kCardWide, kHead + kBody}, fade(kGraphite, 0.84f), 5.0f);
-    ink.box(at + vec2(9.0f, 4.0f), {29.0f, kHead - 8.0f}, glm::mix(kDarkShell, kCeramic, hand), 3.0f);
-    ink.crisp(at + vec2(10.0f, kHead), {kCardWide - 20.0f, 1.0f}, kFaint);
-    const float fresh = before * (0.40f + 0.60f * in); // what is new comes in; the numbers change at once and stay plain
-    ink.alpha = fresh;
-    ink.line(std::to_string(m.gunKey), at + vec2(23.5f, 0.5f * kHead), 18.0f, glm::mix(kWhite, kInk, hand), HudInk::Middle, HudInk::Bold);
-    const std::string name = std::string(weaponName(m.weapon)) + (m.level > 1 ? std::string(" ") + levelName(m.level) : "");
-    ink.line(name, at + slide + vec2(46.0f, 0.5f * kHead), 22.0f, kWhite, HudInk::Left, HudInk::Bold);
-    const float right = at.x + kCardWide - 16.0f;
-    ink.line(m.automatic ? "AUTO" : "SINGLE", {right, at.y + 0.5f * kHead}, 17.0f, kSoft, HudInk::Right, HudInk::Narrow);
+void HudGear::readout(HudInk& ink, vec2 at) const {
+    const float before = ink.alpha;
+    const float in = ease(m_swapped / kSwapTime);
+    ink.alpha *= 1.0f - 0.55f * ease(m_away);
 
-    ink.alpha = before;
-    const float y = at.y + kHead + 0.5f * kBody;
-    float x = at.x + 16.0f;
-    x += ink.figures(std::to_string(std::max(m.ammo, 0)), {x, y}, 58.0f, kWhite);
+    // Swap the name with a small movement. Keep the actual count steady until a reload completes.
+    const float header = at.y - 76.0f;
+    const float mode = labelRight(ink, m.automatic ? "AUTO" : "SINGLE", {at.x, header}, 20.0f, fade(kWhite, 0.80f));
+    const float nameRight = at.x - mode - 22.0f;
+    const float steady = ink.alpha;
+    ink.alpha *= 0.40f + 0.60f * in;
+    const float name = labelRight(ink, gunName(m.weapon, m.level), {nameRight, header + (1.0f - in) * 8.0f}, 21.0f, kWhite);
+    if (m_swapped < 2.0f && m.gunKey > 0)
+        labelRight(ink, std::to_string(m.gunKey), {nameRight - name - 16.0f, header}, kSmall, fade(kWhite, ease((2.0f - m_swapped) / 0.4f)));
+    ink.alpha = steady;
+    float x = at.x;
     if (m.reserve >= 0) {
-        x += 10.0f;
-        x += ink.line("/", {x, y}, 32.0f, kSoft).x + 10.0f;
-        x += ink.figures(std::to_string(m.reserve), {x, y}, 34.0f, kSoft);
+        x -= numberRight(ink, m.reserve, {x, at.y - 11.0f}, 29.0f, kWhite, HudInk::Plain) + 14.0f;
+        x -= labelRight(ink, "/", {x, at.y - 11.0f}, 29.0f, fade(kWhite, 0.60f)) + 12.0f;
     }
+    const float width = numberRight(ink, m.ammo, {x, at.y - 26.0f}, 68.0f, kWhite, HudInk::Bold);
 
-    // Keep the actual count until the magazine seats.
-    std::string state;
     if (m.reload < 1.0f) {
-        state = "Reloading";
-        ink.crisp(at + vec2(10.0f, kHead + kBody - 5.0f), {(kCardWide - 20.0f) * math::saturate(m.reload), 2.0f}, kWhite);
-    } else if (m.swap >= 1.0f && m.magazine > 0) {
-        if (m.ammo == 0 && m.reserve == 0) state = "Empty";
-        else if (m.ammo > 0 && low()) state = "Low";
+        const float wide = std::max(at.x - x + width, 130.0f);
+        const vec2 track(at.x - wide, at.y + 12.0f);
+        ink.crisp(track, {wide, 3}, kFaint);
+        if (m.reload > 0.0f) ink.crisp(track, {wide * m.reload, 3}, kWhite);
+    } else if (m.swap >= 1.0f && m.magazine > 0 && (m.ammo > 0 || m.reserve == 0) && low()) {
+        // The reticle already explains how to reload an empty magazine.
+        labelRight(ink, m.ammo == 0 ? "Empty" : "Low", {at.x, at.y + 21.0f}, kSmall, kWhite);
     }
-    if (!state.empty()) {
-        const float room = right - x - 8.0f;
-        const float width = ink.measure(state, 20.0f, HudInk::Bold).x;
-        if (room > 0.0f) ink.line(state, {right, y}, 20.0f * std::min(1.0f, room / width), kWhite, HudInk::Right, HudInk::Bold);
-    }
+    ink.alpha = before;
 }
 
 void HudGear::strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const {
-    ink.box(at, {kCardWide, kStrip}, fade(kGraphite, 0.76f), 4.0f);
-    const float y = at.y + 0.5f * kStrip;
-    ink.box(at + vec2(9.0f, 4.0f), {29.0f, kStrip - 8.0f}, fade(kWhite, 0.12f), 3.0f);
-    ink.line(std::to_string(gun.key), {at.x + 23.5f, y}, 18.0f, kWhite, HudInk::Middle, HudInk::Bold);
-    const float name = ink.line(std::string(weaponName(gun.weapon)) + (gun.level > 1 ? std::string(" ") + levelName(gun.level) : ""), {at.x + 46.0f, y}, 19.0f, kSoft, HudInk::Left, HudInk::Bold).x;
-    float right = at.x + kCardWide - 16.0f;
+    const float mid = at.y - kStrip * 0.5f;
+    float x = at.x;
     if (gun.reserve >= 0) {
-        right -= ink.figures(std::to_string(gun.reserve), {right, y}, 18.0f, fade(kSoft, 0.75f), HudInk::Right, HudInk::Plain) + 5.0f;
-        right -= ink.line("/", {right, y}, 18.0f, fade(kSoft, 0.40f), HudInk::Right).x + 5.0f;
+        x -= numberRight(ink, gun.reserve, {x, mid}, kSmall, fade(kWhite, 0.8f), HudInk::Plain) + 6.0f;
+        x -= labelRight(ink, "/", {x, mid}, kSmall, kDim) + 6.0f;
     }
-    right -= ink.figures(std::to_string(std::max(gun.ammo, 0)), {right, y}, 20.0f, gun.ammo == 0 ? fade(kSoft, 0.5f) : kWhite, HudInk::Right, HudInk::Bold);
-    const float from = at.x + 56.0f + name;
-    const float room = right - 10.0f - from;
-    if (room >= 36.0f) ink.picture(gunSide(gun.weapon), {from, at.y + 3.0f}, {room, kStrip - 6.0f}, fade(kWhite, 0.62f));
+    x -= numberRight(ink, gun.ammo, {x, mid}, kText, kWhite, HudInk::Bold) + 18.0f;
+    x -= labelRight(ink, gunName(gun.weapon, gun.level), {x, mid}, kSmall, kWhite) + 16.0f;
+    labelRight(ink, std::to_string(gun.key), {x, mid}, kSmall, kWhite);
 }
 
 // --- Beside it ----------------------------------------------------------------------------------
@@ -171,49 +173,18 @@ void HudGear::line(HudInk& ink, vec2 at) const {
     }
 }
 
-// The weight of the pack on a scale up to what it can carry: what the last things added is white, what was there is grey.
+// Briefly show a weight change. A load that seriously slows you down stays visible.
 void HudGear::load(HudInk& ink, vec2 at) const {
-    const float shown = m_loadShown * (1.0f - m_open); // the pack's page says it too
+    const float shown = m_loadShown * (1.0f - m_open);
     if (shown <= 0.0f || m.loadMost <= 0.0f) return;
     const float before = std::exchange(ink.alpha, ink.alpha * shown);
-    const bool over = m.load > m.loadMost + 0.005f;
-    const std::string kg = number("%.1f", m_load);
-    const float figures = ink.figuresWidth(kg, 27.0f);
     const int slower = static_cast<int>(std::lround(100.0f * (1.0f - m.loadFactor)));
+    const bool over = m.load > m.loadMost + 0.005f;
     std::string penalty;
     if (over) penalty = "Too much";
     else if (slower > 0) penalty = std::to_string(slower) + "% slower";
-
-    // A wider face or the minimum text size can put the penalty on top of the units.
-    // Grow towards the middle, keeping clear of the gun on the right.
-    const float right = at.x + kTilesWide - 16.0f;
-    const float weight = figures + 5.0f + ink.measure("kg", kSmall).x;
-    const auto width = [&] { return std::max(kTilesWide - 32.0f, weight + 12.0f + ink.measure(penalty, kSmall).x); };
-    const float room = std::max(kTilesWide - 32.0f, right - kSideMargin - 16.0f);
-    if (!over && slower > 0 && width() > room) penalty = "-" + std::to_string(slower) + "%";
-    const float wide = std::min(width(), room), x = right - wide, bar = at.y + 42.0f, high = 9.0f;
-    ink.plate({x - 16.0f, at.y}, {wide + 32.0f, kLoadHigh});
-    ink.figures(kg, {x, at.y + 22.0f}, 27.0f, kWhite);
-    ink.line("kg", {x + figures + 5.0f, at.y + 24.0f}, kSmall, kSoft);
-    if (!penalty.empty()) ink.line(penalty, {right, at.y + 24.0f}, kSmall, kWhite, HudInk::Right);
-
-    const auto along = [&](float load) { return wide * math::saturate(load / m.loadMost); };
-    ink.crisp({x, bar}, {wide, high}, fade(kSoft, 0.16f));
-    const float was = along(std::min(m_loadWas, m_load)), now = along(m_load);
-    ink.crisp({x, bar}, {was, high}, fade(kSoft, 0.72f));
-    ink.crisp({x + was, bar}, {std::max(now - was, 0.0f), high}, kWhite);
-    if (m_loadWas > m_load) ink.crisp({x + now, bar}, {along(m_loadWas) - now, high}, fade(kSoft, 0.34f)); // what you took out
-    // Two places on it have a name: from where on you are slower, and the most it can carry.
-    const std::string most = number("%.0f", m.loadMost);
-    const float foot = bar + high + 17.0f, end = x + wide - ink.measure(most, kSmall).x - 10.0f;
-    ink.crisp({x + wide - 1.0f, bar + high + 2.0f}, {1.0f, 5.0f}, fade(kSoft, 0.8f));
-    ink.line(most, {x + wide, foot}, kSmall, kSoft, HudInk::Right);
-    if (kSlowFrom < m.loadMost) {
-        const float tick = x + along(kSlowFrom), slow = ink.measure("slower", kSmall).x + 6.0f;
-        ink.crisp({tick - 1.0f, bar - 4.0f}, {2.0f, high + 24.0f}, kWhite);
-        const bool onRight = tick + slow < end; // of the tick; or where there is no room, left of it
-        ink.line("slower", {onRight ? tick + 6.0f : tick - 6.0f, foot}, kSmall, kSoft, onRight ? HudInk::Left : HudInk::Right);
-    }
+    labelRight(ink, number("%.1f", m_load) + " / " + number("%.0f", m.loadMost) + " kg", at, kText, kWhite);
+    if (!penalty.empty()) labelRight(ink, penalty, at + vec2(0, 30), kSmall, kWhite);
     ink.alpha = before;
 }
 
@@ -254,15 +225,29 @@ void HudGear::list(HudInk& ink, vec2 foot) const {
 
 void HudGear::draw(HudInk& ink) const {
     if (!m.alive) return;
-    const vec2 corner = ink.size - vec2(kSideMargin, kTopMargin);
-    const float strips = (kStrip + kStripGap) * static_cast<float>(m.others.size()), left = corner.x - kCardWide;
-    const float high = m.bare && m.swap >= 1.0f ? -kStripGap : kHead + kBody, top = corner.y - strips - high;
-    if (high > 0.0f) card(ink, {left, top});
-    for (size_t i = 0; i < m.others.size(); ++i) strip(ink, {left, top + high + kStripGap + (kStrip + kStripGap) * static_cast<float>(i)}, m.others[i]);
-    const vec2 beside(left - kApart - kTilesWide, corner.y - kTile.y);
-    if (m.gadgets) tiles(ink, beside);
-    if (m.lineGun) line(ink, {(m.gadgets ? beside.x - kToolGap : left - kApart) - kTile.x, beside.y});
-    load(ink, {beside.x, (m.gadgets ? beside.y - 10.0f : corner.y) - kLoadHigh});
+    const vec2 corner = ink.size - vec2(67.0f, 67.0f);
+    const bool armed = !m.bare || m.swap < 1.0f;
+    if (armed) readout(ink, corner);
+
+    // Only unfold the spare weapons when choosing one. Never move the live count.
+    const float before = ink.alpha;
+    const float switching = m.bare || m.swap < 1.0f ? 1.0f : ease((2.0f - m_swapped) / 0.4f);
+    float top = corner.y - (armed ? 99.0f : 0.0f);
+    if (switching > 0.0f) {
+        ink.alpha *= switching;
+        for (const auto& gun : m.others) {
+            strip(ink, {corner.x, top});
+            top -= kStrip + kStripGap;
+        }
+        ink.alpha = before;
+    }
+    const bool tools = m.gadgets && (m.gadgetAimed || m_chosen < 2.0f);
+    const bool rope = m.lineGun && (m.lineAimed || m.lineReady < 1.0f || m.linePulls > 0.0f);
+    const float right = corner.x - kCardWide - kApart;
+    const vec2 beside(right - kTilesWide, corner.y - kTile.y);
+    if (tools) tiles(ink, beside);
+    if (rope) line(ink, {(tools ? beside.x - kToolGap : right) - kTile.x, beside.y});
+    load(ink, {right, (tools || rope ? beside.y : corner.y) - kLoadHigh});
     list(ink, {corner.x, top - 12.0f});
 }
 
