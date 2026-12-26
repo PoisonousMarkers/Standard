@@ -6,6 +6,12 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Exit guide
+
+Hold V or LB for up to three exits, prioritising active rides and open routes. At most one upcoming exit
+fills a spare row. Use the map for all locations and times. Review the transition at the Causeway with
+`--flats --raid-shot 170` or the late tide with `161`.
+
 ## Field repairs
 
 Carry a Shell plate from salvage, a chain locker or a searched Drover. In the raid pack, **On you** shows

@@ -142,7 +142,7 @@ public:
         Phase phase = Phase::Ebb;
     };
     struct Screen {
-        bool ways = false, pack = false, searching = false; // the key for all ways out is held; the pack is open; and a case
+        bool ways = false, pack = false, searching = false; // the exit guide key is held; the pack is open; and a case
     };
     Facts look(const RaidGame& game, const Screen& screen) const;
     Facts look(const RaidGame& game) const { return look(game, Screen()); }

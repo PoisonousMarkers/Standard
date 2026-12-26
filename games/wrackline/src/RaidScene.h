@@ -163,8 +163,8 @@ private:
     size_t m_moment = 0;
     const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
-    int m_actionStep = 0; // of the pictures with the line gun or a kick
-    bool m_showAll = false; // screenshots: as if the key for all ways out were held
+    int m_actionStep = 0; // step or frame in a staged raid
+    bool m_showAll = false; // screenshots: as if the exit guide key were held
     LootData m_data;
     SkillData m_skillData; // for --skills; the real game has its own
     std::unique_ptr<Skills> m_tried;

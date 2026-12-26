@@ -25,7 +25,7 @@ constexpr float kSeeTheEnd = 2.0f; // seconds
 constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of the sky is missing in the rooms of the sites
 constexpr int kFirstShots = 110, kLastFirstShot = 119; // staged moments of the first raids of the real game
 constexpr int kKickShot = 166, kBareKickShot = 167;
-constexpr int kRepairShot = 168, kNoPlateShot = 169;
+constexpr int kRepairShot = 168, kNoPlateShot = 169, kExitGuideShot = 170;
 constexpr int kLineShot = 37, kLineAims = 38; // the line gun, on the Flats
 
 constexpr int kSiteShot = 99; // as a --raid-shot
@@ -632,6 +632,10 @@ void RaidScene::update(float dt) {
     PackScene::update(dt);
     if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
     stepChart(dt);
+    if (m_raidShot == kExitGuideShot) {
+        const int frame = m_actionStep++;
+        m_showAll = frame >= 20 && frame < 130;
+    }
     if (m_raidShot == kRepairShot) {
         const int frame = m_actionStep++;
         if (frame == 75 || frame == 140) {
@@ -1056,7 +1060,7 @@ void RaidScene::stage() {
         m_game->skipAhead(400.0f);
         stand({-2.0f, 5.0f, -46.0f}, 0.0f, -0.08f);
         break;
-    case 25: // the same with the key for all ways out held
+    case 25: // the same with the exit guide held
         m_showAll = true;
         setOut(RaidGame::Kit::Own);
         m_game->skipAhead(400.0f);
@@ -1263,7 +1267,7 @@ void RaidScene::lineShot() {
     m_use = t == 100;
 }
 
-// --flats --raid-shot 150 to 169: you on the real ground, for judging the display there.
+// --flats --raid-shot 150 to 170: you on the real ground, for judging the display there.
 void RaidScene::stageFlats() {
     constexpr float dt = 1.0f / 60.0f;
     const auto* land = dynamic_cast<const FlatsLand*>(m_land.get());
@@ -1317,6 +1321,11 @@ void RaidScene::stageFlats() {
         const vec2 p(at.x, at.z);
         m_sim->arrive({"kick", RobotKind::Picker, {at, yaw + math::kPi}, {p - vec2(6.0f), p + vec2(6.0f)}, {at}});
         look(at + vec3(0, 0.85f, 0));
+    } else if (m_raidShot == kExitGuideShot) {
+        // Early at the Causeway, looking across several distant exits that are still closed.
+        m_game->skipAhead(94.0f);
+        m_sim->setLook(math::radians(155.0f), -0.07f);
+        run(0.6f);
     } else if (m_raidShot == kRepairShot || m_raidShot == kNoPlateShot) {
         Pack& pack = m_loot->pack;
         pack.kit.slots[Pack::kVest] = Stack{"vest_75", 1};
@@ -1792,7 +1801,15 @@ void RaidScene::selftestStep() {
             press(SDL_SCANCODE_V, true);
         }
         if (m_sub == 0 && t == 6) {
-            check(m_raidHud.waysShown() == raid->exits(), "holding V, all of them");
+            const RaidHudState& guide = m_raidHud.state();
+            size_t usable = 0;
+            bool upcoming = false;
+            for (const auto& e : guide.exits) {
+                if (e.now || e.open) ++usable;
+                else if (e.opens > 0.0 && e.opens < kNever) upcoming = true;
+            }
+            check(guide.all && guide.exits.size() == raid->exits() && m_raidHud.waysShown() == std::min<size_t>(3, usable + (upcoming ? 1 : 0)),
+                  "holding V shows a short list while keeping every exit on the map");
             press(SDL_SCANCODE_V, false);
         }
         if (m_sub == 0 && t == 10) {
