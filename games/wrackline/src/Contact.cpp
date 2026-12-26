@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <thread>
@@ -368,6 +369,8 @@ float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame,
     std::vector<mat4> ways; // from the file of `thing` to that of what is in its way, by bone
     Yield looked;
     float worst = 0.0f;
+    Yield best;
+    float least = std::numeric_limits<float>::max();
     for (int round = 0; round <= rounds; ++round) {
         const mat4 now = yielded(frame, about, kept);
         const mat3 back = glm::transpose(mat3(now));
@@ -423,6 +426,12 @@ float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame,
             all += kSays * off;
             stretched = std::max(stretched, off);
         }
+        // A knee can press the gun against the arm and the next correction can drive it back
+        // into the knee. Keep the better fit before looking for a different grip.
+        if (!arms.empty() && stretched <= 0.001f && worst < least) {
+            least = worst;
+            best = kept;
+        }
         if ((worst <= 0.0005f && stretched <= 0.001f) || round == rounds) break;
         float x[6]{};
         for (int a = 0; a < 6; ++a) {
@@ -444,6 +453,10 @@ float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame,
         kept.turn += vec3(x[3], x[4], x[5]) / kLever;
         if (const float l = glm::length(kept.move); l > willing.mostMove) kept.move *= willing.mostMove / l;
         if (const float l = glm::length(kept.turn); l > willing.mostTurn) kept.turn *= willing.mostTurn / l;
+    }
+    if (worst > 0.025f && least < worst) { // same threshold as the grip search in PlayerModel
+        kept = best;
+        worst = least;
     }
     const mat4 moved = yielded(frame, about, kept);
     for (size_t i = 0; i < shape.names.size(); ++i)
