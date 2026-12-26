@@ -33,8 +33,26 @@ constexpr float kPropSpeck = 0.012f; // retain the shorter reach for props witho
 
 const vec3 kDamp{1.0f, 0.975f, 0.93f}; // wet concrete and sand are a little brown
 
+} // namespace
+
 // The sea was here a few hours ago: the lower and the flatter, the wetter.
-void soak(Material& m, const std::string& name) {
+void SiteView::soak(Material& m, const std::string& name) {
+    // Do not shift these maps. The scuppers, form ties and tide marks line up with the model.
+    // Only the loose steel has no seams to give away a second, finer copy of its normal map.
+    struct Finish { const char* name; float variation, relief; };
+    static constexpr Finish kFinish[] = { // PLACEHOLDER
+        {"cast", 0.90f, 1.25f}, {"cast_low", 0.75f, 1.12f}, {"hull", 0.85f, 1.15f},
+        {"barge", 0.75f, 1.15f}, {"lightship", 0.65f, 1.0f}, {"wreck", 0.60f, 1.0f},
+        {"steel", 0.70f, 1.15f}, {"frame", 0.60f, 1.0f}
+    };
+    for (const Finish& f : kFinish)
+        if (name == f.name) {
+            m.macroVariation = f.variation;
+            m.normalScale *= f.relief;
+            if (name == "steel") m.detailScale = 5.0f, m.detailStrength = 0.32f;
+            break;
+        }
+
     // tone: how light it is against its picture. Concrete that the sea covers twice a day never dries through, and the sand that
     // lies on a floor is the sand outside: FlatsLand.cpp darkens that by as much.
     struct Wet { const char* name; float tone, wetness, puddles; };
@@ -49,7 +67,6 @@ void soak(Material& m, const std::string& name) {
             if (w.wetness > 0.0f) m.wetness = w.wetness, m.puddles = w.puddles, m.puddleScale = 0.35f;
         }
 }
-} // namespace
 
 void SiteDetail::add(Part part, const AABB& box, Reach reach) {
     bounds = parts.empty() ? box : AABB{glm::min(bounds.min, box.min), glm::max(bounds.max, box.max)};

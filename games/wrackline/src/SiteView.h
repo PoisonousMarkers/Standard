@@ -33,6 +33,8 @@ public:
     SiteView(const SiteView&) = delete;
     SiteView& operator=(const SiteView&) = delete;
 
+    // Material names come from the model and are shared by all distances.
+    static void soak(Material& m, const std::string& name);
     void update(const vec3& eye, float fovY, float dt); // radians: a sight brings everything nearer
     void finish(Renderer& renderer); // everything there now, for a picture
     bool ready() const { return m_loading.empty(); }
