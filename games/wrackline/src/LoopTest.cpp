@@ -350,7 +350,12 @@ void LoopTest::script() {
     then("select Uplands", pick("out_uplands"), [this, focused] { return home() && home()->campaign()->uplands && focused("out_uplands"); });
     then("go out to Uplands", pick("out_go"), playing, [this] {
         check(raid()->game().map().lockdown && disk()->profile.ground == kUplands, "the chosen map is live and in the save");
-        check(raid()->game().raid()->lostPack().has_value(), "the lost pack lies there");
+        const Raid& r = *raid()->game().raid();
+        check(r.lostPack().has_value(), "the lost pack lies there");
+        check(!r.archived() && !r.linked() && !r.ended(), "a fresh raid starts away from the exits with both terminals untouched");
+        check(r.exits() >= 3, "the Uplands gates are present");
+        for (size_t i = 0; i < r.exits(); ++i)
+            check(r.open(i), "every Uplands route starts open without the archive or mill relay");
     });
     wait(1.0, "a second later the window is closed", {});
 }
