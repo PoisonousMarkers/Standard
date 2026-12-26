@@ -601,8 +601,10 @@ TEST_CASE("home screen: nobody buys rounds, and a low price never falls to nothi
     CHECK(b.have("bolts") == 1);
     b.click("Details");
     CHECK(b.reads("They pay 1 chit"));
+    b.give("bodkin", 1); // the Gunsmith will buy the gun alone
     b.click("Gunsmith");
     b.click("Sell");
+    REQUIRE(b.list(kOurs).size() == 1);
     CHECK(b.rowOf(kOurs, "Pistol rounds") == nullptr);
 }
 

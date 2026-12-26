@@ -425,6 +425,7 @@ struct TradePage::Impl {
         if (i >= all.size() || &all[i] == trader()) return;
         uiCue("ui_click");
         const bool page = under(ui->focused(), body);
+        if (page) ui->setFocus(nullptr); // the old trader's row index has no meaning on the new shelf
         inspecting = false;
         who = all[i].id;
         on = {};
@@ -757,7 +758,7 @@ struct TradePage::Impl {
         small(stepper, "All", [this] { moveAll(side, item); }, "trade_all").setWidth(px(46));
 
         deal = &button(table, "", 23);
-        deal->setHeight(px(64)).setId("home_deal");
+        deal->setHeight(px(64)).setId("home_deal").setFocusable(false); // E/RB always acts on the selected row
         deal->onClick([this] { make(); });
         after = &line(table, 19);
         after->setAlign(TextAlign::Right).setSize(percent(100), px(32));
