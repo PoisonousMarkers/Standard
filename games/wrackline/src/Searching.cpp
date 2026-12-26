@@ -365,10 +365,11 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
     if (m_active && m_v.kind == SearchView::Kind::Control) {
         if (!trigger) {
             const vec3 forward = yawForward(m_facing);
-            const bool low = m_v.at.y < shoulder.y - 0.35f;
+            const bool low = m_v.contact == SearchView::Contact::PushDown || m_v.contact == SearchView::Contact::Rail;
             a.at = {m_v.at, low ? forward : math::kUp, low ? -math::kUp : forward, 0.25f};
             a.task = 18;
-            a.shape = kOpen;
+            a.grabs = m_v.contact == SearchView::Contact::Handle || m_v.contact == SearchView::Contact::Rail;
+            a.shape = a.grabs ? kHeld : kOpen;
             a.time = 0.26f;
             a.round = math::kUp * 0.08f;
         }
@@ -624,7 +625,7 @@ PlayerPose Searching::begin(const PlayerPose& p, float dt) {
     m_stepped = p.stepsUp ? 0.0f : m_stepped + dt;
     m_still = speed > 0.6f && m_stepped > 0.12f ? 0.0f : m_still + dt; // the last of its own steps still carries it
     const bool was = m_active;
-    m_active = can && (m_still > 0.02f || p.stepsUp);
+    m_active = can && (p.search.kind == SearchView::Kind::Control || m_still > 0.02f || p.stepsUp);
     if (m_active) {
         const bool other = !was || m_v.id != p.search.id, steps = m_v.phase() != p.search.phase();
         m_v = p.search;

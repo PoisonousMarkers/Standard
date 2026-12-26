@@ -25,6 +25,8 @@ struct SearchView {
     int found = 0;            // goes up with each
     std::string item;         // what the next one is
 
+    enum class Contact { Press, PushDown, Handle, Rail } contact = Contact::Press;
+
     int phase() const; // 0: getting hold of it, 1: it comes open, 2: it is open
     vec3 point(const vec3& local) const { return at + glm::angleAxis(yaw, math::kUp) * local; }
     vec3 local(const vec3& world) const { return glm::inverse(glm::angleAxis(yaw, math::kUp)) * (world - at); }

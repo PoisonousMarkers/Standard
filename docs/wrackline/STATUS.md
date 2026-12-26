@@ -6,6 +6,12 @@
 the whole Long Flats with seven sites, fifteen kinds of robot, guns with levels and parts, loot, containers, skills, contracts, the story's
 pages, the tide, weather, nine ways out, saving, and settings. It is a whole game loop you can play from start to end.
 
+## Exit refinement on `codex/exit-refinement`
+
+The gate button retracts into a fixed housing. The skip has a grab rail, the boat has a staged pull over
+the gunwale and the hatch hand follows the turning bar. The new boot contacts affect the drawn pose only.
+Shots 94 through 97 repeat so a benchmark includes the action after warm-up. Pending Windows verification.
+
 ## Fourth Windows review build
 
 **Build** in High Staithe now has a category column, a grid and the selected recipe's bill. The numbers at the left

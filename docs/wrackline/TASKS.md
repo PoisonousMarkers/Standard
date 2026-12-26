@@ -51,6 +51,8 @@ a violet light (`Loot.cpp`, `kCoreShine`, `kGlows`). Take both away until the wr
 **3 Exits.** *"add animations to activating the things that trigger the exits, animations for the exits happening leading up to it and of the chracter entering and the
 thing leaving"*. For gate, skip, boat and hatch: the hand on the trigger, what happens while you wait, getting in, and the thing leaving. The rules are in `Raid`
 (`ExitKind`, `ExitState`), the picture in `RaidProps`. `--flats --raid-shot 90` to `93` show the four. Implemented on `codex/next`.
+On `codex/exit-refinement`, check shots 94 through 97 in motion and run the exit tests before joining.
+Check the hand on the call post, gunwale clearance, the gate threshold and the trailing boot on the hatch rim.
 
 **4a Speed.** The first three commits of `wip/graphics-effects` (up to `29fd9713`). Build, all tests, the 18 reference pictures (`ctest --preset cloud -R "render: |render native"`, build `sandbox` too). What
 it gains on a real graphics card only the PC can tell.
