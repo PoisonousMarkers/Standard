@@ -15,21 +15,23 @@ BARK, PINE, HAZEL = "uplands_bark", "uplands_pine", "uplands_hazel"
 
 
 def populate(s, l, height, step):
+    import uplands_landscape
     rng = np.random.default_rng(7232)
     # Jittered cells leave room to pass between every pair of trunks.
-    for shrub, space in ((False, 6.6), (True, 7.5)):
+    for shrub, space in ((False, 6.25), (True, 5.5)):
         xz = np.mgrid[-194:196:space, -209:211:space].reshape(2, -1)
         x, z = xz + rng.uniform(-.32 * space, .32 * space, xz.shape)
         i, j = np.rint((np.array([x, z]) + 450) / step).astype(int)
         wood, road, trail, away, slope = (l[k][j, i] for k in ("wood", "road", "trail", "away", "slope"))
         if shrub:
             verge = np.maximum(np.exp(-((road - 5) / 2) ** 2), np.exp(-((trail - 3) / 2) ** 2))
-            chance = np.minimum(.9, .46 * wood + .75 * verge)
+            chance = np.minimum(.95, .49 * wood + .72 * verge + .28 * (4 * wood * (1 - wood)))
             clear = (road > 4.6) & (trail > 2.6) & (away > 2.3)
         else:
-            chance = .88 * wood
+            chance = .86 * wood
             clear = (road > 5.3) & (trail > 3.1) & (away > 4.1)
-        keep = clear & (slope < .29) & (rng.random(x.size) < chance)
+        keep = clear & (slope < .33) & (rng.random(x.size) < chance)
+        keep[keep] = uplands_landscape.margin(x[keep], z[keep]) > (.68 if shrub else 1.5)
         for a, b, y in zip(x[keep], z[keep], height(x[keep], z[keep])):
             angle = round(float(rng.uniform(-180, 180)), 2)
             if shrub:
@@ -48,48 +50,6 @@ def axis(angle):
 
 
 UP = np.array([0., 1., 0.])
-
-
-def spray(m, center, outward, length, width, rise, rng, mat, far, pine):
-    """A ragged, folded mass of foliage. The two shells meet at a scalloped hem."""
-    n = (6 if far else 16) if pine else (7 if far else 18)
-    side = np.cross(outward, UP)
-    top = center + rise * UP - .25 * length * outward
-    foot = center - .42 * rise * UP
-    p = [top, foot]
-    normals = [UP, -UP]
-    uv = [(.45, .9), (.45, -.3)]
-    indices = []
-    for i in range(n):
-        a = i * math.tau / n
-        dx, dz = math.cos(a), math.sin(a)
-        r = (.54 if i % 2 else 1.13) * rng.uniform(.85, 1.12)
-        drop = (max(0., dx) ** 2 * .61 if pine else -.19) + rng.uniform(-.24, .26)
-        hem = center + r * (length * dx * outward + width * dz * side) - rise * drop * UP
-        radial = dx * outward + dz * side
-        p.append(hem)
-        normals.append(.8 * radial + .6 * UP)
-        uv.append((.5 + dx * length / 1.4, .35 + dz * width / 1.4))
-        j, k = 2 + i, 2 + (i + 1) % n
-        indices.extend((0, k, j, 1, j, k))
-    if not far:
-        # Break the outline with small drooping leaf fans on the exposed branch ends.
-        for i in range(0, n, 2):
-            start = p[2 + i]
-            ray = normals[2 + i] - .6 * UP
-            across = np.cross(ray, UP)
-            for sign in (-1, 1):
-                reach = (.37 if pine else .23) * width
-                tip = start + reach * (ray + sign * .68 * across - rng.uniform(.26, 1.1) * UP)
-                root = start - .37 * reach * ray
-                stem = root + .45 * reach * UP
-                j = len(p)
-                p.extend((root - .52 * reach * across, stem, root + .52 * reach * across, tip))
-                normals.extend((ray - .6 * across, UP, ray + .6 * across, ray + .6 * UP))
-                uv.extend(((.23, .4), (.33, .58), (.43, .4), (.29, .21)))
-                indices.extend((j, j + 1, j + 3, j + 1, j + 2, j + 3,
-                                j + 3, j + 1, j, j + 3, j + 2, j + 1))
-    m.raw(p, normals, uv, indices, mat)
 
 
 def fir(index, far):
