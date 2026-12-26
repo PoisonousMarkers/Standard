@@ -265,11 +265,12 @@ float armIsIn(const ArmAsk& a) {
     return least;
 }
 
-vec3 shoulderOffset(vec3 previous, vec3 correction, float out, float dt) {
-    // A passing corner of the stock must not throw the upper arm through the chest.
-    constexpr float kTravel = 0.065f, kInward = 0.008f, kSpeed = 0.65f;
+vec3 shoulderOffset(vec3 previous, vec3 correction, float dt) {
+    // The collarbone can swing up and back. A magazine caught under the
+    // arm cannot stretch it sideways out of its socket or into the chest.
+    constexpr float kTravel = 0.065f, kSide = 0.008f, kSpeed = 0.65f;
     vec3 target = previous + correction;
-    target.x = out * std::max(-kInward, out * target.x);
+    target.x = math::clamp(target.x, -kSide, kSide);
     const float reach = glm::length(target);
     if (reach > kTravel) target *= kTravel / reach;
     const float distance = glm::length(target - previous);

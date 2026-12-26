@@ -2284,13 +2284,15 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                             if (worst < 0.012f) break;
                         }
                     }
-                    // In a sprint it may have got to a place far out, or to one where the arm that holds it has no room beside it.
-                    // Then it goes over to a better one near its own.
+                    // A rear magazine can trap the trigger arm even at rest, especially
+                    // after a sprint. Let the gun finish moving clear as the player stops.
                     if (inHandsNow && step == steps) {
                         const auto far = [](const Yield& y) { return glm::length(y.move) + 0.15f * glm::length(y.turn); };
                         const quat back = glm::inverse(fromThere);
                         const bool settled = !starting && loose > 0.95f && std::abs(p.side) > 0.99f && std::max({tuck, close, handling, reloadTilt, b.stowed, b.outEased[i].at}) < 0.01f;
-                        if (!settled || b.sprint < 0.5f || b.air > 0.25f) b.nearWay = b.farFor = 0.0f;
+                        const bool sprinting = b.sprint >= 0.5f;
+                        const bool rearMagazine = g == kHalyard || g == kKeelson;
+                        if (!settled || (!sprinting && !rearMagazine) || b.air > 0.25f) b.nearWay = b.farFor = 0.0f;
                         else if (b.nearWay > 0.0f) {
                             Yield to{fromThere * b.nearTo.move, fromThere * b.nearTo.turn};
                             s.moveAll(on), yield(s, parts, on, about, in, willing, to, 3, arms);
@@ -2301,7 +2303,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                             if (b.nearWay >= 1.0f) b.nearWay = 0.0f;
                         } else {
                             const float room = noRoom(gives);
-                            b.farFor = far(gives) > 0.12f || room > 0.008f ? b.farFor + dt * (room > 0.008f ? 3.0f : 1.0f) : 0.0f;
+                            // At rest a comfortable carry need not be the closest one.
+                            b.farFor = (sprinting && far(gives) > 0.12f) || room > 0.008f ? b.farFor + dt * (room > 0.008f ? 3.0f : 1.0f) : 0.0f;
                             if (room < 0.004f && deep < 0.006f && far(gives) < 0.12f) b.hungWell = {back * gives.move, back * gives.turn};
                             if (b.farFor > 0.20f) {
                                 b.farFor = 0.05f; // and looks again a little later
@@ -2489,7 +2492,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 Yield delta;
                 delta.move = gives.move * std::expm1(-9.0f * dt);
                 yield(b.flesh, b.shoulderBones[s], trunk, vec3(0.0f), inHand, {vec3(1.0f), vec3(0.0f), 0.065f, 0.0f}, delta, 2);
-                gives.move = shoulderOffset(gives.move, delta.move, s ? 1.0f : -1.0f, dt);
+                gives.move = shoulderOffset(gives.move, delta.move, dt);
             }
         } else {
             for (Yield& gives : b.shoulderYields) gives.ease(9.0f, dt);
