@@ -877,13 +877,50 @@ def toll_house(m):
     F.locker(m, 14.67, 0, 4.8, E, 4, .42, ajar=(2,)); F.shelf(m, 17.0, 1.5, 7.69, N, 1.8, .14, 2, .36, 12); F.pipe(m, [(19.62, .1, -1.4), (19.62, 3.6, -1.4), (19.62, 3.6, 7.6)], .055, 2.4); F.leak(m, 19.68, 3.5, 2.2, W, 2.2, .3); F.leak(m, 17.4, 4.3, -1.68, S, 2, .5); F.window(m, 16.2, 2.0, -1.7, S, 1.0, .5, 0, False, 4, False)
 
 
+def refuge_drain(m):
+    """A folded gutter on the long eave feeding the two pipes against the wall."""
+    # The lip folds outwards. The hangers wrap underneath and bolt into the slope of the slab.
+    m.prism([(-26.23, 6.76), (-26.04, 6.76), (-25.99, 6.89), (-25.96, 6.87),
+             (-26.02, 6.73), (-26.23, 6.73)], "z", 4.46, 12.54, "steel")
+    for z in (4.46, 12.54):
+        m.box((-26.22, 6.72, z - .016), (-25.98, 6.9, z + .016), 0, "steel", skip="")
+    for z in (4.65, 5.95, 7.2, 8.45, 9.7, 10.95, 12.35):
+        m.prism([(-26.4, 6.62), (-26.03, 6.72), (-25.98, 6.87), (-25.94, 6.88),
+                 (-26.0, 6.68), (-26.4, 6.56)], "z", z - .036, z + .036, "steel")
+    for z, r in ((5.6, .05), (11.2, .06)):
+        m.box((-26.24, 6.57, z - .16), (-25.96, 6.75, z + .16), .035, "steel", skip="")
+        # A short offset clears the bevel. The open shoe throws rain clear of the pier.
+        path = [(-26.1, 6.61, z), (-26.1, 6.44, z), (-26.72, 6.17, z),
+                (-26.72, 2.74, z), (-26.53, 2.58, z), (-26.4, 2.58, z)]
+        m.tube(bend(path, .12, 3), r, 8, "steel")
+        m.lathe((-26.4, 2.58, z), "x", [(-.06, r * 1.2), (.02, r * 1.2), (.02, r * .86), (-.08, r * .86)], 8, "steel")
+        for y in (6.0, 5.15, 3.84, 2.94):
+            m.tube([(-26.72, y - .05, z), (-26.72, y + .05, z)], r * 1.36, 8, "steel")
+            m.box((-26.87, y - .035, z - .11), (-26.75, y + .035, z + .11), 0, "steel", skip="", near=True)
+
+
+def refuge_piers(m):
+    """A splayed foot buried in the mud and a steel jacket where each pier meets the deck."""
+    for x in (-32.6, -27.4):
+        for z in (5.6, 11.4):
+            lo, hi = (x - .55, 0, z - .55), (x + .55, 3.1, z + .55)
+            ring = lambda d: octagon(lo, hi, .22, d)
+            loft(m, [(ring(.095), -.22), (ring(.095), .21), (ring(-.01), .34)], top=None)
+            loft(m, [(ring(-.01), 2.81), (ring(.035), 2.83), (ring(.035), 3.07),
+                     (ring(.065), 3.09), (ring(.065), 3.13)], mat="steel", top=None)
+            for side in (-1, 1):
+                for dz in (-.24, .24):
+                    if x == -27.4 and side == 1 and dz < 0: continue  # leave room for the drain strap
+                    m.lathe((x + side * .585, 2.95, z + dz), "x", [(-.035, .002), (-.035, .04), (.035, .04), (.035, .002)], 6, "steel", True)
+
+
 def refuge(m):
     """The room on legs, as those who are caught by the tide find it: a light on the roof, a ring by the door, a bunk, a stove, a shelf."""
     y = 3.6; F.window(m, -26.8, 4.75, 8.4, E, 1.7, .75, .45, True); F.window(m, -33.2, 4.75, 7.6, W, 1.5, .75, 0, False); F.window(m, -31.3, 4.85, 5.0, N, 1.2, .6, .5, True); F.window(m, -28.7, 4.85, 12.0, S, 1.2, .6, 0, False)
     F.rail(m, [(-26.55, y, 12.2), (-26.55, y, 5.0)]); F.rail(m, [(-33.45, y, 5.0), (-33.45, y, 12.2)]); F.rail(m, [(-33.4, y, 4.75), (-30.2, y, 4.75)]); F.rail(m, [(-29.8, y, 12.25), (-26.6, y, 12.25)]); F.rail(m, [(-33.5, 6.9, 4.7), (-26.5, 6.9, 4.7), (-26.5, 6.9, 12.3), (-33.5, 6.9, 12.3)], closed=True)
     F.tide_signal(m, -32.2, 6.9, 6.2, 4.6, 90, (.9, .9)); F.arm_lamp(m, -30.05, 6.0, 5.0, N, .55, .2); F.arm_lamp(m, -30.0, 6.0, 12.0, S, .55, .2)
     m.tube([(-28.05 + .3 * math.cos(t), 5.3 + .3 * math.sin(t), 4.94) for t in np.linspace(0, math.tau, 15)[:-1]], .055, 7, "rubber", closed=True); [m.tube([(-28.05 + .3 * math.cos(t) - .07 * math.sin(t), 5.3 + .3 * math.sin(t) + .07 * math.cos(t), 4.87), (-28.05 + .3 * math.cos(t) + .07 * math.sin(t), 5.3 + .3 * math.sin(t) - .07 * math.cos(t), 4.87)], .02, 4, "cable", True) for t in (.8, 2.4, 3.9, 5.5)]
-    F.pipe(m, [(-26.72, 6.6, 11.2), (-26.72, 3.7, 11.2)], .06, 2); F.pipe(m, [(-26.72, 6.4, 5.6), (-26.72, 3.7, 5.6)], .05, 2)
+    refuge_drain(m); refuge_piers(m)
     for x in (-32.6, -27.4):                                     # knees between the legs and the deck
         for z, d in ((6.15, 1), (10.85, -1)): m.prism([(z, 3.1), (z + d * .9, 3.1), (z, 2.2)] if d > 0 else [(z, 3.1), (z, 2.2), (z + d * .9, 3.1)], "x", x - .2, x + .2, style="clean")
     F.bunk(m, -32.8, y, 10.05, E, 1.95, .72, 2, (1, 0)); F.stove(m, -27.5, y, 7.9, W, 2.3, .5); F.shelf(m, -31.4, 5.0, 5.4, S, 1.7, .14, 2, .34, 21); F.hooks(m, -27.2, 5.3, 9.9, W, 1.3, 7, 5); F.dial(m, -29.9, 5.75, 11.6, N, .2, 5.2); F.leak(m, -32.79, 6.3, 8.3, E, 1.8, .3); F.leak(m, -29.6, 6.3, 11.59, N, 1.5, .3)
