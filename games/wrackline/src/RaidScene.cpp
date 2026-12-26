@@ -142,6 +142,11 @@ void RaidScene::change(std::optional<RaidGame::Kit> setOut) {
 
 std::string RaidScene::where(const vec3& p) const {
     const std::string site = m_land->siteAt(p);
+    if (site.empty() && m_game->map().lockdown) {
+        if (p.z > 150.0f && std::abs(p.x) < 35.0f) return "South Trail";
+        if (std::abs(p.x) < 55.0f && p.z > -45.0f && p.z < 120.0f) return "Open Ridge";
+        return p.x < 0.0f ? "West Wood" : "East Wood";
+    }
     return site.empty() ? "Between two sites" : site;
 }
 
@@ -192,7 +197,7 @@ void RaidScene::opened() {
                        [this]() -> const PartChange& { return m_sim->partChange(); }, [this] { return m_sim->partProgress(); }});
     m_happeningView.build(world(), m_art, m_data);
     if (!real() && !dealtOnly()) buildProps(); // there it is known only then where the ways out are
-    m_raidHud.build(*this, !real());
+    m_raidHud.build(*this, !real() && !m_game->map().lockdown);
     m_chart.build(*this, m_notes, [this] { handsBack(); }, {}); // it is saved with the raid
     if (const std::string map = m_land->chart(); !map.empty()) {
         std::string why;
@@ -625,7 +630,7 @@ void RaidScene::update(float dt) {
     if (m_siteShot && !m_how.picturesTo.empty()) takePictures();
     read();
     const Input& in = app().input();
-    if (m_page == Page::Play && !menuOpen() && !m_partsPage.visible() && m_raidShot <= 0 && !real()) { // for trying things out
+    if (m_page == Page::Play && !menuOpen() && !m_partsPage.visible() && m_raidShot <= 0 && !real() && !m_game->map().lockdown) { // for trying things out
         m_skip |= in.pressed(SDL_SCANCODE_T);
         m_hurt |= in.pressed(SDL_SCANCODE_K);
     }
@@ -692,8 +697,10 @@ ChartState RaidScene::chartState() const {
     s.length = static_cast<double>(raid.times().length);
     s.slackFrom = static_cast<double>(raid.times().slackFrom);
     s.floodFrom = static_cast<double>(raid.times().floodFrom);
-    if (raid.lockdown()) s.line = raid.objective();
-    else s.tide = &raid.tide();
+    if (raid.lockdown()) {
+        s.line = raid.objective();
+        s.security = ChartState::Security{raid.archived(), raid.linked()};
+    } else s.tide = &raid.tide();
     for (size_t i = 0; i < raid.exits(); ++i) {
         const ExitPlace& place = raid.place(i);
         const Raid::Window w = raid.window(i);

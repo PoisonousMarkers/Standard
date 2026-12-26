@@ -22,6 +22,10 @@ struct ChartState {
     double slackFrom = 0.0, floodFrom = 0.0;
     const RaidTide* tide = nullptr;  // none: a ground without a sea
     bool times = true;               // you know when things happen
+    struct Security {
+        bool archive = false, relay = false;
+    };
+    std::optional<Security> security;
     std::string untimed;             // else: why not
     struct Way {
         std::string name, status;

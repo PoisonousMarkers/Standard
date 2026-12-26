@@ -554,7 +554,17 @@ struct ChartPage::Impl::Canvas : UiNode {
         text(s.head, vec2(x, r.pos.y + 16.0f) * k, 42.0f, kCream, Left, true);
         const bool other = s.raid && m->preview && *m->preview - s.seconds >= 1.0;
         text(other ? "The map shows the sea in " + clockText(*m->preview - s.seconds) : s.line, vec2(x, r.pos.y + 68.0f) * k, 20.0f, other ? kPlayer : kSoft, Left, other, w);
-        if (s.tide) s.times ? tide() : waters();
+        if (s.security) {
+            const auto row = [&](float down, const char* place, bool done, const char* before, const char* after) {
+                const vec2 pos = m->graph.pos + vec2(0, down);
+                text(place, pos * k, 21.0f, kCream, Left, true);
+                text(done ? after : before, (pos + vec2(w, 0)) * k, 19.0f, done ? kPlayer : kSoft, Right);
+            };
+            text("ACCESS", m->graph.pos * k, 17.0f, kSoft, Left, true);
+            row(32, "Field Lab", s.security->archive, "Copy archive", "Copied");
+            row(68, "Rolling Mill", s.security->relay, "Link relay", "Online");
+            text("PERIMETER GATES", (m->graph.pos + vec2(0, 152)) * k, 17.0f, kSoft, Left, true);
+        } else if (s.tide) s.times ? tide() : waters();
         ways();
         if (s.raid && s.tide) {
             if (m->arrow) l->imageTurned(m->arrow.get(), (m->here.pos + vec2(10.0f, 12.0f)) * k, vec2(27.0f * k), 0.0f, {1.0f, 1.0f, 1.0f, alpha});

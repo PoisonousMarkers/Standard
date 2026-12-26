@@ -497,7 +497,7 @@ Walk into an open gate to leave. The times and loot tables are provisional.
 
 For a standalone run use `--uplands --set-out`. The standalone Uplands shortcut and `--preview-profile` use
 a separate local profile so a Windows review build can coexist with earlier demos.
-Use `--uplands --raid-shot 150` to `154` for spawn, archive, relay, final gate and chart. Use `--home-shot 306`
+Use `--uplands --raid-shot 150` to `154` for spawn, archive, relay, final gate and chart. Use `--home-shot 410`
 for the departure page. For a tour use `--uplands --site-shot all --screenshot PATH/`.
 
 Rebuild from the repository root with NumPy, Pillow and SciPy. Use the newly built executable with refreshed assets for the last step.

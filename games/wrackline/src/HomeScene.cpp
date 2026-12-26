@@ -440,11 +440,12 @@ ChartState HomeScene::chartState() const {
     s.tide = m_tide.get();
     if (g.uplands) {
         s.length = rules.timesFor(g.profile.difficulty).length;
-        s.line = "Recover the archive before lockdown   " + clockText(s.length);
+        s.line = "Perimeter lockdown in " + clockText(s.length);
+        s.security = ChartState::Security{};
         for (const auto& e : exits)
-            s.ways.push_back({e.name, e.name == "South Trail" ? "Needs archive" : "Needs archive and relay", e.kind, {e.at.x, e.at.z}});
+            s.ways.push_back({e.name, e.name == "South Trail" ? "Needs archive" : "Archive + relay", e.kind, {e.at.x, e.at.z}, 0.0, s.length * (e.name == "South Trail" ? Raid::kSouth : e.name == "East Service" ? Raid::kEast : 1.0)});
     }
-    s.times = g.town.number("Forecast", 0.0f) > 0.0f;
+    s.times = g.uplands || g.town.number("Forecast", 0.0f) > 0.0f;
     s.untimed = "A Radio room would tell you the times.";
     for (size_t i = 0; i < f.exits.size() && i < exits.size(); ++i) {
         const Forecast::Exit& e = f.exits[i];
@@ -727,7 +728,7 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
-    if (n == 306) {
+    if (n == 410) {
         m_homeOptions.game->uplands = true;
         return openOut();
     }
