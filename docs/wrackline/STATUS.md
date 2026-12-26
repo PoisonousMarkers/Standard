@@ -26,6 +26,11 @@ Graphics saves depth of field as a fraction. Older switches map to zero or full 
 `--shot 2 --dof-percent 45` against 0 and 100. F1 in editor-enabled Windows builds offers a session-only
 picture preview in town and on raids. Practice tuning and campaign difficulty stay separate.
 
+The rifle collision shape follows the selected pose. Shoulder contact corrects the previous
+pose once per frame. A longer capture of `--flats --raid-shot 173` adds diagonal strides and a
+jump after the first four seconds. Player gravity is 1.5625 times normal and takeoff speed is
+6.25 m/s. A level jump should last about 0.82 seconds and rise 1.27 m.
+
 ## Ammunition
 
 In Gear, open Storage and choose **Pack ammo**. Each press takes up to one stack of each calibre

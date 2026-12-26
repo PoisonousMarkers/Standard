@@ -27,7 +27,7 @@ struct MovementTuning {
     // Body
     float standHeight = 1.8f, crouchHeight = 1.2f, crouchTime = 0.18f;
     // Jump
-    float jumpSpeed = 5.0f, coyoteTime = 0.10f, bufferTime = 0.12f;
+    float jumpSpeed = 6.25f, coyoteTime = 0.10f, bufferTime = 0.12f;
     // Slide
     float slideSpeed = 8.0f, slideEndSpeed = 3.0f, slideTime = 0.9f;
     float slideKeepSlope = 8.0f;   // degrees downhill that keep it going

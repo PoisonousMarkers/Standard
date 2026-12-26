@@ -7,6 +7,9 @@ namespace wl {
 namespace {
 constexpr float kRadius = 0.3f;
 constexpr float kGravity = 9.81f;
+// A 25% faster takeoff and its square in gravity preserve the apex at 80% of the airtime.
+constexpr float kPlayerGravityScale = 1.25f * 1.25f;
+constexpr float kPlayerGravity = kGravity * kPlayerGravityScale;
 constexpr float kSwimDepth = 1.2f;  // deeper than this you swim
 constexpr float kFloatDepth = 1.3f; // how far the feet hang under the surface
 
@@ -25,6 +28,7 @@ CharacterSettings bodySettings(const MovementTuning& t, Entity e) {
     s.acceleration = t.acceleration;
     s.airControl = t.airControl;
     s.jumpSpeed = t.jumpSpeed;
+    s.gravityScale = kPlayerGravityScale;
     s.layer = kLayerPlayer;
     s.collidesWith = kLayerWorld | kLayerRobotHull;
     s.entity = e;
@@ -102,7 +106,7 @@ float PlayerMotor::loadFactor() const {
 
 void PlayerMotor::applyTuning(float gravityScale) {
     CharacterSettings s = bodySettings(*m_t, m_entity);
-    s.gravityScale = gravityScale;
+    s.gravityScale *= gravityScale;
     m_body.setMovement(s);
 }
 
@@ -239,7 +243,7 @@ vec3 PlayerMotor::steer(const vec3& target, float dt) {
 void PlayerMotor::jump(MotorEvents& ev) {
     // Half a step of gravity on top, so the height is the design's v*v / 2g at 60 steps a second.
     vec3 v = m_velocity;
-    v.y = m_t->jumpSpeed + 0.5f * kGravity / 60.0f;
+    v.y = m_t->jumpSpeed + 0.5f * kPlayerGravity / 60.0f;
     m_body.setVelocity(v);
     m_velocity = v;
     m_state = MoveState::Air;
@@ -259,7 +263,7 @@ void PlayerMotor::land(MotorEvents& ev) {
         groundY = std::min(groundY, g.point.y);
     const float fell = m_peakY - groundY;
     ev.landed = m_airTime > 0.12f;
-    ev.landSpeed = std::sqrt(std::max(2.0f * kGravity * fell, 0.0f));
+    ev.landSpeed = std::sqrt(std::max(2.0f * kPlayerGravity * fell, 0.0f));
     if (fell > m_t->fallSafe) {
         ev.fallDamage = (fell - m_t->fallSafe) * m_t->fallDamage;
         if (m_waterDepth >= 1.5f) ev.fallDamage *= 0.5f;

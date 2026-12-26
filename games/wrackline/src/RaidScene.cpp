@@ -606,10 +606,17 @@ void RaidScene::fixedUpdate(float dt) {
     busyHands();
     if (m_raidShot == kLineShot || m_raidShot == kLineAims) lineShot();
     if (m_raidShot == kRifleShot) {
-        const int t = m_actionStep++ % 240;
+        const int t = m_actionStep++ % 540;
         m_input.move = vec2(0.0f, t >= 36 && t < 132 ? 1.0f : 0.0f);
         m_input.sprint = t >= 78 && t < 132;
         m_input.aim = t >= 155 && t < 214;
+        // Longer reviews include sustained strides, changing direction and a jump.
+        if (t >= 240) {
+            m_input.move = t < 480 ? vec2(std::sin((t - 240) * 0.04f) * 0.4f, 0.9f) : vec2(0.0f);
+            m_input.sprint = t >= 324 && t < 414;
+            m_input.jumpPressed = t == 420;
+            m_input.jumpHeld = t >= 420 && t < 460;
+        }
     }
     if (m_raidShot == kKickShot || m_raidShot == kBareKickShot) m_input.melee = (m_actionStep++ % 48 == 16);
     m_game->step(m_input, {std::exchange(m_use, false), !covered(), m_screen.openCase()}, dt);

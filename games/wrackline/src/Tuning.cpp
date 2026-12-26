@@ -36,7 +36,7 @@ const ComponentInfo& movementInfo() {
             .field("Standing Height", &M::standHeight, range(1.4f, 2.2f, 0.01f, "m"))
             .field("Crouched Height", &M::crouchHeight, range(0.8f, 1.6f, 0.01f, "m"))
             .field("Crouch Time", &M::crouchTime, range(0.02f, 0.6f, 0.01f, "s"))
-            .field("Jump Speed", &M::jumpSpeed, range(1, 10, 0.05f, "m/s upward; 5 rises 1.27 m"))
+            .field("Jump Speed", &M::jumpSpeed, range(1, 10, 0.05f, "m/s upward; 6.25 rises 1.27 m"))
             .field("Late Jump", &M::coyoteTime, range(0, 0.4f, 0.01f, "Seconds a jump still works after leaving a ledge"))
             .field("Early Press", &M::bufferTime, range(0, 0.4f, 0.01f, "Seconds a press is remembered before landing"))
             .field("Slide Speed", &M::slideSpeed, range(3, 14, 0.05f, "m/s at the start"))
