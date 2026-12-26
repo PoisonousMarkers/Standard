@@ -155,7 +155,12 @@ void LoopTest::script() {
         auto& ui = home()->ui();
         const UiNode* button = ui.find("home_walk");
         check(button && button->visible(), "Walk around is available");
-        if (button) click((button->rect().pos + button->rect().size * 0.5f) * ui.scale());
+        if (button) {
+            // The town scales the entire column to leave the stall in view.
+            const vec2 pixel = button->clipRect().center();
+            check(ui.hitTest(pixel) == button, "the visible centre belongs to Walk around");
+            click(pixel);
+        }
     }, town);
     then("clicking in town reopens the traders", [this] { click(home()->ui().size() * (0.5f * home()->ui().scale())); }, trade);
     then("Esc walks again", key(SDL_SCANCODE_ESCAPE), town);
