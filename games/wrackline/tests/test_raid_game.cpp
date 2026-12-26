@@ -254,7 +254,7 @@ TEST_CASE("raid: the vest you wear takes the hits, and its wear stays with it") 
     CHECK(sim.vest() == doctest::Approx(30.0f));
     CHECK(sim.health() == 100.0f);
     a.run(5.0f);
-    CHECK(sim.vest() == doctest::Approx(30.0f)); // nothing mends it here
+    CHECK(sim.vest() == doctest::Approx(30.0f)); // time alone does not mend it
 
     // Off: the next hit is yours. On again: as it was.
     Loot& loot = a.game.loot();
@@ -290,6 +290,84 @@ TEST_CASE("raid: the vest you wear takes the hits, and its wear stays with it") 
     CHECK(sim.health() == doctest::Approx(85.0f));
     hit(5.0f);
     CHECK(sim.health() == doctest::Approx(80.0f));
+}
+
+TEST_CASE("raid: one shell plate repairs up to 25 points of either vest without healing") {
+    for (const char* id : {"vest_50", "vest_75"}) {
+        CAPTURE(id);
+        Play a(true);
+        RaidProfile p = withVest(id);
+        a.game.begin(p, RaidGame::Kit::Own, 3);
+        REQUIRE(a.pack().bag.add(items(), "shell_plate", 3) == 3);
+        const Sim& sim = a.game.sim();
+        const float maximum = items().find(id)->points;
+        const Stack& vest = a.pack().kit.slots[Pack::kVest];
+        a.game.hurt(maximum + 10.0f, a.feet() + vec3(2, 1, 0));
+        REQUIRE(sim.vest() == 0.0f);
+        REQUIRE(sim.health() == 90.0f);
+        const VestRepair preview = a.game.repairVest(false);
+        CHECK(preview.current == 0.0f);
+        CHECK(preview.maximum == maximum);
+        CHECK(preview.restored == 25.0f);
+        CHECK(preview.plates == 3);
+        CHECK(a.pack().count("shell_plate") == 3);
+        CHECK(vest.worn == maximum);
+        CHECK(sim.vest() == 0.0f);
+
+        const VestRepair first = a.game.repairVest(true);
+        CHECK(first.current == 0.0f);
+        CHECK(first.maximum == maximum);
+        CHECK(first.restored == 25.0f);
+        CHECK(first.plates == 3);
+        CHECK(a.pack().count("shell_plate") == 2);
+        CHECK(vest.worn == maximum - 25.0f);
+        CHECK(sim.vest() == 25.0f);
+        CHECK(sim.health() == 90.0f);
+
+        // Save on the same frame. A hit after loading goes into the repaired vest.
+        const RaidProfile kept = quit(p, a.game);
+        Play b(true);
+        std::string error;
+        REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+        CHECK(b.pack().count("shell_plate") == 2);
+        CHECK(b.game.sim().vest() == 25.0f);
+        b.game.hurt(7.5f, b.feet() + vec3(2, 1, 0));
+        b.step();
+        CHECK(b.game.sim().vest() == doctest::Approx(17.5f));
+        CHECK(b.game.sim().health() == 90.0f);
+    }
+}
+
+TEST_CASE("raid: vest repair rechecks the plate, equipped vest and live raid on every use") {
+    Play a(true);
+    CHECK(a.game.repairVest(true).restored == 0.0f);
+    RaidProfile p = withVest();
+    a.game.begin(p, RaidGame::Kit::Own, 3);
+    a.game.hurt(8.5f, a.feet() + vec3(2, 1, 0));
+    CHECK(a.game.repairVest(true).restored == 0.0f);
+    REQUIRE(a.pack().bag.add(items(), "shell_plate", 2) == 2);
+    CHECK(a.game.repairVest(false).restored == doctest::Approx(8.5f));
+    REQUIRE(a.pack().useUp("shell_plate", 2));
+    CHECK(a.game.repairVest(true).restored == 0.0f);
+    CHECK(a.game.sim().vest() == doctest::Approx(41.5f));
+    REQUIRE(a.pack().bag.add(items(), "shell_plate", 2) == 2);
+    const VestRepair repaired = a.game.repairVest(true);
+    CHECK(repaired.current == doctest::Approx(41.5f));
+    CHECK(repaired.restored == doctest::Approx(8.5f));
+    CHECK(a.game.sim().vest() == 50.0f);
+    CHECK(a.game.repairVest(true).restored == 0.0f);
+    CHECK(a.pack().count("shell_plate") == 1);
+
+    a.game.hurt(10.0f, a.feet() + vec3(2, 1, 0));
+    REQUIRE(a.game.repairVest(false).restored == 10.0f);
+    SUBCASE("took the vest off") {
+        REQUIRE(a.game.loot().moveAny({Where::Kit, Pack::kVest}, Where::Pack, 1, -1) == 1);
+        CHECK(a.game.repairVest(false).maximum == 0.0f);
+    }
+    SUBCASE("paused") { a.game.raid()->setPaused(true); }
+    SUBCASE("dead before the raid has stepped") { a.game.sim().setHealth(0.0f); }
+    CHECK(a.game.repairVest(true).restored == 0.0f);
+    CHECK(a.pack().count("shell_plate") == 1);
 }
 
 TEST_CASE("raid: a worn vest is saved with the raid, and whole in the next one") {
