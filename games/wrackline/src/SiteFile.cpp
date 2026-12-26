@@ -29,7 +29,7 @@ RobotKind robotFrom(const std::string& kind) {
     wrong("there is no machine \"" + kind + "\"");
 }
 ExitKind exitFrom(const std::string& kind) {
-    for (const auto& [name, k] : {std::pair<const char*, ExitKind>{"Gate", ExitKind::Gate}, {"Skip", ExitKind::Skip}, {"Boat", ExitKind::Boat}, {"Bell buoy", ExitKind::Boat}, {"Hatch", ExitKind::Hatch}})
+    for (const auto& [name, k] : {std::pair<const char*, ExitKind>{"Gate", ExitKind::Gate}, {"Skip", ExitKind::Skip}, {"Boat", ExitKind::Boat}, {"Bell buoy", ExitKind::Boat}, {"Hatch", ExitKind::Hatch}, {"Breach", ExitKind::Breach}, {"Hoist", ExitKind::Hoist}})
         if (kind == name) return k;
     wrong("there is no way out \"" + kind + "\"");
 }

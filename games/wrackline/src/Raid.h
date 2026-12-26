@@ -10,7 +10,7 @@ namespace wl {
 enum class Phase { Ebb, Slack, Flood, LastWater, Over };
 const char* phaseName(Phase p);
 
-enum class ExitKind { Gate, Skip, Boat, Hatch };
+enum class ExitKind { Gate, Skip, Boat, Hatch, Breach, Hoist };
 struct ExitPlace {
     ExitKind kind = ExitKind::Gate;
     std::string name;
