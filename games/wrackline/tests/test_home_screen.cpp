@@ -987,6 +987,27 @@ TEST_CASE("home screen: ready recipes come first and update after spending the l
     CHECK(b.ui().focused() == b.list(0)[3]);
 }
 
+TEST_CASE("home screen: the Winch room offers distinct bell batches") {
+    HomeBench b;
+    b.levels(3);
+    b.give("battery", 3);
+    b.give("copper_cable", 4);
+    b.open("Build");
+    b.click(b.ui().find("home_shelf_3"));
+    CHECK_FALSE(b.rowOf(0, "Line gun"));
+    CHECK(b.rowOf(0, "Decoy bell"));
+    CHECK(b.rowOf(0, "Decoy bell x2"));
+    UiNode* trio = b.rowOf(0, "Decoy bell x3");
+    REQUIRE(trio);
+    b.focus(trio);
+    CHECK(b.reads("3 per batch"));
+    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.have("decoy_bell") == 3);
+    CHECK(b.have("battery") == 0);
+    CHECK(b.have("copper_cable") == 0);
+}
+
 TEST_CASE("home screen: building") {
     HomeBench b;
     b.give("bolts", 14);
