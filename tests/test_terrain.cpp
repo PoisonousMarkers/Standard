@@ -542,6 +542,15 @@ TEST_CASE("terrain: patch index buffers are crack free") {
         }
         // The triangles tile the patch exactly.
         CHECK(area == doctest::Approx(static_cast<double>(kQuads * kQuads)));
+        // Every cell outside a stitched block shares the same diagonal as Jolt's height field.
+        for (int z = 0; z < kQuads; ++z)
+            for (int x = 0; x < kQuads; ++x) {
+                if ((x < 2 && (stitch & kStitchMinX)) || (x >= kQuads - 2 && (stitch & kStitchMaxX)) ||
+                    (z < 2 && (stitch & kStitchMinZ)) || (z >= kQuads - 2 && (stitch & kStitchMaxZ))) continue;
+                const int a = z * kVerts + x, c = a + kVerts + 1;
+                REQUIRE(edges.count({a, c}) == 1);
+                REQUIRE(edges.count({c, a}) == 1);
+            }
         // Watertight inside: every directed edge once, and its opposite exists unless it lies on the border.
         auto onBorder = [&](int a, int b) {
             const int ax = a % kVerts, az = a / kVerts, bx = b % kVerts, bz = b / kVerts;
