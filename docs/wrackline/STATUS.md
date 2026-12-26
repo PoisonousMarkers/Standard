@@ -11,7 +11,10 @@ pages, the tide, weather, nine ways out, saving, and settings. It is a whole gam
 First pass `a322a91` on top of `4e34b40`. Props change distance models as a whole, with a small margin for stepping back.
 Large faces survive the coarse grid. Fixed damp streaks vary the finish of concrete and steel. In thick haze,
 the distance fades towards the colour of the horizon. Robot models and smoke are unchanged.
-The six new tests and the picture still need the shared Windows run. The Linux shader binaries also need renewal.
+The shared Windows candidate at `e575607` built with these changes. It includes other teams' work too.
+In the matched shelter approach the distant sea wall lost its pale outline, and in the dock view
+the hull gained uneven streaks without moving its tide marks. Nearby changes were slight.
+The shared Linux shader refresh from `3b8d40e` matches these shader sources. Full unit and timing results are pending.
 See [the model notes](../../games/wrackline/ENVIRONMENTS.md) for the cutoffs.
 
 ## Windows build on `codex/next` on 25 December 2026
